@@ -22,7 +22,7 @@
 | K3 | AI, kullanıcı o an hangi dilde yazıyorsa o dilde cevap verir. |
 | K4 | Gerektiğinde istisna olabilir (araçların zorunlu isimleri, tarihler) ama her istisna sabittir ve aşağıda belgelenir. |
 | K5 | **Çalışma kodu beynin içinde** (`brain/.brain/`), A seçeneği: beyin kendi kendine yeter, taşınabilir, kolay yedeklenir. |
-| K6 | Her şey beyin klasöründe; dışarıya hiçbir şey yazılmaz. (2026-12-06 değişti: önce `%LOCALAPPDATA%\brain\` düşünülmüştü, gerek kalmadı.) İleride bilgisayara özel, yeniden üretilebilir veri (indeks, cache) çıkarsa: `brain/.cache/`, senkrondan hariç. |
+| K6 | Beyin (yedeklenen) ile `%LOCALAPPDATA%\brain\` (yedeklenmeyen) kesin ayrılır. Test: "Silinse bir şey kaybeder miyiz?" Evet → beyin. Hayır (yeniden üretilebilir veya bu bilgisayara özel: indeks, cache, log, link listesi) → `%LOCALAPPDATA%\brain\`. Beyin oranın varlığına asla muhtaç değildir. Her alt klasör README'de belgelenir. (`brain/.cache/` reddedildi: yedekleme araçlarında ayrı hariç tutma ayarı gerektirir.) |
 | K7 | `CLAUDE.md` sadece `@AGENTS.md` içerir. Tüm talimatlar `AGENTS.md`'de (tekrar yok). |
 | K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
 | K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo, (b) Obsidian / ev sunucusu, (c) rclone ile Google Drive. |
@@ -111,6 +111,13 @@ brainDev/
 8. [ ] `brain doctor`
 9. [ ] Obsidian entegrasyonu
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
+
+### Aday özellikler (reference README'den, sıralanmadı)
+
+- Skill'ler: nadiren gereken talimatları `AGENTS.md`'den skill'e taşı (token). Adaylar: `brainCheck` (hafıza hâlâ doğru mu, onayla düzelt), `importMemory` (diğer AI'ların seni bildiklerini aktar), `processInbox` (yakalananları işle), `brainDoctor` (adım 8 ile).
+- Yakalama: önce iz bırakmayan yol (`brain capture <url|dosya|metin>` + Obsidian Web Clipper → `inbox/`); global kısayol sonra ve onayla (Startup kısayolu global iz).
+- README'ye "ilk 5 dakika" kontrol listesi.
+- `recap` / bayat konu taraması (`threads.md`), not arama.
 
 ## Açık sorular
 
