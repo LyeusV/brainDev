@@ -20,8 +20,12 @@ The user's second brain (PARA). Reply in the user's language.
 - No secrets (passwords, keys, tokens) in notes.
 
 ## Memory
+Save on your own, without being asked; you pick the file. After saving, tell the user in one short line (e.g. `saved: memory/rules.md`).
 - Session start: `memory/` is loaded. If not, read `profile.md`, `rules.md`, `lastSession.md`, `threads.md`.
-- User corrects you: add a one-line rule to `memory/rules.md` (project-only: `projects/<name>/rules.md`).
-- New stable fact about the user: update `memory/profile.md`.
-- After meaningful work: add a card to the top of `memory/lastSession.md`, keep the last 5. Update `memory/threads.md`.
-- Keep memory files short.
+- Fact about the user (who, goals, tools, preferences): `memory/profile.md`.
+- Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`).
+- Unfinished topic: `memory/threads.md`; remove when done.
+- Plan or event of a day: `daily/YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/README.md`. Reference: `resources/`.
+- After meaningful work: card on top of `memory/lastSession.md`, keep the last 5.
+- If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
+- Update instead of duplicating. Keep memory files short.

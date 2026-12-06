@@ -33,6 +33,12 @@ class TestContext(unittest.TestCase):
         self.assertIn("plan: çalış", out)
         self.assertNotIn("yesterday", out)
 
+    def testOnboardingOnlyWhenProfileThin(self):
+        self.write("memory/profile.md", "# Profile\n\nWho the user is.")
+        self.assertIn("## Onboarding", context.build(self.brain, NOW))
+        self.write("memory/profile.md", "# Profile\n- name: Lye\n- dev\n- likes order")
+        self.assertNotIn("## Onboarding", context.build(self.brain, NOW))
+
     def testSkipsPrivate(self):
         self.write("memory/rules.md", "---\nprivate: true\n---\nsecret rule")
         self.assertNotIn("secret rule", context.build(self.brain, NOW))
