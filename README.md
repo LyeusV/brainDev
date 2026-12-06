@@ -6,7 +6,7 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-06):** Tasarım aşaması. Henüz kod yok.
+> **Durum (2026-12-06):** Beyin iskeleti hazır (`template/`). Henüz Python kodu yok.
 
 ## Belgeler
 

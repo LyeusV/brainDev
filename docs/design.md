@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-06 · Durum: TASARIM, henüz uygulanmadı*
+*Son güncelleme: 2026-12-06 · Durum: UYGULAMA başladı (adım 1-2 bitti)*
 
 ## Hedefler
 
@@ -36,7 +36,7 @@
   - Günlük notlar: `daily/2026-12-06.md`.
   - İsimlerde de not içlerinde de asla `GG.AA.YYYY`, `AA/GG/YYYY` veya başka bir sıra kullanılmaz.
 - **Saat: 24 saat `HH:mm`** (ör. `19:45`). Zaman damgası: `YYYY-MM-DD HH:mm`.
-- Sabit istisnalar (araçların zorunlu isimleri): `AGENTS.md`, `CLAUDE.md`, `README.md`, `.claude/`, `.codex/`, `.agents/`, `.gitignore`.
+- Sabit istisnalar (araçların zorunlu isimleri): `AGENTS.md`, `CLAUDE.md`, `README.md`, `.claude/`, `.codex/`, `.agents/`, `.gitignore`, `.gitkeep` (boş klasörleri git'te tutar).
 
 ## Klasör yapısı
 
@@ -102,7 +102,7 @@ brainDev/
 ## Yol haritası
 
 1. [x] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git (GitHub: `LyeusV/brainDev`, private)
-2. [ ] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
+2. [x] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
 3. [ ] `brain deploy`: çalışma kodunu `brain/.brain/`'e kur/güncelle
 4. [ ] `SessionStart` bağlam hook'u (Claude → Codex → Antigravity)
 5. [ ] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı
