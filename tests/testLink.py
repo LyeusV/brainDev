@@ -95,6 +95,7 @@ class TestLink(unittest.TestCase):
         out = context.build(self.brain, datetime(2026, 12, 6, 12, 0), project="myApp")
         self.assertIn("## Linked project: myApp", out)
         self.assertIn("uses Flutter", out)
+        self.assertIn(".claude/skills/brain-", out)
         self.assertNotIn("Linked project", context.build(self.brain, datetime(2026, 12, 6, 12, 0)))
 
     def testCliNeedsBrainFromDev(self):

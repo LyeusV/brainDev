@@ -28,6 +28,9 @@ DEV_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = DEV_ROOT / "template"
 SRC = DEV_ROOT / "src"
 ADAPTERS = DEV_ROOT / "adapters"
+SKILLS = DEV_ROOT / "skills"
+SKILLS_TARGET = Path(".claude") / "skills"
+SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = ".brain"
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
 # personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
@@ -71,6 +74,16 @@ def deploy(target: Path) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             print(f"updated {name}")
+
+    # brain-* skills are replaced as a whole; other skills are left alone.
+    skillsDir = target / SKILLS_TARGET
+    for old in skillsDir.glob(f"{SKILL_PREFIX}*"):
+        if old.is_dir():
+            shutil.rmtree(old)
+    skills = [s for s in SKILLS.iterdir() if s.is_dir() and s.name.startswith(SKILL_PREFIX)]
+    for skill in skills:
+        shutil.copytree(skill, skillsDir / skill.name)
+    print(f"deployed {len(skills)} skills to {skillsDir}")
 
     # .brain/ holds only deployed code: replaced as a whole.
     runtime = target / RUNTIME_DIR

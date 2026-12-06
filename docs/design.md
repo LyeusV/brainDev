@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-06 · Durum: UYGULAMA (adım 1-3, 5, 6 bitti; 4 Claude için bitti; beyin kurulu)*
+*Son güncelleme: 2026-12-07 · Durum: UYGULAMA (adım 1-3, 5, 6, 11 bitti; 4 Claude için bitti; beyin kurulu)*
 
 ## Hedefler
 
@@ -37,6 +37,7 @@
   - Günlük notlar: `daily/2026-12-06.md`.
   - İsimlerde de not içlerinde de asla `GG.AA.YYYY`, `AA/GG/YYYY` veya başka bir sıra kullanılmaz.
 - **Saat: 24 saat `HH:mm`** (ör. `19:45`). Zaman damgası: `YYYY-MM-DD HH:mm`.
+- K2 istisnasız değildir: bir araç veya teknolojinin kendi standardı varsa yerine göre o uygulanır (2026-12-07). Örnek: skill adları kebab-case ve hepsi `brain-` ile başlar (`brain-check-memory`); `/brain` yazınca hepsi listelenir.
 - Sabit istisnalar (araçların zorunlu isimleri): `AGENTS.md`, `CLAUDE.md`, `README.md`, `.claude/`, `.codex/`, `.agents/`, `.gitignore`, `.gitkeep` (boş klasörleri git'te tutar).
 
 ## Klasör yapısı
@@ -111,10 +112,10 @@ brainDev/
 8. [ ] `brain doctor`
 9. [ ] Obsidian entegrasyonu
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
+11. [x] Skill'ler (2026-12-07): `brain-check-memory`, `brain-import-memory`, `brain-process-inbox`, `brain-daily-review`, `brain-weekly-review` (`skills/`, deploy → `.claude/skills/`). README: "İlk 5 dakika", "Neler söyleyebilirsin". `brain-doctor` adım 8 ile.
 
 ### Aday özellikler (reference README'den, sıralanmadı)
 
-- Skill'ler: nadiren gereken talimatları `AGENTS.md`'den skill'e taşı (token). Adaylar: `brainCheck` (hafıza hâlâ doğru mu, onayla düzelt), `importMemory` (diğer AI'ların seni bildiklerini aktar), `processInbox` (yakalananları işle), `brainDoctor` (adım 8 ile).
 - Yakalama: önce iz bırakmayan yol (`brain capture <url|dosya|metin>` + Obsidian Web Clipper → `inbox/`); global kısayol sonra ve onayla (Startup kısayolu global iz).
 - README'ye "ilk 5 dakika" kontrol listesi.
 - `recap` / bayat konu taraması (`threads.md`), not arama.

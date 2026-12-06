@@ -6,7 +6,33 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-06):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Hafıza, otomatik kayıt, oturum kartı ve başka proje klasörlerine bağlama (`link`) çalışıyor. Sıradaki: skill'ler ve "ilk 5 dakika".
+> **Durum (2026-12-07):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Hafıza, otomatik kayıt, oturum kartı, proje bağlama (`brain link`) ve 5 skill çalışıyor. Sıradaki: yakalama (capture).
+
+## İlk 5 dakika
+
+Kurulumdan sonra (veya bir şeyin bozulduğundan şüphelenince) sırayla dene:
+
+1. `C:\LyeusV\brain`'de Claude Code'u aç. Profil boşsa AI tanışma soruları sorar; cevapla.
+2. Bir karar söyle: "X projesinde Python kullanacağım çünkü ekip biliyor." AI sormadan kaydetmeli ve `saved: ...` satırı yazmalı. Dosyaya bak.
+3. **Yeni** oturum aç, sor: "X'te hangi dili seçmiştik, neden?" Hatırlamalı.
+4. "Yarın için plan yap: ..." de. Plan `daily/<yarın>.md`'ye kaydedilmeli.
+5. Bir proje klasöründe terminalde `brain link`, sonra orada yeni Claude oturumu aç ve projeyle ilgili bir şey sor/söyle.
+
+## Neler söyleyebilirsin
+
+AI'a doğal cümleyle söylemen yeterli; skill'leri `/brain` yazıp listeden de seçebilirsin.
+
+| Söyle | Ne olur |
+|---|---|
+| "beni tanı" | Kısa sorularla seni tanır, `memory/profile.md`'ye yazar. |
+| (herhangi bir bilgi, karar, plan, fikir) | Sormadan doğru dosyaya kaydeder. |
+| "hafızamı kontrol et" (`/brain-check-memory`) | Eskimiş, tekrar eden, çelişen bilgileri ve bayat konuları listeler; **onay vermeden değiştirmez**. |
+| "ChatGPT'deki bilgilerimi aktar" (`/brain-import-memory`) | Soru metnini gösterir ve panoya kopyalar; sen o servise yapıştırıp cevabı getirirsin, hafızaya dağıtır. |
+| "inbox'ı işle" (`/brain-process-inbox`) | `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
+| "günü değerlendir" (`/brain-daily-review`) | Bugünün planını işaretler, özet ekler, bitmeyenleri yarına taşır. |
+| "haftayı değerlendir" (`/brain-weekly-review`) | Son 7 günü özetler, gelecek hafta için öneri çıkarır, onayını bekler. |
+
+Bağlı projelerde (`brain link`) de aynı cümleler çalışır; AI skill dosyasını beyinden okur.
 
 ## Komutlar
 
@@ -50,6 +76,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
 - Beynin `.claude/settings.json`'unu da elle düzenleme (deploy yazar). Kendi Claude ayarların için aynı klasörde `.claude/settings.local.json` kullan.
+- Beyindeki `.claude/skills/brain-*` klasörleri deploy'a aittir (her deploy'da yeniden yazılır). Kendi skill'lerini `brain-` ile başlamayan bir isimle ekle; deploy onlara dokunmaz. Skill'i değiştirmek için brainDev'de `skills/` düzenlenir ve deploy edilir.
 - `.brain/` sadece deploy edilen koddur, içine elle bir şey koyma; her deploy'da silinip yeniden yazılır.
 - `.brain/version.txt`: son deploy zamanı ve brainDev commit'i.
 - Hedef klasör brainDev'in içinde olamaz (güvenlik).
@@ -65,6 +92,7 @@ Bilinmesi gerekenler:
 | `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
 | `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
+| `skills/` | `brain-*` skill'leri (her biri `SKILL.md`); deploy beyindeki `.claude/skills/`'e kopyalar. Doğrulama: `claude plugin validate skills` |
 | `template/` | Yeni beynin iskeleti: klasörler, `memory/` dosyaları, not şablonları, beyin için `AGENTS.md` |
 | `tests/` | Testler |
 | `docs/` | Belgeler (aşağıda) |

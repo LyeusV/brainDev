@@ -26,7 +26,8 @@ class TestBrain(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/daily.md",
                      "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/context.py", ".brain/version.txt",
-                     ".claude/settings.json"]:
+                     ".claude/settings.json", ".claude/skills/brain-check-memory/SKILL.md",
+                     ".claude/skills/brain-weekly-review/SKILL.md"]:
             self.assertTrue((self.target / path).exists(), path)
 
     def testInitRefusesNonEmpty(self):
@@ -48,6 +49,28 @@ class TestBrain(unittest.TestCase):
         self.assertEqual(note.read_text(), "my idea")
         self.assertEqual(profile.read_text(), "my profile")
         self.assertNotEqual((self.target / "AGENTS.md").read_text(), "old")
+
+    def testDeployKeepsUserSkillsAndReplacesOurs(self):
+        run("init", str(self.target))
+        skills = self.target / ".claude" / "skills"
+        (skills / "mySkill").mkdir()
+        (skills / "mySkill" / "SKILL.md").write_text("mine")
+        (skills / "brain-old").mkdir()
+        (skills / "brain-check-memory" / "SKILL.md").write_text("edited")
+        run("deploy", str(self.target))
+        self.assertEqual((skills / "mySkill" / "SKILL.md").read_text(), "mine")
+        self.assertFalse((skills / "brain-old").exists())
+        self.assertNotEqual((skills / "brain-check-memory" / "SKILL.md").read_text(), "edited")
+
+    def testSkillFrontmatter(self):
+        for skill in (BRAIN.parent.parent / "skills").iterdir():
+            text = (skill / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---\n"), skill.name)
+            head = text.split("---")[1]
+            self.assertIn(f"name: {skill.name}\n", head)
+            desc = [l for l in head.splitlines() if l.startswith("description: ")]
+            self.assertTrue(desc and len(desc[0]) < 400, skill.name)
+            self.assertRegex(skill.name, r"^brain-[a-z0-9-]+$")
 
     def testDeployRefusesNonBrain(self):
         self.target.mkdir()
