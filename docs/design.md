@@ -105,9 +105,9 @@ brainDev/
 1. [x] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git (GitHub: `LyeusV/brainDev`, private)
 2. [x] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
 3. [x] `brain init` / `brain deploy`: beyin kur; çalışma kodunu `brain/.brain/`'e kur/güncelle (şimdilik `python src/brain.py ...`; PATH'e `brain` komutu sonra, onayla)
-4. [~] `SessionStart` bağlam hook'u: Claude bitti (`src/context.py`, `adapters/claude/settings.json`); Codex, Antigravity sonra
+4. [x] `SessionStart` bağlam hook'u: Claude (`adapters/claude/settings.json`), Codex (`.codex/hooks.json`) ve Antigravity (`.agents/hooks.json`, `injectSteps` JSON) (2026-12-07). Codex/Antigravity hook dosyaları mutlak yolla deploy/link sırasında üretilir (`src/agents.py`); proje klasörü değişkeni yok. Skill'ler `.agents/skills/`'e de kopyalanır. Codex/Antigravity'de kart hatırlatıcısı oturum kaydını okumaz (biçim sabit değil): başlangıç saati `%LOCALAPPDATA%\brain\sessions\` (K6: kaybolabilir), "beyinde not değişti, kart değişmedi" ise bir kez. Antigravity'nin `continuationActive` alanı Windows'ta hep `false` geliyor, bu yüzden "bir kez" durumu dosyada tutulur.
 5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`src/cardReminder.py`; oturum başına bir kez; durumu oturum kaydından okur, hiçbir şey yazmaz)
-6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `src/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity sonra. Kısa `brain` komutu: `brain path on` (kullanıcı PATH'ine tek satır, onaylı 2026-12-07).
+6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `src/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity (2026-12-07): proje `.codex/hooks.json`, `.codex/config.toml` işaretli `writable_roots` bloğu (beyne yazma izni; test edildi), `.agents/hooks.json` `"brain"` anahtarı; git'te takip edilen dosya varsa o araç atlanır; `--agents` ile seçilir. Kısa `brain` komutu: `brain path on` (kullanıcı PATH'ine tek satır, onaylı 2026-12-07).
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
 8. [ ] `brain doctor`
 9. [ ] Obsidian entegrasyonu

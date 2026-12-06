@@ -2,15 +2,20 @@
 
   python .brain/context.py                    (in the brain)
   python <brain>/.brain/context.py --project N  (in a linked project folder, see link.py)
+  --agent claude|codex|antigravity  output format; codex/antigravity also record the session start
+                                     for cardReminder (hook JSON on stdin)
 
 Prints memory files, project notes (linked mode) and today's daily note, within a character budget.
 Files with `private: true` frontmatter are skipped.
 """
 
 import argparse
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
+
+import cardReminder
 
 BRAIN = Path(__file__).resolve().parent.parent
 FILES = ["memory/profile.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
@@ -78,8 +83,28 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     return "\n".join(parts) + "\n"
 
 
+def output(text: str, agent: str) -> str:
+    """Claude and Codex take plain stdout; Antigravity needs injectSteps JSON."""
+    if agent == "antigravity":
+        return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}, ensure_ascii=False)
+    return text
+
+
+def readHookInput() -> dict:
+    if sys.stdin is None or sys.stdin.isatty():
+        return {}
+    try:
+        return json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", help="linked project name")
-    sys.stdout.write(build(project=parser.parse_args().project))
+    parser.add_argument("--agent", default="claude", choices=["claude", "codex", "antigravity"])
+    args = parser.parse_args()
+    if args.agent != "claude":
+        cardReminder.markStart(args.agent, readHookInput())
+    sys.stdout.write(output(build(project=args.project), args.agent))

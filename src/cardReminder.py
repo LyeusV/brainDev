@@ -1,16 +1,21 @@
 """Stop hook: remind the agent once per session to write a session card.
 
-  python .brain/cardReminder.py   (reads hook JSON from stdin)
+  python .brain/cardReminder.py [--agent claude|codex|antigravity]   (reads hook JSON from stdin)
 
-Blocks the stop (asks the agent to continue) only if:
-- this session changed files or had at least MIN_PROMPTS user prompts,
-- memory/lastSession.md was not modified during this session,
-- the reminder is not already in this session's transcript.
-Writes nothing; all state comes from the transcript.
+Claude (default): state comes from the transcript. Blocks only if this session changed files or had
+at least MIN_PROMPTS prompts, memory/lastSession.md was not modified since the session started,
+and the reminder is not in the transcript yet.
+
+Codex / Antigravity: their transcripts are not a stable format, so context.py records the session
+start in STATE_DIR/<sessionId>.json. Reminds once if a brain note changed since then and the card
+did not. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
 """
 
+import argparse
 import json
+import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -18,11 +23,18 @@ BRAIN = Path(__file__).resolve().parent.parent
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 MIN_PROMPTS = 8
+STATE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "brain" / "sessions"
+STATE_MAX_AGE = 7 * 86400
 MARK = "brain: this session did meaningful work"
-REASON = (f"{MARK} but memory/lastSession.md has no card for it. "
-          "Add a short card on top (keep the last 5) and update memory/threads.md if needed. "
-          "If nothing is worth saving, just stop.")
 
+
+def reason() -> str:
+    return (f"{MARK} but the brain's session card file ({CARD_FILE.as_posix()}) has no card for it. "
+            "Add a short card on top (keep the last 5) and update memory/threads.md there if needed. "
+            "If nothing is worth saving, just stop.")
+
+
+# ---- Claude: transcript based ----
 
 def readSession(transcript: Path) -> tuple[float | None, int, bool, bool]:
     """Return (start time as epoch, user prompt count, any file edits, already reminded)."""
@@ -61,13 +73,72 @@ def shouldRemind(data: dict) -> bool:
     return True
 
 
+# ---- Codex / Antigravity: state file based ----
+
+def sessionId(agent: str, data: dict) -> str:
+    sid = data.get("conversationId") if agent == "antigravity" else data.get("session_id")
+    return "".join(c for c in str(sid or "") if c.isalnum() or c in "-_")
+
+
+def statePath(agent: str, data: dict) -> Path | None:
+    sid = sessionId(agent, data)
+    return STATE_DIR / f"{agent}-{sid}.json" if sid else None
+
+
+def markStart(agent: str, data: dict) -> None:
+    """Called by context.py at session start. Keeps the first start time of a session."""
+    path = statePath(agent, data)
+    if path is None or path.exists():
+        return
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for old in STATE_DIR.glob("*.json"):
+        if now - old.stat().st_mtime > STATE_MAX_AGE:
+            old.unlink(missing_ok=True)
+    path.write_text(json.dumps({"start": now, "reminded": False}), encoding="utf-8")
+
+
+def brainChangedSince(brain: Path, start: float) -> bool:
+    """Any note in the brain (not hidden folders, not the card file) modified after start."""
+    for root, dirs, files in os.walk(brain):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            path = Path(root) / name
+            if path != CARD_FILE and path.stat().st_mtime > start:
+                return True
+    return False
+
+
+def shouldRemindState(agent: str, data: dict) -> bool:
+    if data.get("stop_hook_active"):  # Codex; Antigravity's continuationActive is unreliable
+        return False
+    path = statePath(agent, data)
+    if path is None or not path.is_file():
+        return False
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if state.get("reminded"):
+        return False
+    start = state["start"]
+    if CARD_FILE.is_file() and CARD_FILE.stat().st_mtime >= start:
+        return False
+    if not brainChangedSince(BRAIN, start):
+        return False
+    path.write_text(json.dumps({**state, "reminded": True}), encoding="utf-8")
+    return True
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--agent", default="claude", choices=["claude", "codex", "antigravity"])
+    agent = parser.parse_args().agent
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return
-    if shouldRemind(data):
-        print(json.dumps({"decision": "block", "reason": REASON}))
+    remind = shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data)
+    if remind:
+        decision = "continue" if agent == "antigravity" else "block"
+        print(json.dumps({"decision": decision, "reason": reason()}))
 
 
 if __name__ == "__main__":

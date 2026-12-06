@@ -51,7 +51,7 @@ class TestCardReminder(unittest.TestCase):
         self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession())))
 
     def testOncePerSession(self):
-        lines = self.editSession() + [entry("user", "Stop hook feedback:\n" + cardReminder.REASON)]
+        lines = self.editSession() + [entry("user", "Stop hook feedback:\n" + cardReminder.reason())]
         self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
 
     def testHookFeedbackIsNotAPrompt(self):

@@ -1,0 +1,53 @@
+"""Hook config for each agent (Claude Code, Codex, Antigravity), used by deploy and link.
+
+Verified on Windows (2026-12-07): Codex .codex/hooks.json (SessionStart plain stdout, Stop
+{"decision":"block"}), Antigravity .agents/hooks.json (SessionStart {"injectSteps": ...},
+Stop {"decision":"continue"}; its continuationActive flag stays false, so cardReminder keeps its own state).
+Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
+"""
+
+import json
+from pathlib import Path
+
+AGENTS = ["claude", "codex", "antigravity"]
+TIMEOUT = 20
+AGY_KEY = "brain"  # top-level key in .agents/hooks.json
+
+
+def command(brain: Path, script: str, agent: str, project: str | None = None) -> str:
+    cmd = f'python "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
+    return cmd + (f' --project "{project}"' if project else "")
+
+
+def codexHandler(cmd: str, context: bool = False) -> dict:
+    h = {"type": "command", "command": cmd, "commandWindows": cmd, "timeout": TIMEOUT}
+    if context:
+        h["additionalContextLimit"] = 4000  # tokens; our context is ~2000
+    return h
+
+
+def codexHooks(brain: Path, project: str | None = None) -> dict:
+    """Value of the "hooks" key in .codex/hooks.json."""
+    return {
+        "SessionStart": [{"hooks": [codexHandler(command(brain, "context.py", "codex", project), True)]}],
+        "Stop": [{"hooks": [codexHandler(command(brain, "cardReminder.py", "codex"))]}],
+    }
+
+
+def agyHooks(brain: Path, project: str | None = None) -> dict:
+    """Value of the AGY_KEY entry in .agents/hooks.json."""
+    def h(cmd: str) -> dict:
+        return {"type": "command", "command": cmd, "timeout": TIMEOUT}
+    return {
+        "SessionStart": [h(command(brain, "context.py", "antigravity", project))],
+        "Stop": [h(command(brain, "cardReminder.py", "antigravity"))],
+    }
+
+
+def brainFiles(brain: Path) -> dict[str, str]:
+    """Generated hook files inside the brain (path relative to the brain: content)."""
+    dump = lambda d: json.dumps(d, indent=2) + "\n"  # noqa: E731
+    return {
+        ".codex/hooks.json": dump({"hooks": codexHooks(brain)}),
+        ".agents/hooks.json": dump({AGY_KEY: agyHooks(brain)}),
+    }

@@ -76,7 +76,7 @@ class TestLink(unittest.TestCase):
         (self.project / ".gitignore").write_text(".claude/settings.local.json\n")
         exclude = self.project / ".git" / "info" / "exclude"
         before = exclude.read_text(encoding="utf-8")
-        link.link(self.project, self.brain, None)
+        link.link(self.project, self.brain, None, ["claude"])
         self.assertEqual(exclude.read_text(encoding="utf-8"), before)
 
     def gitExcludeCheck(self):
@@ -88,6 +88,53 @@ class TestLink(unittest.TestCase):
         self.assertTrue(link.gitIgnored(self.project))
         link.unlink(self.project, self.brain)
         self.assertEqual(exclude.read_text(encoding="utf-8"), before)
+
+    def testAllAgentsLinkAndUnlinkClean(self):
+        link.link(self.project, self.brain, None)
+        codex = json.loads((self.project / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+        cmds = [h["command"] for gs in codex["hooks"].values() for g in gs for h in g["hooks"]]
+        self.assertTrue(any("--agent codex" in c and '--project "myApp"' in c for c in cmds))
+        toml = (self.project / ".codex" / "config.toml").read_text(encoding="utf-8")
+        self.assertIn(f'writable_roots = ["{self.brain.as_posix()}"]', toml)
+        agy = json.loads((self.project / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+        self.assertIn("--agent antigravity", agy["brain"]["SessionStart"][0]["command"])
+        link.unlink(self.project, self.brain)
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def testUnlinkKeepsUserCodexAndAgyFiles(self):
+        (self.project / ".codex").mkdir()
+        (self.project / ".agents").mkdir()
+        ownHooks = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}
+        ownToml = 'model = "gpt-5"\n'
+        ownAgy = {"lint": {"Stop": [{"type": "command", "command": "npm run lint"}]}}
+        (self.project / ".codex" / "hooks.json").write_text(json.dumps(ownHooks), encoding="utf-8")
+        (self.project / ".codex" / "config.toml").write_text(ownToml, encoding="utf-8")
+        (self.project / ".agents" / "hooks.json").write_text(json.dumps(ownAgy), encoding="utf-8")
+        link.link(self.project, self.brain, None)
+        link.link(self.project, self.brain, None)  # twice: still one block, one set of hooks
+        toml = (self.project / ".codex" / "config.toml").read_text(encoding="utf-8")
+        self.assertEqual(toml.count(link.TOML_START), 1)
+        link.unlink(self.project, self.brain)
+        self.assertEqual(json.loads((self.project / ".codex" / "hooks.json").read_text(encoding="utf-8")), ownHooks)
+        self.assertEqual((self.project / ".codex" / "config.toml").read_text(encoding="utf-8"), ownToml)
+        self.assertEqual(json.loads((self.project / ".agents" / "hooks.json").read_text(encoding="utf-8")), ownAgy)
+
+    def testExistingSandboxSectionIsNotTouched(self):
+        (self.project / ".codex").mkdir()
+        own = '[sandbox_workspace_write]\nwritable_roots = ["D:/x"]\n'
+        (self.project / ".codex" / "config.toml").write_text(own, encoding="utf-8")
+        link.link(self.project, self.brain, None, ["codex"])
+        self.assertEqual((self.project / ".codex" / "config.toml").read_text(encoding="utf-8"), own)
+
+    def testTrackedTeamFileIsSkipped(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.project / ".agents").mkdir()
+        team = self.project / ".agents" / "hooks.json"
+        team.write_text('{"team": {}}', encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.project), "add", ".agents/hooks.json"], check=True)
+        link.link(self.project, self.brain, None)
+        self.assertEqual(team.read_text(encoding="utf-8"), '{"team": {}}')
+        self.assertTrue((self.project / ".codex" / "hooks.json").exists())
 
     def testContextLinkedMode(self):
         (self.brain / "projects" / "myApp").mkdir(parents=True)

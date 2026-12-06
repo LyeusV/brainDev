@@ -1,10 +1,14 @@
-"""brain link / unlink / links: use the brain from other project folders (Claude Code).
+"""brain link / unlink / links: use the brain from other project folders.
 
-link writes only:
-- <project>/.claude/settings.local.json: SessionStart + Stop hooks, brain in additionalDirectories
-- <project>/.git/info/exclude: one marked line, if the project is a git repo and the file is not ignored yet
-- %LOCALAPPDATA%/brain/links.json: list of links (disposable, see K6)
-unlink removes exactly these.
+Per agent, link writes only (paths in the project):
+- claude:      .claude/settings.local.json  SessionStart + Stop hooks, brain in additionalDirectories
+- codex:       .codex/hooks.json            SessionStart + Stop hooks
+               .codex/config.toml           marked block: brain in sandbox_workspace_write.writable_roots
+- antigravity: .agents/hooks.json           SessionStart + Stop hooks under the "brain" key
+plus .git/info/exclude (marked lines) for those files when the project is a git repo,
+and %LOCALAPPDATA%/brain/links.json (list of links, disposable, see K6).
+A file tracked by git is a team file: that agent is skipped and nothing is changed for it.
+unlink removes exactly what link added, and empty files and folders it leaves.
 """
 
 import json
@@ -13,12 +17,20 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import agents
+
 SETTINGS = Path(".claude") / "settings.local.json"
+CODEX_HOOKS = Path(".codex") / "hooks.json"
+CODEX_CONFIG = Path(".codex") / "config.toml"
+AGY_HOOKS = Path(".agents") / "hooks.json"
+FILES = {"claude": [SETTINGS], "codex": [CODEX_HOOKS, CODEX_CONFIG], "antigravity": [AGY_HOOKS]}
 EXCLUDE_MARK = "# added by brain link"
+TOML_START, TOML_END = "# added by brain link", "# end brain link"
 LINKS_FILE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "brain" / "links.json"
 
 
 def hookCommands(brain: Path, name: str) -> dict:
+    """Claude hook commands for a linked project."""
     runtime = (brain / ".brain").as_posix()
     return {
         "SessionStart": f'python "{runtime}/context.py" --project "{name}"',
@@ -29,6 +41,8 @@ def hookCommands(brain: Path, name: str) -> dict:
 def isOurs(command: str, brain: Path) -> bool:
     return f"{(brain / '.brain').as_posix()}/" in command
 
+
+# ---- json helpers ----
 
 def readJson(path: Path) -> dict:
     if not path.is_file():
@@ -42,9 +56,23 @@ def writeJson(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def removeOurs(settings: dict, brain: Path) -> dict:
-    """Remove our hooks and directory from a settings dict; drop containers left empty."""
-    hooks = settings.get("hooks", {})
+def saveOrDelete(path: Path, data: dict) -> None:
+    if data:
+        writeJson(path, data)
+    elif path.exists():
+        path.unlink()
+        removeEmptyDir(path.parent)
+
+
+def removeEmptyDir(folder: Path) -> None:
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # not empty or missing
+
+
+def removeOurEvents(hooks: dict, brain: Path) -> None:
+    """Claude/Codex layout: event -> [ {matcher?, hooks: [handler]} ]. Drops our handlers in place."""
     for event in list(hooks):
         groups = []
         for group in hooks[event]:
@@ -55,6 +83,19 @@ def removeOurs(settings: dict, brain: Path) -> dict:
             hooks[event] = groups
         else:
             del hooks[event]
+
+
+def addEvents(hooks: dict, new: dict) -> None:
+    for event, groups in new.items():
+        hooks.setdefault(event, []).extend(groups)
+
+
+# ---- claude ----
+
+def removeOurs(settings: dict, brain: Path) -> dict:
+    """Remove our hooks and directory from a Claude settings dict; drop containers left empty."""
+    hooks = settings.get("hooks", {})
+    removeOurEvents(hooks, brain)
     if "hooks" in settings and not hooks:
         del settings["hooks"]
     perms = settings.get("permissions", {})
@@ -70,53 +111,146 @@ def removeOurs(settings: dict, brain: Path) -> dict:
 
 def addOurs(settings: dict, brain: Path, name: str) -> dict:
     hooks = settings.setdefault("hooks", {})
-    for event, command in hookCommands(brain, name).items():
-        hooks.setdefault(event, []).append({"hooks": [{"type": "command", "command": command}]})
-    dirs = settings.setdefault("permissions", {}).setdefault("additionalDirectories", [])
-    dirs.append(brain.as_posix())
+    addEvents(hooks, {e: [{"hooks": [{"type": "command", "command": c}]}]
+                      for e, c in hookCommands(brain, name).items()})
+    settings.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(brain.as_posix())
     return settings
 
 
-def gitIgnored(project: Path) -> bool:
-    r = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", SETTINGS.as_posix()],
-                       capture_output=True)
-    return r.returncode == 0
+def linkClaude(project: Path, brain: Path, name: str) -> None:
+    path = project / SETTINGS
+    writeJson(path, addOurs(removeOurs(readJson(path), brain), brain, name))
 
 
-def excludeFile(project: Path) -> Path | None:
-    git = project / ".git"
-    return git / "info" / "exclude" if git.is_dir() else None
+def unlinkClaude(project: Path, brain: Path) -> None:
+    path = project / SETTINGS
+    if path.is_file():
+        saveOrDelete(path, removeOurs(readJson(path), brain))
 
 
-def addExclude(project: Path) -> bool:
-    exclude = excludeFile(project)
-    if exclude is None or gitIgnored(project):
+# ---- codex ----
+
+def tomlBlock(brain: Path) -> str:
+    return (f'{TOML_START}\n[sandbox_workspace_write]\nwritable_roots = ["{brain.as_posix()}"]\n'
+            f"{TOML_END}\n")
+
+
+def withoutTomlBlock(text: str) -> str:
+    out, skip = [], False
+    for line in text.splitlines(keepends=True):
+        if line.strip() == TOML_START:
+            skip = True
+        elif skip and line.strip() == TOML_END:
+            skip = False
+        elif not skip:
+            out.append(line)
+    return "".join(out)
+
+
+def linkCodex(project: Path, brain: Path, name: str) -> str | None:
+    path = project / CODEX_HOOKS
+    data = readJson(path)
+    hooks = data.setdefault("hooks", {})
+    removeOurEvents(hooks, brain)
+    addEvents(hooks, agents.codexHooks(brain, name))
+    writeJson(path, data)
+    config = project / CODEX_CONFIG
+    text = withoutTomlBlock(config.read_text(encoding="utf-8")) if config.exists() else ""
+    if "[sandbox_workspace_write]" in text:
+        return (f"note: {CODEX_CONFIG.as_posix()} already has [sandbox_workspace_write]; add "
+                f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
+    if text and not text.endswith("\n"):
+        text += "\n"
+    config.write_text(text + ("\n" if text else "") + tomlBlock(brain), encoding="utf-8")
+    return None
+
+
+def unlinkCodex(project: Path, brain: Path) -> None:
+    path = project / CODEX_HOOKS
+    if path.is_file():
+        data = readJson(path)
+        hooks = data.get("hooks", {})
+        removeOurEvents(hooks, brain)
+        if not hooks:
+            data.pop("hooks", None)
+        saveOrDelete(path, data)
+    config = project / CODEX_CONFIG
+    if config.is_file():
+        text = withoutTomlBlock(config.read_text(encoding="utf-8")).rstrip("\n")
+        if text.strip():
+            config.write_text(text + "\n", encoding="utf-8")
+        else:
+            config.unlink()
+            removeEmptyDir(config.parent)
+
+
+# ---- antigravity ----
+
+def linkAgy(project: Path, brain: Path, name: str) -> None:
+    path = project / AGY_HOOKS
+    data = readJson(path)
+    data[agents.AGY_KEY] = agents.agyHooks(brain, name)
+    writeJson(path, data)
+
+
+def unlinkAgy(project: Path, brain: Path) -> None:
+    path = project / AGY_HOOKS
+    if path.is_file():
+        data = readJson(path)
+        entry = data.get(agents.AGY_KEY, {})
+        if any(isOurs(h.get("command", ""), brain) for hs in entry.values() for h in hs):
+            del data[agents.AGY_KEY]
+        saveOrDelete(path, data)
+
+
+# ---- git ----
+
+def isGitRepo(project: Path) -> bool:
+    return (project / ".git").is_dir()
+
+
+def git(project: Path, *args: str) -> int:
+    return subprocess.run(["git", "-C", str(project), *args], capture_output=True).returncode
+
+
+def gitTracked(project: Path, rel: Path) -> bool:
+    return isGitRepo(project) and git(project, "ls-files", "--error-unmatch", rel.as_posix()) == 0
+
+
+def gitIgnored(project: Path, rel: Path = SETTINGS) -> bool:
+    return git(project, "check-ignore", "-q", rel.as_posix()) == 0
+
+
+def addExclude(project: Path, rel: Path = SETTINGS) -> bool:
+    if not isGitRepo(project) or gitIgnored(project, rel):
         return False
+    exclude = project / ".git" / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
     if text and not text.endswith("\n"):
         text += "\n"
-    exclude.write_text(f"{text}{EXCLUDE_MARK}\n{SETTINGS.as_posix()}\n", encoding="utf-8")
+    exclude.write_text(f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n", encoding="utf-8")
     return True
 
 
 def removeExclude(project: Path) -> None:
-    exclude = excludeFile(project)
-    if exclude is None or not exclude.is_file():
+    """Remove every marked line pair added by link."""
+    exclude = project / ".git" / "info" / "exclude"
+    if not exclude.is_file():
         return
-    lines = exclude.read_text(encoding="utf-8").splitlines(keepends=True)
-    out, skip = [], False
-    for line in lines:
+    out, skipNext = [], False
+    for line in exclude.read_text(encoding="utf-8").splitlines(keepends=True):
+        if skipNext:
+            skipNext = False
+            continue
         if line.strip() == EXCLUDE_MARK:
-            skip = True
+            skipNext = True
             continue
-        if skip and line.strip() == SETTINGS.as_posix():
-            skip = False
-            continue
-        skip = False
         out.append(line)
     exclude.write_text("".join(out), encoding="utf-8")
 
+
+# ---- links list ----
 
 def saveLinks(update) -> None:
     links = readJson(LINKS_FILE)
@@ -125,37 +259,47 @@ def saveLinks(update) -> None:
         writeJson(LINKS_FILE, links)
     elif LINKS_FILE.exists():
         LINKS_FILE.unlink()
-        try:
-            LINKS_FILE.parent.rmdir()
-        except OSError:
-            pass  # folder holds other data
+        removeEmptyDir(LINKS_FILE.parent)  # folder may hold other data
 
 
-def link(project: Path, brain: Path, name: str | None) -> None:
+# ---- commands ----
+
+def link(project: Path, brain: Path, name: str | None, agentList: list[str] | None = None) -> None:
     name = name or project.name
-    path = project / SETTINGS
-    settings = addOurs(removeOurs(readJson(path), brain), brain, name)
-    writeJson(path, settings)
-    print(f"linked {project} -> {brain} (project name: {name})")
-    if addExclude(project):
-        print(f"added {SETTINGS.as_posix()} to .git/info/exclude")
+    done = []
+    for agent in agentList or agents.AGENTS:
+        tracked = [rel for rel in FILES[agent] if gitTracked(project, rel)]
+        if tracked:
+            print(f"skipped {agent}: {', '.join(r.as_posix() for r in tracked)} is tracked by git "
+                  "(a team file); not changed")
+            continue
+        note = None
+        if agent == "claude":
+            linkClaude(project, brain, name)
+        elif agent == "codex":
+            note = linkCodex(project, brain, name)
+        else:
+            linkAgy(project, brain, name)
+        for rel in FILES[agent]:
+            if (project / rel).exists() and addExclude(project, rel):
+                print(f"added {rel.as_posix()} to .git/info/exclude")
+        if note:
+            print(note)
+        done.append(agent)
+    if not done:
+        print("nothing linked")
+        return
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    saveLinks(lambda links: links.update({str(project): {"brain": str(brain), "name": name, "linked": stamp}}))
-    print("open a new Claude Code session in the project to use it")
+    saveLinks(lambda links: links.update(
+        {str(project): {"brain": str(brain), "name": name, "agents": done, "linked": stamp}}))
+    print(f"linked {project} -> {brain} (project name: {name}; agents: {', '.join(done)})")
+    print("open a new session in the project. Codex: trust the hooks once with /hooks.")
 
 
 def unlink(project: Path, brain: Path) -> None:
-    path = project / SETTINGS
-    if path.is_file():
-        settings = removeOurs(readJson(path), brain)
-        if settings:
-            writeJson(path, settings)
-        else:
-            path.unlink()
-            try:
-                path.parent.rmdir()
-            except OSError:
-                pass  # .claude/ holds other files
+    unlinkClaude(project, brain)
+    unlinkCodex(project, brain)
+    unlinkAgy(project, brain)
     removeExclude(project)
     saveLinks(lambda links: links.pop(str(project), None))
     print(f"unlinked {project}")
@@ -166,5 +310,7 @@ def listLinks() -> None:
     if not links:
         print("no links")
     for project, info in links.items():
-        state = "" if (Path(project) / SETTINGS).is_file() else "  [missing settings]"
-        print(f"{project}  name={info['name']}  linked={info['linked']}{state}")
+        present = [a for a in agents.AGENTS if (Path(project) / FILES[a][0]).is_file()]
+        state = "" if present else "  [missing settings]"
+        print(f"{project}  name={info['name']}  agents={','.join(info.get('agents', ['claude']))}"
+              f"  linked={info['linked']}{state}")

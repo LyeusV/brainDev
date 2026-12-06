@@ -4,7 +4,7 @@ From brainDev:
   python src/brain.py init <dir>     create a new brain from template/, then deploy
   python src/brain.py deploy <dir>   update runtime code and agent files in an existing brain
 From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain <dir>:
-  link [<project>] [--name N]        use the brain in a project folder (default: current folder)
+  link [<project>] [--name N] [--agents A]  use the brain in a project folder (default: current folder, all agents)
   unlink [<project>]                 undo link
   links                              list linked folders
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
@@ -21,6 +21,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import agents
 import capture
 import hotkey
 import link as links
@@ -33,7 +34,7 @@ TEMPLATE = DEV_ROOT / "template"
 SRC = DEV_ROOT / "src"
 ADAPTERS = DEV_ROOT / "adapters"
 SKILLS = DEV_ROOT / "skills"
-SKILLS_TARGET = Path(".claude") / "skills"
+SKILLS_TARGETS = [Path(".claude") / "skills", Path(".agents") / "skills"]  # Claude; Codex + Antigravity
 SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = ".brain"
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
@@ -78,16 +79,24 @@ def deploy(target: Path) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             print(f"updated {name}")
+    # Codex and Antigravity hooks need absolute paths, so they are generated for this brain.
+    for name, content in agents.brainFiles(target).items():
+        dst = target / name
+        if not dst.exists() or dst.read_text(encoding="utf-8") != content:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(content, encoding="utf-8")
+            print(f"updated {name}")
 
     # brain-* skills are replaced as a whole; other skills are left alone.
-    skillsDir = target / SKILLS_TARGET
-    for old in skillsDir.glob(f"{SKILL_PREFIX}*"):
-        if old.is_dir():
-            shutil.rmtree(old)
     skills = [s for s in SKILLS.iterdir() if s.is_dir() and s.name.startswith(SKILL_PREFIX)]
-    for skill in skills:
-        shutil.copytree(skill, skillsDir / skill.name)
-    print(f"deployed {len(skills)} skills to {skillsDir}")
+    for rel in SKILLS_TARGETS:
+        skillsDir = target / rel
+        for old in skillsDir.glob(f"{SKILL_PREFIX}*"):
+            if old.is_dir():
+                shutil.rmtree(old)
+        for skill in skills:
+            shutil.copytree(skill, skillsDir / skill.name)
+    print(f"deployed {len(skills)} skills to " + ", ".join(p.as_posix() for p in SKILLS_TARGETS))
 
     # .brain/ holds only deployed code: replaced as a whole.
     runtime = target / RUNTIME_DIR
@@ -122,6 +131,8 @@ def main() -> None:
         p.add_argument("--brain", type=Path, help="brain folder")
         if name == "link":
             p.add_argument("--name", help="project name in the brain (default: folder name)")
+            p.add_argument("--agents", default=",".join(agents.AGENTS),
+                           help="comma list: claude,codex,antigravity (default: all)")
     sub.add_parser("links", help="list linked folders")
     p = sub.add_parser("path", help="put the brain command on the user PATH (Windows)")
     p.add_argument("action", choices=["on", "off", "status"])
@@ -158,7 +169,11 @@ def main() -> None:
         if project == brain or brain in project.parents:
             sys.exit("error: the brain itself needs no link.")
         if args.command == "link":
-            links.link(project, brain, args.name)
+            chosen = [a.strip() for a in args.agents.split(",") if a.strip()]
+            bad = [a for a in chosen if a not in agents.AGENTS]
+            if bad:
+                sys.exit(f"error: unknown agent {', '.join(bad)}; use {', '.join(agents.AGENTS)}")
+            links.link(project, brain, args.name, chosen)
         else:
             links.unlink(project, brain)
         return
