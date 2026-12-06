@@ -16,4 +16,5 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Simplicity first: MVP, add features only for real needs. Prefer Python standard library.
 - No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
 - Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
+- Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
