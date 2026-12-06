@@ -10,15 +10,16 @@
 
 ## Komutlar
 
-Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışır; diğerleri beyindeki kopyadan (`C:\LyeusV\brain\.brain\brain.py`).
+Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışır (`python src/brain.py ...`). Diğerleri her terminalde kısa `brain` komutuyla çalışır (PATH'e ekli, bkz. `brain path`). PATH'e eklenmemiş bir bilgisayarda uzun hâli: `python <beyin>\.brain\brain.py ...`.
 
 | Komut | Ne yapar |
 |---|---|
 | `python src/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
 | `python src/brain.py deploy <klasör>` | Var olan beyni günceller: `.brain/` (çalışma kodu) baştan yazılır, `AGENTS.md` / `CLAUDE.md` şablondan farklıysa üzerine yazılır. **Notlara ve `memory/`'ye asla dokunmaz.** |
-| `python C:\LyeusV\brain\.brain\brain.py link [klasör] [--name isim]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör). O klasörde açılan Claude oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
-| `python C:\LyeusV\brain\.brain\brain.py unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
-| `python C:\LyeusV\brain\.brain\brain.py links` | Bağlı klasörleri listeler. |
+| `brain link [klasör] [--name isim]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör). O klasörde açılan Claude oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
+| `brain unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
+| `brain links` | Bağlı klasörleri listeler. |
+| `brain path on` / `off` / `status` | `brain` komutunu kullanıcı PATH'ine ekler / çıkarır / durumu gösterir. Sadece tek satır ekler veya siler, PATH'in geri kalanına dokunmaz. Yeni açılan terminallerde geçerli olur. İlk kurulumda (PATH yokken): `python C:\LyeusV\brain\.brain\brain.py path on`. |
 | `python .brain/context.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
 | `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
 
@@ -44,6 +45,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `%LOCALAPPDATA%\brain\links.json` | Bağlı klasör listesi (sadece `links` komutu için; silinirse bağlantılar yine çalışır). Son bağlantı kaldırılınca dosya ve klasör silinir. | `link` / `unlink` |
 | `<proje>\.claude\settings.local.json` | Bağlantı ayarı | `link` / `unlink` |
 | `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satır | `link` / `unlink` |
+| Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
 
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
@@ -57,7 +59,8 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links` |
+| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links`, `path` |
+| `src/brain.cmd`, `src/pathSetup.py` | Kısa `brain` komutu (PATH) |
 | `src/link.py` | Proje bağlama |
 | `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
 | `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |
