@@ -1,7 +1,3 @@
 # Last Sessions
 
-Newest first, keep 5. Card format:
-
-## YYYY-MM-DD HH:mm · topic
-- done:
-- next:
+Newest card first, right below this line; keep 5. Card: `## YYYY-MM-DD HH:mm · topic`, then `- done:` and `- next:` lines.

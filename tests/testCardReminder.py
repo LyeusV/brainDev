@@ -18,7 +18,6 @@ class TestCardReminder(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.flags = root / "flags"
         self.card = root / "lastSession.md"
         self.card.write_text("cards")
         os.utime(self.card, (0, 0))  # old card
@@ -37,28 +36,32 @@ class TestCardReminder(unittest.TestCase):
                 entry("assistant", [{"type": "tool_use", "name": "Edit", "input": {}}])]
 
     def testRemindsAfterEdit(self):
-        self.assertTrue(cardReminder.shouldRemind(self.data(self.editSession()), self.flags))
+        self.assertTrue(cardReminder.shouldRemind(self.data(self.editSession())))
 
     def testQuietForShortChat(self):
         lines = [entry("user", "hi"), entry("assistant", [{"type": "text", "text": "hello"}])]
-        self.assertFalse(cardReminder.shouldRemind(self.data(lines), self.flags))
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
 
     def testRemindsAfterLongChat(self):
         lines = [entry("user", f"q{i}") for i in range(cardReminder.MIN_PROMPTS)]
-        self.assertTrue(cardReminder.shouldRemind(self.data(lines), self.flags))
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines)))
 
     def testQuietWhenCardWritten(self):
         os.utime(self.card, (time.time(), time.time()))
-        self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession()), self.flags))
+        self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession())))
 
     def testOncePerSession(self):
-        data = self.data(self.editSession())
-        cardReminder.markReminded("s1", self.flags)
-        self.assertFalse(cardReminder.shouldRemind(data, self.flags))
+        lines = self.editSession() + [entry("user", "Stop hook feedback:\n" + cardReminder.REASON)]
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
+
+    def testHookFeedbackIsNotAPrompt(self):
+        lines = [entry("user", f"q{i}") for i in range(cardReminder.MIN_PROMPTS - 1)]
+        lines.append(entry("user", "Stop hook feedback:\nother hook"))
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
 
     def testQuietWhenHookActive(self):
         data = self.data(self.editSession(), stop_hook_active=True)
-        self.assertFalse(cardReminder.shouldRemind(data, self.flags))
+        self.assertFalse(cardReminder.shouldRemind(data))
 
 
 if __name__ == "__main__":

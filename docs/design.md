@@ -22,7 +22,7 @@
 | K3 | AI, kullanıcı o an hangi dilde yazıyorsa o dilde cevap verir. |
 | K4 | Gerektiğinde istisna olabilir (araçların zorunlu isimleri, tarihler) ama her istisna sabittir ve aşağıda belgelenir. |
 | K5 | **Çalışma kodu beynin içinde** (`brain/.brain/`), A seçeneği: beyin kendi kendine yeter, taşınabilir, kolay yedeklenir. |
-| K6 | Yedeklenmemesi gereken veri (indeks, cache, log) `%LOCALAPPDATA%\brain\`'e gider; beyinden yeniden üretilebilir. |
+| K6 | Her şey beyin klasöründe; dışarıya hiçbir şey yazılmaz. (2026-12-06 değişti: önce `%LOCALAPPDATA%\brain\` düşünülmüştü, gerek kalmadı.) İleride bilgisayara özel, yeniden üretilebilir veri (indeks, cache) çıkarsa: `brain/.cache/`, senkrondan hariç. |
 | K7 | `CLAUDE.md` sadece `@AGENTS.md` içerir. Tüm talimatlar `AGENTS.md`'de (tekrar yok). |
 | K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
 | K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo, (b) Obsidian / ev sunucusu, (c) rclone ile Google Drive. |
@@ -46,7 +46,6 @@ C:\LyeusV\
 ├── brain\                    beyin (yedeklenir / senkronlanır)
 ├── trialBrain\                 reference denemesi (geçici)
 └── code\brainDev\            bu proje
-%LOCALAPPDATA%\brain\         yedeklenmez: indeks, cache, log
 ```
 
 ### brain (deploy sonrası)
@@ -106,7 +105,7 @@ brainDev/
 2. [x] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
 3. [x] `brain init` / `brain deploy`: beyin kur; çalışma kodunu `brain/.brain/`'e kur/güncelle (şimdilik `python src/brain.py ...`; PATH'e `brain` komutu sonra, onayla)
 4. [~] `SessionStart` bağlam hook'u: Claude bitti (`src/context.py`, `adapters/claude/settings.json`); Codex, Antigravity sonra
-5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`src/cardReminder.py`; oturum başına bir kez; işaretler `%LOCALAPPDATA%\brain\reminded\`)
+5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`src/cardReminder.py`; oturum başına bir kez; durumu oturum kaydından okur, hiçbir şey yazmaz)
 6. [ ] `brain link` / `brain unlink`
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
 8. [ ] `brain doctor`

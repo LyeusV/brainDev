@@ -6,7 +6,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - `C:\LyeusV\code\brainDev`: this project (source, templates, docs, tests).
 - `C:\LyeusV\brain`: the user's real brain. **Never develop or test in it.** It only receives the runtime via `brain deploy`, and only with the user's approval.
 - `C:\LyeusV\trialBrain`: reference trial, reference only. Its only external write is `%LOCALAPPDATA%\beyin-v3`. Never run `beyin.py yakala kur` or its `kapi`/bridge (they write global configs). Removal: `docs/trialBrainInstallLog.md`.
-- `%LOCALAPPDATA%\brain\`: non-backed-up data (index, cache, logs).
+- The brain writes nothing outside its folder (K6).
 
 ## Rules
 - Reply in the language the user writes in (usually Turkish; the user's English is limited, so explain simply).
