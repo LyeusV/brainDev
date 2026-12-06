@@ -7,6 +7,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   link [<project>] [--name N]        use the brain in a project folder (default: current folder)
   unlink [<project>]                 undo link
   links                              list linked folders
+  path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
 
 Notes and memory are never touched by deploy.
 """
@@ -19,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 import link as links
+import pathSetup
 
 HERE = Path(__file__).resolve().parent
 DEPLOYED = HERE.name == ".brain"  # running from a brain, not from brainDev
@@ -75,7 +77,7 @@ def deploy(target: Path) -> None:
     if runtime.exists():
         shutil.rmtree(runtime)
     runtime.mkdir()
-    for file in SRC.glob("*.py"):
+    for file in [*SRC.glob("*.py"), *SRC.glob("*.cmd")]:
         shutil.copy2(file, runtime / file.name)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     (runtime / "version.txt").write_text(f"deployed: {stamp}\ncommit: {gitCommit()}\n", encoding="utf-8")
@@ -104,10 +106,16 @@ def main() -> None:
         if name == "link":
             p.add_argument("--name", help="project name in the brain (default: folder name)")
     sub.add_parser("links", help="list linked folders")
+    p = sub.add_parser("path", help="put the brain command on the user PATH (Windows)")
+    p.add_argument("action", choices=["on", "off", "status"])
+    p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
 
     if args.command == "links":
         links.listLinks()
+        return
+    if args.command == "path":
+        pathSetup.run(args.action, resolveBrain(args.brain) / RUNTIME_DIR)
         return
     if args.command in ("link", "unlink"):
         brain = resolveBrain(args.brain)
