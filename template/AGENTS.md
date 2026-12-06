@@ -16,6 +16,7 @@ The user's second brain (PARA). Reply in the user's language.
 - Names: English camelCase, no special characters, no emoji.
 - Dates `YYYY-MM-DD`, times `HH:mm`.
 - Never read or quote notes with `private: true` frontmatter.
+- Write notes and memory in English by default. Keep Turkish sources (CV, job posts ...) in Turkish; never translate them.
 - No secrets (passwords, keys, tokens) in notes.
 
 ## Memory

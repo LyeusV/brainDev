@@ -27,6 +27,7 @@
 | K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
 | K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo, (b) Obsidian / ev sunucusu, (c) rclone ile Google Drive. |
 | K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
+| K11 | Not ve hafıza içeriği varsayılan **İngilizce**. Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
 
 ## İsimlendirme kuralları
 
@@ -116,6 +117,5 @@ brainDev/
 
 - Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
 - Ev sunucusu seçeneği: sunucuda Obsidian sync'in tam kurulumu.
-- Not içeriklerinin dili (isimler İngilizce; içerik serbest mi?).
 - Belgelerin (docs/) dili: şimdilik Türkçe; İngilizceye geçilecek mi?
 - Okul notları: `areas/school/` mu, ayrı bir yapı mı?
