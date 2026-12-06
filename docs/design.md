@@ -101,7 +101,7 @@ brainDev/
 
 ## Yol haritası
 
-1. [ ] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git
+1. [x] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git (GitHub: `LyeusV/brainDev`, private)
 2. [ ] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
 3. [ ] `brain deploy`: çalışma kodunu `brain/.brain/`'e kur/güncelle
 4. [ ] `SessionStart` bağlam hook'u (Claude → Codex → Antigravity)
