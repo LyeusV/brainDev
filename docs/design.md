@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-06 · Durum: UYGULAMA (adım 1-3, 5 bitti; 4 Claude için bitti; beyin kurulu)*
+*Son güncelleme: 2026-12-06 · Durum: UYGULAMA (adım 1-3, 5, 6 bitti; 4 Claude için bitti; beyin kurulu)*
 
 ## Hedefler
 
@@ -106,7 +106,7 @@ brainDev/
 3. [x] `brain init` / `brain deploy`: beyin kur; çalışma kodunu `brain/.brain/`'e kur/güncelle (şimdilik `python src/brain.py ...`; PATH'e `brain` komutu sonra, onayla)
 4. [~] `SessionStart` bağlam hook'u: Claude bitti (`src/context.py`, `adapters/claude/settings.json`); Codex, Antigravity sonra
 5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`src/cardReminder.py`; oturum başına bir kez; durumu oturum kaydından okur, hiçbir şey yazmaz)
-6. [ ] `brain link` / `brain unlink`
+6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `src/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity sonra. PATH'e kısa `brain` komutu: kullanıcı onayı bekliyor.
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
 8. [ ] `brain doctor`
 9. [ ] Obsidian entegrasyonu

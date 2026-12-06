@@ -1,11 +1,13 @@
 """Print brain context for an agent session (SessionStart hook).
 
-  python .brain/context.py
+  python .brain/context.py                    (in the brain)
+  python <brain>/.brain/context.py --project N  (in a linked project folder, see link.py)
 
-Prints memory files and today's daily note, within a character budget.
+Prints memory files, project notes (linked mode) and today's daily note, within a character budget.
 Files with `private: true` frontmatter are skipped.
 """
 
+import argparse
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +22,13 @@ ONBOARDING = """
 memory/profile.md is nearly empty. In your first reply, get to know the user: ask 2-3 short
 questions at a time (how to address them, work or school, current projects and goals, tools,
 how they want you to work). Save answers to memory/profile.md as you go. Stop when they want."""
+
+
+LINKED = """
+## Linked project: {name}
+You are in a project folder linked to the brain at {brain}. Save there on your own, like in the brain:
+user facts and corrections to memory/, project notes, decisions and todos to projects/{name}/
+(create README.md from templates/project.md if missing). Before your first write there, read {brain}/AGENTS.md."""
 
 
 def needsOnboarding(brain: Path) -> bool:
@@ -38,10 +47,14 @@ def isPrivate(text: str) -> bool:
     return any(line.strip().lower() == "private: true" for line in head.splitlines())
 
 
-def build(brain: Path = BRAIN, now: datetime | None = None) -> str:
+def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None) -> str:
     now = now or datetime.now()
-    paths = FILES + [f"daily/{now:%Y-%m-%d}.md"]
+    paths = list(FILES)
     parts = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
+    if project:
+        parts.append(LINKED.format(name=project, brain=brain.as_posix()))
+        paths[2:2] = [f"projects/{project}/rules.md", f"projects/{project}/README.md"]
+    paths.append(f"daily/{now:%Y-%m-%d}.md")
     if needsOnboarding(brain):
         parts.append(ONBOARDING)
     used = sum(len(p) for p in parts)
@@ -65,4 +78,6 @@ def build(brain: Path = BRAIN, now: datetime | None = None) -> str:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    sys.stdout.write(build())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project", help="linked project name")
+    sys.stdout.write(build(project=parser.parse_args().project))

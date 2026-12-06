@@ -6,16 +6,19 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-06):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Claude Code o klasörde açılınca hafızayı otomatik okuyor. Sıradaki: oturum kartı akışı.
+> **Durum (2026-12-06):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Hafıza, otomatik kayıt, oturum kartı ve başka proje klasörlerine bağlama (`link`) çalışıyor. Sıradaki: skill'ler ve "ilk 5 dakika".
 
 ## Komutlar
 
-Hepsi brainDev klasöründen çalıştırılır. Sadece Python 3 gerekir, ek paket yok.
+Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışır; diğerleri beyindeki kopyadan (`C:\LyeusV\brain\.brain\brain.py`).
 
 | Komut | Ne yapar |
 |---|---|
 | `python src/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
 | `python src/brain.py deploy <klasör>` | Var olan beyni günceller: `.brain/` (çalışma kodu) baştan yazılır, `AGENTS.md` / `CLAUDE.md` şablondan farklıysa üzerine yazılır. **Notlara ve `memory/`'ye asla dokunmaz.** |
+| `python C:\LyeusV\brain\.brain\brain.py link [klasör] [--name isim]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör). O klasörde açılan Claude oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
+| `python C:\LyeusV\brain\.brain\brain.py unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
+| `python C:\LyeusV\brain\.brain\brain.py links` | Bağlı klasörleri listeler. |
 | `python .brain/context.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
 | `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
 
@@ -29,7 +32,18 @@ Hepsi brainDev klasöründen çalıştırılır. Sadece Python 3 gerekir, ek pak
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
 - **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar (son 5 tutulur). Unutursa `Stop` hook'u (`.brain/cardReminder.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
 - **Tanışma:** `profile.md`'de 3'ten az madde (`- ` ile başlayan satır) varsa bağlama tanışma talimatı eklenir; AI ilk cevabında soru sorar. Sonra kendiliğinden kapanır. İstediğin zaman "beni tanı" diyerek tekrar başlatabilirsin.
+- **Bağlı projeler (`link`):** Proje klasöründe sadece `.claude/settings.local.json`'a yazar: `SessionStart` + `Stop` hook'ları ve beyin klasörüne yazma izni (`additionalDirectories`). Proje git reposuysa ve bu dosya zaten yok sayılmıyorsa `.git/info/exclude`'a işaretli bir satır ekler (sadece senin bilgisayarında geçerli, repoya girmez). Projeye başka hiçbir şey yazılmaz. Bağlamda: hafıza + `projects/<isim>/rules.md` ve `README.md` + kısa talimat ("kaydederken beynin AGENTS.md'sini oku").
 - Codex ve Antigravity desteği henüz yok.
+
+## Beyin dışına yazılanlar
+
+Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli olan her şey beyne. Bu klasörün tamamı her zaman silinebilir.
+
+| Yer | Ne | Kim yazar |
+|---|---|---|
+| `%LOCALAPPDATA%\brain\links.json` | Bağlı klasör listesi (sadece `links` komutu için; silinirse bağlantılar yine çalışır). Son bağlantı kaldırılınca dosya ve klasör silinir. | `link` / `unlink` |
+| `<proje>\.claude\settings.local.json` | Bağlantı ayarı | `link` / `unlink` |
+| `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satır | `link` / `unlink` |
 
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
@@ -43,7 +57,8 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy` |
+| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links` |
+| `src/link.py` | Proje bağlama |
 | `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
 | `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |

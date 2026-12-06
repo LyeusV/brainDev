@@ -1,7 +1,12 @@
 """brain CLI.
 
+From brainDev:
   python src/brain.py init <dir>     create a new brain from template/, then deploy
   python src/brain.py deploy <dir>   update runtime code and agent files in an existing brain
+From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain <dir>:
+  link [<project>] [--name N]        use the brain in a project folder (default: current folder)
+  unlink [<project>]                 undo link
+  links                              list linked folders
 
 Notes and memory are never touched by deploy.
 """
@@ -13,6 +18,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import link as links
+
+HERE = Path(__file__).resolve().parent
+DEPLOYED = HERE.name == ".brain"  # running from a brain, not from brainDev
 DEV_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = DEV_ROOT / "template"
 SRC = DEV_ROOT / "src"
@@ -73,13 +82,48 @@ def deploy(target: Path) -> None:
     print(f"deployed runtime to {runtime}")
 
 
+def resolveBrain(arg: Path | None) -> Path:
+    brain = arg.resolve() if arg else (HERE.parent if DEPLOYED else None)
+    if brain is None:
+        sys.exit("error: give --brain <dir> (or run from <brain>/.brain/brain.py).")
+    if not isBrain(brain):
+        sys.exit(f"error: {brain} is not a brain.")
+    return brain
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="brain", description="brain CLI")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, helpText in [("init", "create a new brain"), ("deploy", "update runtime of a brain")]:
         p = sub.add_parser(name, help=helpText)
         p.add_argument("dir", type=Path, help="brain folder")
+    for name, helpText in [("link", "use the brain in a project folder"), ("unlink", "undo link")]:
+        p = sub.add_parser(name, help=helpText)
+        p.add_argument("project", type=Path, nargs="?", default=Path.cwd(), help="project folder")
+        p.add_argument("--brain", type=Path, help="brain folder")
+        if name == "link":
+            p.add_argument("--name", help="project name in the brain (default: folder name)")
+    sub.add_parser("links", help="list linked folders")
     args = parser.parse_args()
+
+    if args.command == "links":
+        links.listLinks()
+        return
+    if args.command in ("link", "unlink"):
+        brain = resolveBrain(args.brain)
+        project = args.project.resolve()
+        if not project.is_dir():
+            sys.exit(f"error: {project} is not a folder.")
+        if project == brain or brain in project.parents:
+            sys.exit("error: the brain itself needs no link.")
+        if args.command == "link":
+            links.link(project, brain, args.name)
+        else:
+            links.unlink(project, brain)
+        return
+
+    if DEPLOYED:
+        sys.exit("error: init and deploy run from brainDev (python src/brain.py ...).")
     target = args.dir.resolve()
     if target == DEV_ROOT or DEV_ROOT in target.parents:
         sys.exit("error: target must be outside brainDev.")
