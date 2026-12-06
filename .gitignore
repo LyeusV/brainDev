@@ -1,0 +1,7 @@
+# machine-specific snapshots (contain local paths and file hashes)
+tools/snapshot*.txt
+
+# python
+__pycache__/
+*.pyc
+.venv/

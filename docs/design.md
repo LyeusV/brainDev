@@ -1,0 +1,121 @@
+# brain: Tasarım
+
+*Son güncelleme: 2026-12-06 · Durum: TASARIM, henüz uygulanmadı*
+
+## Hedefler
+
+- **Kapsam**: her şey: kod ve projeler (ana), okul (az), kişisel notlar, todo'lar, gün planlama, iş arama.
+- **Token dostu**: kısa talimatlar, bütçeli bağlam; token israfı yok.
+- **Sade ve anlaşılır**: reference'in özü, kodunun çok küçük bir kısmıyla.
+- **Çoklu ajan**: Claude Code (ana), Codex, Antigravity.
+- **Otomatik bağlam + oturum hafızası**: AI her oturumda kullanıcıyı ve son durumu bilir.
+- **Taşınabilir**: brain klasörü tek başına yeterli (çalışma kodu dahil).
+- **Yedekli / senkron**: brain klasörünün tamamı; basit, bağımsız sync modülleri.
+- **Kalıntı yok**: her şey belgeli; bilinen yerler dışında gizli bir şey yok.
+
+## Kararlar (onaylandı)
+
+| # | Karar |
+|---|---|
+| K1 | Geliştirme `C:\LyeusV\code\brainDev`'de; beyin `C:\LyeusV\brain`'de ve orada sadece beyin durur. |
+| K2 | Tüm dosya/klasör/komut isimleri **İngilizce camelCase**. **Özel karakter yok, emoji asla.** |
+| K3 | AI, kullanıcı o an hangi dilde yazıyorsa o dilde cevap verir. |
+| K4 | Gerektiğinde istisna olabilir (araçların zorunlu isimleri, tarihler) ama her istisna sabittir ve aşağıda belgelenir. |
+| K5 | **Çalışma kodu beynin içinde** (`brain/.brain/`), A seçeneği: beyin kendi kendine yeter, taşınabilir, kolay yedeklenir. |
+| K6 | Yedeklenmemesi gereken veri (indeks, cache, log) `%LOCALAPPDATA%\brain\`'e gider; beyinden yeniden üretilebilir. |
+| K7 | `CLAUDE.md` sadece `@AGENTS.md` içerir. Tüm talimatlar `AGENTS.md`'de (tekrar yok). |
+| K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
+| K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo, (b) Obsidian / ev sunucusu, (c) rclone ile Google Drive. |
+| K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
+
+## İsimlendirme kuralları
+
+- Klasör ve dosyalar: `camelCase` (`lastSession.md`, `jobSearch/`).
+- Tek kelimelik isimler küçük harf (`inbox/`, `memory/`).
+- **Tarih: her yerde tek bir format: ISO 8601 `YYYY-MM-DD`** (yıl-ay-gün; ör. `2026-12-06`).
+  - Günlük notlar: `daily/2026-12-06.md`.
+  - İsimlerde de not içlerinde de asla `GG.AA.YYYY`, `AA/GG/YYYY` veya başka bir sıra kullanılmaz.
+- **Saat: 24 saat `HH:mm`** (ör. `19:45`). Zaman damgası: `YYYY-MM-DD HH:mm`.
+- Sabit istisnalar (araçların zorunlu isimleri): `AGENTS.md`, `CLAUDE.md`, `README.md`, `.claude/`, `.codex/`, `.agents/`, `.gitignore`.
+
+## Klasör yapısı
+
+```
+C:\LyeusV\
+├── brain\                    beyin (yedeklenir / senkronlanır)
+├── trialBrain\                 reference denemesi (geçici)
+└── code\brainDev\            bu proje
+%LOCALAPPDATA%\brain\         yedeklenmez: indeks, cache, log
+```
+
+### brain (deploy sonrası)
+
+```
+brain/
+├── AGENTS.md              her ajan için talimatlar (kısa)
+├── CLAUDE.md              @AGENTS.md
+├── inbox/                 hızlı not; sonra işlenir
+├── daily/                 YYYY-MM-DD.md
+├── projects/<project>/    bitişi olan aktif işler (README.md, isteğe bağlı rules.md)
+├── areas/                 süregelen alanlar: school/, career/, health/, finance/ ...
+├── resources/             referanslar, öğrenme notları, snippet'ler
+├── archive/               biten / pasif
+├── memory/                AI'ın kullanıcı hakkında bildikleri
+│   ├── profile.md         kim olduğu, tercihleri
+│   ├── rules.md           düzeltmeler → kalıcı kurallar
+│   ├── lastSession.md     son oturum kartları
+│   └── threads.md         açık konular
+├── templates/
+├── .brain/                brainDev'den deploy edilen çalışma kodu (betikler, ayarlar)
+├── .claude/settings.json  hook'lar → .brain
+├── .codex/hooks.json
+└── .agents/hooks.json     Antigravity
+```
+
+### brainDev
+
+```
+brainDev/
+├── README.md
+├── AGENTS.md / CLAUDE.md  geliştirme kuralları
+├── docs/
+├── src/                   Python: hook giriş noktası, brain CLI (init, deploy, doctor, sync, link)
+├── template/              boş beyin iskeleti
+├── adapters/              claude, codex, antigravity hook/ayar şablonları
+├── tests/
+└── tools/
+```
+
+## Özellikler ve yaklaşım
+
+| Özellik | Nasıl | reference'tan farkı |
+|---|---|---|
+| Otomatik bağlam | `SessionStart` hook → `memory/` dosyaları + bugünün daily notu, karakter bütçesiyle | Tek, okunabilir betik; düz komut (base64 yok) |
+| Mesaj başı bağlam | **Başta yok**; gerekirse ileride basit arama | Token tasarrufu |
+| Oturum hafızası | AI anlamlı iş sonunda `memory/lastSession.md`'ye kısa kart yazar; `Stop` hook hatırlatır | Aynı fikir, çok daha kısa talimat |
+| Kurallar | Düzeltme → `memory/rules.md`; projeye özel → `projects/<p>/rules.md` | Aynı |
+| Diğer dizinler | Proje klasöründe `brain link` → o klasöre beyin bağlamını yükleyen küçük yerel ayar; `brain unlink` kaldırır | reference: global ve ağır (`kapi`/bridge); bizde isteğe bağlı, yerel, geri alınabilir |
+| Yedek / sync | Bağımsız modüller: GitHub (git), ev sunucusu (Obsidian), Google Drive (rclone) | Basit, seçilebilir |
+| Gizlilik | `private: true` frontmatter → AI bağlamına asla girmez; gizli bilgi taraması açık | Varsayılan güvenli |
+| Doktor | `brain doctor`: hook'lar, sync durumu, kırık linkler | Aynı fikir, sade |
+
+## Yol haritası
+
+1. [ ] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git
+2. [ ] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
+3. [ ] `brain deploy`: çalışma kodunu `brain/.brain/`'e kur/güncelle
+4. [ ] `SessionStart` bağlam hook'u (Claude → Codex → Antigravity)
+5. [ ] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı
+6. [ ] `brain link` / `brain unlink`
+7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
+8. [ ] `brain doctor`
+9. [ ] Obsidian entegrasyonu
+10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
+
+## Açık sorular
+
+- Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
+- Ev sunucusu seçeneği: sunucuda Obsidian sync'in tam kurulumu.
+- Not içeriklerinin dili (isimler İngilizce; içerik serbest mi?).
+- Belgelerin (docs/) dili: şimdilik Türkçe; İngilizceye geçilecek mi?
+- Okul notları: `areas/school/` mu, ayrı bir yapı mı?

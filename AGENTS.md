@@ -1,0 +1,19 @@
+# brainDev: agent instructions
+
+Development project for **brain**, a simple, token-efficient second brain for AI agents (Claude Code, Codex, Antigravity). Full decisions: `docs/design.md`. Read it before designing or coding.
+
+## Locations
+- `C:\LyeusV\code\brainDev`: this project (source, templates, docs, tests).
+- `C:\LyeusV\brain`: the user's real brain. **Never develop or test in it.** It only receives the runtime via `brain deploy`, and only with the user's approval.
+- `C:\LyeusV\trialBrain`: reference trial, reference only. Its only external write is `%LOCALAPPDATA%\beyin-v3`. Never run `beyin.py yakala kur` or its `kapi`/bridge (they write global configs). Removal: `docs/trialBrainInstallLog.md`.
+- `%LOCALAPPDATA%\brain\`: non-backed-up data (index, cache, logs).
+
+## Rules
+- Reply in the language the user writes in (usually Turkish; the user's English is limited, so explain simply).
+- All names in **English camelCase**. No special characters, never emoji. Tool-mandated names (`AGENTS.md`, `CLAUDE.md`, `.claude/` ...) are the only exceptions.
+- Dates `YYYY-MM-DD`, times 24h `HH:mm`. No other date format anywhere.
+- Token efficiency is a core requirement: keep generated instructions and injected context short.
+- Simplicity first: MVP, add features only for real needs. Prefer Python standard library.
+- No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
+- Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
+- Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
