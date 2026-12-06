@@ -18,3 +18,4 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
+- Keep `README.md` usable without reading code: every command and how to run it. Add a short entry to `docs/sessionLog.md` per session.
