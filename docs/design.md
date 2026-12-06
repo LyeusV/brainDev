@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-07 · Durum: UYGULAMA (adım 1-3, 5, 6, 11 bitti; 4 Claude için bitti; beyin kurulu)*
+*Son güncelleme: 2026-12-07 · Durum: UYGULAMA (adım 1-3, 5, 6, 11, 12 bitti; 4 Claude için bitti; beyin kurulu)*
 
 ## Hedefler
 
@@ -113,11 +113,12 @@ brainDev/
 9. [ ] Obsidian entegrasyonu
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
 11. [x] Skill'ler (2026-12-07): `brain-check-memory`, `brain-import-memory`, `brain-process-inbox`, `brain-daily-review`, `brain-weekly-review` (`skills/`, deploy → `.claude/skills/`). README: "İlk 5 dakika", "Neler söyleyebilirsin". `brain-doctor` adım 8 ile.
+12. [x] Yakalama (2026-12-07): `brain capture` (link/dosya/metin/pano → `inbox/` kartı, aynı link tespiti, YouTube başlığı oEmbed ile) + `brain hotkey` (Başlat menüsü `.lnk`, `Ctrl+Alt+B`, arka plan programı yok) + `brain-process-inbox` kartları okuyup özetliyor.
 
 ### Aday özellikler (reference README'den, sıralanmadı)
 
-- Yakalama: önce iz bırakmayan yol (`brain capture <url|dosya|metin>` + Obsidian Web Clipper → `inbox/`); global kısayol sonra ve onayla (Startup kısayolu global iz).
-- README'ye "ilk 5 dakika" kontrol listesi.
+- YouTube konuşma metni (`yt-dlp`): sonra bakılacak.
+- Obsidian + Web Clipper (tarayıcıdan yakalama): Obsidian kurulumuyla, adım 9'da.
 - `recap` / bayat konu taraması (`threads.md`), not arama.
 
 ## Açık sorular

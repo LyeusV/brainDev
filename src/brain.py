@@ -8,6 +8,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   unlink [<project>]                 undo link
   links                              list linked folders
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
+  capture [<url|file|text>] [--why W] [--ask]   put it into inbox/ (no value: clipboard)
+  hotkey on|off|status [--key K]     Ctrl+Alt+B shortcut for capture (Windows)
 
 Notes and memory are never touched by deploy.
 """
@@ -19,6 +21,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import capture
+import hotkey
 import link as links
 import pathSetup
 
@@ -122,8 +126,24 @@ def main() -> None:
     p = sub.add_parser("path", help="put the brain command on the user PATH (Windows)")
     p.add_argument("action", choices=["on", "off", "status"])
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("capture", help="put a link, file or text into inbox/ (default: clipboard)")
+    p.add_argument("value", nargs="?", help="url, file path or text")
+    p.add_argument("--why", default="", help="one line: why you keep it")
+    p.add_argument("--ask", action="store_true", help="show it and ask why (used by the hotkey)")
+    p.add_argument("--yes", action="store_true", help="capture files over 20 MB")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("hotkey", help="Ctrl+Alt+B shortcut for capture (Windows)")
+    p.add_argument("action", choices=["on", "off", "status"])
+    p.add_argument("--key", default=hotkey.DEFAULT_KEY, help="e.g. ctrl+alt+b")
+    p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
 
+    if args.command == "capture":
+        capture.run(resolveBrain(args.brain), args.value, args.why, args.ask, args.yes)
+        return
+    if args.command == "hotkey":
+        hotkey.run(args.action, resolveBrain(args.brain), args.key)
+        return
     if args.command == "links":
         links.listLinks()
         return

@@ -6,7 +6,7 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-07):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Hafıza, otomatik kayıt, oturum kartı, proje bağlama (`brain link`) ve 5 skill çalışıyor. Sıradaki: yakalama (capture).
+> **Durum (2026-12-07):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Hafıza, otomatik kayıt, oturum kartı, proje bağlama (`brain link`) 5 skill ve yakalama (`brain capture`, `Ctrl+Alt+B`) çalışıyor. Sıradaki: yol haritasından seçilecek (sync, doctor, Obsidian).
 
 ## İlk 5 dakika
 
@@ -17,6 +17,20 @@ Kurulumdan sonra (veya bir şeyin bozulduğundan şüphelenince) sırayla dene:
 3. **Yeni** oturum aç, sor: "X'te hangi dili seçmiştik, neden?" Hatırlamalı.
 4. "Yarın için plan yap: ..." de. Plan `daily/<yarın>.md`'ye kaydedilmeli.
 5. Bir proje klasöründe terminalde `brain link`, sonra orada yeni Claude oturumu aç ve projeyle ilgili bir şey sor/söyle.
+6. Bir link kopyala (Ctrl+C), `Ctrl+Alt+B`'ye bas, "neden?"e bir şey yaz. Beyinde "inbox'ı işle" de: okunup özetlenmeli ve yerine taşınmalı.
+
+## Yakalama
+
+Bir şeyi görünce hemen `inbox/`'a at, sonra AI'a işlet:
+
+1. **Kopyala** (link, metin veya Gezgin'de dosya) → **`Ctrl+Alt+B`** → küçük pencere ne kaydedileceğini gösterir, "why?" sorar (Enter = geç) → kaydeder, 2 sn sonra kapanır.
+   Terminalden aynısı: `brain capture` (pano), `brain capture <link|dosya|"metin"> --why "..."`.
+2. Beyinde **"inbox'ı işle"**: AI sayfayı/dosyayı okur, karta özet + önemli noktalar yazar, doğru klasöre taşır, belirsizleri sorar.
+
+- Kart: `inbox/<başlık>.md`, üstte `type: capture`, `source`, `captured`, `why`, `status: new`. Dosyalar kartla yan yana kopyalanır (20 MB üstü `--yes` ister).
+- Aynı link ikinci kez gelirse yeni kart açılmaz, "neden" eski karta eklenir (YouTube link biçimleri aynı sayılır).
+- YouTube: şimdilik başlık + açıklama; konuşma metni yok. Giriş gerektiren sayfaları AI okuyamayabilir.
+- Kısayol tepki vermezse: bir kez oturumu kapatıp aç. Tuş çakışırsa: `brain hotkey on --key ctrl+alt+n`.
 
 ## Neler söyleyebilirsin
 
@@ -28,7 +42,7 @@ AI'a doğal cümleyle söylemen yeterli; skill'leri `/brain` yazıp listeden de 
 | (herhangi bir bilgi, karar, plan, fikir) | Sormadan doğru dosyaya kaydeder. |
 | "hafızamı kontrol et" (`/brain-check-memory`) | Eskimiş, tekrar eden, çelişen bilgileri ve bayat konuları listeler; **onay vermeden değiştirmez**. |
 | "ChatGPT'deki bilgilerimi aktar" (`/brain-import-memory`) | Soru metnini gösterir ve panoya kopyalar; sen o servise yapıştırıp cevabı getirirsin, hafızaya dağıtır. |
-| "inbox'ı işle" (`/brain-process-inbox`) | `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
+| "inbox'ı işle" (`/brain-process-inbox`) | Yakalanan link/dosyaları okuyup özetler; `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
 | "günü değerlendir" (`/brain-daily-review`) | Bugünün planını işaretler, özet ekler, bitmeyenleri yarına taşır. |
 | "haftayı değerlendir" (`/brain-weekly-review`) | Son 7 günü özetler, gelecek hafta için öneri çıkarır, onayını bekler. |
 
@@ -46,6 +60,8 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | `brain unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
 | `brain links` | Bağlı klasörleri listeler. |
 | `brain path on` / `off` / `status` | `brain` komutunu kullanıcı PATH'ine ekler / çıkarır / durumu gösterir. Sadece tek satır ekler veya siler, PATH'in geri kalanına dokunmaz. Yeni açılan terminallerde geçerli olur. İlk kurulumda (PATH yokken): `python C:\LyeusV\brain\.brain\brain.py path on`. |
+| `brain capture [link\|dosya\|"metin"] [--why "..."]` | `inbox/`'a yakalama kartı yazar (değer yoksa panodakini alır). Bkz. "Yakalama". |
+| `brain hotkey on` / `off` / `status` [`--key ctrl+alt+b`] | Panodakini yakalayan klavye kısayolunu açar/kapatır. Tek dosya: Başlat menüsünde `brainCapture.lnk`; arka planda çalışan program yok. |
 | `python .brain/context.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
 | `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
 
@@ -72,6 +88,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `<proje>\.claude\settings.local.json` | Bağlantı ayarı | `link` / `unlink` |
 | `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satır | `link` / `unlink` |
 | Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
+| `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → `brain capture --ask`) | `brain hotkey on` / `off` |
 
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
@@ -86,8 +103,9 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links`, `path` |
+| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
 | `src/brain.cmd`, `src/pathSetup.py` | Kısa `brain` komutu (PATH) |
+| `src/capture.py`, `src/hotkey.py` | Yakalama ve klavye kısayolu |
 | `src/link.py` | Proje bağlama |
 | `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
 | `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |

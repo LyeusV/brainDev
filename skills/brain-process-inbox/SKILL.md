@@ -1,17 +1,24 @@
 ---
 name: brain-process-inbox
-description: Sort the notes in the brain's inbox/ into projects, areas, resources or daily notes and fix their names. Use when the user asks to process, sort or clean the inbox.
+description: Process the brain's inbox/ - read captured links and files, summarize them, and sort every note into projects, areas, resources or daily notes. Use when the user asks to process, sort or clean the inbox or their captures.
 ---
 
 # brain-process-inbox
 
-For each file in `inbox/` (skip `.gitkeep`):
-1. Read it and pick a target (see AGENTS.md Layout):
+For each file in `inbox/` (skip `.gitkeep`; a captured file and its `.md` card are one item):
+
+1. Capture cards (`type: capture`, `status: new`) first get content:
+   - link: read the page (web fetch). YouTube: title and description only. Fails (login, paywall): say so, keep the link.
+   - file (`file:` field): read it if it is text or PDF; otherwise say you cannot read it.
+   - text: already in the card.
+   Then add under the title: 2-4 line summary, `## Key points` (3-7 bullets), and if `why:` is set, one line on how it relates. Set `status: processed`.
+2. Pick a target (see AGENTS.md Layout):
    - task or plan for a day → add to `daily/YYYY-MM-DD.md`, delete the inbox file
    - belongs to a project → `projects/<name>/` (new project: ask first)
    - ongoing area → `areas/<area>/`; reference or learning → `resources/<topic>/`
    - nothing useful anymore → propose deleting
-2. Name: English camelCase, short, no dates unless it is a daily note.
-3. Clear cases: just do it. Unclear (two good targets, new project, delete): collect and ask once at the end.
-4. Move instead of copy. Keep the content as is (Turkish sources stay Turkish).
-5. Report a short table: file → new place, then `saved: ...`.
+   Link related notes both ways when you see a clear relation (`[[noteName]]`).
+3. Name: English camelCase, short, no dates unless it is a daily note. Move a captured file together with its card.
+4. Clear cases: just do it. Unclear (two good targets, new project, delete): collect and ask once at the end.
+5. Move instead of copy. Keep source text as is (Turkish sources stay Turkish).
+6. Report a short table: item → new place, then `saved: ...`.
