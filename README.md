@@ -6,7 +6,7 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-06):** `brain init` ve `brain deploy` çalışıyor. Sıradaki: `SessionStart` bağlam hook'u.
+> **Durum (2026-12-06):** Gerçek beyin `C:\LyeusV\brain`'de kurulu. Claude Code o klasörde açılınca hafızayı otomatik okuyor. Sıradaki: oturum kartı akışı.
 
 ## Komutlar
 
@@ -16,12 +16,21 @@ Hepsi brainDev klasöründen çalıştırılır. Sadece Python 3 gerekir, ek pak
 |---|---|
 | `python src/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
 | `python src/brain.py deploy <klasör>` | Var olan beyni günceller: `.brain/` (çalışma kodu) baştan yazılır, `AGENTS.md` / `CLAUDE.md` şablondan farklıysa üzerine yazılır. **Notlara ve `memory/`'ye asla dokunmaz.** |
+| `python .brain/context.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
 | `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
 
 Örnek: `python src/brain.py deploy C:\LyeusV\brain`
 
+## Nasıl çalışır
+
+- Claude Code beyin klasöründe açılınca `.claude/settings.json`'daki `SessionStart` hook'u `python .brain/context.py` çalıştırır; çıktısı AI'ın bağlamına girer.
+- Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `src/context.py`'nin başında.
+- `private: true` frontmatter'lı dosyalar bağlama girmez.
+- Codex ve Antigravity desteği henüz yok.
+
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
+- Beynin `.claude/settings.json`'unu da elle düzenleme (deploy yazar). Kendi Claude ayarların için aynı klasörde `.claude/settings.local.json` kullan.
 - `.brain/` sadece deploy edilen koddur, içine elle bir şey koyma; her deploy'da silinip yeniden yazılır.
 - `.brain/version.txt`: son deploy zamanı ve brainDev commit'i.
 - Hedef klasör brainDev'in içinde olamaz (güvenlik).
@@ -30,7 +39,9 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI (tek dosya) |
+| `src/brain.py` | CLI: `init`, `deploy` |
+| `src/context.py` | Oturum başı bağlamı (hook betiği) |
+| `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
 | `template/` | Yeni beynin iskeleti: klasörler, `memory/` dosyaları, not şablonları, beyin için `AGENTS.md` |
 | `tests/` | Testler |
 | `docs/` | Belgeler (aşağıda) |

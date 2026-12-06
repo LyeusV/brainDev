@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-06 · Durum: UYGULAMA (adım 1-3 bitti)*
+*Son güncelleme: 2026-12-06 · Durum: UYGULAMA (adım 1-3 bitti, 4 Claude için bitti; beyin kurulu)*
 
 ## Hedefler
 
@@ -105,7 +105,7 @@ brainDev/
 1. [x] brainDev iskeleti: `AGENTS.md`, `CLAUDE.md`, git (GitHub: `LyeusV/brainDev`, private)
 2. [x] `template/`: beyin iskeleti + beyin için kısa `AGENTS.md`
 3. [x] `brain init` / `brain deploy`: beyin kur; çalışma kodunu `brain/.brain/`'e kur/güncelle (şimdilik `python src/brain.py ...`; PATH'e `brain` komutu sonra, onayla)
-4. [ ] `SessionStart` bağlam hook'u (Claude → Codex → Antigravity)
+4. [~] `SessionStart` bağlam hook'u: Claude bitti (`src/context.py`, `adapters/claude/settings.json`); Codex, Antigravity sonra
 5. [ ] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı
 6. [ ] `brain link` / `brain unlink`
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive

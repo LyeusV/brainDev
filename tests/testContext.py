@@ -1,0 +1,52 @@
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+import context  # noqa: E402
+
+NOW = datetime(2026, 12, 6, 21, 40)
+
+
+class TestContext(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name)
+        (self.brain / "memory").mkdir()
+        (self.brain / "daily").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        (self.brain / rel).write_text(text, encoding="utf-8")
+
+    def testIncludesMemoryAndToday(self):
+        self.write("memory/profile.md", "likes Python")
+        self.write("daily/2026-12-06.md", "plan: çalış")
+        self.write("daily/2026-12-05.md", "yesterday")
+        out = context.build(self.brain, NOW)
+        self.assertIn("Now: 2026-12-06 21:40", out)
+        self.assertIn("likes Python", out)
+        self.assertIn("plan: çalış", out)
+        self.assertNotIn("yesterday", out)
+
+    def testSkipsPrivate(self):
+        self.write("memory/rules.md", "---\nprivate: true\n---\nsecret rule")
+        self.assertNotIn("secret rule", context.build(self.brain, NOW))
+
+    def testBudgets(self):
+        self.write("memory/profile.md", "a" * 5000)
+        out = context.build(self.brain, NOW)
+        self.assertIn("[truncated", out)
+        for name in ["rules", "threads", "lastSession"]:
+            self.write(f"memory/{name}.md", "b" * 2400)
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET + 200)
+        self.assertIn("[budget reached", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

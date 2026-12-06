@@ -25,7 +25,8 @@ class TestBrain(unittest.TestCase):
         r = run("init", str(self.target))
         self.assertEqual(r.returncode, 0, r.stderr)
         for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/daily.md",
-                     "inbox", ".brain/brain.py", ".brain/version.txt"]:
+                     "inbox", ".brain/brain.py", ".brain/context.py", ".brain/version.txt",
+                     ".claude/settings.json"]:
             self.assertTrue((self.target / path).exists(), path)
 
     def testInitRefusesNonEmpty(self):

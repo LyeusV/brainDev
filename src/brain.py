@@ -16,9 +16,15 @@ from pathlib import Path
 DEV_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = DEV_ROOT / "template"
 SRC = DEV_ROOT / "src"
+ADAPTERS = DEV_ROOT / "adapters"
 RUNTIME_DIR = ".brain"
-# Files deploy may overwrite in the brain root. Personal rules belong in memory/rules.md.
-MANAGED_FILES = ["AGENTS.md", "CLAUDE.md"]
+# Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
+# personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
+MANAGED_FILES = {
+    "AGENTS.md": TEMPLATE / "AGENTS.md",
+    "CLAUDE.md": TEMPLATE / "CLAUDE.md",
+    ".claude/settings.json": ADAPTERS / "claude" / "settings.json",
+}
 
 
 def isBrain(target: Path) -> bool:
@@ -48,9 +54,10 @@ def deploy(target: Path) -> None:
     if not isBrain(target):
         sys.exit(f"error: {target} is not a brain (needs AGENTS.md and memory/). Use init first.")
 
-    for name in MANAGED_FILES:
-        src, dst = TEMPLATE / name, target / name
+    for name, src in MANAGED_FILES.items():
+        dst = target / name
         if not dst.exists() or dst.read_bytes() != src.read_bytes():
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             print(f"updated {name}")
 
