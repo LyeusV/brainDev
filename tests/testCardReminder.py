@@ -1,0 +1,65 @@
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+import cardReminder  # noqa: E402
+
+
+def entry(kind, content, ts="2026-01-01T00:00:00.000Z"):
+    return json.dumps({"type": kind, "timestamp": ts, "message": {"content": content}})
+
+
+class TestCardReminder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.flags = root / "flags"
+        self.card = root / "lastSession.md"
+        self.card.write_text("cards")
+        os.utime(self.card, (0, 0))  # old card
+        cardReminder.CARD_FILE = self.card
+        self.transcript = root / "t.jsonl"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def data(self, lines, **extra):
+        self.transcript.write_text("\n".join(lines), encoding="utf-8")
+        return {"session_id": "s1", "transcript_path": str(self.transcript), **extra}
+
+    def editSession(self):
+        return [entry("user", "fix it"),
+                entry("assistant", [{"type": "tool_use", "name": "Edit", "input": {}}])]
+
+    def testRemindsAfterEdit(self):
+        self.assertTrue(cardReminder.shouldRemind(self.data(self.editSession()), self.flags))
+
+    def testQuietForShortChat(self):
+        lines = [entry("user", "hi"), entry("assistant", [{"type": "text", "text": "hello"}])]
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines), self.flags))
+
+    def testRemindsAfterLongChat(self):
+        lines = [entry("user", f"q{i}") for i in range(cardReminder.MIN_PROMPTS)]
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines), self.flags))
+
+    def testQuietWhenCardWritten(self):
+        os.utime(self.card, (time.time(), time.time()))
+        self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession()), self.flags))
+
+    def testOncePerSession(self):
+        data = self.data(self.editSession())
+        cardReminder.markReminded("s1", self.flags)
+        self.assertFalse(cardReminder.shouldRemind(data, self.flags))
+
+    def testQuietWhenHookActive(self):
+        data = self.data(self.editSession(), stop_hook_active=True)
+        self.assertFalse(cardReminder.shouldRemind(data, self.flags))
+
+
+if __name__ == "__main__":
+    unittest.main()

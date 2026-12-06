@@ -27,6 +27,7 @@ Hepsi brainDev klasöründen çalıştırılır. Sadece Python 3 gerekir, ek pak
 - Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `src/context.py`'nin başında.
 - `private: true` frontmatter'lı dosyalar bağlama girmez.
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
+- **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar (son 5 tutulur). Unutursa `Stop` hook'u (`.brain/cardReminder.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Hatırlatma işaretleri `%LOCALAPPDATA%\brain\reminded\` (7 günden eskiler kendiliğinden silinir; klasör tamamen silinebilir).
 - **Tanışma:** `profile.md`'de 3'ten az madde (`- ` ile başlayan satır) varsa bağlama tanışma talimatı eklenir; AI ilk cevabında soru sorar. Sonra kendiliğinden kapanır. İstediğin zaman "beni tanı" diyerek tekrar başlatabilirsin.
 - Codex ve Antigravity desteği henüz yok.
 
@@ -36,13 +37,15 @@ Bilinmesi gerekenler:
 - `.brain/` sadece deploy edilen koddur, içine elle bir şey koyma; her deploy'da silinip yeniden yazılır.
 - `.brain/version.txt`: son deploy zamanı ve brainDev commit'i.
 - Hedef klasör brainDev'in içinde olamaz (güvenlik).
+- Test notu: `%TEMP%` altındaki (güvenilmemiş) klasörlerde Claude Code `CLAUDE.md`'yi yüklemiyor; hook'lar çalışıyor. Talimat testleri güvenilen bir klasörde yapılmalı.
 
 ## Klasörler
 
 | Klasör | İçerik |
 |---|---|
 | `src/brain.py` | CLI: `init`, `deploy` |
-| `src/context.py` | Oturum başı bağlamı (hook betiği) |
+| `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
+| `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
 | `template/` | Yeni beynin iskeleti: klasörler, `memory/` dosyaları, not şablonları, beyin için `AGENTS.md` |
 | `tests/` | Testler |
