@@ -14,6 +14,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Dates `YYYY-MM-DD`, times 24h `HH:mm`. No other date format anywhere.
 - Token efficiency is a core requirement: keep generated instructions and injected context short.
 - Simplicity first: MVP, add features only for real needs. Prefer Python standard library.
+- Portable (K12): nothing tied to this one computer; every path is a parameter or comes from the environment, with an overridable default. Moving to another PC should take one command. Other operating systems only when worth the cost.
 - No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
 - Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
