@@ -127,6 +127,13 @@ brainDev/
     - Kendiliğinden boşalmaz; sadece kullanıcı `brain trash empty` der.
     - `archive/` ile farkı: archive = bitmiş ama değerli (PARA); trash = artık gerek yok.
 
+18. [ ] Güvenli güncelleme, "sistem yenilenir, notların kalır" (2026-12-08). Bugün: deploy sadece kendi dosyalarını (`AGENTS.md`, `CLAUDE.md`, ayarlar, `brain-*` skill'ler, `.brain/`) değiştirir, notlara dokunmaz; `.brain/version.txt` tarih + commit tutar. Eksikler:
+    - Sürüm numarası (`VERSION`, şimdi `0.x`, ilk sürüm `1.0`); deploy eski ve yeni sürümü gösterir, önce ne değişeceğini listeler (`--check`).
+    - Her güncellemeden önce yedek; `brain rollback` tek komutla geri alır.
+    - Not biçimi değişirse (ör. 2.0) numaralı geçiş betikleri (`migrations/`): bir kez çalışır, önce tüm beyni yedekler, önce ne yapacağını gösterir.
+    - Dolu beyinde test: gerçek beynin kopyasında önce AI, sonra kullanıcı ayrı ayrı test eder; sonra gerçek güncelleme.
+    - Kararlar (2026-12-08): yedekler `%LOCALAPPDATA%\brain\backups\` (K6; ileride değişebilir), her güncellemede **tüm beyin**, son **3** yedek tutulur. Kopyada test otomatik: `brain deploy --trial` gerçek beyni `C:\LyeusV\testBrain`'e kopyalar ve orada günceller; test bitince kopya silinir. Elle iş yok.
+
 ### Aday özellikler (sıralanmadı)
 
 - YouTube konuşma metni (`yt-dlp`): sonra bakılacak.
