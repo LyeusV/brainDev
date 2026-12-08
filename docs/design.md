@@ -28,6 +28,7 @@
 | K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo, (b) Obsidian / ev sunucusu, (c) rclone ile Google Drive. |
 | K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
 | K11 | Not ve hafıza içeriği varsayılan **İngilizce**. Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
+| K12 | **Sabit, bu bilgisayara özel hiçbir şey yok** (kullanıcı özellikle istemedikçe). Yollar parametre veya ortamdan gelir (`%LOCALAPPDATA%`, beynin kendi konumu, çalışılan klasör); varsayılanlar bunlardan türetilir ve her zaman değiştirilebilir. Bilgisayar değişse ya da proje başkasına verilse de çalışmalı. Belgelerdeki `C:\LyeusV\...` yolları sadece örnek. (2026-12-08) |
 
 ## İsimlendirme kuralları
 
@@ -132,7 +133,7 @@ brainDev/
     - Her güncellemeden önce yedek; `brain rollback` tek komutla geri alır.
     - Not biçimi değişirse (ör. 2.0) numaralı geçiş betikleri (`migrations/`): bir kez çalışır, önce tüm beyni yedekler, önce ne yapacağını gösterir.
     - Dolu beyinde test: gerçek beynin kopyasında önce AI, sonra kullanıcı ayrı ayrı test eder; sonra gerçek güncelleme.
-    - Kararlar (2026-12-08): yedekler `%LOCALAPPDATA%\brain\backups\` (K6; ileride değişebilir), her güncellemede **tüm beyin**, son **3** yedek tutulur. Kopyada test otomatik: `brain deploy --trial` gerçek beyni `C:\LyeusV\testBrain`'e kopyalar ve orada günceller; test bitince kopya silinir. Elle iş yok.
+    - Kararlar (2026-12-08): yedekler `%LOCALAPPDATA%\brain\backups\` (K6; ileride değişebilir), her güncellemede **tüm beyin**, son **3** yedek tutulur. Kopyada test otomatik: `brain deploy <beyin> --trial [klasör]` gerçek beyni kopyalar ve orada günceller; test bitince kopya silinir. Elle iş yok. Klasör verilmezse varsayılan beynin yanındaki `testBrain` (beyin `X\brain` ise `X\testBrain`; `%TEMP%` olmaz, orada Claude `CLAUDE.md`'yi yüklemiyor). Sabit yol yok (K12).
 
 ### Aday özellikler (sıralanmadı)
 
