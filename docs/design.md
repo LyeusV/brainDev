@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-07 · Durum: UYGULAMA (adım 1-3, 5, 6, 11, 12 bitti; 4 Claude için bitti; beyin kurulu)*
+*Son güncelleme: 2026-12-08 · Durum: UYGULAMA (adım 1-3, 5, 6, 11, 12 bitti; 4 Claude için bitti; beyin kurulu)*
 
 ## Hedefler
 
@@ -109,17 +109,34 @@ brainDev/
 5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`src/cardReminder.py`; oturum başına bir kez; durumu oturum kaydından okur, hiçbir şey yazmaz)
 6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `src/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity (2026-12-07): proje `.codex/hooks.json`, `.codex/config.toml` işaretli `writable_roots` bloğu (beyne yazma izni; test edildi), `.agents/hooks.json` `"brain"` anahtarı; git'te takip edilen dosya varsa o araç atlanır; `--agents` ile seçilir. Kısa `brain` komutu: `brain path on` (kullanıcı PATH'ine tek satır, onaylı 2026-12-07).
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
-8. [ ] `brain doctor`
-9. [ ] Obsidian entegrasyonu
+8. [ ] `brain doctor`: eksik dosya, bozuk hook/link bağlantısı, kırık not linki, çürümüş not; rapor eder, güvenli olanları onarır (2026-12-08: kapsam genişletildi)
+9. [ ] Obsidian entegrasyonu. Ek (2026-12-08): wikilink `[[not]]` (ilgili notları bağlar, graph görünümü) ve frontmatter (şablonlarda `status`, `tags`, `date`; bugün sadece `private: true`).
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
 11. [x] Skill'ler (2026-12-07): `brain-check-memory`, `brain-import-memory`, `brain-process-inbox`, `brain-daily-review`, `brain-weekly-review` (`skills/`, deploy → `.claude/skills/`). README: "İlk 5 dakika", "Neler söyleyebilirsin". `brain-doctor` adım 8 ile.
 12. [x] Yakalama (2026-12-07): `brain capture` (link/dosya/metin/pano → `inbox/` kartı, aynı link tespiti, YouTube başlığı oEmbed ile) + `brain hotkey` (Başlat menüsü `.lnk`, `Ctrl+Alt+B`, arka plan programı yok) + `brain-process-inbox` kartları okuyup özetliyor.
 
-### Aday özellikler (reference README'den, sıralanmadı)
+13. [ ] Hafıza kontrolü genişlet (2026-12-08): `brain-check-memory` bugün sadece `memory/`'ye bakıyor; `projects/*/rules.md` ve `README.md`'ler de taransın (çelişen, tekrar eden, eskimiş bilgi). Onaysız yazmaz.
+14. [ ] Bayat konular + özet (2026-12-08): "son N günü özetle" (`recap`) ve uzun süredir dokunulmamış konular/projeler (`triage`). Bugün kısmen `brain-weekly-review` (7 gün) ve `brain-check-memory` (14+ gün) içinde; tek kısa skill'de birleşecek.
+15. [ ] Hafıza aktarımı iki yollu (2026-12-08): `brain-import-memory` bugün soru-cevap yapıyor. Ek: web sürümlerinden indirilen hafıza dosyaları (claude.ai, ChatGPT, Gemini memory export) dosya olarak verilebilsin; AI okur, aynı kurallarla `memory/`'ye işler. Ek: tüm sohbet arşivi (ChatGPT / claude.ai export, "takeout") da verilebilsin; büyük olduğu için parça parça işlenir.
+16. [ ] Gizlilik (2026-12-08): `private: true` bugün var (`context.py` atlar, `AGENTS.md` kuralı). Eksik: gizli bilgi taraması (şifre, anahtar, token notlara yazılmadan uyarı).
+
+17. [ ] Daily log, hiçbir şey kaybolmasın (2026-12-08): `lastSession.md`'den düşen eski kartlar silinmesin, o günün `daily/` notuna `## Sessions` başlığıyla taşınsın. Çöp kutusu (karar 2026-12-08):
+    - `trash/`: AI notu asla kalıcı silmez; "sil" = eski yolu korunarak `trash/YYYY-MM-DD-HHmm/<eski yol>`'a taşı. Nereden, ne zaman geldiği yoldan belli; ayrı liste dosyası yok.
+    - Bağlama girmez; `AGENTS.md`: trash'i okuma, aramalarda atla.
+    - `brain restore` listeler; `brain restore <yol>` eski yerine geri koyar; hedefte dosya varsa üzerine yazmaz, uyarır.
+    - Kendiliğinden boşalmaz; sadece kullanıcı `brain trash empty` der.
+    - `archive/` ile farkı: archive = bitmiş ama değerli (PARA); trash = artık gerek yok.
+
+### Aday özellikler (sıralanmadı)
 
 - YouTube konuşma metni (`yt-dlp`): sonra bakılacak.
 - Obsidian + Web Clipper (tarayıcıdan yakalama): Obsidian kurulumuyla, adım 9'da.
-- `recap` / bayat konu taraması (`threads.md`), not arama.
+
+### Şimdilik yapılmayacak (unutulmasın)
+
+- Mesaj başı arama (reference `UserPromptSubmit`): her mesajda notlarda arayıp parça ekler. Token harcar; bizde AI gerekince kendisi arıyor (2026-12-08). Beyin çok büyürse tekrar bakılır.
+- Derleyici (reference): her gece otomatik çalışıp günün kaydını kalıcı notlara çeviren iş. Zamanlanmış görev (global iz) ve her gece token gerektirir; gerek görülmedi (2026-12-08). İhtiyaç olursa önce `brain-daily-review` içinde elle çalışan hali düşünülür.
+- Yerel CLI geçmişi: Claude Code, Codex ve Antigravity'nin bilgisayarda duran eski konuşmaları beyne aktarılabilir. Özellik gerekmeyebilir: AI tek seferde okuyup işleyebilir. Sonra düşünülecek (2026-12-08).
 
 ## Açık sorular
 
