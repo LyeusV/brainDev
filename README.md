@@ -83,6 +83,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 
 - Claude Code beyin klasöründe açılınca `.claude/settings.json`'daki `SessionStart` hook'u `python .brain/context.py` çalıştırır; çıktısı AI'ın bağlamına girer.
 - Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `src/context.py`'nin başında.
+- **Gizli bilgi taraması** (`src/secretScan.py`): şifre, API anahtarı, token, özel anahtar gibi görünen metin beyne yazılmadan engellenir. Claude'da `PreToolUse` hook'u (beyinde ve bağlı projelerde; sadece beyindeki dosyalara yazarken bakar), `brain capture` metin yakalamada reddeder (`--yes` ile geçilir), `brain doctor` var olan notlarda uyarır (gizli notlarda sadece sayı). Bulunan değeri hiçbir yerde göstermez. Codex ve Antigravity'de yazma öncesi engel yok; doctor ve `AGENTS.md` kuralı geçerli.
 - `private: true` frontmatter'lı dosyalar ve `private/` klasöründekiler bağlama girmez; AI onları okumaz, doctor sadece sayar.
 - Şablonlar (`templates/`): `daily.md`, `project.md`, `person.md` (kişi başına bir not, `areas/people/`; sağlık, mahrem, siyasi, finans bilgisi yazılmaz), `task.md` (büyük görevler için; `status`: inbox, active, waiting, blocked, done, cancelled). Herhangi bir notta `review_at: YYYY-MM-DD` = "o gün tekrar bak"; doctor ve günlük değerlendirme söyler.
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
@@ -138,6 +139,7 @@ Bilinmesi gerekenler:
 |---|---|
 | `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `trash`, `restore`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
 | `src/trash.py`, `src/cards.py` | Çöp kutusu; eski kartları `daily/`'ye taşıma |
+| `src/secretScan.py` | Gizli bilgi taraması (`PreToolUse` hook'u, doctor, capture) |
 | `src/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
 | `src/update.py` | Sürüm karşılaştırma, yedekler, günlük güncelleme bildirimi |
 | `VERSION` | brain sürümü |
