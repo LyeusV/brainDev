@@ -6,7 +6,8 @@
                                      for cardReminder (hook JSON on stdin)
 
 Prints memory files, project notes (linked mode) and today's daily note, within a character budget.
-Files with `private: true` frontmatter are skipped.
+Files with `private: true` frontmatter are skipped. Once a day it adds one line if a new brain version
+exists (update.notice; off with `brain update --notice off`).
 """
 
 import argparse
@@ -16,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 import cardReminder
+import update
 
 BRAIN = Path(__file__).resolve().parent.parent
 FILES = ["memory/profile.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
@@ -54,7 +56,8 @@ def isPrivate(text: str) -> bool:
     return any(line.strip().lower() == "private: true" for line in head.splitlines())
 
 
-def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None) -> str:
+def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
+          checkUpdate: bool = False) -> str:
     now = now or datetime.now()
     paths = list(FILES)
     parts = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
@@ -64,6 +67,8 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     paths.append(f"daily/{now:%Y-%m-%d}.md")
     if needsOnboarding(brain):
         parts.append(ONBOARDING)
+    if checkUpdate and (line := update.notice(brain, now)):
+        parts.append(line)
     used = sum(len(p) for p in parts)
     for rel in paths:
         file = brain / rel
@@ -107,4 +112,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.agent != "claude":
         cardReminder.markStart(args.agent, readHookInput())
-    sys.stdout.write(output(build(project=args.project), args.agent))
+    sys.stdout.write(output(build(project=args.project, checkUpdate=True), args.agent))

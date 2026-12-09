@@ -16,3 +16,5 @@ description: Review the brain's memory files for outdated, duplicate, contradict
 3. Show one numbered list: problem, file, proposed fix. Nothing found: say so and stop.
 4. Ask which numbers to apply ("all", "1 3", "none"). Never change anything before the answer.
 5. Apply exactly the approved fixes, then report `saved: <files>`.
+
+Local additions: if `skillsLocal/brain-check-memory.md` exists in the brain, read it and follow it too; it wins on conflict.

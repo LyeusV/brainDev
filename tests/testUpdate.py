@@ -1,0 +1,148 @@
+"""Safe update: deploy --check, backups, rollback, trial, update check and notice."""
+
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from testBrain import BRAIN, run
+
+sys.path.insert(0, str(BRAIN.parent))
+import update  # noqa: E402
+
+DEV = BRAIN.parent.parent
+
+
+class TestUpdate(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.brain = self.root / "brain"
+        self.data = str(self.root / "data")
+        run("init", str(self.brain), data=self.data)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args):
+        return run(*args, data=self.data)
+
+    def backups(self):
+        root = Path(self.data) / "brain" / "backups"
+        return [b for d in root.iterdir() for b in d.iterdir()] if root.is_dir() else []
+
+    def testCheckListsChangesAndWritesNothing(self):
+        r = self.cli("deploy", str(self.brain), "--check")
+        self.assertIn("no file changes", r.stdout)
+        (self.brain / "AGENTS.md").write_text("old")
+        r = self.cli("deploy", str(self.brain), "--check")
+        self.assertIn("update AGENTS.md", r.stdout)
+        self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
+        self.assertEqual(self.backups(), [])
+
+    def testVersionFile(self):
+        info = update.installed(self.brain)
+        self.assertEqual(info["version"], (DEV / "VERSION").read_text().strip())
+        self.assertEqual(Path(info["source"]), DEV)
+
+    def testNoChangeNoBackup(self):
+        r = self.cli("deploy", str(self.brain))
+        self.assertIn("already up to date", r.stdout)
+        self.assertEqual(self.backups(), [])
+
+    def testBackupKeepsLastThree(self):
+        for i in range(4):
+            (self.brain / "AGENTS.md").write_text(f"old {i}")
+            r = self.cli("deploy", str(self.brain))
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.backups()), 3)
+
+    def testDeployRemovesOldOwnedFilesKeepsLocal(self):
+        old = self.brain / ".claude" / "skills" / "brain-gone"
+        old.mkdir()
+        (old / "SKILL.md").write_text("x")
+        (self.brain / ".brain" / "gone.py").write_text("x")
+        local = self.brain / "skillsLocal" / "brain-check-memory.md"
+        local.write_text("my addition")
+        self.cli("deploy", str(self.brain))
+        self.assertFalse(old.exists())
+        self.assertFalse((self.brain / ".brain" / "gone.py").exists())
+        self.assertEqual(local.read_text(), "my addition")
+
+    def testRollbackRestoresSystemKeepsNotes(self):
+        (self.brain / "AGENTS.md").write_text("old")
+        self.cli("deploy", str(self.brain))
+        note = self.brain / "inbox" / "after.md"
+        note.write_text("written after update")
+        r = self.cli("rollback", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
+        self.assertEqual(note.read_text(), "written after update")
+        self.assertTrue((self.brain / ".brain" / "context.py").is_file())
+        r = self.cli("rollback", "--list", "--brain", str(self.brain))
+        self.assertIn("version", r.stdout)
+
+    def testTrialLeavesBrainAndCleansUp(self):
+        (self.brain / "AGENTS.md").write_text("old")
+        (self.brain / "inbox" / "idea.md").write_text("idea")
+        r = self.cli("deploy", str(self.brain), "--trial")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("trial ok", r.stdout)
+        self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
+        self.assertFalse((self.root / "testBrain").exists())
+        self.assertEqual(self.backups(), [])
+
+    def testTrialKeepAndRefuseForeignFolder(self):
+        folder = self.root / "copy"
+        r = self.cli("deploy", str(self.brain), "--trial", str(folder), "--keep")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((folder / "memory" / "profile.md").is_file())
+        r = self.cli("deploy", str(self.brain), "--trial", str(folder))  # own copy: replaced
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        (foreign / "keep.md").write_text("x")
+        r = self.cli("deploy", str(self.brain), "--trial", str(foreign))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue((foreign / "keep.md").is_file())
+
+    def testUpdateCheck(self):
+        r = self.cli("update", "--check", "--brain", str(self.brain))
+        self.assertIn("up to date", r.stdout)
+        newer = self.root / "newer"
+        newer.mkdir()
+        (newer / "VERSION").write_text("99.0.0")
+        r = self.cli("update", "--check", "--source", str(newer), "--brain", str(self.brain))
+        self.assertIn("new version available", r.stdout)
+        r = self.cli("update", "--check", "--source", str(self.root / "missing"), "--brain", str(self.brain))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not check", r.stderr)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def testCmdKeepsExitCode(self):
+        import subprocess
+        cmd = self.brain / ".brain" / "brain.cmd"
+        r = subprocess.run([str(cmd), "update", "--check", "--source", str(self.root / "missing")],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+
+    def testNoticeOncePerDayAndOff(self):
+        update.STATE_FILE = self.root / "state.json"
+        newer = self.root / "newer"
+        newer.mkdir()
+        (newer / "VERSION").write_text("99.0.0")
+        vfile = self.brain / ".brain" / "version.txt"
+        vfile.write_text(vfile.read_text().replace(f"source: {DEV}", f"source: {newer}"))
+        day = datetime(2026, 12, 10, 9, 0)
+        self.assertIn("99.0.0", update.notice(self.brain, day))
+        self.assertEqual(update.notice(self.brain, day), "")
+        update.setNotice(False)
+        self.assertEqual(update.notice(self.brain, datetime(2026, 12, 11, 9, 0)), "")
+
+    def testVersionCompare(self):
+        self.assertGreater(update.parse("0.10.0"), update.parse("0.9.1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

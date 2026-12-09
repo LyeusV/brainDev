@@ -1,5 +1,6 @@
 """Run: python -m unittest discover tests"""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -7,10 +8,13 @@ import unittest
 from pathlib import Path
 
 BRAIN = Path(__file__).resolve().parent.parent / "src" / "brain.py"
+DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
 
 
-def run(*args):
-    return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True)
+def run(*args, data=None):
+    env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
+    return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
+                          encoding="utf-8", env=env)
 
 
 class TestBrain(unittest.TestCase):

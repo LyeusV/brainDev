@@ -44,6 +44,7 @@ AI'a doğal cümleyle söylemen yeterli; skill'leri `/brain` yazıp listeden de 
 | "ChatGPT'deki bilgilerimi aktar" (`/brain-import-memory`) | Soru metnini gösterir ve panoya kopyalar; sen o servise yapıştırıp cevabı getirirsin, hafızaya dağıtır. |
 | "inbox'ı işle" (`/brain-process-inbox`) | Yakalanan link/dosyaları okuyup özetler; `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
 | "günü değerlendir" (`/brain-daily-review`) | Bugünün planını işaretler, özet ekler, bitmeyenleri yarına taşır. |
+| "beynimi güncelle" (`/brain-update`) | Yeni sürüm var mı bakar, ne değişeceğini gösterir, onayınla yedekleyip günceller, sonucu doğrular. |
 | "haftayı değerlendir" (`/brain-weekly-review`) | Son 7 günü özetler, gelecek hafta için öneri çıkarır, onayını bekler. |
 
 Bağlı projelerde (`brain link`) de aynı cümleler çalışır; AI skill dosyasını beyinden okur.
@@ -55,7 +56,12 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | Komut | Ne yapar |
 |---|---|
 | `python src/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
-| `python src/brain.py deploy <klasör>` | Var olan beyni günceller: `.brain/` (çalışma kodu) baştan yazılır, `AGENTS.md` / `CLAUDE.md` şablondan farklıysa üzerine yazılır. **Notlara ve `memory/`'ye asla dokunmaz.** |
+| `python src/brain.py deploy <klasör>` | Var olan beyni günceller: önce **tüm beyni yedekler** (bkz. "Güncelleme"), sonra sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` skill'ler, `.brain/`) yazar. Değişiklik yoksa hiçbir şey yapmaz. **Notlara ve `memory/`'ye asla dokunmaz.** |
+| `python src/brain.py deploy <klasör> --check` | Sadece gösterir: eski → yeni sürüm ve değişecek dosyalar (`add` / `update` / `remove`). Hiçbir şey yazmaz. |
+| `python src/brain.py deploy <klasör> --trial [kopya] [--keep]` | Beynin kopyasında dener: beyni kopyalar (varsayılan: beynin yanında `testBrain`), kopyaya deploy eder, notların değişmediğini, sürümü ve bağlamın çalıştığını kontrol eder, kopyayı siler. `--keep`: kopya kalır, içinde elle dene, sonra klasörü sil. Gerçek beyne dokunmaz. |
+| `brain update [--check] [--source <brainDev>] [--force]` | Yeni sürüm var mı bakar (kaynak: son deploy'un yapıldığı brainDev klasörü; `--source` ile başka klasör veya `VERSION` dosyasının URL'si). Varsa deploy eder (yedekli). `--check`: sadece bakar ve değişecek dosyaları listeler. Bakamazsa "güncelsin" demez, hata verir. |
+| `brain update --notice on` / `off` | Oturum başında günde en fazla bir kez "yeni sürüm var" satırı (varsayılan açık). |
+| `brain rollback [--list] [--from <isim>]` | Son (veya seçilen) yedekteki **sistem dosyalarını** geri koyar; notlar ve hafıza şimdiki hâliyle kalır. `--list`: yedekleri ve sürümlerini gösterir. |
 | `brain link [klasör] [--name isim] [--agents claude,codex,antigravity]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör; araç verilmezse üçü de). O klasörde açılan Claude / Codex / Antigravity oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
 | `brain unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
 | `brain links` | Bağlı klasörleri listeler. |
@@ -83,6 +89,15 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
   - **İlk kullanımda onay:** Codex klasöre güvenmeni ve hook'ları onaylamanı ister (oturumda `/hooks`). Antigravity klasör güveni sorarsa onayla.
   - Kart hatırlatıcısı bu ikisinde oturum kaydını okumaz (biçimleri sabit değil): oturum başlangıç saatini `%LOCALAPPDATA%\brain\sessions\` altına yazar; beyinde bir not değiştiyse ve kart yazılmadıysa bir kez hatırlatır. 7 günden eski kayıtlar kendiliğinden silinir; klasör silinirse en fazla bir hatırlatma kaybolur.
 
+## Güncelleme
+
+"Sistem yenilenir, notların kalır."
+
+- Sürüm: brainDev'deki `VERSION` (şimdi `0.x`; ilk kullanıma hazır sürüm `1.0`). Beyindeki sürüm `.brain/version.txt`'de (`version`, `deployed`, `commit`, `source`).
+- Her deploy'dan önce beynin **tamamı** `%LOCALAPPDATA%\brain\backups\<beyin>-<kod>\YYYY-MM-DD-HHmm\`'a kopyalanır; son 3 yedek tutulur. Notları da eski hâline döndürmek gerekirse oradan elle kopyalanır.
+- Güvenli sıra: `deploy --trial` (kopyada dene) → `deploy --check` (ne değişecek) → `deploy` (yedekli) → sorun varsa `brain rollback`.
+- **Skill'e kendi ekin:** `brain-*` skill'leri her güncellemede yeniden yazılır. Kendi kuralını `skillsLocal/<skill adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); her skill bu dosyayı okur ve uyar, güncelleme ona dokunmaz.
+
 ## Beyin dışına yazılanlar
 
 Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli olan her şey beyne. Bu klasörün tamamı her zaman silinebilir.
@@ -94,6 +109,8 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `<proje>\.codex\hooks.json`, `<proje>\.codex\config.toml` | Codex hook'ları; `config.toml`'da `# added by brain link` ... `# end brain link` bloğu | `link` / `unlink` |
 | `<proje>\.agents\hooks.json` | Antigravity hook'ları (`"brain"` anahtarı) | `link` / `unlink` |
 | `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satırlar (yukarıdaki dosyalar için) | `link` / `unlink` |
+| `%LOCALAPPDATA%\brain\backups\` | Deploy öncesi tam beyin yedekleri (beyin başına son 3) | `deploy`, `brain update` |
+| `%LOCALAPPDATA%\brain\update.json` | Yeni sürüm bildirimi açık/kapalı ve son kontrol günü | `context.py`, `brain update --notice` |
 | `%LOCALAPPDATA%\brain\sessions\` | Codex/Antigravity oturum başlangıç saatleri (kart hatırlatıcısı için, silinebilir) | `context.py` / `cardReminder.py` |
 | `~\.codex\config.toml` | Codex klasöre güvenince kendisi `[projects.'...'] trust_level` ekler (brain yazmaz; kaldırmak için o bloğu sil) | Codex |
 | Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
@@ -104,7 +121,7 @@ Bilinmesi gerekenler:
 - Beynin `.claude/settings.json`'unu da elle düzenleme (deploy yazar). Kendi Claude ayarların için aynı klasörde `.claude/settings.local.json` kullan.
 - Beyindeki `.claude/skills/brain-*` klasörleri deploy'a aittir (her deploy'da yeniden yazılır). Kendi skill'lerini `brain-` ile başlamayan bir isimle ekle; deploy onlara dokunmaz. Skill'i değiştirmek için brainDev'de `skills/` düzenlenir ve deploy edilir.
 - `.brain/` sadece deploy edilen koddur, içine elle bir şey koyma; her deploy'da silinip yeniden yazılır.
-- `.brain/version.txt`: son deploy zamanı ve brainDev commit'i.
+- `.brain/version.txt`: sürüm, son deploy zamanı, brainDev commit'i ve kaynak klasör.
 - Hedef klasör brainDev'in içinde olamaz (güvenlik).
 - Test notu: `%TEMP%` altındaki (güvenilmemiş) klasörlerde Claude Code `CLAUDE.md`'yi yüklemiyor; hook'lar çalışıyor. Talimat testleri güvenilen bir klasörde yapılmalı.
 
@@ -112,7 +129,9 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/update.py` | Sürüm karşılaştırma, yedekler, günlük güncelleme bildirimi |
+| `VERSION` | brain sürümü |
 | `src/brain.cmd`, `src/pathSetup.py` | Kısa `brain` komutu (PATH) |
 | `src/capture.py`, `src/hotkey.py` | Yakalama ve klavye kısayolu |
 | `src/link.py` | Proje bağlama |

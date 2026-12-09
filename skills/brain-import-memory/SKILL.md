@@ -24,3 +24,5 @@ allowed-tools: PowerShell(Set-Clipboard *)
    - conflict with existing memory: ask before replacing
    - translate to English unless the item is a Turkish source (see AGENTS.md)
 5. Report `saved: <files>` and a short count of what was added and skipped.
+
+Local additions: if `skillsLocal/brain-import-memory.md` exists in the brain, read it and follow it too; it wins on conflict.

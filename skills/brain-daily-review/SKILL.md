@@ -17,3 +17,5 @@ description: End-of-day review in the brain - compare today's plan with what was
 4. Copy unfinished items to `daily/<tomorrow>.md` (create from `templates/daily.md` if missing); do not duplicate.
 5. Update `memory/threads.md` (add new open topics, remove finished ones).
 6. Report a 3-line summary and `saved: ...`.
+
+Local additions: if `skillsLocal/brain-daily-review.md` exists in the brain, read it and follow it too; it wins on conflict.
