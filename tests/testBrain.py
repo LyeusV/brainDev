@@ -11,10 +11,10 @@ BRAIN = Path(__file__).resolve().parent.parent / "src" / "brain.py"
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
 
 
-def run(*args, data=None):
+def run(*args, data=None, input=None):
     env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
     return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
-                          encoding="utf-8", env=env)
+                          encoding="utf-8", env=env, input=input)
 
 
 class TestBrain(unittest.TestCase):

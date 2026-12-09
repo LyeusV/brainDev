@@ -1,0 +1,110 @@
+"""trash / restore / trash empty, and old session cards moving to daily/."""
+
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from testBrain import BRAIN, run
+
+sys.path.insert(0, str(BRAIN.parent))
+import cards  # noqa: E402
+
+
+class TestTrash(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name) / "brain"
+        run("init", str(self.brain))
+        self.note = self.brain / "resources" / "topic" / "a.md"
+        self.note.parent.mkdir()
+        self.note.write_text(encoding="utf-8", data="a")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args):
+        return run(*args, "--brain", str(self.brain))
+
+    def testTrashAndRestore(self):
+        r = self.cli("trash", "resources/topic/a.md")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.note.exists())
+        trashed = list((self.brain / "trash").rglob("a.md"))
+        self.assertEqual(len(trashed), 1)
+        self.assertRegex(trashed[0].relative_to(self.brain).as_posix(),
+                         r"^trash/\d{4}-\d{2}-\d{2}-\d{4}/resources/topic/a\.md$")
+        self.assertIn("resources/topic/a.md", self.cli("restore").stdout)
+        r = self.cli("restore", "resources/topic/a.md")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "a")
+        self.assertFalse((self.brain / "trash").exists())
+
+    def testRestoreNeverOverwrites(self):
+        self.cli("trash", "resources/topic/a.md")
+        self.note.write_text(encoding="utf-8", data="new")
+        r = self.cli("restore", "resources/topic/a.md")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "new")
+        self.assertTrue(list((self.brain / "trash").rglob("a.md")))
+
+    def testRefusesSystemAndMemory(self):
+        for path in ["memory/profile.md", "AGENTS.md", ".brain/brain.py", "../outside.md"]:
+            r = self.cli("trash", path)
+            self.assertNotEqual(r.returncode, 0, path)
+        self.assertTrue((self.brain / "memory" / "profile.md").exists())
+
+    def testEmptyNeedsYes(self):
+        self.cli("trash", "resources/topic")
+        r = run("trash", "empty", "--brain", str(self.brain), input="no\n")
+        self.assertTrue((self.brain / "trash").exists())
+        r = self.cli("trash", "empty", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.brain / "trash").exists())
+
+    def testDoctorAndContextSkipTrash(self):
+        (self.brain / "resources" / "topic" / "b.md").write_text(encoding="utf-8", data="[[gone]]")
+        self.cli("trash", "resources/topic/b.md")
+        r = self.cli("doctor")
+        self.assertNotIn("gone", r.stdout)
+
+
+class TestCards(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name)
+        (self.brain / "memory").mkdir()
+        (self.brain / "daily").mkdir()
+        self.file = self.brain / "memory" / "lastSession.md"
+        body = "".join(f"## 2026-12-{d:02d} 10:00 · task {d}\n- done: x{d}\n\n" for d in range(9, 2, -1))
+        self.file.write_text(encoding="utf-8", data="# Last Sessions\n\nNewest first.\n\n" + body)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def testOldCardsMoveToDaily(self):
+        (self.brain / "daily" / "2026-12-03.md").write_text(encoding="utf-8", data="# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
+        moved = cards.archive(self.brain, datetime(2026, 12, 10))
+        self.assertEqual(moved, 2)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# Last Sessions\n\nNewest first.\n\n## 2026-12-09"))
+        self.assertEqual(text.count("\n## "), 5)
+        self.assertNotIn("task 4", text)
+        day3 = (self.brain / "daily" / "2026-12-03.md").read_text(encoding="utf-8")
+        self.assertIn("## Plan\n- [ ] a", day3)
+        self.assertIn("## Sessions\n### 10:00 · task 3\n- done: x3", day3)
+        day4 = (self.brain / "daily" / "2026-12-04.md").read_text(encoding="utf-8")
+        self.assertTrue(day4.startswith("# 2026-12-04\n\n## Sessions\n### 10:00 · task 4"))
+        self.assertEqual(cards.archive(self.brain), 0)
+
+    def testSessionsSectionKeepsLaterSections(self):
+        (self.brain / "daily" / "2026-12-03.md").write_text(encoding="utf-8", data="# d\n\n## Sessions\n### old\n\n## Review\nr\n")
+        (self.brain / "daily" / "2026-12-04.md").write_text(encoding="utf-8", data="# d\n")
+        cards.archive(self.brain)
+        day3 = (self.brain / "daily" / "2026-12-03.md").read_text(encoding="utf-8")
+        self.assertIn("### old\n### 10:00 · task 3\n- done: x3\n\n## Review\nr", day3)
+
+
+if __name__ == "__main__":
+    unittest.main()

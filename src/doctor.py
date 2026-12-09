@@ -1,6 +1,6 @@
 """brain doctor: check a brain's health; with fix=True repair what is safe.
 
-Safe repairs: create missing folders and memory files, regenerate the Codex/Antigravity hook files
+Safe repairs: create missing folders and memory files, move cards past 5 to daily/, regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone. Everything else is reported.
 """
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import agents
+import cards
 import context
 import update
 from link import LINKS_FILE, readJson, writeJson
@@ -102,11 +103,12 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found.append(("warn", f"{rel} is {size} chars; only {context.FILE_BUDGET} reach the session. Shorten it."))
     if total > context.TOTAL_BUDGET:
         found.append(("warn", f"memory files total {total} chars, over the {context.TOTAL_BUDGET} session budget"))
-    cards = brain / "memory" / "lastSession.md"
-    if cards.is_file():
-        n = sum(1 for l in cards.read_text(encoding="utf-8").splitlines() if l.startswith("## "))
+    cardFile = brain / "memory" / "lastSession.md"
+    if cardFile.is_file():
+        n = sum(1 for l in cardFile.read_text(encoding="utf-8").splitlines() if l.startswith("## "))
         if n > MAX_CARDS:
-            found.append(("warn", f"memory/lastSession.md has {n} cards (keep {MAX_CARDS})"))
+            repair(f"memory/lastSession.md has {n} cards: move the oldest to daily/ ## Sessions",
+                   lambda: cards.archive(brain))
 
     # notes
     files = notes(brain)

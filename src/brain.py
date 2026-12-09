@@ -14,6 +14,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME]    put back system files from a backup (notes stay)
   doctor [--fix]                     check the brain's health; --fix repairs what is safe
+  trash <path>... | trash empty      move notes to trash/ (kept until empty)
+  restore [<path>]                   list the trash or put a path back (never overwrites)
 
 Notes and memory are never touched by deploy.
 """
@@ -27,10 +29,12 @@ from pathlib import Path
 
 import agents
 import capture
+import cards
 import doctor
 import hotkey
 import link as links
 import pathSetup
+import trash
 import update
 
 HERE = Path(__file__).resolve().parent
@@ -254,6 +258,13 @@ def main() -> None:
     p.add_argument("--list", action="store_true", help="list backups")
     p.add_argument("--from", dest="name", help="backup name from --list (default: newest)")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("trash", help="move notes to trash/ (never deleted); 'trash empty' deletes for good")
+    p.add_argument("paths", nargs="+", help="note files or folders, or the word empty")
+    p.add_argument("--yes", action="store_true", help="with empty: do not ask")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("restore", help="list the trash, or put a trashed path back")
+    p.add_argument("path", nargs="?", help="path as listed (stamp/old path) or the old path")
+    p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("doctor", help="check the brain's health; --fix repairs what is safe")
     p.add_argument("--fix", action="store_true", help="repair safe problems")
     p.add_argument("--brain", type=Path, help="brain folder")
@@ -287,6 +298,13 @@ def main() -> None:
     p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
 
+    if args.command == "trash":
+        brain = resolveBrain(args.brain)
+        trash.empty(brain, args.yes) if args.paths == ["empty"] else trash.move(brain, args.paths)
+        return
+    if args.command == "restore":
+        trash.restore(resolveBrain(args.brain), args.path)
+        return
     if args.command == "doctor":
         sys.exit(doctor.run(resolveBrain(args.brain), args.fix))
     if args.command == "rollback":

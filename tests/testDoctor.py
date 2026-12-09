@@ -74,7 +74,7 @@ class TestDoctor(unittest.TestCase):
         (self.brain / "memory" / "lastSession.md").write_text("".join(f"## card {i}\n" for i in range(7)))
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "memory/profile.md is"))
-        self.assertTrue(self.has(found, "warn", "7 cards"))
+        self.assertTrue(self.has(found, "fixable", "7 cards"))
 
     def testGoneLinkRemovedOnFix(self):
         gone, kept = str(self.root / "gone"), str(self.root)

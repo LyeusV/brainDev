@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 import cardReminder
+import cards
 import update
 
 BRAIN = Path(__file__).resolve().parent.parent
@@ -112,4 +113,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.agent != "claude":
         cardReminder.markStart(args.agent, readHookInput())
+    try:
+        cards.archive(BRAIN)  # cards past the newest 5 move to daily/
+    except (OSError, ValueError, AttributeError):
+        pass  # never break session start
     sys.stdout.write(output(build(project=args.project, checkUpdate=True), args.agent))
