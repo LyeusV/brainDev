@@ -44,6 +44,7 @@ AI'a doğal cümleyle söylemen yeterli; skill'leri `/brain` yazıp listeden de 
 | "ChatGPT'deki bilgilerimi aktar" (`/brain-import-memory`) | Soru metnini gösterir ve panoya kopyalar; sen o servise yapıştırıp cevabı getirirsin, hafızaya dağıtır. |
 | "inbox'ı işle" (`/brain-process-inbox`) | Yakalanan link/dosyaları okuyup özetler; `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
 | "günü değerlendir" (`/brain-daily-review`) | Bugünün planını işaretler, özet ekler, bitmeyenleri yarına taşır. |
+| "beynimi kontrol et" (`/brain-doctor`) | `brain doctor` çalıştırır, sonucu kısaca anlatır; güvenli onarımları ve not düzeltmelerini onayınla yapar. |
 | "beynimi güncelle" (`/brain-update`) | Yeni sürüm var mı bakar, ne değişeceğini gösterir, onayınla yedekleyip günceller, sonucu doğrular. |
 | "haftayı değerlendir" (`/brain-weekly-review`) | Son 7 günü özetler, gelecek hafta için öneri çıkarır, onayını bekler. |
 
@@ -61,6 +62,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | `python src/brain.py deploy <klasör> --trial [kopya] [--keep]` | Beynin kopyasında dener: beyni kopyalar (varsayılan: beynin yanında `testBrain`), kopyaya deploy eder, notların değişmediğini, sürümü ve bağlamın çalıştığını kontrol eder, kopyayı siler. `--keep`: kopya kalır, içinde elle dene, sonra klasörü sil. Gerçek beyne dokunmaz. |
 | `brain update [--check] [--source <brainDev>] [--force]` | Yeni sürüm var mı bakar (kaynak: son deploy'un yapıldığı brainDev klasörü; `--source` ile başka klasör veya `VERSION` dosyasının URL'si). Varsa deploy eder (yedekli). `--check`: sadece bakar ve değişecek dosyaları listeler. Bakamazsa "güncelsin" demez, hata verir. |
 | `brain update --notice on` / `off` | Oturum başında günde en fazla bir kez "yeni sürüm var" satırı (varsayılan açık). |
+| `brain doctor [--fix]` | Beynin sağlığını kontrol eder: eksik klasör/hafıza/sistem dosyası, Codex/Antigravity hook'unun yanlış yolu göstermesi (beyin taşındı mı), kaybolan bağlı klasörler, oturuma sığmayan (kırpılan) hafıza dosyası, 5'ten fazla kart, kırık `[[link]]` ve `[..](..)` linkleri (notlar, `AGENTS.md`, skill'ler), boşluklu/özel karakterli isimler, yanlış adlı daily notu, inbox'ta bekleyenler ve en eskisi, tarihi gelen `review_at`, 30 günden fazla dokunulmamış aktif proje. Seviyeler: `error`, `warn`, `fixable`, `info`. `--fix` sadece güvenli olanları onarır: eksik klasör ve hafıza dosyası oluşturur, hook dosyalarını yeniden üretir, kaybolan klasörü bağlantı listesinden çıkarır. Notlara dokunmaz. Hata varsa çıkış kodu 1. |
 | `brain rollback [--list] [--from <isim>]` | Son (veya seçilen) yedekteki **sistem dosyalarını** geri koyar; notlar ve hafıza şimdiki hâliyle kalır. `--list`: yedekleri ve sürümlerini gösterir. |
 | `brain link [klasör] [--name isim] [--agents claude,codex,antigravity]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör; araç verilmezse üçü de). O klasörde açılan Claude / Codex / Antigravity oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
 | `brain unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
@@ -129,7 +131,8 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
 | `src/update.py` | Sürüm karşılaştırma, yedekler, günlük güncelleme bildirimi |
 | `VERSION` | brain sürümü |
 | `src/brain.cmd`, `src/pathSetup.py` | Kısa `brain` komutu (PATH) |

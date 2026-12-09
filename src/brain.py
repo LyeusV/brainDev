@@ -13,6 +13,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   hotkey on|off|status [--key K]     Ctrl+Alt+B shortcut for capture (Windows)
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME]    put back system files from a backup (notes stay)
+  doctor [--fix]                     check the brain's health; --fix repairs what is safe
 
 Notes and memory are never touched by deploy.
 """
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import agents
 import capture
+import doctor
 import hotkey
 import link as links
 import pathSetup
@@ -174,7 +176,8 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
                          capture_output=True, text=True, encoding="utf-8")
     if ctx.returncode != 0 or "# brain context" not in ctx.stdout:
         problems.append(f"context.py failed: {ctx.stderr.strip()[-300:]}")
-    print("\n".join(problems) if problems else "trial ok: notes unchanged, version and context work")
+    problems += [f"doctor: {msg}" for level, msg in doctor.check(folder) if level == "error"]
+    print("\n".join(problems) if problems else "trial ok: notes unchanged, version, context and doctor work")
     if keep:
         print(f"kept {folder}: open it in your agent to test; delete the folder when done.")
     else:
@@ -251,6 +254,9 @@ def main() -> None:
     p.add_argument("--list", action="store_true", help="list backups")
     p.add_argument("--from", dest="name", help="backup name from --list (default: newest)")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("doctor", help="check the brain's health; --fix repairs what is safe")
+    p.add_argument("--fix", action="store_true", help="repair safe problems")
+    p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("update", help="check for a new version and deploy it")
     p.add_argument("--check", action="store_true", help="only check and show what would change")
     p.add_argument("--source", help="brainDev folder or URL of its VERSION file (default: last deploy source)")
@@ -281,6 +287,8 @@ def main() -> None:
     p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
 
+    if args.command == "doctor":
+        sys.exit(doctor.run(resolveBrain(args.brain), args.fix))
     if args.command == "rollback":
         rollback(resolveBrain(args.brain), args.name, args.list)
         return

@@ -1,0 +1,170 @@
+"""brain doctor: check a brain's health; with fix=True repair what is safe.
+
+Safe repairs: create missing folders and memory files, regenerate the Codex/Antigravity hook files
+(deploy-owned), drop links.json entries whose project folder is gone. Everything else is reported.
+"""
+
+import re
+from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import unquote
+
+import agents
+import context
+import update
+from link import LINKS_FILE, readJson, writeJson
+
+FOLDERS = ["inbox", "daily", "projects", "areas", "resources", "archive", "templates", "memory", "skillsLocal"]
+MEMORY = {"profile": "Profile", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions"}
+SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/context.py", ".brain/cardReminder.py"]
+SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
+MAX_CARDS = 5
+INBOX_OLD_DAYS = 14
+STALE_DAYS = 30
+WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+MDLINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
+DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+
+
+def frontmatter(text: str) -> dict:
+    if not text.startswith("---"):
+        return {}
+    end = text.find("\n---", 3)
+    pairs = (l.split(":", 1) for l in text[3:end].splitlines() if ":" in l) if end != -1 else []
+    return {k.strip().lower(): v.strip() for k, v in pairs}
+
+
+def notes(brain: Path) -> list[Path]:
+    """Note files: everything outside tool, runtime and trash folders."""
+    out = []
+    for f in brain.rglob("*"):
+        rel = f.relative_to(brain).parts
+        if f.is_file() and not SKIP_DIRS.intersection(rel[:-1]):
+            out.append(f)
+    return out
+
+
+def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tuple[str, str]]:
+    """Return (level, message) pairs; level: error, warn, info, fixed, fixable."""
+    today = today or date.today()
+    found: list[tuple[str, str]] = []
+
+    def repair(msg: str, action) -> None:
+        if fix:
+            action()
+            found.append(("fixed", msg))
+        else:
+            found.append(("fixable", msg))
+
+    # structure
+    for name in FOLDERS:
+        if not (brain / name).is_dir():
+            repair(f"missing folder {name}/", lambda n=name: (brain / n).mkdir(parents=True))
+    for stem, title in MEMORY.items():
+        file = brain / "memory" / f"{stem}.md"
+        if not file.is_file():
+            repair(f"missing memory/{stem}.md", lambda f=file, t=title: (
+                f.parent.mkdir(parents=True, exist_ok=True), f.write_text(f"# {t}\n", encoding="utf-8")))
+
+    # system files (deploy-owned)
+    for rel in SYSTEM:
+        if not (brain / rel).is_file():
+            found.append(("error", f"missing {rel}: run brain update --force (or deploy from brainDev)"))
+    for rel, content in agents.brainFiles(brain).items():
+        file = brain / rel
+        if not file.is_file() or file.read_text(encoding="utf-8") != content:
+            repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
+                f.parent.mkdir(parents=True, exist_ok=True), f.write_text(c, encoding="utf-8")))
+    version = update.installed(brain).get("version")
+    found.append(("info", f"version {version}") if version else ("warn", "no version in .brain/version.txt"))
+
+    # links of this brain (links.json is disposable, K6)
+    links = readJson(LINKS_FILE) if LINKS_FILE.is_file() else {}
+    ours = {p: i for p, i in links.items() if Path(i.get("brain", "")) == brain}
+    gone = [p for p in ours if not Path(p).is_dir()]
+    for p in gone:
+        repair(f"linked folder is gone: {p}", lambda p=p: None)
+    if fix and gone:
+        writeJson(LINKS_FILE, {p: i for p, i in links.items() if p not in gone})
+    for p in ours:
+        if p not in gone and not (Path(p) / ".claude" / "settings.local.json").is_file() \
+                and not (Path(p) / ".codex" / "hooks.json").is_file():
+            found.append(("warn", f"linked folder has no brain settings: {p} (run brain link there again)"))
+
+    # session context budget
+    total = 0
+    for rel in context.FILES:
+        file = brain / rel
+        size = len(file.read_text(encoding="utf-8").strip()) if file.is_file() else 0
+        total += size
+        if size > context.FILE_BUDGET:
+            found.append(("warn", f"{rel} is {size} chars; only {context.FILE_BUDGET} reach the session. Shorten it."))
+    if total > context.TOTAL_BUDGET:
+        found.append(("warn", f"memory files total {total} chars, over the {context.TOTAL_BUDGET} session budget"))
+    cards = brain / "memory" / "lastSession.md"
+    if cards.is_file():
+        n = sum(1 for l in cards.read_text(encoding="utf-8").splitlines() if l.startswith("## "))
+        if n > MAX_CARDS:
+            found.append(("warn", f"memory/lastSession.md has {n} cards (keep {MAX_CARDS})"))
+
+    # notes
+    files = notes(brain)
+    stems = {f.stem.lower() for f in files if f.suffix == ".md"}
+    inbox = []
+    for f in files:
+        rel = f.relative_to(brain).as_posix()
+        if BAD_NAME.search(f.name):
+            found.append(("warn", f"name with space or special character: {rel}"))
+        if rel.startswith("daily/") and f.suffix == ".md" and not DAILY_NAME.match(f.name):
+            found.append(("warn", f"daily note not named YYYY-MM-DD.md: {rel}"))
+        if f.suffix != ".md":
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        head = frontmatter(text)
+        if rel.startswith("inbox/"):
+            inbox.append((head.get("captured", "")[:10] or f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}", rel))
+        due = head.get("review_at", "")
+        if due and due[:10] <= f"{today:%Y-%m-%d}":
+            found.append(("info", f"review due ({due[:10]}): {rel}"))
+        if rel.startswith("projects/") and f.name == "README.md" and "status: active" in text:
+            age = (today - date.fromtimestamp(f.stat().st_mtime)).days
+            if age > STALE_DAYS:
+                found.append(("info", f"active project untouched for {age} days: {rel}"))
+        found += brokenLinks(f, text, rel, stems)
+    for f in [brain / "AGENTS.md", *(brain / ".claude" / "skills").glob("*/SKILL.md")]:
+        if f.is_file():
+            found += brokenLinks(f, f.read_text(encoding="utf-8"), f.relative_to(brain).as_posix(), stems)
+    if inbox:
+        oldest = min(inbox)[0]
+        level = "warn" if oldest < f"{date.fromordinal(today.toordinal() - INBOX_OLD_DAYS):%Y-%m-%d}" else "info"
+        found.append((level, f"inbox: {len(inbox)} waiting, oldest from {oldest} (say 'process my inbox')"))
+    return found
+
+
+def brokenLinks(file: Path, text: str, rel: str, stems: set[str]) -> list[tuple[str, str]]:
+    out = []
+    text = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)  # examples in code are not links
+    for target in WIKILINK.findall(text):
+        name = Path(target.strip()).stem.lower()
+        if name and name not in stems:
+            out.append(("warn", f"broken link [[{target.strip()}]] in {rel}"))
+    for target in MDLINK.findall(text):
+        if re.match(r"^[a-z]+:", target, re.I) or target.startswith("#"):
+            continue
+        path = unquote(target.split("#", 1)[0])
+        if path and not (file.parent / path).exists():
+            out.append(("warn", f"broken link ({target}) in {rel}"))
+    return out
+
+
+def run(brain: Path, fix: bool) -> int:
+    found = check(brain, fix)
+    order = ["error", "warn", "fixable", "fixed", "info"]
+    print(f"brain doctor: {brain}")
+    for level, msg in sorted(found, key=lambda x: order.index(x[0])):
+        print(f"{level:8} {msg}")
+    count = {lv: sum(1 for l, _ in found if l == lv) for lv in order}
+    print(f"summary: {count['error']} errors, {count['warn']} warnings, {count['fixable']} fixable, "
+          f"{count['fixed']} fixed" + (" (run brain doctor --fix)" if count["fixable"] else ""))
+    return 1 if count["error"] else 0

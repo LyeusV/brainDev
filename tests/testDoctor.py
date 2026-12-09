@@ -1,0 +1,91 @@
+"""brain doctor: reports problems, --fix repairs only the safe ones."""
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from testBrain import BRAIN, run
+
+sys.path.insert(0, str(BRAIN.parent))
+import doctor  # noqa: E402
+
+
+class TestDoctor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.brain = self.root / "brain"
+        run("init", str(self.brain))
+        doctor.LINKS_FILE = self.root / "links.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def levels(self, fix=False, today=date(2026, 12, 10)):
+        return doctor.check(self.brain, fix, today)
+
+    def has(self, found, level, text):
+        return any(lv == level and text in msg for lv, msg in found)
+
+    def testFreshBrainIsClean(self):
+        found = self.levels()
+        self.assertEqual([f for f in found if f[0] != "info"], [])
+        r = run("doctor", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("0 errors", r.stdout)
+
+    def testFixesSafeProblems(self):
+        (self.brain / "memory" / "threads.md").unlink()
+        (self.brain / ".agents" / "hooks.json").write_text("{}")
+        found = self.levels()
+        self.assertTrue(self.has(found, "fixable", "memory/threads.md"))
+        self.assertTrue(self.has(found, "fixable", ".agents/hooks.json"))
+        self.levels(fix=True)
+        self.assertTrue((self.brain / "memory" / "threads.md").is_file())
+        self.assertNotIn("fixable", [lv for lv, _ in self.levels()])
+
+    def testMissingSystemFileIsError(self):
+        (self.brain / ".brain" / "context.py").unlink()
+        self.assertTrue(self.has(self.levels(), "error", ".brain/context.py"))
+        r = run("doctor", "--brain", str(self.brain))
+        self.assertNotEqual(r.returncode, 0)
+
+    def testNotes(self):
+        (self.brain / "resources" / "a b.md").write_text(
+            "---\nreview_at: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")
+        (self.brain / "resources" / "c.md").write_text("x")
+        (self.brain / "daily" / "today.md").write_text("x")
+        (self.brain / "inbox" / "old.md").write_text("---\ncaptured: 2026-11-01 10:00\n---\n")
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "resources/a b.md"))
+        self.assertTrue(self.has(found, "warn", "[[gone]]"))
+        self.assertFalse(self.has(found, "warn", "[[c]]"))
+        self.assertFalse(self.has(found, "warn", "example"))
+        self.assertTrue(self.has(found, "warn", "(nope.md)"))
+        self.assertTrue(self.has(found, "warn", "daily/today.md"))
+        self.assertTrue(self.has(found, "info", "review due (2026-12-01)"))
+        self.assertTrue(self.has(found, "warn", "inbox: 1 waiting, oldest from 2026-11-01"))
+
+    def testBudgetAndCards(self):
+        (self.brain / "memory" / "profile.md").write_text("- x\n" * 1000)
+        (self.brain / "memory" / "lastSession.md").write_text("".join(f"## card {i}\n" for i in range(7)))
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "memory/profile.md is"))
+        self.assertTrue(self.has(found, "warn", "7 cards"))
+
+    def testGoneLinkRemovedOnFix(self):
+        gone, kept = str(self.root / "gone"), str(self.root)
+        doctor.LINKS_FILE.write_text(json.dumps({
+            gone: {"brain": str(self.brain), "name": "gone"},
+            kept: {"brain": str(self.brain), "name": "kept"},
+            "other": {"brain": "elsewhere", "name": "x"}}))
+        self.assertTrue(self.has(self.levels(), "fixable", gone))
+        self.levels(fix=True)
+        self.assertEqual(set(json.loads(doctor.LINKS_FILE.read_text())), {kept, "other"})
+
+
+if __name__ == "__main__":
+    unittest.main()
