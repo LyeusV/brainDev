@@ -25,6 +25,7 @@ STALE_DAYS = 30
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
+TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 
 
@@ -113,9 +114,12 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     # notes
     files = notes(brain)
     stems = {f.stem.lower() for f in files if f.suffix == ".md"}
-    inbox = []
+    inbox, private = [], 0
     for f in files:
         rel = f.relative_to(brain).as_posix()
+        if "private" in f.relative_to(brain).parts[:-1]:
+            private += f.name != ".gitkeep"  # count only: names and content of private notes never reach the agent
+            continue
         if BAD_NAME.search(f.name):
             found.append(("warn", f"name with space or special character: {rel}"))
         if rel.startswith("daily/") and f.suffix == ".md" and not DAILY_NAME.match(f.name):
@@ -124,6 +128,11 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         head = frontmatter(text)
+        if head.get("private", "").lower() == "true":
+            private += 1
+            continue
+        if head.get("type") == "task" and head.get("status") not in TASK_STATUS:
+            found.append(("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {rel}"))
         if rel.startswith("inbox/"):
             inbox.append((head.get("captured", "")[:10] or f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}", rel))
         due = head.get("review_at", "")
@@ -137,6 +146,8 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     for f in [brain / "AGENTS.md", *(brain / ".claude" / "skills").glob("*/SKILL.md")]:
         if f.is_file():
             found += brokenLinks(f, f.read_text(encoding="utf-8"), f.relative_to(brain).as_posix(), stems)
+    if private:
+        found.append(("info", f"{private} private files (skipped)"))
     if inbox:
         oldest = min(inbox)[0]
         level = "warn" if oldest < f"{date.fromordinal(today.toordinal() - INBOX_OLD_DAYS):%Y-%m-%d}" else "info"

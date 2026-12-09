@@ -69,6 +69,19 @@ class TestDoctor(unittest.TestCase):
         self.assertTrue(self.has(found, "info", "review due (2026-12-01)"))
         self.assertTrue(self.has(found, "warn", "inbox: 1 waiting, oldest from 2026-11-01"))
 
+    def testPrivateAndTasks(self):
+        (self.brain / "private" / "secretName.md").write_text("[[hiddenLink]]")
+        (self.brain / "resources" / "p.md").write_text("---\nprivate: true\n---\n[[alsoHidden]]")
+        (self.brain / "projects" / "t.md").write_text("---\ntype: task\nstatus: someday\n---\n")
+        (self.brain / "projects" / "ok.md").write_text("---\ntype: task\nstatus: waiting\n---\n")
+        found = self.levels()
+        text = " ".join(m for _, m in found)
+        for hidden in ["secretName", "hiddenLink", "alsoHidden"]:
+            self.assertNotIn(hidden, text)
+        self.assertTrue(self.has(found, "info", "2 private files"))
+        self.assertTrue(self.has(found, "warn", "'someday'"))
+        self.assertFalse(self.has(found, "warn", "projects/ok.md"))
+
     def testBudgetAndCards(self):
         (self.brain / "memory" / "profile.md").write_text("- x\n" * 1000)
         (self.brain / "memory" / "lastSession.md").write_text("".join(f"## card {i}\n" for i in range(7)))

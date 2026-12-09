@@ -10,12 +10,13 @@ The user's second brain (PARA). Reply in the user's language.
 - `resources/`: reference, learning, snippets
 - `archive/`: done or inactive
 - `memory/`: what you know about the user
+- `private/`: never read by you
 - `templates/`: note templates
 
 ## Rules
 - Names: English camelCase, no special characters, no emoji.
 - Dates `YYYY-MM-DD`, times `HH:mm`.
-- Never read or quote notes with `private: true` frontmatter.
+- Never read or quote notes with `private: true` frontmatter or inside a `private/` folder.
 - Write notes and memory in English by default. Keep Turkish sources (CV, job posts ...) in Turkish; never translate them.
 - No secrets (passwords, keys, tokens) in notes.
 - Never delete notes: `python .brain/brain.py trash <path>` moves them to `trash/`. Never read or search `trash/`; never empty it.
@@ -32,6 +33,9 @@ Save on your own; never ask whether to save, just do it and pick the file yourse
 - Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`).
 - Unfinished topic: `memory/threads.md`; remove when done.
 - Plan, todo or event of a day: `daily/YYYY-MM-DD.md` of that day (use `templates/daily.md`). Loose idea: `inbox/`. Project info: `projects/<name>/README.md`. Reference: `resources/`.
+- Person: one note each, `areas/people/<name>.md` (`templates/person.md`). Never write health, intimate, political or financial details.
+- Task: a checkbox in daily or project notes; a bigger one gets its own note (`templates/task.md`, `status:` inbox, active, waiting, blocked, done, cancelled).
+- "Look at this again on X": frontmatter `review_at: YYYY-MM-DD`.
 - After meaningful work: card on top of `memory/lastSession.md`. Never delete cards; past 5 they move to `daily/` by themselves.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask.

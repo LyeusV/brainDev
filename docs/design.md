@@ -68,7 +68,10 @@ brain/
 │   ├── rules.md           düzeltmeler → kalıcı kurallar
 │   ├── lastSession.md     son oturum kartları
 │   └── threads.md         açık konular
-├── templates/
+├── templates/             daily, project, person, task
+├── private/               AI okumaz, bağlama girmez
+├── trash/                 silinen notlar (YYYY-MM-DD-HHmm/<eski yol>), sadece kullanıcı boşaltır
+├── skillsLocal/           kullanıcının skill ekleri (deploy dokunmaz)
 ├── .brain/                brainDev'den deploy edilen çalışma kodu (betikler, ayarlar)
 ├── .claude/settings.json  hook'lar → .brain
 ├── .codex/hooks.json
@@ -146,10 +149,10 @@ brainDev/
     - Tarih ve saat sistemden alınır, tahmin edilmez.
     - Beyne dış kod klonlanmaz, bağımlılık kurulmaz; projenin notu beyinde, kodu ayrı klasörde.
     - Arama boşsa "bu aramada bulunamadı" denir, uydurulmaz; gizli not için ipucu verilmez.
-20. [ ] Kişi notları (2026-12-09): kişi başına bir not, `templates/person.md` (ad, takma adlar, kurum, rol, ilişki, son temas; bölümler: Said / Guess / Contacts / Sources). Hassas bilgi (sağlık, mahrem, siyasi, finans) yazılmaz. Sekreterlik ve iş arama için.
-21. [ ] Görev durumu (2026-12-09): görevlerde frontmatter `status` (inbox, active, waiting, blocked, done, cancelled) ve isteğe bağlı sahip, bitiş ölçütü. İleride pano / web görünümü bunu okur (Vizyon).
-22. [ ] `review_at: YYYY-MM-DD` (2026-12-09): "bu nota şu tarihte tekrar bak"; doctor ve günlük özet tarihi gelenleri söyler.
-23. [ ] `private/` klasörü (2026-12-09): içindeki her dosya `private: true` gibi davranır (`context.py` atlar, `AGENTS.md` kuralı, doctor sayar).
+20. [x] Kişi notları (2026-12-09; uygulandı 2026-12-10 gece: `templates/person.md`, yer `areas/people/<isim>.md`, AGENTS satırı; alan `lastContact`): kişi başına bir not, `templates/person.md` (ad, takma adlar, kurum, rol, ilişki, son temas; bölümler: Said / Guess / Contacts / Sources). Hassas bilgi (sağlık, mahrem, siyasi, finans) yazılmaz. Sekreterlik ve iş arama için.
+21. [x] Görev durumu (2026-12-09; uygulandı 2026-12-10 gece: küçük görev = checkbox, büyük görev = kendi notu `templates/task.md` (`type: task`, `status`, `owner`, `due`, `doneWhen`, `review_at`); doctor geçersiz `status`'u uyarır; proje şablonu da frontmatter'a geçti): görevlerde frontmatter `status` (inbox, active, waiting, blocked, done, cancelled) ve isteğe bağlı sahip, bitiş ölçütü. İleride pano / web görünümü bunu okur (Vizyon).
+22. [x] `review_at: YYYY-MM-DD` (2026-12-09; uygulandı 2026-12-10 gece: doctor `info`, `brain-daily-review` listeler, AGENTS satırı): "bu nota şu tarihte tekrar bak"; doctor ve günlük özet tarihi gelenleri söyler.
+23. [x] `private/` klasörü (2026-12-09; uygulandı 2026-12-10 gece: herhangi bir `private/` klasörü; doctor içindekilerin adını/içeriğini raporlamaz, sadece sayar): içindeki her dosya `private: true` gibi davranır (`context.py` atlar, `AGENTS.md` kuralı, doctor sayar).
 
 ### Aday özellikler (sıralanmadı)
 

@@ -1,8 +1,11 @@
+---
+status: active
+started: YYYY-MM-DD
+review_at:
+---
 # projectName
 
-- status: active
 - goal:
-- started: YYYY-MM-DD
 
 ## Next
 - [ ]
