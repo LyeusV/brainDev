@@ -62,6 +62,9 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | `python src/brain.py deploy <klasör> --trial [kopya] [--keep]` | Beynin kopyasında dener: beyni kopyalar (varsayılan: beynin yanında `testBrain`), kopyaya deploy eder, notların değişmediğini, sürümü ve bağlamın çalıştığını kontrol eder, kopyayı siler. `--keep`: kopya kalır, içinde elle dene, sonra klasörü sil. Gerçek beyne dokunmaz. |
 | `brain update [--check] [--source <brainDev>] [--force]` | Yeni sürüm var mı bakar (kaynak: son deploy'un yapıldığı brainDev klasörü; `--source` ile başka klasör veya `VERSION` dosyasının URL'si). Varsa deploy eder (yedekli). `--check`: sadece bakar ve değişecek dosyaları listeler. Bakamazsa "güncelsin" demez, hata verir. |
 | `brain update --notice on` / `off` | Oturum başında günde en fazla bir kez "yeni sürüm var" satırı (varsayılan açık). |
+| `brain trash <yol>...` | Notu/klasörü kalıcı silmez, `trash/YYYY-MM-DD-HHmm/<eski yol>`'a taşır (nereden, ne zaman geldiği yoldan belli). `memory/`, `AGENTS.md`, `CLAUDE.md`, nokta klasörleri çöpe gitmez. AI "sil" deyince bunu kullanır. |
+| `brain restore [<yol>]` | Yol yoksa çöpü listeler. Yol verilirse (listedeki `tarih/eski yol` veya sadece eski yol: en yenisi) eski yerine koyar; orada dosya varsa **üzerine yazmaz**, uyarır. |
+| `brain trash empty [--yes]` | Çöpü kalıcı siler; `yes` yazmanı ister. Kendiliğinden hiç boşalmaz; AI çalıştırmaz. |
 | `brain doctor [--fix]` | Beynin sağlığını kontrol eder: eksik klasör/hafıza/sistem dosyası, Codex/Antigravity hook'unun yanlış yolu göstermesi (beyin taşındı mı), kaybolan bağlı klasörler, oturuma sığmayan (kırpılan) hafıza dosyası, 5'ten fazla kart, kırık `[[link]]` ve `[..](..)` linkleri (notlar, `AGENTS.md`, skill'ler), boşluklu/özel karakterli isimler, yanlış adlı daily notu, inbox'ta bekleyenler ve en eskisi, tarihi gelen `review_at`, 30 günden fazla dokunulmamış aktif proje. Seviyeler: `error`, `warn`, `fixable`, `info`. `--fix` sadece güvenli olanları onarır: eksik klasör ve hafıza dosyası oluşturur, hook dosyalarını yeniden üretir, kaybolan klasörü bağlantı listesinden çıkarır. Notlara dokunmaz. Hata varsa çıkış kodu 1. |
 | `brain rollback [--list] [--from <isim>]` | Son (veya seçilen) yedekteki **sistem dosyalarını** geri koyar; notlar ve hafıza şimdiki hâliyle kalır. `--list`: yedekleri ve sürümlerini gösterir. |
 | `brain link [klasör] [--name isim] [--agents claude,codex,antigravity]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör; araç verilmezse üçü de). O klasörde açılan Claude / Codex / Antigravity oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
@@ -81,7 +84,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 - Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `src/context.py`'nin başında.
 - `private: true` frontmatter'lı dosyalar bağlama girmez.
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
-- **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar (son 5 tutulur). Unutursa `Stop` hook'u (`.brain/cardReminder.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
+- **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar. 5'ten fazla kart olunca oturum başında en eskiler kaybolmaz, kendi günlerinin `daily/YYYY-MM-DD.md` notuna `## Sessions` altına taşınır (`src/cards.py`). Unutursa `Stop` hook'u (`.brain/cardReminder.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
 - **Tanışma:** `profile.md`'de 3'ten az madde (`- ` ile başlayan satır) varsa bağlama tanışma talimatı eklenir; AI ilk cevabında soru sorar. Sonra kendiliğinden kapanır. İstediğin zaman "beni tanı" diyerek tekrar başlatabilirsin.
 - **Bağlı projeler (`link`):** Proje klasöründe sadece `.claude/settings.local.json`'a yazar: `SessionStart` + `Stop` hook'ları ve beyin klasörüne yazma izni (`additionalDirectories`). Proje git reposuysa ve bu dosya zaten yok sayılmıyorsa `.git/info/exclude`'a işaretli bir satır ekler (sadece senin bilgisayarında geçerli, repoya girmez). Projeye başka hiçbir şey yazılmaz. Bağlamda: hafıza + `projects/<isim>/rules.md` ve `README.md` + kısa talimat ("kaydederken beynin AGENTS.md'sini oku").
   Codex ve Antigravity için de yazar (aşağıda). Tek araç seçmek için: `brain link --agents claude` (virgülle birden fazla).
@@ -131,7 +134,8 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `trash`, `restore`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
+| `src/trash.py`, `src/cards.py` | Çöp kutusu; eski kartları `daily/`'ye taşıma |
 | `src/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
 | `src/update.py` | Sürüm karşılaştırma, yedekler, günlük güncelleme bildirimi |
 | `VERSION` | brain sürümü |
