@@ -1,7 +1,7 @@
 """brain link / unlink / links: use the brain from other project folders.
 
 Per agent, link writes only (paths in the project):
-- claude:      .claude/settings.local.json  SessionStart + Stop hooks, brain in additionalDirectories
+- claude:      .claude/settings.local.json  SessionStart, Stop, PreToolUse (secret check) hooks, brain in additionalDirectories
 - codex:       .codex/hooks.json            SessionStart + Stop hooks
                .codex/config.toml           marked block: brain in sandbox_workspace_write.writable_roots
 - antigravity: .agents/hooks.json           SessionStart + Stop hooks under the "brain" key
@@ -35,7 +35,11 @@ def hookCommands(brain: Path, name: str) -> dict:
     return {
         "SessionStart": f'python "{runtime}/context.py" --project "{name}"',
         "Stop": f'python "{runtime}/cardReminder.py"',
+        "PreToolUse": f'python "{runtime}/secretScan.py"',
     }
+
+
+MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit"}  # Claude: run the secret check only on edits
 
 
 def isOurs(command: str, brain: Path) -> bool:
@@ -111,7 +115,8 @@ def removeOurs(settings: dict, brain: Path) -> dict:
 
 def addOurs(settings: dict, brain: Path, name: str) -> dict:
     hooks = settings.setdefault("hooks", {})
-    addEvents(hooks, {e: [{"hooks": [{"type": "command", "command": c}]}]
+    addEvents(hooks, {e: [{**({"matcher": MATCHERS[e]} if e in MATCHERS else {}),
+                           "hooks": [{"type": "command", "command": c}]}]
                       for e, c in hookCommands(brain, name).items()})
     settings.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(brain.as_posix())
     return settings

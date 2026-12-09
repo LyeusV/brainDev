@@ -21,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+import secretScan
+
 MAX_NAME = 40
 BIG_FILE = 20 * 1024 * 1024
 TITLE_TIMEOUT = 5
@@ -181,6 +183,9 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
         path.write_text(card(str(src), src.name, why, f"file: {copy.name}"), encoding="utf-8")
 
     else:
+        kinds = secretScan.scan(value)
+        if kinds and not yes:
+            return f"error: this looks like a secret ({', '.join(kinds)}); not captured. Use --yes to capture anyway."
         first = value.splitlines()[0][:60]
         path = uniquePath(inbox, camelName(first, "note"), ".md")
         path.write_text(card("text", first, why, body=value), encoding="utf-8")
