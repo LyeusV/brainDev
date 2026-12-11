@@ -154,7 +154,20 @@ brainDev/
 22. [x] `reviewAt: YYYY-MM-DD` (2026-12-09; uygulandı 2026-12-10 gece: doctor `info`, `brain-daily-review` listeler, AGENTS satırı): "bu nota şu tarihte tekrar bak"; doctor ve günlük özet tarihi gelenleri söyler. Alan adı `reviewAt` (camelCase, 2026-12-11).
 23. [x] `private/` klasörü (2026-12-11 sadeleşti: `private: true` kalktı, sadece klasör; doctor içindekileri sadece sayar, gizli bilgi orada serbest; dışarıdaki gizli bilgi için "private/'a taşı" uyarısı; Claude yazma engeli `private/`'a izin verir; okuma engeli hook'u yok, kural + `.ignore` (`private/`, `trash/`; deploy eksik satırı ekler, kullanıcı satırlarını korur). `claude -p` testi: Grep `private/` ve `trash/` içini bulmadı; Glob dosya adlarını listeliyor (içerik değil). Codex/Antigravity: bu bilgisayarda `rg` PATH'te yok, başka araçla ararlarsa `.ignore` geçerli olmayabilir, orada sadece kural) (2026-12-09; uygulandı 2026-12-10 gece: herhangi bir `private/` klasörü; doctor içindekilerin adını/içeriğini raporlamaz, sadece sayar): içindeki her dosya `private: true` gibi davranır (`context.py` atlar, `AGENTS.md` kuralı, doctor sayar).
 
+24. [ ] Referans incelemesi kararları (2026-12-11, `docs/referenceReview.md` bölüm 8-9; uygulama planı onaydan sonra):
+    - Ö1: `AGENTS.md`: değeri yoksa veya zaten kayıtlıysa yazma (no-op geçerli); yeni not açmadan önce ara, varsa güncelle.
+    - Ö2: kod projeleri: proje notu tek yoğun özet; değişen değeri kopyalama, yerini (dosya yolu) yaz; koddan çıkan bilgiye dosya/commit ekle.
+    - Ö3: oturum kartı başlığına kısa oturum kimliği; kullanıcı kararı tek satır `**Decision:** ...`.
+    - Ö4: `threads.md`: her konuda `Status` ve `Next step` satırı.
+    - Ö6: doctor, oturum başında hangi dosyanın kaç karakter yüklendiğini ve kırpılıp kırpılmadığını gösterir; **sadece doctor çağrılınca**, her oturumda değil (kullanıcı: maliyet düşük kalsın).
+    - Ö7: Obsidian graph görünümünde merkez dosyalar (`memory/`, `templates/` ...) süzülür.
+    - Ö8: `resources/` için kavram notu kuralı (birden çok kaynaktan öğrenilen kalıcı bilgi, kaynak linkiyle).
+    - Kullanıcı (2026-12-11): reference'un `Journal.md`, `Soul.md`, receipts ve `knowledge/` karşılıklarını bizde de istiyor; biçimi reference kod incelemesinden (`docs/referenceDeepAnalysis.md`) sonra birlikte tasarlanacak.
+25. [ ] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (MIT; kopyalanan kodda telif satırı korunur). trialBrain kaldırma bundan sonra.
+
 ### Aday özellikler (sıralanmadı)
+
+- Günlük token/maliyet notu (2026-12-11, reference): Claude oturum kayıtlarından kodla (AI'sız) günlük kullanım/maliyet; fiyatlar veri dosyasında. Claude'un dosya biçimine bağlı.
 
 - YouTube konuşma metni: sonra bakılacak; beynin parçası olmak zorunda değil, ayrı araçlar da olur (2026-12-09).
 - Obsidian + Web Clipper (tarayıcıdan yakalama): Obsidian kurulumuyla, adım 9'da.
@@ -178,6 +191,8 @@ brainDev/
 brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin bir sunucuda da durur; telefondan, sunucudan ve bilgisayardan uzaktan sekreter gibi kullanılır. Bir arayüzle takvim, günler, projeler ve etkinlikler planlatılır. Parçalar ayrı mikroservisler gibi düşünülür (beyin = veri ve hafıza; arayüz, takvim, yakalama vb. ayrı servisler). lyeDesk bu yolda kritik ve büyük bir adım. Bugünkü kararlar bunu engellememeli: notlar düz Markdown, durum bilgisi frontmatter'da, araçlar küçük ve ayrı.
 
 ## Açık sorular
+
+- Sync notu (2026-12-11, Ö5): beyin doğrudan Drive/OneDrive klasöründe tutulmaz (kilit/atomik yazma çakışmaları, reference ve reference issue'ları); rclone ile kopyalanır. `.gitattributes` ile satır sonu sabitlenir.
 
 - Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
 - Ev sunucusu (2026-12-11, konuşulacak): rclone sync mi, sunucuda Obsidian mı? Obsidian olursa notlar telefondan da görülür, web'e bir port/subdomain ile açılır (ör. `note.example.com`). Google Drive: rclone (kullanıcı zaten kullanıyor).
