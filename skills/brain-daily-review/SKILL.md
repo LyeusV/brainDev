@@ -5,7 +5,7 @@ description: End-of-day review in the brain - compare today's plan with what was
 
 # brain-daily-review
 
-1. Read `daily/<today>.md`, today's cards in `memory/lastSession.md`, and `memory/threads.md`. Find notes whose `review_at:` is today or earlier (search frontmatter) and list them for the user.
+1. Read `daily/<today>.md`, today's cards in `memory/lastSession.md`, and `memory/threads.md`. Find notes whose `reviewAt:` is today or earlier (search frontmatter) and list them for the user.
 2. Ask in one short message: anything done today that is not in the notes? (skip if the user already told you)
 3. In `daily/<today>.md`: tick done items `[x]`, add at the end:
    ```

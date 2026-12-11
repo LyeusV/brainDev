@@ -55,7 +55,7 @@ class TestDoctor(unittest.TestCase):
 
     def testNotes(self):
         (self.brain / "resources" / "a b.md").write_text(
-            "---\nreview_at: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")
+            "---\nreviewAt: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")
         (self.brain / "resources" / "c.md").write_text("x")
         (self.brain / "daily" / "today.md").write_text("x")
         (self.brain / "inbox" / "old.md").write_text("---\ncaptured: 2026-11-01 10:00\n---\n")

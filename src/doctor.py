@@ -138,7 +138,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found.append(("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {rel}"))
         if rel.startswith("inbox/"):
             inbox.append((head.get("captured", "")[:10] or f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}", rel))
-        due = head.get("review_at", "")
+        due = head.get("reviewat", "")  # keys are lowercased
         if due and due[:10] <= f"{today:%Y-%m-%d}":
             found.append(("info", f"review due ({due[:10]}): {rel}"))
         if rel.startswith("projects/") and f.name == "README.md" and "status: active" in text:

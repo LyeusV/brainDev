@@ -40,7 +40,7 @@ class TestSecretScan(unittest.TestCase):
             self.assertIn(kind, secretScan.scan(text), text)
         for text in ["No secrets (passwords, keys, tokens) in notes.", "token: <in password manager>",
                      "password: short1", "secret: true", "the password is in Bitwarden",
-                     "review_at: 2026-12-10", "sk-learn is a library"]:
+                     "reviewAt: 2026-12-10", "sk-learn is a library"]:
             self.assertEqual(secretScan.scan(text), [], text)
 
     def hookRun(self, data):
