@@ -29,7 +29,9 @@
 | K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
 | K11 | Not ve hafıza içeriği varsayılan **İngilizce**. Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
 | K12 | **Sabit, bu bilgisayara özel hiçbir şey yok** (kullanıcı özellikle istemedikçe). Yollar parametre veya ortamdan gelir (`%LOCALAPPDATA%`, beynin kendi konumu, çalışılan klasör); varsayılanlar bunlardan türetilir ve her zaman değiştirilebilir. Bilgisayar değişse ya da proje başkasına verilse de çalışmalı. Belgelerdeki `C:\LyeusV\...` yolları sadece örnek. (2026-12-08) |
-| K13 | Gerçek beyin **1.0 hazır olunca** kullanılmaya başlanır; geliştirme sırasında kullanılmaz (karışmasın). Gerçek beyne deploy ve hafıza aktarımı (ör. trialBrain `Core.md`'deki "yalnız onaylama, artı/eksi/alternatif tartış" tercihi) 1.0'dan sonra, onayla (2026-12-09). |
+| K13 | Gerçek beyin **1.0 hazır olunca** kullanılmaya başlanır; geliştirme sırasında kullanılmaz (karışmasın). Gerçek beyne deploy ve hafıza aktarımı (ör. trialBrain `Core.md`'deki "yalnız onaylama, artı/eksi/alternatif tartış" tercihi) 1.0'dan sonra, onayla (2026-12-09). Güncelleme 2026-12-11: bkz. K15; kullanıcı proje bitince beyni sıfırdan kuracak. |
+| K14 | Proje yayımlanmayacak, sadece kullanıcı kullanacak (2026-12-11). Başka projelerden (ör. reference) kod birebir kopyalanabilir; repoda **hiçbir lisans dosyası, telif satırı veya başkasına atıf bulunmaz**. Kopyalanan kod yine bizim kurallarımıza uyar (İngilizce camelCase, sade). |
+| K15 | Test (2026-12-11): 1.0'a kadar `C:\LyeusV\trialBrain` ve `C:\LyeusV\brain` serbestçe test için kullanılabilir (gerçek ajan etkileşimi, sonuçlar ve nedenleri incelenir, sistem buna göre iyileştirilir). Şart: iş bitince çöp dosya kalmaz; her test izi kaydedilir ve ayrıntılı silinir (snapshot). Global ayar yazan komutlar (reference `yakala kur`, `kapi`, `bridge`, `launcher`) yine önce sorulur. |
 
 ## İsimlendirme kuralları
 
@@ -162,8 +164,11 @@ brainDev/
     - Ö6: doctor, oturum başında hangi dosyanın kaç karakter yüklendiğini ve kırpılıp kırpılmadığını gösterir; **sadece doctor çağrılınca**, her oturumda değil (kullanıcı: maliyet düşük kalsın).
     - Ö7: Obsidian graph görünümünde merkez dosyalar (`memory/`, `templates/` ...) süzülür.
     - Ö8: `resources/` için kavram notu kuralı (birden çok kaynaktan öğrenilen kalıcı bilgi, kaynak linkiyle).
-    - Kullanıcı (2026-12-11): reference'un `Journal.md`, `Soul.md`, receipts ve `knowledge/` karşılıklarını bizde de istiyor; biçimi reference kod incelemesinden (`docs/referenceDeepAnalysis.md`) sonra birlikte tasarlanacak.
-25. [ ] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (MIT; kopyalanan kodda telif satırı korunur). trialBrain kaldırma bundan sonra.
+    - Kullanıcı (2026-12-11): reference'un `Journal.md`, `Soul.md`, receipts ve `knowledge/` karşılıklarını bizde de istiyor; biçimi reference kod incelemesinden (`docs/referenceDeepAnalysis.md`) sonra birlikte tasarlanacak. Şimdiki eğilimler:
+      - `soul.md` ayrı dosya: AI'ın karakteri ve kullanıcıya karşı tavrı; `profile.md` kullanıcı hakkında (kullanıcı hatırlıyor: reference'ta Soul ajanın karakteri; incelemede doğrulanacak).
+      - Receipt benzeri kayıtlar ayrı dosyalarda, işlevlerine göre ayrılmış; tek büyük `log.md` istenmiyor (yüz binlerce satır olur). Orta yol aranacak: tekrar önleme kuralı sayesinde aşırı kalabalık beklenmiyor.
+      - `daily/` ikiye ayrılabilir: geçmiş (günlük, ne oldu) ve gelecek (planlar); yapılan plan günlüğe aktarılır. Kesin değil; reference'un daily yapısı baz alınıp tartışılacak. Eski daily'ler zamanla temizlenebilir.
+25. [ ] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (K14: birebir kopyalama serbest, lisans/atıf yok) + trialBrain'de ve beyinde davranış testleri (K15). Plan: `docs/referenceDeepPlan.md`. trialBrain kaldırma bundan sonra.
 
 ### Aday özellikler (sıralanmadı)
 

@@ -4,8 +4,8 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 
 ## Locations
 - `C:\LyeusV\code\brainDev`: this project (source, templates, docs, tests).
-- `C:\LyeusV\brain`: the user's real brain. **Never develop or test in it.** It only receives the runtime via `brain deploy`, and only with the user's approval.
-- `C:\LyeusV\trialBrain`: reference trial, reference only. Its only external write is `%LOCALAPPDATA%\beyin-v3`. Never run `beyin.py yakala kur` or its `kapi`/bridge (they write global configs). Removal: `docs/trialBrainInstallLog.md`.
+- `C:\LyeusV\brain`: the user's brain. Until 1.0 it may be used freely for tests (K15); the user rebuilds it from scratch later. Never develop code in it; runtime arrives via `brain deploy`.
+- `C:\LyeusV\trialBrain`: reference trial; may be used freely for behaviour tests (K15). Its only external write is `%LOCALAPPDATA%\beyin-v3`. Ask before `beyin.py yakala kur`, `kapi`, `bridge`, `launcher` (they write global configs). Removal: `docs/trialBrainInstallLog.md`.
 - `%LOCALAPPDATA%\brain\`: only data that can be lost without harm (index, cache, logs, machine paths). Anything worth keeping goes in the brain (K6).
 
 ## Rules
@@ -18,10 +18,11 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
 - Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
+- Private project, never published (K14): code may be copied verbatim from other projects; no license files, copyright lines or attributions in the repo.
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
 
 ## Testing
-- Real agent tests (`claude -p`, `codex exec`, `agy -p`) only in test brains `<brainDev parent>\testBrainNight*` (not `%TEMP%`: `CLAUDE.md` is not loaded there).
+- Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*`, `trialBrain` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log and remove every trace.
 - Before creating a test brain, list it under "Open test traces" in `docs/sessionLog.md` and commit; remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.
 - Long runs: `tools/snapshot.ps1` at start and end; explain or clean every difference.
