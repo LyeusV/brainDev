@@ -35,6 +35,7 @@ Save on your own; never ask whether to save, just do it and pick the file yourse
 - Plan, todo or event of a day: `daily/YYYY-MM-DD.md` of that day (use `templates/daily.md`). Loose idea: `inbox/`. Project info: `projects/<name>/README.md`. Reference: `resources/`.
 - Person: one note each, `areas/people/<name>.md` (`templates/person.md`). Never write health, intimate, political or financial details.
 - Task: a checkbox in daily or project notes; a bigger one gets its own note (`templates/task.md`, `status:` inbox, active, waiting, blocked, done, cancelled).
+- Link related notes with `[[noteName]]` (no folder, no `.md`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
 - After meaningful work: card on top of `memory/lastSession.md`. Never delete cards; past 5 they move to `daily/` by themselves.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.

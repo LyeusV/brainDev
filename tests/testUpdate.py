@@ -1,5 +1,6 @@
 """Safe update: deploy --check, backups, rollback, trial, update check and notice."""
 
+import json
 import sys
 import tempfile
 import unittest
@@ -90,6 +91,21 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
         self.cli("deploy", str(self.brain))
         self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
+
+    def testDeployMergesObsidianKeysOnly(self):
+        self.cli("deploy", str(self.brain))
+        self.assertFalse((self.brain / ".obsidian").exists())  # not created when Obsidian is not used
+        obs = self.brain / ".obsidian"
+        obs.mkdir()
+        (obs / "app.json").write_text('{"showLineNumber": true, "useMarkdownLinks": true}')
+        (obs / "templates.json").write_text("not json")
+        self.assertIn("update .obsidian/daily-notes.json", self.cli("deploy", str(self.brain), "--check").stdout)
+        self.cli("deploy", str(self.brain))
+        app = json.loads((obs / "app.json").read_text())
+        self.assertEqual((app["showLineNumber"], app["useMarkdownLinks"]), (True, False))
+        self.assertEqual(json.loads((obs / "daily-notes.json").read_text())["folder"], "daily")
+        self.assertEqual((obs / "templates.json").read_text(), "not json")  # broken file left alone
+        self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
     def testRollbackAllRestoresNotesAndBacksUpFirst(self):
         (self.brain / "AGENTS.md").write_text("old")

@@ -34,6 +34,7 @@ import doctor
 import hotkey
 import link as links
 import pathSetup
+import obsidian
 import trash
 import update
 
@@ -124,6 +125,7 @@ def ensureIgnore(target: Path) -> None:
 def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
+    out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
     for name, content in sorted(wanted(target).items()):
         dst = target / name
         if content is None:
@@ -157,6 +159,7 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(content)
     ensureIgnore(target)
+    obsidian.apply(target)
     for rel in [*SKILLS_TARGETS, Path(RUNTIME_DIR)]:  # drop empty folders of removed files
         for d in sorted((target / rel).rglob("*"), reverse=True):
             if d.is_dir() and not any(d.iterdir()):
@@ -183,7 +186,8 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     print(f"trial copy: {folder}")
     deploy(folder, makeBackup=False)
     problems = []
-    system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE}
+    system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE,
+                                       *(f"{obsidian.FOLDER}/{n}" for n in obsidian.SETTINGS)}
     for f in (f for f in folder.rglob("*") if f.is_file()):
         rel = f.relative_to(folder).as_posix()
         if rel in system or rel.startswith(f"{RUNTIME_DIR}/") or "__pycache__" in f.parts:

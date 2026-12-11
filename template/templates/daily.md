@@ -1,4 +1,4 @@
-# YYYY-MM-DD
+# {{date:YYYY-MM-DD}}
 
 ## Plan
 - [ ]
