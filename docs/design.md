@@ -102,7 +102,7 @@ brainDev/
 | Kurallar | Düzeltme → `memory/rules.md`; projeye özel → `projects/<p>/rules.md` | Aynı |
 | Diğer dizinler | Proje klasöründe `brain link` → o klasöre beyin bağlamını yükleyen küçük yerel ayar; `brain unlink` kaldırır | reference: global ve ağır (`kapi`/bridge); bizde isteğe bağlı, yerel, geri alınabilir |
 | Yedek / sync | Bağımsız modüller: GitHub (git), ev sunucusu (Obsidian), Google Drive (rclone) | Basit, seçilebilir |
-| Gizlilik | `private: true` frontmatter → AI bağlamına asla girmez; gizli bilgi taraması açık | Varsayılan güvenli |
+| Gizlilik | Sadece `private/` klasörü (2026-12-11): AI okumaz, bağlama girmez, `.ignore` ile aramaya çıkmaz; gizli bilgi sadece orada | Varsayılan güvenli |
 | Doktor | `brain doctor`: hook'lar, sync durumu, kırık linkler | Aynı fikir, sade |
 
 ## Yol haritası
@@ -115,7 +115,7 @@ brainDev/
 6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `src/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity (2026-12-07): proje `.codex/hooks.json`, `.codex/config.toml` işaretli `writable_roots` bloğu (beyne yazma izni; test edildi), `.agents/hooks.json` `"brain"` anahtarı; git'te takip edilen dosya varsa o araç atlanır; `--agents` ile seçilir. Kısa `brain` komutu: `brain path on` (kullanıcı PATH'ine tek satır, onaylı 2026-12-07).
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive
 8. [x] `brain doctor` (uygulandı 2026-12-10 gece: `src/doctor.py`, `brain doctor [--fix]`, `brain-doctor` skill'i; `deploy --trial` da doctor'ı çalıştırır; ayrıca isim kuralı, daily adı, 30+ gün aktif proje, 5+ kart. Sync durumu kontrolü sync adımında eklenecek. Rapor her zaman; onarım sadece `--fix` ile): eksik dosya, bozuk hook/link bağlantısı, kırık not linki, çürümüş not; rapor eder, güvenli olanları onarır (2026-12-08: kapsam genişletildi). Ek (2026-12-09): `brain-doctor` skill'i; ajana "beynimi kontrol et" demek yeter. Ek kontroller: talimat/skill dosyalarında kırık link, bağlama sığmayan (kırpılan) hafıza dosyası, inbox'ta bekleyen kart sayısı ve en eskisinin yaşı, tarihi gelen `reviewAt` notları.
-9. [ ] Obsidian entegrasyonu. Ek (2026-12-08): wikilink `[[not]]` (ilgili notları bağlar, graph görünümü) ve frontmatter (şablonlarda `status`, `tags`, `date`; bugün sadece `private: true`).
+9. [ ] Obsidian entegrasyonu. Ek (2026-12-08): wikilink `[[not]]` (ilgili notları bağlar, graph görünümü) ve frontmatter (şablonlarda `status`, `tags`, `date`).
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
 11. [x] Skill'ler (2026-12-07): `brain-check-memory`, `brain-import-memory`, `brain-process-inbox`, `brain-daily-review`, `brain-weekly-review` (`skills/`, deploy → `.claude/skills/`). README: "İlk 5 dakika", "Neler söyleyebilirsin". `brain-doctor` adım 8 ile.
 12. [x] Yakalama (2026-12-07): `brain capture` (link/dosya/metin/pano → `inbox/` kartı, aynı link tespiti, YouTube başlığı oEmbed ile) + `brain hotkey` (Başlat menüsü `.lnk`, `Ctrl+Alt+B`, arka plan programı yok) + `brain-process-inbox` kartları okuyup özetliyor.
@@ -152,7 +152,7 @@ brainDev/
 20. [x] Kişi notları (2026-12-09; uygulandı 2026-12-10 gece: `templates/person.md`, yer `areas/people/<isim>.md`, AGENTS satırı; alan `lastContact`): kişi başına bir not, `templates/person.md` (ad, takma adlar, kurum, rol, ilişki, son temas; bölümler: Said / Guess / Contacts / Sources). Hassas bilgi (sağlık, mahrem, siyasi, finans) yazılmaz. Sekreterlik ve iş arama için.
 21. [x] Görev durumu (2026-12-09; uygulandı 2026-12-10 gece: küçük görev = checkbox, büyük görev = kendi notu `templates/task.md` (`type: task`, `status`, `owner`, `due`, `doneWhen`, `reviewAt`); doctor geçersiz `status`'u uyarır; proje şablonu da frontmatter'a geçti): görevlerde frontmatter `status` (inbox, active, waiting, blocked, done, cancelled) ve isteğe bağlı sahip, bitiş ölçütü. İleride pano / web görünümü bunu okur (Vizyon).
 22. [x] `reviewAt: YYYY-MM-DD` (2026-12-09; uygulandı 2026-12-10 gece: doctor `info`, `brain-daily-review` listeler, AGENTS satırı): "bu nota şu tarihte tekrar bak"; doctor ve günlük özet tarihi gelenleri söyler. Alan adı `reviewAt` (camelCase, 2026-12-11).
-23. [x] `private/` klasörü (2026-12-09; uygulandı 2026-12-10 gece: herhangi bir `private/` klasörü; doctor içindekilerin adını/içeriğini raporlamaz, sadece sayar): içindeki her dosya `private: true` gibi davranır (`context.py` atlar, `AGENTS.md` kuralı, doctor sayar).
+23. [x] `private/` klasörü (2026-12-11 sadeleşti: `private: true` kalktı, sadece klasör; doctor içindekileri sadece sayar, gizli bilgi orada serbest; dışarıdaki gizli bilgi için "private/'a taşı" uyarısı; Claude yazma engeli `private/`'a izin verir; okuma engeli hook'u yok, kural + `.ignore` (`private/`, `trash/`; deploy eksik satırı ekler, kullanıcı satırlarını korur). `claude -p` testi: Grep `private/` ve `trash/` içini bulmadı; Glob dosya adlarını listeliyor (içerik değil). Codex/Antigravity: bu bilgisayarda `rg` PATH'te yok, başka araçla ararlarsa `.ignore` geçerli olmayabilir, orada sadece kural) (2026-12-09; uygulandı 2026-12-10 gece: herhangi bir `private/` klasörü; doctor içindekilerin adını/içeriğini raporlamaz, sadece sayar): içindeki her dosya `private: true` gibi davranır (`context.py` atlar, `AGENTS.md` kuralı, doctor sayar).
 
 ### Aday özellikler (sıralanmadı)
 
@@ -185,5 +185,5 @@ brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin 
 Kapanan sorular (2026-12-09):
 - Belgelerin dili: brainDev `docs/` Türkçe kalır (kullanıcı okuyor); beyindeki notlar K11'e göre İngilizce.
 - Okul notları: ayrı yapı yok; AI otomatik sınıflandırır (`areas/school/`, dönemlik iş `projects/`).
-- Gizli notlar: ikisi birlikte. `private: true` frontmatter + `private/` klasörü (içindeki her şey gizli, bağlama girmez). Sync'ten ayrı tutulması sync adımında konuşulacak.
+- Gizli notlar: ~~ikisi birlikte~~ → sadece `private/` klasörü (2026-12-11). Sync'e girer (sunucu, Drive, GitHub korunuyor; asıl konu AI'ın okuması).
 - Sync, ev sunucusu, Obsidian kurulumu: kullanıcıyla birlikte yapılacak.
