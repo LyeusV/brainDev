@@ -83,6 +83,20 @@ class TestUpdate(unittest.TestCase):
         r = self.cli("rollback", "--list", "--brain", str(self.brain))
         self.assertIn("version", r.stdout)
 
+    def testRollbackAllRestoresNotesAndBacksUpFirst(self):
+        (self.brain / "AGENTS.md").write_text("old")
+        (self.brain / "inbox" / "before.md").write_text("before")
+        self.cli("deploy", str(self.brain))
+        (self.brain / "inbox" / "before.md").write_text("changed")
+        (self.brain / "inbox" / "after.md").write_text("written after update")
+        r = self.cli("rollback", "--all", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
+        self.assertEqual((self.brain / "inbox" / "before.md").read_text(), "before")
+        self.assertFalse((self.brain / "inbox" / "after.md").exists())
+        newest = max(self.backups(), key=lambda b: b.name)
+        self.assertEqual((newest / "inbox" / "after.md").read_text(), "written after update")
+
     def testTrialLeavesBrainAndCleansUp(self):
         (self.brain / "AGENTS.md").write_text("old")
         (self.brain / "inbox" / "idea.md").write_text("idea")

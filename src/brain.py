@@ -12,7 +12,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   capture [<url|file|text>] [--why W] [--ask]   put it into inbox/ (no value: clipboard)
   hotkey on|off|status [--key K]     Ctrl+Alt+B shortcut for capture (Windows)
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
-  rollback [--list] [--from NAME]    put back system files from a backup (notes stay)
+  rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   doctor [--fix]                     check the brain's health; --fix repairs what is safe
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
   restore [<path>]                   list the trash or put a path back (never overwrites)
@@ -191,8 +191,9 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
         sys.exit(1)
 
 
-def rollback(brain: Path, name: str | None, listOnly: bool) -> None:
-    """Put the system files of a backup back. Notes and memory stay as they are now."""
+def rollback(brain: Path, name: str | None, listOnly: bool, whole: bool = False) -> None:
+    """Put the system files of a backup back. Notes and memory stay as they are now.
+    whole: put the whole brain back (notes too); the current state is backed up first, .git stays."""
     found = update.backups(brain)
     if listOnly or not found:
         print("\n".join(f"{b.name}  version {update.installed(b).get('version', '?')}" for b in found)
@@ -201,6 +202,17 @@ def rollback(brain: Path, name: str | None, listOnly: bool) -> None:
     src = next((b for b in found if b.name == name), None) if name else found[0]
     if src is None:
         sys.exit(f"error: no backup {name}; see brain rollback --list")
+    if whole:
+        before = update.backup(brain, protect=src)
+        for p in brain.iterdir():
+            if p.name != ".git":
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+        for p in src.iterdir():
+            if p.name != ".git":
+                shutil.copytree(p, brain / p.name) if p.is_dir() else shutil.copy2(p, brain / p.name)
+        print(f"rolled back the whole brain to {src.name} (version {update.installed(brain).get('version', '?')}). "
+              f"State before the rollback: {before}")
+        return
     owned = [*MANAGED_FILES, *agents.brainFiles(brain), RUNTIME_DIR,
              *(f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS)]
     for pattern in owned:
@@ -257,6 +269,8 @@ def main() -> None:
     p = sub.add_parser("rollback", help="put back the system files of the last backup")
     p.add_argument("--list", action="store_true", help="list backups")
     p.add_argument("--from", dest="name", help="backup name from --list (default: newest)")
+    p.add_argument("--all", dest="whole", action="store_true",
+                   help="put back the whole brain, notes too (the current state is backed up first)")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("trash", help="move notes to trash/ (never deleted); 'trash empty' deletes for good")
     p.add_argument("paths", nargs="+", help="note files or folders, or the word empty")
@@ -308,7 +322,7 @@ def main() -> None:
     if args.command == "doctor":
         sys.exit(doctor.run(resolveBrain(args.brain), args.fix))
     if args.command == "rollback":
-        rollback(resolveBrain(args.brain), args.name, args.list)
+        rollback(resolveBrain(args.brain), args.name, args.list, args.whole)
         return
     if args.command == "update":
         runUpdate(resolveBrain(args.brain), args.source, args.check, args.force, args.notice)

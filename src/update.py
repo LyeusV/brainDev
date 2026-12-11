@@ -112,8 +112,8 @@ def backups(brain: Path) -> list[Path]:
     return sorted((p for p in root.iterdir() if p.is_dir()), reverse=True) if root.is_dir() else []
 
 
-def backup(brain: Path) -> Path:
-    """Copy the whole brain, keep the newest KEEP_BACKUPS. Returns the new backup folder."""
+def backup(brain: Path, protect: Path | None = None) -> Path:
+    """Copy the whole brain, keep the newest KEEP_BACKUPS (never removes `protect`). Returns the new backup folder."""
     root = backupDir(brain)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     dst, n = root / stamp, 2
@@ -121,5 +121,6 @@ def backup(brain: Path) -> Path:
         dst, n = root / f"{stamp}-{n}", n + 1
     shutil.copytree(brain, dst)
     for old in backups(brain)[KEEP_BACKUPS:]:
-        shutil.rmtree(old)
+        if old != protect:
+            shutil.rmtree(old)
     return dst
