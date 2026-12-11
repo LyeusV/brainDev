@@ -6,7 +6,7 @@
 - `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
 - `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
 
-> **Durum (2026-12-10):** Sürüm 0.2.0. Çalışanlar: hafıza, otomatik kayıt, oturum kartı (eskiler `daily/`'ye taşınır), proje bağlama, 8 skill, yakalama, Codex / Antigravity, güvenli güncelleme (yedek, `--trial`, `rollback`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/`. Gerçek beyin `C:\LyeusV\brain`'de eski sürümle kurulu (K13: 1.0 sonrası güncellenecek). Sıradaki: sync, Obsidian (kullanıcıyla).
+> **Durum (2026-12-11):** Sürüm 0.3.0. Çalışanlar: hafıza, otomatik kayıt, oturum kartı (eskiler `daily/`'ye taşınır), proje bağlama, 8 skill, yakalama, Codex / Antigravity, güvenli güncelleme (yedek, `--trial`, `rollback [--all]`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/` + `.ignore`, Obsidian ayarları. Sıradaki: sync (git + rclone), referans repo incelemesi.
 
 ## İlk 5 dakika
 

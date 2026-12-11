@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-10 · Durum: UYGULAMA, sürüm 0.2.0 (adım 1-3, 5, 6, 8, 11-23 bitti; 4 Claude için bitti; kalan: 7 sync, 9 Obsidian, 10 trialBrain kaldırma; beyin eski sürümle kurulu)*
+*Son güncelleme: 2026-12-11 · Durum: UYGULAMA, sürüm 0.3.0 (adım 1-3, 5, 6, 8, 9, 11-23 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma. K13'e rağmen kullanıcı 2026-12-11'de gerçek beyne deploy'u onayladı)*
 
 ## Hedefler
 
