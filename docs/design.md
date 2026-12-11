@@ -158,6 +158,7 @@ brainDev/
 
 - YouTube konuşma metni: sonra bakılacak; beynin parçası olmak zorunda değil, ayrı araçlar da olur (2026-12-09).
 - Obsidian + Web Clipper (tarayıcıdan yakalama): Obsidian kurulumuyla, adım 9'da.
+- Obsidian kullanım notu (2026-12-11, kullanıcı isteği): kısa "Obsidian'ı nasıl kullanırım" (`Ctrl+P`, `Ctrl+O`, `[[`, graph, "Open today's daily note"; "New note" şablon kullanmaz). Yeri konuşulacak: README bölümü mü, beyinde `resources/` notu mu.
 - Word (.docx) metnini yakalamada çıkarma: standart kütüphaneyle yapılabilir; şimdilik gerek yok (2026-12-09).
 - Kartı ajana gönderme (reference `Ctrl+Enter`): ajanı dışarıdan başlatmak yerine beyinde bir komutla başlatmak, kartı etiketlemek (ör. `agent: true`). Kesin değil, yol haritasında değil (2026-12-09).
 - Web görünümü (görevler panosu, son işler, doctor özeti): kesin değil. Obsidian ve diğer seçenekler de değerlendirilecek. Bkz. Vizyon (2026-12-09).
