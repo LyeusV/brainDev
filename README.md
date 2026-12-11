@@ -165,6 +165,7 @@ Bilinmesi gerekenler:
 | [docs/design.md](docs/design.md) | Kararlar, mimari, yol haritası, açık sorular |
 | [docs/research.md](docs/research.md) | İkinci beyin araştırması: BASB, CODE, PARA, Zettelkasten, AI trendi |
 | [docs/referenceAnalysis.md](docs/referenceAnalysis.md) | reference analizi + deneme gözlemleri |
+| [docs/referenceReview.md](docs/referenceReview.md) | reference, reference, reference gist, reference/brain derin inceleme ve kıyas (2026-12-11) |
 | [docs/trialBrainInstallLog.md](docs/trialBrainInstallLog.md) | trialBrain kurulum kaydı ve tam kaldırma listesi |
 | [docs/sessionLog.md](docs/sessionLog.md) | Geliştirme oturumlarının özetleri (en yeni en üstte) |
 
