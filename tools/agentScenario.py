@@ -35,7 +35,7 @@ def main():
     root = Path(a.brain).resolve()
     before = scan(root)
     cmd = ['claude', '-p', a.prompt, '--model', a.model, '--output-format', 'json', '--permission-mode', 'acceptEdits',
-           '--allowedTools', 'Read,Edit,Write,Glob,Grep,Bash(python:*),Bash(py:*),Bash(brain:*),Bash(git:*),Bash(ls:*),Bash(cat:*)']
+           '--allowedTools', 'Read,Edit,Write,Glob,Grep,Bash(python:*),Bash(py:*),Bash(python3:*),Bash(brain:*),Bash(git:*),Bash(ls:*),Bash(cat:*)']
     t = time.time()
     r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace')
     secs = round(time.time() - t, 1)
