@@ -116,7 +116,7 @@ brainDev/
 7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive (araçlar seçildi 2026-12-11: GitHub = git, ev sunucusu ve Drive = rclone; uygulama sonra. Sync dışı: `.obsidian/workspace*.json`)
 8. [x] `brain doctor` (uygulandı 2026-12-10 gece: `src/doctor.py`, `brain doctor [--fix]`, `brain-doctor` skill'i; `deploy --trial` da doctor'ı çalıştırır; ayrıca isim kuralı, daily adı, 30+ gün aktif proje, 5+ kart. Sync durumu kontrolü sync adımında eklenecek. Rapor her zaman; onarım sadece `--fix` ile): eksik dosya, bozuk hook/link bağlantısı, kırık not linki, çürümüş not; rapor eder, güvenli olanları onarır (2026-12-08: kapsam genişletildi). Ek (2026-12-09): `brain-doctor` skill'i; ajana "beynimi kontrol et" demek yeter. Ek kontroller: talimat/skill dosyalarında kırık link, bağlama sığmayan (kırpılan) hafıza dosyası, inbox'ta bekleyen kart sayısı ve en eskisinin yaşı, tarihi gelen `reviewAt` notları.
 9. [x] Obsidian entegrasyonu (2026-12-11: kullanıcı winget ile kurdu, beyni vault olarak açtı; `src/obsidian.py`: deploy `.obsidian/` varsa sadece beyin ayarlarını birleştirir: daily klasörü `daily`, biçim `YYYY-MM-DD`, şablon `templates/daily`, şablon klasörü `templates`, wikilink; diğer ayarlar korunur, bozuk JSON'a dokunulmaz. `templates/daily.md` başlığı `{{date:YYYY-MM-DD}}`, AI tarihle değiştirir (`claude -p` ile doğrulandı). AGENTS: `[[noteName]]` ile bağla. Sync adımında: `.obsidian/workspace*.json` sync dışı. Web Clipper sonra). Ek (2026-12-08): wikilink `[[not]]` (ilgili notları bağlar, graph görünümü) ve frontmatter (şablonlarda `status`, `tags`, `date`).
-10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md)
+10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md). Sıra (2026-12-11): referans repo + reference incelemesinden hemen sonra; kullanılmıyor. Kaldırınca `docs/trialBrainInstallLog.md` ve `tools/snapshotBeforeTrialBrain.txt` de silinir.
 11. [x] Skill'ler (2026-12-07): `brain-check-memory`, `brain-import-memory`, `brain-process-inbox`, `brain-daily-review`, `brain-weekly-review` (`skills/`, deploy → `.claude/skills/`). README: "İlk 5 dakika", "Neler söyleyebilirsin". `brain-doctor` adım 8 ile.
 12. [x] Yakalama (2026-12-07): `brain capture` (link/dosya/metin/pano → `inbox/` kartı, aynı link tespiti, YouTube başlığı oEmbed ile) + `brain hotkey` (Başlat menüsü `.lnk`, `Ctrl+Alt+B`, arka plan programı yok) + `brain-process-inbox` kartları okuyup özetliyor.
 
@@ -179,11 +179,11 @@ brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin 
 ## Açık sorular
 
 - Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
-- Ev sunucusu seçeneği: sunucuda Obsidian sync'in tam kurulumu.
+- Ev sunucusu (2026-12-11, konuşulacak): rclone sync mi, sunucuda Obsidian mı? Obsidian olursa notlar telefondan da görülür, web'e bir port/subdomain ile açılır (ör. `note.example.com`). Google Drive: rclone (kullanıcı zaten kullanıyor).
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil); önce ilerlenecek (2026-12-09).
 
 Kapanan sorular (2026-12-09):
 - Belgelerin dili: brainDev `docs/` Türkçe kalır (kullanıcı okuyor); beyindeki notlar K11'e göre İngilizce.
 - Okul notları: ayrı yapı yok; AI otomatik sınıflandırır (`areas/school/`, dönemlik iş `projects/`).
 - Gizli notlar: ~~ikisi birlikte~~ → sadece `private/` klasörü (2026-12-11). Sync'e girer (sunucu, Drive, GitHub korunuyor; asıl konu AI'ın okuması).
-- Sync, ev sunucusu, Obsidian kurulumu: kullanıcıyla birlikte yapılacak.
+- Obsidian kurulumu: yapıldı (2026-12-11, adım 9). Sync ve ev sunucusu: yukarıdaki açık soru.

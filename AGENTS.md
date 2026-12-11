@@ -19,4 +19,13 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
+
+## Testing
+- Real agent tests (`claude -p`, `codex exec`, `agy -p`) only in test brains `<brainDev parent>\testBrainNight*` (not `%TEMP%`: `CLAUDE.md` is not loaded there).
+- Before creating a test brain, list it under "Open test traces" in `docs/sessionLog.md` and commit; remove the line once cleaned.
+- Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.
+- Long runs: `tools/snapshot.ps1` at start and end; explain or clean every difference.
+- A choice that is the user's: never guess; write it down as a question, skip that part, go on.
+
+## Docs
 - Keep `README.md` usable without reading code: every command and how to run it. Add a short entry to `docs/sessionLog.md` per session.
