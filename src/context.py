@@ -6,7 +6,7 @@
                                      for cardReminder (hook JSON on stdin)
 
 Prints memory files, project notes (linked mode) and today's daily note, within a character budget.
-Files with `private: true` frontmatter or in a private/ folder are skipped. Once a day it adds one line if a new brain version
+Files in a private/ folder are skipped. Once a day it adds one line if a new brain version
 exists (update.notice; off with `brain update --notice off`).
 """
 
@@ -49,14 +49,6 @@ def needsOnboarding(brain: Path) -> bool:
     return sum(1 for line in lines if line.lstrip().startswith("- ")) < ONBOARD_MIN_FACTS
 
 
-def isPrivate(text: str) -> bool:
-    if not text.startswith("---"):
-        return False
-    end = text.find("\n---", 3)
-    head = text[3:end] if end != -1 else ""
-    return any(line.strip().lower() == "private: true" for line in head.splitlines())
-
-
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
           checkUpdate: bool = False) -> str:
     now = now or datetime.now()
@@ -76,7 +68,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         if not file.is_file():
             continue
         text = file.read_text(encoding="utf-8").strip()
-        if not text or isPrivate(text) or "private" in Path(rel).parts:
+        if not text or "private" in Path(rel).parts:
             continue
         if len(text) > FILE_BUDGET:
             text = text[:FILE_BUDGET] + f"\n[truncated, read {rel} for more]"

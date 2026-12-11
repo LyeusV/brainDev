@@ -83,6 +83,14 @@ class TestUpdate(unittest.TestCase):
         r = self.cli("rollback", "--list", "--brain", str(self.brain))
         self.assertIn("version", r.stdout)
 
+    def testDeployAddsIgnoreLinesKeepsUserLines(self):
+        (self.brain / ".ignore").write_text("myStuff/\nprivate/")
+        self.assertIn("update .ignore (+ trash/)", self.cli("deploy", str(self.brain), "--check").stdout)
+        self.cli("deploy", str(self.brain))
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
+        self.cli("deploy", str(self.brain))
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
+
     def testRollbackAllRestoresNotesAndBacksUpFirst(self):
         (self.brain / "AGENTS.md").write_text("old")
         (self.brain / "inbox" / "before.md").write_text("before")

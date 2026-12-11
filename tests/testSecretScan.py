@@ -58,6 +58,9 @@ class TestSecretScan(unittest.TestCase):
         outside = str(Path(self.tmp.name) / "project" / ".env")
         r = self.hookRun({"tool_name": "Write", "tool_input": {"file_path": outside, "content": FAKE_GH}})
         self.assertEqual(r.returncode, 0)
+        secret = str(self.brain / "private" / "bank.md")
+        r = self.hookRun({"tool_name": "Write", "tool_input": {"file_path": secret, "content": f"key {FAKE_GH}"}})
+        self.assertEqual(r.returncode, 0)
         r = self.hookRun({"tool_name": "MultiEdit", "tool_input": {
             "file_path": note, "edits": [{"old_string": "a", "new_string": "password: Hunter2xyz"}]}})
         self.assertEqual(r.returncode, 2)
@@ -75,7 +78,8 @@ class TestSecretScan(unittest.TestCase):
         found = doctor.check(self.brain)
         msgs = " ".join(m for _, m in found)
         self.assertIn("looks like a secret (password or key) in resources/aws.md", msgs)
-        self.assertIn("1 private files look like", msgs)
+        self.assertIn("in resources/aws.md: move it to private/", msgs)
+        self.assertIn("1 private files", msgs)
         self.assertNotIn("bank", msgs)
         self.assertNotIn("Hunter2xyz", msgs)
 

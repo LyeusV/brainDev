@@ -39,9 +39,12 @@ class TestContext(unittest.TestCase):
         self.write("memory/profile.md", "# Profile\n- name: Lye\n- dev\n- likes order")
         self.assertNotIn("## Onboarding", context.build(self.brain, NOW))
 
-    def testSkipsPrivate(self):
-        self.write("memory/rules.md", "---\nprivate: true\n---\nsecret rule")
-        self.assertNotIn("secret rule", context.build(self.brain, NOW))
+    def testSkipsPrivateFolderOnly(self):
+        self.write("memory/rules.md", "---\nprivate: true\n---\nplain rule")  # frontmatter flag no longer hides
+        self.assertIn("plain rule", context.build(self.brain, NOW))
+        (self.brain / "projects" / "private").mkdir(parents=True)
+        self.write("projects/private/README.md", "secret project")
+        self.assertNotIn("secret project", context.build(self.brain, NOW, project="private"))
 
     def testBudgets(self):
         self.write("memory/profile.md", "a" * 5000)

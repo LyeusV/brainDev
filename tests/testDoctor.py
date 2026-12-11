@@ -71,7 +71,8 @@ class TestDoctor(unittest.TestCase):
 
     def testPrivateAndTasks(self):
         (self.brain / "private" / "secretName.md").write_text("[[hiddenLink]]")
-        (self.brain / "resources" / "p.md").write_text("---\nprivate: true\n---\n[[alsoHidden]]")
+        (self.brain / "private" / "sub").mkdir()
+        (self.brain / "private" / "sub" / "p.md").write_text("[[alsoHidden]]")
         (self.brain / "projects" / "t.md").write_text("---\ntype: task\nstatus: someday\n---\n")
         (self.brain / "projects" / "ok.md").write_text("---\ntype: task\nstatus: waiting\n---\n")
         found = self.levels()

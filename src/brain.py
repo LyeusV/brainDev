@@ -48,6 +48,8 @@ SKILLS_TARGETS = [Path(".claude") / "skills", Path(".agents") / "skills"]  # Cla
 SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = ".brain"
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
+IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
+IGNORE_LINES = ["private/", "trash/"]
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
 # personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
 MANAGED_FILES = {
@@ -105,9 +107,23 @@ def wanted(target: Path) -> dict[str, bytes | None]:
     return files
 
 
+def missingIgnore(target: Path) -> list[str]:
+    f = target / IGNORE_FILE
+    have = f.read_text(encoding="utf-8").split() if f.is_file() else []
+    return [line for line in IGNORE_LINES if line not in have]
+
+
+def ensureIgnore(target: Path) -> None:
+    if not (missing := missingIgnore(target)):
+        return
+    f = target / IGNORE_FILE
+    text = f.read_text(encoding="utf-8") if f.is_file() else ""
+    f.write_text(text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n", encoding="utf-8")
+
+
 def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
-    out = []
+    out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
     for name, content in sorted(wanted(target).items()):
         dst = target / name
         if content is None:
@@ -140,6 +156,7 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
         elif not dst.is_file() or dst.read_bytes() != content:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(content)
+    ensureIgnore(target)
     for rel in [*SKILLS_TARGETS, Path(RUNTIME_DIR)]:  # drop empty folders of removed files
         for d in sorted((target / rel).rglob("*"), reverse=True):
             if d.is_dir() and not any(d.iterdir()):
@@ -166,7 +183,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     print(f"trial copy: {folder}")
     deploy(folder, makeBackup=False)
     problems = []
-    system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK}
+    system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE}
     for f in (f for f in folder.rglob("*") if f.is_file()):
         rel = f.relative_to(folder).as_posix()
         if rel in system or rel.startswith(f"{RUNTIME_DIR}/") or "__pycache__" in f.parts:

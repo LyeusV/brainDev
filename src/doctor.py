@@ -115,19 +115,18 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     # notes
     files = notes(brain)
     stems = {f.stem.lower() for f in files if f.suffix == ".md"}
-    inbox, private, privateSecrets = [], 0, 0
+    inbox, private = [], 0
     for f in files:
         rel = f.relative_to(brain).as_posix()
         text = f.read_text(encoding="utf-8", errors="replace") if f.suffix == ".md" else ""
         head = frontmatter(text)
         kinds = secretScan.scan(text)
-        # private notes: count only; their names and content never reach the agent
-        if "private" in f.relative_to(brain).parts[:-1] or head.get("private", "").lower() == "true":
+        # private/: count only; names and content never reach the agent, secrets are allowed there
+        if "private" in f.relative_to(brain).parts[:-1]:
             private += f.name != ".gitkeep"
-            privateSecrets += bool(kinds)
             continue
         if kinds:
-            found.append(("warn", f"looks like a secret ({', '.join(kinds)}) in {rel}: move it to a password manager"))
+            found.append(("warn", f"looks like a secret ({', '.join(kinds)}) in {rel}: move it to private/"))
         if BAD_NAME.search(f.name):
             found.append(("warn", f"name with space or special character: {rel}"))
         if rel.startswith("daily/") and f.suffix == ".md" and not DAILY_NAME.match(f.name):
@@ -151,8 +150,6 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found += brokenLinks(f, f.read_text(encoding="utf-8"), f.relative_to(brain).as_posix(), stems)
     if private:
         found.append(("info", f"{private} private files (skipped)"))
-    if privateSecrets:
-        found.append(("warn", f"{privateSecrets} private files look like they hold a secret (names not shown)"))
     if inbox:
         oldest = min(inbox)[0]
         level = "warn" if oldest < f"{date.fromordinal(today.toordinal() - INBOX_OLD_DAYS):%Y-%m-%d}" else "info"

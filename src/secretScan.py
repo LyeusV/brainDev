@@ -48,11 +48,13 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
     path = path.resolve()
     if path != brain and brain not in path.parents:
         return None
+    if "private" in path.relative_to(brain).parts[:-1]:  # secrets are allowed in private/ (never read by agents)
+        return None
     found = scan(written(toolInput))
     if not found:
         return None
-    return (f"brain: blocked, this looks like a secret ({', '.join(found)}). Secrets never go into notes. "
-            "Tell the user; save a placeholder like <secret in password manager> instead.")
+    return (f"brain: blocked, this looks like a secret ({', '.join(found)}). Secrets go only into a new file in private/. "
+            "Tell the user; put it there or save a placeholder like <secret in private/> instead.")
 
 
 if __name__ == "__main__":
