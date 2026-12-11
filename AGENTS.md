@@ -22,7 +22,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
 
 ## Testing
-- Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*`, `trialBrain` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log and remove every trace.
+- Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*`, `trialBrain` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
 - Before creating a test brain, list it under "Open test traces" in `docs/sessionLog.md` and commit; remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.
 - Long runs: `tools/snapshot.ps1` at start and end; explain or clean every difference.
