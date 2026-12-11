@@ -108,6 +108,37 @@ def wanted(target: Path) -> dict[str, bytes | None]:
     return files
 
 
+def shipped(rel: str) -> set[bytes]:
+    """Every version of template/<rel> in git history (line endings ignored)."""
+    try:
+        log = subprocess.run(["git", "-C", str(DEV_ROOT), "log", "--format=%H", "--", f"template/{rel}"],
+                             capture_output=True, text=True, check=True).stdout.split()
+        return {subprocess.run(["git", "-C", str(DEV_ROOT), "show", f"{h}:template/{rel}"],
+                               capture_output=True, check=True).stdout.replace(b"\r\n", b"\n") for h in log}
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+
+
+def skeleton(target: Path) -> dict[str, bytes]:
+    """Template files to write: missing folders (.gitkeep) and note templates that are missing,
+    or still exactly an earlier shipped version (a template the user changed is never touched)."""
+    out = {}
+    for f in TEMPLATE.rglob(".gitkeep"):
+        rel = f.relative_to(TEMPLATE)
+        if not (target / rel.parent).is_dir():
+            out[rel.as_posix()] = b""
+    for f in (TEMPLATE / "templates").glob("*.md"):
+        rel, new = f"templates/{f.name}", f.read_bytes()
+        dst = target / rel
+        if not dst.is_file():
+            out[rel] = new
+        else:
+            have = dst.read_bytes().replace(b"\r\n", b"\n")
+            if have != new.replace(b"\r\n", b"\n") and have in shipped(rel):
+                out[rel] = new
+    return out
+
+
 def missingIgnore(target: Path) -> list[str]:
     f = target / IGNORE_FILE
     have = f.read_text(encoding="utf-8").split() if f.is_file() else []
@@ -126,6 +157,7 @@ def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
+    out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
     for name, content in sorted(wanted(target).items()):
         dst = target / name
         if content is None:
@@ -160,6 +192,9 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
             dst.write_bytes(content)
     ensureIgnore(target)
     obsidian.apply(target)
+    for rel, content in skeleton(target).items():
+        (target / rel).parent.mkdir(parents=True, exist_ok=True)
+        (target / rel).write_bytes(content)
     for rel in [*SKILLS_TARGETS, Path(RUNTIME_DIR)]:  # drop empty folders of removed files
         for d in sorted((target / rel).rglob("*"), reverse=True):
             if d.is_dir() and not any(d.iterdir()):
@@ -184,10 +219,11 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     shutil.copytree(target, folder, ignore=shutil.ignore_patterns("__pycache__"))
     (folder / TRIAL_MARK).write_text(f"trial copy of {target}\n", encoding="utf-8")
     print(f"trial copy: {folder}")
+    templated = set(skeleton(folder))  # template files deploy may add or refresh
     deploy(folder, makeBackup=False)
     problems = []
     system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE,
-                                       *(f"{obsidian.FOLDER}/{n}" for n in obsidian.SETTINGS)}
+                                       *(f"{obsidian.FOLDER}/{n}" for n in obsidian.SETTINGS), *templated}
     for f in (f for f in folder.rglob("*") if f.is_file()):
         rel = f.relative_to(folder).as_posix()
         if rel in system or rel.startswith(f"{RUNTIME_DIR}/") or "__pycache__" in f.parts:

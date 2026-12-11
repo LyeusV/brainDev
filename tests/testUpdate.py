@@ -107,6 +107,23 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual((obs / "templates.json").read_text(), "not json")  # broken file left alone
         self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
+    def testDeployAddsSkeletonAndRefreshesUnchangedTemplates(self):
+        import shutil, subprocess
+        shutil.rmtree(self.brain / "private")
+        (self.brain / "templates" / "task.md").unlink()
+        first = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent), "log", "--reverse",
+                                "--format=%H", "--", "template/templates/daily.md"],
+                               capture_output=True, text=True).stdout.split()[0]
+        old = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent), "show",
+                              f"{first}:template/templates/daily.md"], capture_output=True).stdout
+        (self.brain / "templates" / "daily.md").write_bytes(old)
+        (self.brain / "templates" / "project.md").write_text("my own project template")
+        self.cli("deploy", str(self.brain))
+        self.assertTrue((self.brain / "private" / ".gitkeep").is_file())
+        self.assertTrue((self.brain / "templates" / "task.md").is_file())
+        self.assertIn("{{date:YYYY-MM-DD}}", (self.brain / "templates" / "daily.md").read_text())
+        self.assertEqual((self.brain / "templates" / "project.md").read_text(), "my own project template")
+
     def testRollbackAllRestoresNotesAndBacksUpFirst(self):
         (self.brain / "AGENTS.md").write_text("old")
         (self.brain / "inbox" / "before.md").write_text("before")

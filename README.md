@@ -104,6 +104,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 
 - Sürüm: brainDev'deki `VERSION` (şimdi `0.x`; ilk kullanıma hazır sürüm `1.0`). Beyindeki sürüm `.brain/version.txt`'de (`version`, `deployed`, `commit`, `source`).
 - Her deploy'dan önce beynin **tamamı** `%LOCALAPPDATA%\brain\backups\<beyin>-<kod>\YYYY-MM-DD-HHmm\`'a kopyalanır; son 3 yedek tutulur. Notları da eski hâline döndürmek gerekirse oradan elle kopyalanır.
+- Deploy notlara dokunmaz. İstisnalar: eksik iskelet klasörlerini (`private/`, `areas/people/` ...) ve eksik şablonları ekler; bir şablonu sadece daha önce gönderilmiş bir sürümle birebir aynıysa (sen değiştirmediysen) yeniler. `.ignore` ve `.obsidian/` için yukarıya bak.
 - Güvenli sıra: `deploy --trial` (kopyada dene) → `deploy --check` (ne değişecek) → `deploy` (yedekli) → sorun varsa `brain rollback`.
 - **Skill'e kendi ekin:** `brain-*` skill'leri her güncellemede yeniden yazılır. Kendi kuralını `skillsLocal/<skill adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); her skill bu dosyayı okur ve uyar, güncelleme ona dokunmaz.
 
