@@ -168,7 +168,7 @@ brainDev/
       - `soul.md` ayrı dosya: AI'ın karakteri ve kullanıcıya karşı tavrı; `profile.md` kullanıcı hakkında (kullanıcı hatırlıyor: reference'ta Soul ajanın karakteri; incelemede doğrulanacak).
       - Receipt benzeri kayıtlar ayrı dosyalarda, işlevlerine göre ayrılmış; tek büyük `log.md` istenmiyor (yüz binlerce satır olur). Orta yol aranacak: tekrar önleme kuralı sayesinde aşırı kalabalık beklenmiyor.
       - `daily/` ikiye ayrılabilir: geçmiş (günlük, ne oldu) ve gelecek (planlar); yapılan plan günlüğe aktarılır. Kesin değil; reference'un daily yapısı baz alınıp tartışılacak. Eski daily'ler zamanla temizlenebilir.
-25. [ ] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (K14: birebir kopyalama serbest, lisans/atıf yok) + trialBrain'de ve beyinde davranış testleri (K15). Plan: `docs/referenceDeepPlan.md`. trialBrain kaldırma bundan sonra.
+25. [x] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (K14: birebir kopyalama serbest, lisans/atıf yok) + trialBrain'de ve beyinde davranış testleri (K15). Plan: `docs/referenceDeepPlan.md`. trialBrain kaldırma bundan sonra. Bitti (2026-12-12): `docs/referenceDeepAnalysis.md`; seçenekler ve sorular bölüm 5 ve 8, kullanıcı kararı bekleniyor.
 
 ### Aday özellikler (sıralanmadı)
 
