@@ -1,5 +1,6 @@
 """Keep memory/lastSession.md short without losing anything (run at session start).
 
+Card heading: `## YYYY-MM-DD HH:mm · topic · <session8>` (parse(); older cards have no session8).
 Cards past the newest KEEP move to diary/<card date>.md under `## Sessions` (oldest first).
 The diary note is written before the card file, so a crash can only duplicate, never lose.
 """
@@ -12,6 +13,19 @@ from core import fsUtil
 
 KEEP = 5
 CARD = re.compile(r"^## (\d{4}-\d{2}-\d{2})?(.*)$")
+UNKNOWN_SESSION = "--------"  # session8 when the client gives no session id
+# `## YYYY-MM-DD HH:mm · topic · <session8>` (format 1) or `## YYYY-MM-DD HH:mm · topic` (older cards)
+HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*?)"
+                     r"(?:\s*·\s*([0-9A-Za-z_-]{8}))?\s*$")
+
+
+def parse(heading: str) -> dict | None:
+    """Parts of a card heading line: date, time, topic, session (None for old cards); None if it is no card heading."""
+    m = HEADING.match(heading.strip())
+    if not m:
+        return None
+    day, time, topic, session = m.groups()
+    return {"date": day, "time": time, "topic": (topic or "").strip(), "session": session}
 
 
 def split(text: str) -> tuple[str, list[str]]:

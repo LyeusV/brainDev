@@ -248,7 +248,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}  # hooks hide crashes from the agent, not from the trial
     env.pop("BRAIN_SKIP", None)
     ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
-                         capture_output=True, text=True, encoding="utf-8", env=env)
+                         input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
     if ctx.returncode != 0 or "# brain context" not in ctx.stdout:
         problems.append(f"hooks/sessionStart.py failed: {ctx.stderr.strip()[-300:]}")
     for hook in ("stop.py", "preToolUse.py"):  # their own import chains; must exit 0 with empty input

@@ -31,7 +31,7 @@ class TestLegacyAndShip(unittest.TestCase):
             r = subprocess.run([sys.executable, str(self.brain / ".brain" / old)], input="{}", cwd=self.brain,
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr)
-        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "context.py")], cwd=self.brain,
+        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "context.py")], cwd=self.brain, input="",
                            capture_output=True, text=True, encoding="utf-8")
         self.assertIn("# brain context", r.stdout)
 

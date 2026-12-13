@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, paths
+from memory import cards
 
 BRAIN = paths.ROOT
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
@@ -30,10 +31,10 @@ STATE_MAX_AGE = 7 * 86400
 MARK = "brain: this session did meaningful work"
 
 
-def reason() -> str:
+def reason(sid8: str = cards.UNKNOWN_SESSION) -> str:
     return (f"{MARK} but the brain's session card file ({CARD_FILE.as_posix()}) has no card for it. "
-            "Add a short card on top (keep the last 5) and update memory/threads.md there if needed. "
-            "If nothing is worth saving, just stop.")
+            f"Add a short card on top (heading `## YYYY-MM-DD HH:mm · topic · {sid8}`, format in the file header) "
+            "and update memory/threads.md there if needed. If nothing is worth saving or you only made a plan, just stop.")
 
 
 # ---- Claude: transcript based ----
@@ -80,6 +81,13 @@ def shouldRemind(data: dict) -> bool:
 def sessionId(agent: str, data: dict) -> str:
     sid = data.get("conversationId") if agent == "antigravity" else data.get("session_id")
     return "".join(c for c in str(sid or "") if c.isalnum() or c in "-_")
+
+
+def session8(agent: str, data: dict) -> str:
+    """First 8 characters of the session id for the card heading; cards.UNKNOWN_SESSION if the client gave none."""
+    sid = sessionId(agent, data) or (sessionId(agent, {"session_id": os.environ.get("CLAUDE_CODE_SESSION_ID")})
+                                     if agent == "claude" else "")
+    return sid[:8] if sid else cards.UNKNOWN_SESSION
 
 
 def statePath(agent: str, data: dict) -> Path | None:
@@ -140,7 +148,7 @@ def main() -> None:
     remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if remind:
         decision = "continue" if agent == "antigravity" else "block"
-        print(json.dumps({"decision": decision, "reason": reason()}))
+        print(json.dumps({"decision": decision, "reason": reason(session8(agent, data))}))
     elif agent == "antigravity":
         print("{}")  # Antigravity: the same empty JSON answer as hookSafe (crash, BRAIN_SKIP)
 

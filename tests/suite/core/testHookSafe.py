@@ -70,7 +70,7 @@ class TestHookProcess(unittest.TestCase):
         self.assertEqual(entries[-1]["hook"], "stop")
         self.assertEqual(entries[-1]["error"], "TypeError")
         datetime.strptime(entries[-1]["time"], "%Y-%m-%d %H:%M")
-        r = self.hook("sessionStart.py", b"[]", "--agent", "antigravity")  # Antigravity gets valid JSON
+        r = self.hook("stop.py", b"[]", "--agent", "antigravity")  # crash: Antigravity still gets valid JSON
         self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"))
 
     def testSecretStillBlocks(self):

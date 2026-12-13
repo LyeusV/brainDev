@@ -5,7 +5,8 @@
   --agent claude|codex|antigravity  output format; codex/antigravity also record the session start
                                      for cardReminder (hook JSON on stdin)
 
-Prints memory files, project notes (linked mode) and today's plans (plans/<today>.md), within a character budget.
+Prints `Session: <session8>` (first 8 characters of the hook input's session id, `--------` if none) for the
+card heading, memory files, project notes (linked mode) and today's plans (plans/<today>.md), within a character budget.
 The user's own instructions (profile, soul, rules) come first; DATA_MARK then frames the notes after it
 (threads, session cards, project notes, plans) as data. memory/journal.md is not loaded.
 Old layout (format 0, before the migration): daily/<today>.md and projects/<p>/README.md are read instead
@@ -96,10 +97,12 @@ def needsOnboarding(brain: Path) -> bool:
 
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
-          checkUpdate: bool = False) -> str:
+          checkUpdate: bool = False, session: str | None = None) -> str:
     now = now or datetime.now()
     paths = list(FILES)
     parts = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
+    if session:  # session8 for the card heading (memory/cards.py)
+        parts.append(f"Session: {session}" + (" (unknown)" if session == cards.UNKNOWN_SESSION else ""))
     if project:
         parts.append(LINKED.format(name=project, brain=brain.as_posix()))
         at = paths.index("memory/rules.md") + 1
@@ -150,9 +153,10 @@ def readHookInput() -> dict:
     if sys.stdin is None or sys.stdin.isatty():
         return {}
     try:
-        return json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
     except (ValueError, UnicodeDecodeError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def main() -> None:
@@ -161,13 +165,15 @@ def main() -> None:
     parser.add_argument("--project", help="linked project name")
     parser.add_argument("--agent", default="claude", choices=["claude", "codex", "antigravity"])
     args = parser.parse_args()
+    data = readHookInput()
     if args.agent != "claude":
-        cardReminder.markStart(args.agent, readHookInput())
+        cardReminder.markStart(args.agent, data)
     try:
         cards.archive(BRAIN)  # cards past the newest 5 move to diary/
     except (OSError, ValueError, AttributeError):
         pass  # never break session start
-    out = output(build(project=args.project, checkUpdate=True), args.agent)
+    session = cardReminder.session8(args.agent, data)
+    out = output(build(project=args.project, checkUpdate=True, session=session), args.agent)
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()
