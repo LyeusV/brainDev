@@ -314,6 +314,7 @@ Bilinmesi gerekenler:
 | [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
 | [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) | Uygulama planı: adımlar ve durumları |
 | [docs/plans/implementationQuestions.md](docs/plans/implementationQuestions.md) | Uygulama sırasında çıkan, kullanıcı kararı bekleyen sorular |
+| [docs/plans/implementationReport.md](docs/plans/implementationReport.md) | Adım 26 + 27 uygulamasının kısa raporu (yapılanlar, testler, maliyet, açık sorular) |
 | [docs/plans/runs/](docs/plans/runs/) | Adım raporları ve incelemeler (`raw/`: `claude -p` senaryo çıktıları) |
 | [docs/analysis/referenceDeepAnalysis.md](docs/analysis/referenceDeepAnalysis.md) | reference kodunun tam incelemesi, testler, alınacaklar ve **kullanıcı kararları (bölüm 9)** |
 | [docs/plans/referenceDeepPlan.md](docs/plans/referenceDeepPlan.md) | Bu incelemenin çalışma planı |
