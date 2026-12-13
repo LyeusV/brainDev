@@ -320,7 +320,7 @@ def checkLinks(d: Doctor) -> None:
         if linkTool.rewriteHooks(project, brain, info.get("name") or project.name, agentList):
             d.add("fixed", msg)
         else:
-            d.add("warn", f"{msg}; not rewritable (hook file is tracked by git), change it by hand")
+            d.add("warn", f"{msg}; not rewritable (hook file tracked by git or not valid JSON), change it by hand")
 
 
 def checkContext(d: Doctor) -> None:

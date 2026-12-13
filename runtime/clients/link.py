@@ -10,9 +10,22 @@ and %LOCALAPPDATA%/brain/links.json (list of links, disposable, see K6).
 A file tracked by git is a team file: that agent is skipped and nothing is changed for it.
 unlink removes exactly what link added, and empty files and folders it leaves.
 Files are the user's: their CRLF line ends and BOM are kept (fsUtil keepNewlines); a symlinked file is refused.
+Guards (link, unlink, doctor --fix through rewriteHooks):
+- a JSON file that does not parse, is not an object or has an unexpected hooks layout is never changed: that
+  agent is skipped with a message (Skip).
+- only our entries change: handlers whose command runs a script in <brain>/.brain/ (path compared without case
+  and slash differences), the brain in additionalDirectories, the "brain" key (Antigravity; refused if it holds
+  another brain's hooks), the marked TOML block. User entries keep their order; ours stay where they were.
+- no change, no write: a file is rewritten only if its content changes (then with its own indent).
+- backup: before a file that holds user entries changes, it is copied to <file>.bak next to it (one per file,
+  overwritten each time; added to .git/info/exclude with the file). Files holding only our entries get none.
+- link refuses the root of a drive, the home folder, the brain, a folder inside it and a folder holding it.
 """
 
+import copy
 import json
+import os
+import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -43,26 +56,96 @@ def hookCommands(brain: Path, name: str) -> dict:
 MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit"}  # Claude: run the secret check only on edits
 
 
-def isOurs(command: str, brain: Path) -> bool:
-    return f"{(brain / '.brain').as_posix()}/" in command
+class Skip(Exception):
+    """A file of this agent cannot be changed safely; nothing is written for the agent."""
+
+
+def isOurs(command, brain: Path) -> bool:
+    """The command runs a script of this brain's runtime (case and slash differences ignored)."""
+    if not isinstance(command, str):
+        return False
+    return os.path.normcase(f"{(brain / '.brain').as_posix()}/") in os.path.normcase(command.replace("\\", "/"))
+
+
+def ourHandler(h, brain: Path) -> bool:
+    return isinstance(h, dict) and isOurs(h.get("command"), brain)
+
+
+def samePath(a, b: Path) -> bool:
+    return isinstance(a, str) and bool(a) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
 # ---- json helpers ----
 
 def readJson(path: Path) -> dict:
+    """Our own files (links.json) and doctor reads; raises ValueError for broken JSON."""
     if not path.is_file():
         return {}
     text = fsUtil.readText(path).strip()
     return json.loads(text) if text else {}
 
 
-def writeJson(path: Path, data: dict) -> None:
-    fsUtil.atomicWrite(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", keepNewlines=True)
+def writeJson(path: Path, data: dict, indent="  ") -> None:
+    fsUtil.atomicWrite(path, json.dumps(data, indent=indent, ensure_ascii=False) + "\n", keepNewlines=True)
 
 
-def saveOrDelete(path: Path, data: dict) -> None:
-    if data:
-        writeJson(path, data)
+def loadJson(project: Path, rel: Path) -> tuple[dict, str]:
+    """(data, text) of a project file; Skip if it is not a JSON object we can change safely."""
+    path = project / rel
+    if not path.is_file():
+        return {}, ""
+    try:
+        text = fsUtil.readText(path)
+    except UnicodeDecodeError:
+        raise Skip(f"{rel.as_posix()} is not UTF-8 text") from None
+    if not text.strip():
+        return {}, text
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        raise Skip(f"{rel.as_posix()} is not valid JSON") from None
+    if not isinstance(data, dict):
+        raise Skip(f"{rel.as_posix()} is not a JSON object")
+    return data, text
+
+
+def checkHooks(hooks, rel: Path) -> None:
+    """Claude/Codex layout: {event: [{matcher?, hooks: [handler]}]}; anything else is not ours to touch."""
+    if hooks is None:
+        return
+    if not isinstance(hooks, dict) or not all(
+            isinstance(groups, list) and all(isinstance(g, dict) and isinstance(g.get("hooks", []), list)
+                                             for g in groups) for groups in hooks.values()):
+        raise Skip(f'{rel.as_posix()} has an unexpected "hooks" layout')
+
+
+def indentOf(text: str) -> str:
+    m = re.search(r"^([ \t]+)\S", text, re.M)
+    return m.group(1) if m else "  "
+
+
+def backupPath(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def backup(path: Path) -> None:
+    """One .bak per file, next to it, overwritten each time."""
+    fsUtil.copyFile(path, backupPath(path))
+
+
+def editJson(project: Path, rel: Path, change, strip) -> None:
+    """Apply change(data) -> data to a project JSON file. No change, no write. Before changing a file that holds
+    user entries (strip(data) -> data without ours is not empty), back it up. Empty result: the file goes."""
+    path = project / rel
+    data, text = loadJson(project, rel)
+    before = copy.deepcopy(data)
+    after = change(data)
+    if after == before:
+        return
+    if path.exists() and strip(copy.deepcopy(before)):
+        backup(path)
+    if after:
+        writeJson(path, after, indentOf(text))
     elif path.exists():
         path.unlink()
         removeEmptyDir(path.parent)
@@ -75,62 +158,87 @@ def removeEmptyDir(folder: Path) -> None:
         pass  # not empty or missing
 
 
-def removeOurEvents(hooks: dict, brain: Path) -> None:
-    """Claude/Codex layout: event -> [ {matcher?, hooks: [handler]} ]. Drops our handlers in place."""
+def placeOurs(hooks: dict, brain: Path, new: dict) -> None:
+    """Claude/Codex layout. Drop our handlers (and groups left empty by that) and put the new groups
+    (event -> [group]) where our first handler of that event was, else at the end. User entries keep their order."""
     for event in list(hooks):
-        groups = []
+        groups, at = [], None
         for group in hooks[event]:
-            kept = [h for h in group.get("hooks", []) if not isOurs(h.get("command", ""), brain)]
+            handlers = group.get("hooks", [])
+            kept = [h for h in handlers if not ourHandler(h, brain)]
+            if len(kept) == len(handlers):
+                groups.append(group)
+                continue
+            if at is None:
+                at = len(groups)
             if kept:
                 groups.append({**group, "hooks": kept})
+        if event in new:
+            pos = len(groups) if at is None else at
+            groups[pos:pos] = new[event]
         if groups:
             hooks[event] = groups
         else:
             del hooks[event]
-
-
-def addEvents(hooks: dict, new: dict) -> None:
     for event, groups in new.items():
-        hooks.setdefault(event, []).extend(groups)
+        if event not in hooks:
+            hooks[event] = groups
+
+
+def removeOurEvents(hooks: dict, brain: Path) -> None:
+    placeOurs(hooks, brain, {})
 
 
 # ---- claude ----
 
+def checkClaude(settings: dict, rel: Path = SETTINGS) -> None:
+    checkHooks(settings.get("hooks"), rel)
+    perms = settings.get("permissions", {})
+    if not isinstance(perms, dict) or not isinstance(perms.get("additionalDirectories", []), list):
+        raise Skip(f'{rel.as_posix()} has an unexpected "permissions" layout')
+
+
 def removeOurs(settings: dict, brain: Path) -> dict:
     """Remove our hooks and directory from a Claude settings dict; drop containers left empty."""
-    hooks = settings.get("hooks", {})
-    removeOurEvents(hooks, brain)
-    if "hooks" in settings and not hooks:
-        del settings["hooks"]
-    perms = settings.get("permissions", {})
-    dirs = [d for d in perms.get("additionalDirectories", []) if Path(d) != brain]
-    if dirs:
-        perms["additionalDirectories"] = dirs
-    elif "additionalDirectories" in perms:
-        del perms["additionalDirectories"]
-    if "permissions" in settings and not perms:
-        del settings["permissions"]
+    if "hooks" in settings:
+        removeOurEvents(settings["hooks"], brain)
+        if not settings["hooks"]:
+            del settings["hooks"]
+    perms = settings.get("permissions")
+    if isinstance(perms, dict) and "additionalDirectories" in perms:
+        perms["additionalDirectories"] = [d for d in perms["additionalDirectories"] if not samePath(d, brain)]
+        if not perms["additionalDirectories"]:
+            del perms["additionalDirectories"]
+        if not perms:
+            del settings["permissions"]
     return settings
 
 
+def claudeGroups(brain: Path, name: str) -> dict:
+    return {e: [{**({"matcher": MATCHERS[e]} if e in MATCHERS else {}), "hooks": [{"type": "command", "command": c}]}]
+            for e, c in hookCommands(brain, name).items()}
+
+
 def addOurs(settings: dict, brain: Path, name: str) -> dict:
-    hooks = settings.setdefault("hooks", {})
-    addEvents(hooks, {e: [{**({"matcher": MATCHERS[e]} if e in MATCHERS else {}),
-                           "hooks": [{"type": "command", "command": c}]}]
-                      for e, c in hookCommands(brain, name).items()})
-    settings.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(brain.as_posix())
+    placeOurs(settings.setdefault("hooks", {}), brain, claudeGroups(brain, name))
+    dirs = settings.setdefault("permissions", {}).setdefault("additionalDirectories", [])
+    if not any(samePath(d, brain) for d in dirs):
+        dirs.append(brain.as_posix())
     return settings
 
 
 def linkClaude(project: Path, brain: Path, name: str) -> None:
-    path = project / SETTINGS
-    writeJson(path, addOurs(removeOurs(readJson(path), brain), brain, name))
+    def change(data):
+        checkClaude(data)
+        return addOurs(data, brain, name)
+    editJson(project, SETTINGS, change, lambda d: removeOurs(d, brain))
 
 
 def unlinkClaude(project: Path, brain: Path) -> None:
-    path = project / SETTINGS
-    if path.is_file():
-        saveOrDelete(path, removeOurs(readJson(path), brain))
+    def change(data):
+        checkClaude(data)
+        return removeOurs(data, brain)
+    editJson(project, SETTINGS, change, lambda d: removeOurs(d, brain))
 
 
 # ---- codex ----
@@ -152,60 +260,90 @@ def withoutTomlBlock(text: str) -> str:
     return "".join(out)
 
 
+def codexStrip(data: dict, brain: Path) -> dict:
+    if isinstance(data.get("hooks"), dict):
+        removeOurEvents(data["hooks"], brain)
+        if not data["hooks"]:
+            del data["hooks"]
+    return data
+
+
+def writeToml(config: Path, old: str, new: str) -> None:
+    """Change config.toml only if its text changes; back it up first if it holds user lines."""
+    if new == old:
+        return
+    if old and withoutTomlBlock(old).strip():
+        backup(config)
+    if new.strip():
+        fsUtil.atomicWrite(config, new, keepNewlines=True)
+    elif config.exists():
+        config.unlink()
+        removeEmptyDir(config.parent)
+
+
 def linkCodex(project: Path, brain: Path, name: str) -> str | None:
-    path = project / CODEX_HOOKS
-    data = readJson(path)
-    hooks = data.setdefault("hooks", {})
-    removeOurEvents(hooks, brain)
-    addEvents(hooks, agents.codexHooks(brain, name))
-    writeJson(path, data)
+    def change(data):
+        checkHooks(data.get("hooks"), CODEX_HOOKS)
+        placeOurs(data.setdefault("hooks", {}), brain, agents.codexHooks(brain, name))
+        return data
+    editJson(project, CODEX_HOOKS, change, lambda d: codexStrip(d, brain))  # Skip here: config.toml not touched
     config = project / CODEX_CONFIG
-    text = withoutTomlBlock(fsUtil.readText(config)) if config.exists() else ""
+    old = fsUtil.readText(config) if config.exists() else ""
+    text = withoutTomlBlock(old)
     if "[sandbox_workspace_write]" in text:
         return (f"note: {CODEX_CONFIG.as_posix()} already has [sandbox_workspace_write]; add "
                 f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
+    if tomlBlock(brain) in old.replace("\r\n", "\n"):
+        return None  # block already there: no rewrite
     if text and not text.endswith("\n"):
         text += "\n"
-    fsUtil.atomicWrite(config, text + ("\n" if text else "") + tomlBlock(brain), keepNewlines=True)
+    writeToml(config, old, text + ("\n" if text else "") + tomlBlock(brain))
     return None
 
 
 def unlinkCodex(project: Path, brain: Path) -> None:
-    path = project / CODEX_HOOKS
-    if path.is_file():
-        data = readJson(path)
-        hooks = data.get("hooks", {})
-        removeOurEvents(hooks, brain)
-        if not hooks:
-            data.pop("hooks", None)
-        saveOrDelete(path, data)
+    def change(data):
+        checkHooks(data.get("hooks"), CODEX_HOOKS)
+        return codexStrip(data, brain)
+    editJson(project, CODEX_HOOKS, change, lambda d: codexStrip(d, brain))
     config = project / CODEX_CONFIG
     if config.is_file():
-        text = withoutTomlBlock(fsUtil.readText(config)).rstrip("\n")
-        if text.strip():
-            fsUtil.atomicWrite(config, text + "\n", keepNewlines=True)
-        else:
-            config.unlink()
-            removeEmptyDir(config.parent)
+        old = fsUtil.readText(config)
+        if TOML_START in old:
+            text = withoutTomlBlock(old).rstrip("\n")
+            writeToml(config, old, text + "\n" if text.strip() else "")
 
 
 # ---- antigravity ----
 
+def agyStrip(data: dict, brain: Path) -> dict:
+    entry = data.get(agents.AGY_KEY)
+    if isinstance(entry, dict) and any(ourHandler(h, brain) for hs in entry.values() if isinstance(hs, list)
+                                       for h in hs):
+        del data[agents.AGY_KEY]
+    return data
+
+
+def checkAgy(data: dict, brain: Path) -> None:
+    entry = data.get(agents.AGY_KEY)
+    if entry is None or entry == {}:
+        return
+    if not isinstance(entry, dict) or not all(isinstance(hs, list) for hs in entry.values()):
+        raise Skip(f'{AGY_HOOKS.as_posix()} has an unexpected "{agents.AGY_KEY}" entry')
+    if not any(ourHandler(h, brain) for hs in entry.values() for h in hs):
+        raise Skip(f'{AGY_HOOKS.as_posix()}: its "{agents.AGY_KEY}" entry is not this brain\'s')
+
+
 def linkAgy(project: Path, brain: Path, name: str) -> None:
-    path = project / AGY_HOOKS
-    data = readJson(path)
-    data[agents.AGY_KEY] = agents.agyHooks(brain, name)
-    writeJson(path, data)
+    def change(data):
+        checkAgy(data, brain)
+        data[agents.AGY_KEY] = agents.agyHooks(brain, name)
+        return data
+    editJson(project, AGY_HOOKS, change, lambda d: agyStrip(d, brain))
 
 
 def unlinkAgy(project: Path, brain: Path) -> None:
-    path = project / AGY_HOOKS
-    if path.is_file():
-        data = readJson(path)
-        entry = data.get(agents.AGY_KEY, {})
-        if any(isOurs(h.get("command", ""), brain) for hs in entry.values() for h in hs):
-            del data[agents.AGY_KEY]
-        saveOrDelete(path, data)
+    editJson(project, AGY_HOOKS, lambda d: agyStrip(d, brain), lambda d: agyStrip(d, brain))
 
 
 # ---- git ----
@@ -256,8 +394,17 @@ def removeExclude(project: Path) -> None:
 
 # ---- links list ----
 
+def loadLinks() -> dict:
+    """links.json is disposable (K6): a broken one counts as empty."""
+    try:
+        links = readJson(LINKS_FILE)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return {p: i for p, i in links.items() if isinstance(i, dict)} if isinstance(links, dict) else {}
+
+
 def saveLinks(update) -> None:
-    links = readJson(LINKS_FILE)
+    links = loadLinks()
     update(links)
     if links:
         writeJson(LINKS_FILE, links)
@@ -278,15 +425,18 @@ def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
     out = []
     for rel in (SETTINGS, CODEX_HOOKS, AGY_HOOKS):
         try:
-            data = readJson(project / rel)
-        except (OSError, ValueError):
+            data, _ = loadJson(project, rel)
+        except (OSError, Skip):
             continue
         events = data.get(agents.AGY_KEY, {}) if rel == AGY_HOOKS else data.get("hooks", {})
         for groups in events.values() if isinstance(events, dict) else []:
-            for group in groups:
-                for h in [group] if rel == AGY_HOOKS else group.get("hooks", []):
-                    cmd = h.get("command", "")
-                    script = cmd.split(runtime, 1)[1].split('"', 1)[0] if isOurs(cmd, brain) else ""
+            for group in groups if isinstance(groups, list) else []:
+                handlers = [group] if rel == AGY_HOOKS else group.get("hooks", []) if isinstance(group, dict) else []
+                for h in handlers if isinstance(handlers, list) else []:
+                    cmd = h.get("command") if isinstance(h, dict) else None
+                    cmd = cmd.replace("\\", "/") if isinstance(cmd, str) else ""
+                    at = cmd.lower().find(runtime.lower())  # isOurs ignores case too
+                    script = cmd[at + len(runtime):].split('"', 1)[0] if at >= 0 else ""
                     if script and (script in LEGACY_SCRIPTS or not (brain / ".brain" / script).is_file()):
                         pair = (next(a for a, files in FILES.items() if rel in files), script)
                         if pair not in out:
@@ -300,23 +450,49 @@ def staleHooks(project: Path, brain: Path) -> list[str]:
 
 
 def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str]) -> list[str]:
-    """Write the current hook commands again (what link writes); files tracked by git are skipped.
-    Returns the agents it rewrote."""
+    """Write the current hook commands again (what link writes, with its guards); files tracked by git and files
+    link may not change (Skip) are skipped. Returns the agents it rewrote."""
     done = []
     for agent in agentList:
-        if any(gitTracked(project, rel) for rel in FILES.get(agent, [])):
+        if agent not in FILES or any(gitTracked(project, rel) for rel in FILES[agent]):
+            continue
+        try:
+            linkAgent(project, brain, name, agent)
+        except Skip:
             continue
         done.append(agent)
-        if agent == "claude":
-            linkClaude(project, brain, name)
-        elif agent == "codex":
-            linkCodex(project, brain, name)
-        elif agent == "antigravity":
-            linkAgy(project, brain, name)
     return done
 
 
 # ---- commands ----
+
+def refused(project: Path, brain: Path, home: Path | None = None) -> str | None:
+    """Why project must not be linked, or None. Paths are compared with links and junctions resolved."""
+    real = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
+    p, b = real(project), real(brain)
+    if Path(p).parent == Path(p):
+        return "it is the root of a drive"
+    if p == real(home or Path.home()):
+        return "it is your home folder"
+    if p == b:
+        return "it is the brain itself (the brain needs no link)"
+    if Path(b) in Path(p).parents:
+        return "it is inside the brain (the brain needs no link)"
+    if Path(p) in Path(b).parents:
+        return "it holds the brain (its agents would see the brain as a project folder)"
+    return None
+
+
+def linkAgent(project: Path, brain: Path, name: str, agent: str) -> str | None:
+    """Link one agent; returns a note for the user. Raises Skip before writing anything if a file is not safe."""
+    if agent == "claude":
+        linkClaude(project, brain, name)
+    elif agent == "codex":
+        return linkCodex(project, brain, name)
+    else:
+        linkAgy(project, brain, name)
+    return None
+
 
 def link(project: Path, brain: Path, name: str | None, agentList: list[str] | None = None) -> None:
     name = name or project.name
@@ -327,16 +503,15 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
             print(f"skipped {agent}: {', '.join(r.as_posix() for r in tracked)} is tracked by git "
                   "(a team file); not changed")
             continue
-        note = None
-        if agent == "claude":
-            linkClaude(project, brain, name)
-        elif agent == "codex":
-            note = linkCodex(project, brain, name)
-        else:
-            linkAgy(project, brain, name)
+        try:
+            note = linkAgent(project, brain, name, agent)
+        except Skip as e:
+            print(f"skipped {agent}: {e}; not changed (fix or remove it, then link again)")
+            continue
         for rel in FILES[agent]:
-            if (project / rel).exists() and addExclude(project, rel):
-                print(f"added {rel.as_posix()} to .git/info/exclude")
+            for each in (rel, backupPath(rel)):
+                if (project / each).exists() and addExclude(project, each):
+                    print(f"added {each.as_posix()} to .git/info/exclude")
         if note:
             print(note)
         done.append(agent)
@@ -351,20 +526,30 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
 
 
 def unlink(project: Path, brain: Path) -> None:
-    unlinkClaude(project, brain)
-    unlinkCodex(project, brain)
-    unlinkAgy(project, brain)
+    skipped = []
+    for agent, undo in (("claude", unlinkClaude), ("codex", unlinkCodex), ("antigravity", unlinkAgy)):
+        try:
+            undo(project, brain)
+        except Skip as e:
+            skipped.append(agent)
+            print(f"skipped {agent}: {e}; not changed (fix it, then unlink again)")
+    baks = [rel.as_posix() + ".bak" for rels in FILES.values() for rel in rels if (project / backupPath(rel)).is_file()]
+    if baks:
+        print(f"kept backups of your files: {', '.join(baks)} (delete them when not needed)")
+    if skipped:
+        print(f"not fully unlinked {project}: .git/info/exclude and the links list stay until then")
+        return
     removeExclude(project)
     saveLinks(lambda links: links.pop(str(project), None))
     print(f"unlinked {project}")
 
 
 def listLinks() -> None:
-    links = readJson(LINKS_FILE)
+    links = loadLinks()
     if not links:
         print("no links")
     for project, info in links.items():
         present = [a for a in agents.AGENTS if (Path(project) / FILES[a][0]).is_file()]
         state = "" if present else "  [missing settings]"
-        print(f"{project}  name={info['name']}  agents={','.join(info.get('agents', ['claude']))}"
-              f"  linked={info['linked']}{state}")
+        print(f"{project}  name={info.get('name', '?')}  agents={','.join(info.get('agents', ['claude']))}"
+              f"  linked={info.get('linked', '?')}{state}")

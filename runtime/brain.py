@@ -154,6 +154,8 @@ def main() -> None:
             sys.exit(f"error: {project} is not a folder.")
         if project == brain or brain in project.parents:
             sys.exit("error: the brain itself needs no link.")
+        if args.command == "link" and (why := links.refused(project, brain)):
+            sys.exit(f"error: will not link {project}: {why}.")
         if args.command == "link":
             chosen = [a.strip() for a in args.agents.split(",") if a.strip()]
             bad = [a for a in chosen if a not in agents.AGENTS]

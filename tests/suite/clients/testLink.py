@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -9,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from tests.helpers import ROOT, run
 
-from clients import link  # noqa: E402
+from clients import agents as agentsModule, link  # noqa: E402
 from context import build as context  # noqa: E402
 
 
@@ -152,6 +154,145 @@ class TestLink(unittest.TestCase):
         link.link(self.project, self.brain, None)
         self.assertEqual(team.read_text(encoding="utf-8"), '{"team": {}}')
         self.assertTrue((self.project / ".codex" / "hooks.json").exists())
+
+    # ---- 4.2 guards ----
+
+    def writeSettings(self, text):
+        self.settings.parent.mkdir(exist_ok=True)
+        self.settings.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+
+    def testInvalidJsonIsNeverTouched(self):
+        for bad in ['{"hooks": ', "[1, 2]", '{"hooks": []}', '{"hooks": {"Stop": {"x": 1}}}',
+                    '{"permissions": []}', '{"permissions": {"additionalDirectories": "D:/x"}}', b"\xff\xfe{"]:
+            self.writeSettings(bad)
+            before = self.settings.read_bytes()
+            link.link(self.project, self.brain, None)
+            self.assertEqual(self.settings.read_bytes(), before, bad)
+            self.assertFalse(link.backupPath(self.settings).exists())
+            self.assertTrue((self.project / ".codex" / "hooks.json").is_file())  # other agents still linked
+            link.unlink(self.project, self.brain)
+            self.assertEqual(self.settings.read_bytes(), before, bad)
+            self.assertIn(str(self.project), json.loads(link.LINKS_FILE.read_text()))  # not fully unlinked
+            self.settings.unlink()
+            link.unlink(self.project, self.brain)
+        self.assertFalse(link.LINKS_FILE.exists())
+
+    def testSkipMessage(self):
+        self.writeSettings('{"hooks": ')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            link.link(self.project, self.brain, None, ["claude"])
+        self.assertIn("skipped claude: .claude/settings.local.json is not valid JSON; not changed", out.getvalue())
+        self.assertIn("nothing linked", out.getvalue())
+
+    def testUserEntriesKeepOrderAndOursKeepPlace(self):
+        user1 = {"hooks": [{"type": "command", "command": "echo first"}]}
+        user2 = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo second"}]}
+        self.writeSettings(json.dumps({"model": "opus", "hooks": {"Stop": [user1]}, "env": {"A": "1"}}))
+        link.link(self.project, self.brain, None, ["claude"])
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        data["hooks"]["Stop"].append(user2)  # the user adds an entry after ours
+        self.writeSettings(json.dumps(data, indent=4))
+        link.link(self.project, self.brain, "renamed", ["claude"])
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(list(data), ["model", "hooks", "env", "permissions"])
+        stop = data["hooks"]["Stop"]
+        self.assertEqual(stop[0], user1)
+        self.assertTrue(link.isOurs(stop[1]["hooks"][0]["command"], self.brain))
+        self.assertEqual(stop[2], user2)
+        self.assertIn('    "model"', self.settings.read_text(encoding="utf-8"))  # the file's own indent
+        link.unlink(self.project, self.brain)
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")),
+                         {"model": "opus", "hooks": {"Stop": [user1, user2]}, "env": {"A": "1"}})
+
+    def testMixedGroupKeepsUserHandler(self):
+        ours = link.hookCommands(self.brain, "myApp")["Stop"]
+        group = {"hooks": [{"type": "command", "command": "echo mine"}, {"type": "command", "command": ours}]}
+        self.writeSettings(json.dumps({"hooks": {"Stop": [group]}}))
+        link.unlink(self.project, self.brain)
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")),
+                         {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}})
+
+    def testOursFoundWithOtherCaseAndSlashes(self):
+        old = link.hookCommands(self.brain, "myApp")["Stop"]
+        variant = old.replace("/", "\\").upper().replace("PYTHON -I", "python -I")
+        self.assertTrue(link.isOurs(variant, self.brain))
+        self.assertFalse(link.isOurs(old.replace("brain/.brain", "brain2/.brain"), self.brain))
+        self.assertFalse(link.isOurs(5, self.brain))
+        self.writeSettings(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": variant}]}]},
+                                       "permissions": {"additionalDirectories": [str(self.brain).upper()]}}))
+        link.link(self.project, self.brain, None, ["claude"])
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["hooks"]["Stop"]), 1)
+        self.assertEqual(len(data["permissions"]["additionalDirectories"]), 1)
+
+    def testNoChangeNoWrite(self):
+        link.link(self.project, self.brain, None, ["claude"])
+        stamp = 1000000000
+        os.utime(self.settings, (stamp, stamp))
+        link.link(self.project, self.brain, None, ["claude"])
+        self.assertEqual(self.settings.stat().st_mtime, stamp)
+        self.assertFalse(link.backupPath(self.settings).exists())  # only our entries: no backup
+
+    def testBackupBeforeChangingUserFile(self):
+        self.writeSettings('{"model": "opus"}')
+        link.link(self.project, self.brain, None, ["claude"])
+        bak = link.backupPath(self.settings)
+        self.assertEqual(bak.read_text(encoding="utf-8"), '{"model": "opus"}')
+        linked = self.settings.read_bytes()
+        link.link(self.project, self.brain, "other", ["claude"])
+        self.assertEqual(bak.read_bytes(), linked)  # one .bak, overwritten
+        self.assertEqual(sorted(p.name for p in self.settings.parent.iterdir()),
+                         ["settings.local.json", "settings.local.json.bak"])
+
+    def testJsonCrlfAndBomKept(self):
+        self.writeSettings(b'\xef\xbb\xbf{\r\n  "model": "opus"\r\n}\r\n')
+        link.link(self.project, self.brain, None, ["claude"])
+        data = self.settings.read_bytes()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
+
+    def testAgyKeyOfAnotherBrainIsSkipped(self):
+        other = {"brain": agentsModule.agyHooks(Path(self.tmp.name) / "otherBrain")}
+        agy = self.project / ".agents" / "hooks.json"
+        agy.parent.mkdir()
+        agy.write_text(json.dumps(other), encoding="utf-8")
+        link.link(self.project, self.brain, None, ["antigravity"])
+        self.assertEqual(json.loads(agy.read_text(encoding="utf-8")), other)
+        link.unlink(self.project, self.brain)
+        self.assertEqual(json.loads(agy.read_text(encoding="utf-8")), other)
+
+    def testCodexInvalidHooksLeavesTomlAlone(self):
+        (self.project / ".codex").mkdir()
+        (self.project / ".codex" / "hooks.json").write_text("{broken", encoding="utf-8")
+        link.link(self.project, self.brain, None, ["codex"])
+        self.assertFalse((self.project / ".codex" / "config.toml").exists())
+        self.assertEqual((self.project / ".codex" / "hooks.json").read_text(encoding="utf-8"), "{broken")
+
+    def testRefusedFolders(self):
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        self.assertIsNone(link.refused(self.project, self.brain, home))
+        self.assertIn("root", link.refused(Path(self.project.anchor), self.brain, home))
+        self.assertIn("home", link.refused(home, self.brain, home))
+        self.assertIn("brain itself", link.refused(self.brain, self.brain, home))
+        self.assertIn("inside the brain", link.refused(self.brain / "memory", self.brain, home))
+        self.assertIn("holds the brain", link.refused(self.brain.parent, self.brain, home))
+        r = run("link", str(self.brain.parent), "--brain", str(self.brain), data=str(Path(self.tmp.name) / "d"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("holds the brain", r.stderr)
+        self.assertFalse((self.brain.parent / ".claude").exists())
+
+    def testDoctorFixRewriteSkipsInvalidJson(self):
+        self.writeSettings('{"hooks": ')
+        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude", "codex"]), ["codex"])
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), '{"hooks": ')
+
+    def testBrokenLinksListIsDisposable(self):
+        link.LINKS_FILE.parent.mkdir(parents=True)
+        link.LINKS_FILE.write_text("[broken", encoding="utf-8")
+        link.link(self.project, self.brain, None, ["claude"])
+        self.assertIn(str(self.project), json.loads(link.LINKS_FILE.read_text()))
 
     def testContextLinkedMode(self):
         (self.brain / "projects" / "myApp").mkdir(parents=True)
