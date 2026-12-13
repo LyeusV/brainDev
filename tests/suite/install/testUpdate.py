@@ -85,11 +85,11 @@ class TestUpdate(unittest.TestCase):
 
     def testDeployAddsIgnoreLinesKeepsUserLines(self):
         (self.brain / ".ignore").write_text("myStuff/\nprivate/")
-        self.assertIn("update .ignore (+ trash/ .bt*.tmp)", self.cli("deploy", str(self.brain), "--check").stdout)
+        self.assertIn("update .ignore (+ trash/ inbox/.raw/ .bt*.tmp)", self.cli("deploy", str(self.brain), "--check").stdout)
         self.cli("deploy", str(self.brain))
-        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", ".bt*.tmp"])
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", "inbox/.raw/", ".bt*.tmp"])
         self.cli("deploy", str(self.brain))
-        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", ".bt*.tmp"])
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", "inbox/.raw/", ".bt*.tmp"])
 
     def testDeployMergesObsidianKeysOnly(self):
         self.cli("deploy", str(self.brain))
@@ -102,7 +102,8 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         app = json.loads((obs / "app.json").read_text())
         self.assertEqual((app["showLineNumber"], app["useMarkdownLinks"]), (True, False))
-        self.assertEqual(json.loads((obs / "daily-notes.json").read_text())["folder"], "daily")
+        daily = json.loads((obs / "daily-notes.json").read_text())  # Obsidian's "today" button opens plans/<today>.md
+        self.assertEqual((daily["folder"], daily["template"]), ("plans", "templates/plans"))
         self.assertEqual((obs / "templates.json").read_text(), "not json")  # broken file left alone
         self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
@@ -110,18 +111,22 @@ class TestUpdate(unittest.TestCase):
         import shutil, subprocess
         shutil.rmtree(self.brain / "private")
         (self.brain / "templates" / "task.md").unlink()
+        (self.brain / "memory" / "soul.md").unlink()  # seed files of a newer format: added when missing
+        (self.brain / "memory" / "rules.md").write_text("my rules")
         first = subprocess.run(["git", "-C", str(ROOT), "log", "--reverse",
-                                "--format=%H", "--", "template/templates/daily.md"],
+                                "--format=%H", "--", "template/templates/project.md"],
                                capture_output=True, text=True).stdout.split()[0]
         old = subprocess.run(["git", "-C", str(ROOT), "show",
-                              f"{first}:template/templates/daily.md"], capture_output=True).stdout
-        (self.brain / "templates" / "daily.md").write_bytes(old)
-        (self.brain / "templates" / "project.md").write_text("my own project template")
+                              f"{first}:template/templates/project.md"], capture_output=True).stdout
+        (self.brain / "templates" / "project.md").write_bytes(old)
+        (self.brain / "templates" / "person.md").write_text("my own person template")
         self.cli("deploy", str(self.brain))
         self.assertTrue((self.brain / "private" / ".gitkeep").is_file())
         self.assertTrue((self.brain / "templates" / "task.md").is_file())
-        self.assertIn("{{date:YYYY-MM-DD}}", (self.brain / "templates" / "daily.md").read_text())
-        self.assertEqual((self.brain / "templates" / "project.md").read_text(), "my own project template")
+        self.assertTrue((self.brain / "memory" / "soul.md").is_file())
+        self.assertEqual((self.brain / "memory" / "rules.md").read_text(), "my rules")
+        self.assertIn("## Decisions", (self.brain / "templates" / "project.md").read_text())
+        self.assertEqual((self.brain / "templates" / "person.md").read_text(), "my own person template")
 
     def testRollbackAllRestoresNotesAndBacksUpFirst(self):
         (self.brain / "AGENTS.md").write_text("old")

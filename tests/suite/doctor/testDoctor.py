@@ -41,7 +41,7 @@ class TestDoctor(unittest.TestCase):
         old = self.brain / "memory" / ".bt1a2b3c4d.tmp"
         old.write_text("half written")
         os.utime(old, (0, 0))
-        fresh = self.brain / "daily" / ".bt9z9z9z9z.tmp"
+        fresh = self.brain / "plans" / ".bt9z9z9z9z.tmp"
         fresh.write_text("a write in progress")
         self.assertTrue(self.has(self.levels(), "fixable", "1 temp files left by interrupted writes"))
         self.assertTrue(self.has(self.levels(fix=True), "fixed", "temp files"))
@@ -64,11 +64,37 @@ class TestDoctor(unittest.TestCase):
         r = run("doctor", "--brain", str(self.brain))
         self.assertNotEqual(r.returncode, 0)
 
+    def testOldLayoutAndProjectNotes(self):
+        self.assertFalse(self.has(self.levels(), "warn", "old brain layout"))
+        (self.brain / "daily").mkdir()
+        (self.brain / "projects" / "oldApp").mkdir()
+        (self.brain / "projects" / "oldApp" / "README.md").write_text("x")
+        (self.brain / "projects" / "newApp").mkdir()
+        (self.brain / "projects" / "newApp" / "newApp.md").write_text("x")
+        (self.brain / ".brain" / "manifest.json").unlink()  # no recorded format: taken from the layout
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "old brain layout (format 0"))
+        self.assertTrue(self.has(found, "warn", "project note missing: projects/oldApp/oldApp.md (has README.md"))
+        self.assertFalse(self.has(found, "warn", "projects/newApp"))
+
+    def testNewMemoryFilesAndKnowledgeIndex(self):
+        (self.brain / "memory" / "soul.md").unlink()
+        (self.brain / "knowledge" / "index.md").unlink()
+        found = self.levels()
+        self.assertTrue(self.has(found, "fixable", "missing memory/soul.md"))
+        self.assertTrue(self.has(found, "fixable", "missing knowledge/index.md"))
+        self.levels(fix=True)
+        self.assertTrue((self.brain / "memory" / "soul.md").is_file())
+        self.assertTrue((self.brain / "knowledge" / "index.md").is_file())
+
     def testNotes(self):
         (self.brain / "resources" / "a b.md").write_text(
             "---\nreviewAt: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")
         (self.brain / "resources" / "c.md").write_text("x")
-        (self.brain / "daily" / "today.md").write_text("x")
+        (self.brain / "plans" / "today.md").write_text("x")
+        (self.brain / "diary" / "2026-12-01.md").write_text("x")
+        (self.brain / "attachments" / "Pasted image 1.png").write_bytes(b"x")
+        (self.brain / "inbox" / ".raw" / "old.md").write_text("raw text")
         (self.brain / "inbox" / "old.md").write_text("---\ncaptured: 2026-11-01 10:00\n---\n")
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "resources/a b.md"))
@@ -76,7 +102,9 @@ class TestDoctor(unittest.TestCase):
         self.assertFalse(self.has(found, "warn", "[[c]]"))
         self.assertFalse(self.has(found, "warn", "example"))
         self.assertTrue(self.has(found, "warn", "(nope.md)"))
-        self.assertTrue(self.has(found, "warn", "daily/today.md"))
+        self.assertTrue(self.has(found, "warn", "plans note not named YYYY-MM-DD.md: plans/today.md"))
+        self.assertFalse(self.has(found, "warn", "diary/2026-12-01.md"))
+        self.assertFalse(self.has(found, "warn", "Pasted image"))
         self.assertTrue(self.has(found, "info", "review due (2026-12-01)"))
         self.assertTrue(self.has(found, "warn", "inbox: 1 waiting, oldest from 2026-11-01"))
 

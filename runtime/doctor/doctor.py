@@ -1,6 +1,6 @@
 """brain doctor: check a brain's health; with fix=True repair what is safe.
 
-Safe repairs: create missing folders and memory files, move cards past 5 to daily/, regenerate the Codex/Antigravity hook files
+Safe repairs: create missing folders, memory files and knowledge/index.md, move cards past 5 to diary/, regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone,
 rewrite hook commands of linked folders that still point to old script paths, remove brain's own temp files
 left by interrupted writes. Everything else is reported.
@@ -15,12 +15,14 @@ from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
 from core import fsUtil, hookSafe
-from install import update
+from install import manifest, update
 from memory import cards
 from safety import secretScan
 
-FOLDERS = ["inbox", "daily", "projects", "areas", "resources", "archive", "templates", "memory", "skillsLocal"]
-MEMORY = {"profile": "Profile", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions"}
+FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
+           "memory", "skillsLocal"]
+MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions",
+          "journal": "Journal"}
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
           ".brain/hooks/preToolUse.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
@@ -32,7 +34,8 @@ MDLINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 HOOK_ERROR_DAYS = 7  # report hook crashes this recent
-DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+DAY_FOLDERS = ("plans", "diary", "daily")  # daily/: old layout (format 0)
 
 
 def frontmatter(text: str) -> dict:
@@ -74,6 +77,17 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         if not file.is_file():
             repair(f"missing memory/{stem}.md", lambda f=file, t=title: (
                 fsUtil.atomicWrite(f, f"# {t}\n", root=brain)))
+    if (brain / "knowledge").is_dir() and not (brain / "knowledge" / "index.md").is_file():
+        repair("missing knowledge/index.md", lambda: fsUtil.atomicWrite(
+            brain / "knowledge" / "index.md", "# Knowledge\n", root=brain))
+    if (fmt := manifest.brainFormat(brain)) < manifest.FORMAT:
+        found.append(("warn", f"old brain layout (format {fmt}: daily/, projects/<p>/README.md); migration to format "
+                              f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending, notes stay as they are"))
+    if (brain / "projects").is_dir():
+        for p in sorted(d for d in (brain / "projects").iterdir() if d.is_dir() and d.name != "private"):
+            if not (p / f"{p.name}.md").is_file():
+                old = " (has README.md: old layout)" if (p / "README.md").is_file() else ""
+                found.append(("warn", f"project note missing: projects/{p.name}/{p.name}.md{old}"))
 
     # system files (deploy-owned)
     for rel in SYSTEM:
@@ -133,7 +147,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     if cardFile.is_file():
         n = sum(1 for l in fsUtil.readText(cardFile).splitlines() if l.startswith("## "))
         if n > MAX_CARDS:
-            repair(f"memory/lastSession.md has {n} cards: move the oldest to daily/ ## Sessions",
+            repair(f"memory/lastSession.md has {n} cards: move the oldest to diary/ ## Sessions",
                    lambda: cards.archive(brain))
 
     # notes
@@ -151,20 +165,21 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             continue
         if kinds:
             found.append(("warn", f"looks like a secret ({', '.join(kinds)}) in {rel}: move it to private/"))
-        if BAD_NAME.search(f.name):
+        if BAD_NAME.search(f.name) and not rel.startswith("attachments/"):  # tools name pasted files
             found.append(("warn", f"name with space or special character: {rel}"))
-        if rel.startswith("daily/") and f.suffix == ".md" and not DAILY_NAME.match(f.name):
-            found.append(("warn", f"daily note not named YYYY-MM-DD.md: {rel}"))
+        top = rel.split("/", 1)[0]
+        if top in DAY_FOLDERS and f.suffix == ".md" and not DAY_NAME.match(f.name):
+            found.append(("warn", f"{top} note not named YYYY-MM-DD.md: {rel}"))
         if f.suffix != ".md":
             continue
         if head.get("type") == "task" and head.get("status") not in TASK_STATUS:
             found.append(("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {rel}"))
-        if rel.startswith("inbox/"):
+        if rel.startswith("inbox/") and not rel.startswith("inbox/.raw/"):
             inbox.append((head.get("captured", "")[:10] or f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}", rel))
         due = head.get("reviewat", "")  # keys are lowercased
         if due and due[:10] <= f"{today:%Y-%m-%d}":
             found.append(("info", f"review due ({due[:10]}): {rel}"))
-        if rel.startswith("projects/") and f.name == "README.md" and "status: active" in text:
+        if rel.startswith("projects/") and f.stem in (f.parent.name, "README") and "status: active" in text:
             age = (today - date.fromtimestamp(f.stat().st_mtime)).days
             if age > STALE_DAYS:
                 found.append(("info", f"active project untouched for {age} days: {rel}"))

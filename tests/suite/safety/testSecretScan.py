@@ -85,7 +85,7 @@ class TestSecretScan(unittest.TestCase):
     def testCaptureRefusesSecretText(self):
         r = run("capture", f"my token {FAKE_GH}", "--brain", str(self.brain))
         self.assertIn("looks like a secret", r.stdout)
-        self.assertEqual([p.name for p in (self.brain / "inbox").iterdir()], [".gitkeep"])
+        self.assertEqual(sorted(p.name for p in (self.brain / "inbox").iterdir()), [".gitkeep", ".raw"])
 
 
 if __name__ == "__main__":

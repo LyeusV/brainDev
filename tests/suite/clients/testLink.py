@@ -155,11 +155,12 @@ class TestLink(unittest.TestCase):
 
     def testContextLinkedMode(self):
         (self.brain / "projects" / "myApp").mkdir(parents=True)
-        (self.brain / "projects" / "myApp" / "README.md").write_text("uses Flutter", encoding="utf-8")
+        (self.brain / "projects" / "myApp" / "myApp.md").write_text("uses Flutter", encoding="utf-8")
         out = context.build(self.brain, datetime(2026, 12, 6, 12, 0), project="myApp")
         self.assertIn("## Linked project: myApp", out)
         self.assertIn("uses Flutter", out)
         self.assertIn(".claude/skills/brain-", out)
+        self.assertIn("project note myApp.md", out)
         self.assertNotIn("Linked project", context.build(self.brain, datetime(2026, 12, 6, 12, 0)))
 
     def testCliNeedsBrainFromDev(self):

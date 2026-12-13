@@ -15,7 +15,7 @@ class TestContext(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name)
         (self.brain / "memory").mkdir()
-        (self.brain / "daily").mkdir()
+        (self.brain / "plans").mkdir()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -25,13 +25,34 @@ class TestContext(unittest.TestCase):
 
     def testIncludesMemoryAndToday(self):
         self.write("memory/profile.md", "likes Python")
-        self.write("daily/2026-12-06.md", "plan: çalış")
-        self.write("daily/2026-12-05.md", "yesterday")
+        self.write("memory/soul.md", "calm and direct")
+        self.write("memory/journal.md", "zzJournal")
+        self.write("plans/2026-12-06.md", "plan: çalış")
+        self.write("plans/2026-12-05.md", "yesterday")
         out = context.build(self.brain, NOW)
         self.assertIn("Now: 2026-12-06 21:40", out)
         self.assertIn("likes Python", out)
+        self.assertIn("calm and direct", out)
+        self.assertLess(out.index("calm and direct"), out.index("## plans/2026-12-06.md"))
         self.assertIn("plan: çalış", out)
         self.assertNotIn("yesterday", out)
+        self.assertNotIn("zzJournal", out)  # journal is not loaded
+
+    def testOldLayoutFallback(self):
+        (self.brain / "daily").mkdir()
+        self.write("daily/2026-12-06.md", "old daily plan")
+        (self.brain / "projects" / "p").mkdir(parents=True)
+        self.write("projects/p/README.md", "old project note")
+        out = context.build(self.brain, NOW, project="p")
+        self.assertIn("old daily plan", out)
+        self.assertIn("old project note", out)
+        self.write("plans/2026-12-06.md", "new plan")
+        self.write("projects/p/p.md", "new project note")
+        out = context.build(self.brain, NOW, project="p")
+        self.assertIn("new plan", out)
+        self.assertIn("new project note", out)
+        self.assertNotIn("old daily plan", out)
+        self.assertNotIn("old project note", out)
 
     def testDataMarkOnlyBeforeNotes(self):
         self.write("memory/profile.md", "likes Python")
@@ -45,7 +66,7 @@ class TestContext(unittest.TestCase):
         self.assertGreater(out.index("### topic"), mark)
         (self.brain / "projects" / "p").mkdir(parents=True)
         self.write("projects/p/rules.md", "project rule")
-        self.write("projects/p/README.md", "zzProjectNote")
+        self.write("projects/p/p.md", "zzProjectNote")
         out = context.build(self.brain, NOW, project="p")
         mark = out.index(context.DATA_MARK.strip())
         self.assertLess(out.index("project rule"), mark)

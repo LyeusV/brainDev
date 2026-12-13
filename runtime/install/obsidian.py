@@ -11,7 +11,7 @@ from core import fsUtil
 
 FOLDER = ".obsidian"
 SETTINGS = {
-    "daily-notes.json": {"folder": "daily", "format": "YYYY-MM-DD", "template": "templates/daily"},
+    "daily-notes.json": {"folder": "plans", "format": "YYYY-MM-DD", "template": "templates/plans"},  # "today" button: plans/<today>.md
     "templates.json": {"folder": "templates"},
     "app.json": {"useMarkdownLinks": False, "newLinkFormat": "shortest"},  # [[wikilinks]]
 }

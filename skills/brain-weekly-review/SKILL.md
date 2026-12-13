@@ -1,12 +1,12 @@
 ---
 name: brain-weekly-review
-description: Weekly review in the brain - summarize the last 7 days of daily notes, cards and threads, and suggest next week's focus. Use when the user asks to review the week or plan the next one.
+description: Weekly review in the brain - summarize the last 7 days of diary and plans notes, cards and threads, and suggest next week's focus. Use when the user asks to review the week or plan the next one.
 ---
 
 # brain-weekly-review
 
-1. Read `daily/` notes of the last 7 days, `memory/lastSession.md`, `memory/threads.md`, and active `projects/*/README.md` (only the status and next parts).
-2. Write `daily/<today>.md` section (create from `templates/daily.md` if missing):
+1. Read `diary/` and `plans/` notes of the last 7 days (unchecked plan items are not done), `memory/lastSession.md`, `memory/threads.md`, and active project notes `projects/<p>/<p>.md` (only the status and next parts).
+2. Write a section in `diary/<today>.md` (create from `templates/diary.md` if missing):
    ```
    ## Weekly Review (YYYY-MM-DD to YYYY-MM-DD)
    - done: main results, grouped by project or area

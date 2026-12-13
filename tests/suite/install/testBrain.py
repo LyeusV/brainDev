@@ -19,7 +19,9 @@ class TestBrain(unittest.TestCase):
     def testInitCreatesBrain(self):
         r = run("init", str(self.target))
         self.assertEqual(r.returncode, 0, r.stderr)
-        for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/daily.md", "templates/person.md", "templates/task.md",
+        for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/plans.md", "templates/person.md", "templates/task.md",
+                     "templates/diary.md", "templates/project.md", "plans", "diary", "knowledge/index.md", "attachments",
+                     "inbox/.raw", "memory/soul.md", "memory/journal.md",
                      "private", "areas/people", "skillsLocal",
                      "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/hooks/sessionStart.py", ".brain/version.txt",
                      ".claude/settings.json", ".claude/skills/brain-check-memory/SKILL.md",

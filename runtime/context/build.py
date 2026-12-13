@@ -5,9 +5,11 @@
   --agent claude|codex|antigravity  output format; codex/antigravity also record the session start
                                      for cardReminder (hook JSON on stdin)
 
-Prints memory files, project notes (linked mode) and today's daily note, within a character budget.
-The user's own instructions (profile, rules) come first; DATA_MARK then frames the notes after it
-(threads, session cards, project notes, daily) as data. Invisible characters are removed and harness-like
+Prints memory files, project notes (linked mode) and today's plans (plans/<today>.md), within a character budget.
+The user's own instructions (profile, soul, rules) come first; DATA_MARK then frames the notes after it
+(threads, session cards, project notes, plans) as data. memory/journal.md is not loaded.
+Old layout (format 0, before the migration): daily/<today>.md and projects/<p>/README.md are read instead
+when the new file is missing. Invisible characters are removed and harness-like
 tags neutralized. The output is capped in each client's own unit (Claude UTF-16, Codex UTF-8 bytes).
 Files in a private/ folder are skipped. Once a day it adds one line if a new brain version
 exists (update.notice; off with `brain update --notice off`).
@@ -26,7 +28,7 @@ from memory import cardReminder, cards
 from safety import textClean
 
 BRAIN = paths.ROOT
-FILES = ["memory/profile.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
+FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
 FILE_BUDGET = 2500   # max characters per file
 TOTAL_BUDGET = 8000  # max characters overall
 # Client limits on hook output; written as bytes with LF (main), so the count is exact. Keep a margin.
@@ -53,7 +55,7 @@ LINKED = """
 ## Linked project: {name}
 You are in a project folder linked to the brain at {brain}. Save there on your own, like in the brain:
 user facts and corrections to memory/, project notes, decisions and todos to projects/{name}/
-(create README.md from templates/project.md if missing). Before your first write there, read {brain}/AGENTS.md.
+(project note {name}.md, from templates/project.md if missing). Before your first write there, read {brain}/AGENTS.md.
 Brain skills (check memory, import memory, process inbox, daily/weekly review, recap, doctor): when asked, read and follow
 {brain}/.claude/skills/brain-<name>/SKILL.md."""
 
@@ -100,8 +102,13 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     parts = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
     if project:
         parts.append(LINKED.format(name=project, brain=brain.as_posix()))
-        paths[2:2] = [f"projects/{project}/rules.md", f"projects/{project}/README.md"]
-    paths.append(f"daily/{now:%Y-%m-%d}.md")
+        at = paths.index("memory/rules.md") + 1
+        note = f"projects/{project}/{project}.md"
+        if not (brain / note).is_file():
+            note = f"projects/{project}/README.md"  # old layout
+        paths[at:at] = [f"projects/{project}/rules.md", note]
+    today = f"plans/{now:%Y-%m-%d}.md"
+    paths.append(today if (brain / today).is_file() else f"daily/{now:%Y-%m-%d}.md")  # daily/: old layout
     if needsOnboarding(brain):
         parts.append(ONBOARDING)
     if checkUpdate and (line := update.notice(brain, now)):
@@ -157,7 +164,7 @@ def main() -> None:
     if args.agent != "claude":
         cardReminder.markStart(args.agent, readHookInput())
     try:
-        cards.archive(BRAIN)  # cards past the newest 5 move to daily/
+        cards.archive(BRAIN)  # cards past the newest 5 move to diary/
     except (OSError, ValueError, AttributeError):
         pass  # never break session start
     out = output(build(project=args.project, checkUpdate=True), args.agent)

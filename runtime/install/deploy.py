@@ -30,9 +30,10 @@ RUNTIME_DIR = paths.RUNTIME_DIR
 SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (editor backups, .env ...)
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
-IGNORE_LINES = ["private/", "trash/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
+IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
 # personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
+SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
 MANAGED_FILES = {
     "AGENTS.md": TEMPLATE / "AGENTS.md",
     "CLAUDE.md": TEMPLATE / "CLAUDE.md",
@@ -90,13 +91,18 @@ def shipped(rel: str) -> set[bytes]:
 
 
 def skeleton(target: Path) -> dict[str, bytes]:
-    """Template files to write: missing folders (.gitkeep) and note templates that are missing,
-    or still exactly an earlier shipped version (a template the user changed is never touched)."""
+    """Template files to write: missing folders (.gitkeep), missing seed files (SEEDS) and note templates
+    that are missing or still exactly an earlier shipped version (a file the user changed is never touched)."""
     out = {}
     for f in TEMPLATE.rglob(".gitkeep"):
         rel = f.relative_to(TEMPLATE)
         if not (target / rel.parent).is_dir():
             out[rel.as_posix()] = b""
+    for pattern in SEEDS:
+        for f in TEMPLATE.glob(pattern):
+            rel = f.relative_to(TEMPLATE).as_posix()
+            if not (target / rel).exists():
+                out[rel] = f.read_bytes()
     for f in (TEMPLATE / "templates").glob("*.md"):
         rel, new = f"templates/{f.name}", f.read_bytes()
         dst = target / rel

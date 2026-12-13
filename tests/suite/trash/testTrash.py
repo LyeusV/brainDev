@@ -1,4 +1,4 @@
-"""trash / restore / trash empty, and old session cards moving to daily/."""
+"""trash / restore / trash empty, and old session cards moving to diary/."""
 
 import sys
 import tempfile
@@ -74,7 +74,7 @@ class TestCards(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name)
         (self.brain / "memory").mkdir()
-        (self.brain / "daily").mkdir()
+        (self.brain / "diary").mkdir()
         self.file = self.brain / "memory" / "lastSession.md"
         body = "".join(f"## 2026-12-{d:02d} 10:00 · task {d}\n- done: x{d}\n\n" for d in range(9, 2, -1))
         self.file.write_text(encoding="utf-8", data="# Last Sessions\n\nNewest first.\n\n" + body)
@@ -82,26 +82,26 @@ class TestCards(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def testOldCardsMoveToDaily(self):
-        (self.brain / "daily" / "2026-12-03.md").write_text(encoding="utf-8", data="# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
+    def testOldCardsMoveToDiary(self):
+        (self.brain / "diary" / "2026-12-03.md").write_text(encoding="utf-8", data="# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
         moved = cards.archive(self.brain, datetime(2026, 12, 10))
         self.assertEqual(moved, 2)
         text = self.file.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# Last Sessions\n\nNewest first.\n\n## 2026-12-09"))
         self.assertEqual(text.count("\n## "), 5)
         self.assertNotIn("task 4", text)
-        day3 = (self.brain / "daily" / "2026-12-03.md").read_text(encoding="utf-8")
+        day3 = (self.brain / "diary" / "2026-12-03.md").read_text(encoding="utf-8")
         self.assertIn("## Plan\n- [ ] a", day3)
         self.assertIn("## Sessions\n### 10:00 · task 3\n- done: x3", day3)
-        day4 = (self.brain / "daily" / "2026-12-04.md").read_text(encoding="utf-8")
+        day4 = (self.brain / "diary" / "2026-12-04.md").read_text(encoding="utf-8")
         self.assertTrue(day4.startswith("# 2026-12-04\n\n## Sessions\n### 10:00 · task 4"))
         self.assertEqual(cards.archive(self.brain), 0)
 
     def testSessionsSectionKeepsLaterSections(self):
-        (self.brain / "daily" / "2026-12-03.md").write_text(encoding="utf-8", data="# d\n\n## Sessions\n### old\n\n## Review\nr\n")
-        (self.brain / "daily" / "2026-12-04.md").write_text(encoding="utf-8", data="# d\n")
+        (self.brain / "diary" / "2026-12-03.md").write_text(encoding="utf-8", data="# d\n\n## Sessions\n### old\n\n## Review\nr\n")
+        (self.brain / "diary" / "2026-12-04.md").write_text(encoding="utf-8", data="# d\n")
         cards.archive(self.brain)
-        day3 = (self.brain / "daily" / "2026-12-03.md").read_text(encoding="utf-8")
+        day3 = (self.brain / "diary" / "2026-12-03.md").read_text(encoding="utf-8")
         self.assertIn("### old\n### 10:00 · task 3\n- done: x3\n\n## Review\nr", day3)
 
 
