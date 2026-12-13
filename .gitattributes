@@ -1,0 +1,15 @@
+# Text files are LF in the repo and in the working tree on every PC (K12); manifest hashes rely on it.
+* text=auto eol=lf
+# Windows scripts stay CRLF (cmd.exe labels break with LF).
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# Binary: never converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.lnk binary
