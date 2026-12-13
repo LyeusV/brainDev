@@ -7,7 +7,12 @@ only without a usable session id the file time is compared with the session star
 sessions also write the file, so its time alone is no proof).
 
 Claude (default): state comes from the transcript. Blocks only if this session changed files or had
-at least MIN_PROMPTS prompts, the card is not written, and the reminder is not in the transcript yet.
+at least MIN_PROMPTS real user prompts (harness messages such as <task-notification>, hook feedback, command
+wrappers, compact summaries are not prompts), the assistant wrote at least MIN_WORK_CHARS (text and tool input),
+the card is not written, and the reminder is not in the transcript yet.
+
+Never twice in a row: stop_hook_active (the turn is already a hook continuation) means quiet. Any hook input
+(not an object, wrong types, unreadable transcript or state file) gives "no reminder", never a crash.
 
 Codex / Antigravity: their transcripts are not a stable format, so the SessionStart hook records the session
 start in STATE_DIR/<sessionId>.json (after the card archive ran). Reminds once if a brain note changed since then
@@ -30,6 +35,11 @@ BRAIN = paths.ROOT
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 MIN_PROMPTS = 8
+MIN_WORK_CHARS = 300  # assistant output below this is no real work (a greeting, one short answer)
+SYNTHETIC = ("<", "Stop hook feedback", "PreToolUse:", "PostToolUse:", "Caveat:", "[Request interrupted",
+             "This session is being continued from a previous conversation")  # harness text in a user entry
+SYNTHETIC_FLAGS = ("isMeta", "isCompactSummary", "isVisibleInTranscriptOnly", "isSidechain")
+SID_MAX = 100  # a session id longer than this is cut (file name length)
 STATE_DIR = paths.DATA_DIR / "sessions"
 STATE_MAX_AGE = 7 * 86400
 START_SLACK = 2  # seconds: writes right at session start (card archive, file time rounding) are not session work
@@ -37,34 +47,71 @@ MARK = "brain: this session did meaningful work"
 
 
 def reason(sid8: str = cards.UNKNOWN_SESSION) -> str:
-    return (f"{MARK} but the brain's session card file ({CARD_FILE.as_posix()}) has no card for it. "
-            f"Add a short card on top (heading `## YYYY-MM-DD HH:mm · topic · {sid8}`, format: AGENTS.md) "
-            "and update memory/threads.md there if needed. If nothing is worth saving or you only made a plan, just stop.")
+    """Under 300 characters besides the card file path."""
+    return (f"{MARK} but {CARD_FILE.as_posix()} has no card for it. Add one on top "
+            f"(`## YYYY-MM-DD HH:mm · topic · {sid8}`, format: AGENTS.md), update memory/threads.md if needed. "
+            "If nothing is worth saving or you only made a plan, just stop.")
 
 
 # ---- Claude: transcript based ----
 
-def readSession(transcript: Path) -> tuple[float | None, int, bool, bool]:
-    """Return (start time as epoch, user prompt count, any file edits, already reminded)."""
-    start, prompts, edited, reminded = None, 0, False, False
-    with transcript.open(encoding="utf-8") as f:
+def promptText(entry: dict) -> str | None:
+    """Text of a real user prompt, or None (tool results, harness and hook messages, meta entries)."""
+    if entry.get("type") != "user" or any(entry.get(flag) for flag in SYNTHETIC_FLAGS):
+        return None
+    content = entry.get("message", {}).get("content") if isinstance(entry.get("message"), dict) else None
+    if isinstance(content, list):  # a prompt with pasted images; tool results are lists too
+        if any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+            return None
+        content = "\n".join(c.get("text", "") for c in content
+                            if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str))
+    if not isinstance(content, str) or not content.strip() or content.lstrip().startswith(SYNTHETIC):
+        return None
+    return content
+
+
+def workChars(content) -> int:
+    """Characters the assistant produced in one entry: text and tool input."""
+    if isinstance(content, str):
+        return len(content)
+    total = 0
+    for c in content if isinstance(content, list) else []:
+        if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str):
+            total += len(c["text"])
+        elif isinstance(c, dict) and c.get("type") == "tool_use":
+            total += len(json.dumps(c.get("input"), ensure_ascii=False))
+    return total
+
+
+def epoch(stamp) -> float | None:
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def readSession(transcript: Path) -> tuple[float | None, int, bool, bool, int]:
+    """Return (start time as epoch, real user prompt count, any file edits, already reminded, assistant chars)."""
+    start, prompts, edited, reminded, work = None, 0, False, False, 0
+    with transcript.open(encoding="utf-8", errors="replace") as f:
         for line in f:
             reminded = reminded or MARK in line
             try:
                 entry = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                continue
+            if not isinstance(entry, dict):
                 continue
             if start is None and entry.get("timestamp"):
-                start = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
-            content = (entry.get("message") or {}).get("content")
-            if entry.get("type") == "user" and isinstance(content, str) and not entry.get("isMeta"):
-                # skip command/system wrappers and hook feedback
-                if not content.startswith(("<", "Stop hook feedback")):
-                    prompts += 1
-            elif entry.get("type") == "assistant" and isinstance(content, list):
+                start = epoch(entry["timestamp"])
+            if promptText(entry) is not None:
+                prompts += 1
+            elif entry.get("type") == "assistant" and isinstance(entry.get("message"), dict):
+                content = entry["message"].get("content")
+                work += workChars(content)
                 edited = edited or any(c.get("type") == "tool_use" and c.get("name") in EDIT_TOOLS
-                                       for c in content if isinstance(c, dict))
-    return start, prompts, edited, reminded
+                                       for c in (content if isinstance(content, list) else []) if isinstance(c, dict))
+    return start, prompts, edited, reminded, work
 
 
 def cardWritten(sid8: str, start: float) -> bool:
@@ -73,18 +120,24 @@ def cardWritten(sid8: str, start: float) -> bool:
         return False
     if re.fullmatch(r"[0-9A-Za-z_-]{8}", sid8) and sid8 != cards.UNKNOWN_SESSION:
         pattern = rf"(?m)^##\s+\d{{4}}-\d{{2}}-\d{{2}}\s.*·\s*{re.escape(sid8)}(?:\s*\[keep\])?\s*$"
-        return re.search(pattern, fsUtil.readText(CARD_FILE), re.I) is not None
+        try:
+            return re.search(pattern, fsUtil.readText(CARD_FILE), re.I) is not None
+        except (OSError, UnicodeDecodeError):
+            return False  # unreadable card file: no card of this session found
     return CARD_FILE.stat().st_mtime >= start
 
 
 def shouldRemind(data: dict) -> bool:
     if data.get("stop_hook_active"):
         return False
-    transcript = Path(data.get("transcript_path") or "")
-    if not transcript.is_file():
+    path = data.get("transcript_path")
+    if not isinstance(path, str) or not path or not Path(path).is_file():
         return False
-    start, prompts, edited, reminded = readSession(transcript)
-    if reminded or start is None or not (edited or prompts >= MIN_PROMPTS):
+    try:
+        start, prompts, edited, reminded, work = readSession(Path(path))
+    except OSError:
+        return False
+    if reminded or start is None or work < MIN_WORK_CHARS or not (edited or prompts >= MIN_PROMPTS):
         return False
     return not cardWritten(session8("claude", data), start)
 
@@ -93,7 +146,9 @@ def shouldRemind(data: dict) -> bool:
 
 def sessionId(agent: str, data: dict) -> str:
     sid = data.get("conversationId") if agent == "antigravity" else data.get("session_id")
-    return "".join(c for c in str(sid or "") if c.isalnum() or c in "-_")
+    if not isinstance(sid, (str, int)) or isinstance(sid, bool):
+        return ""
+    return "".join(c for c in str(sid) if c.isascii() and (c.isalnum() or c in "-_"))[:SID_MAX]
 
 
 def session8(agent: str, data: dict) -> str:
@@ -116,8 +171,11 @@ def markStart(agent: str, data: dict) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     now = time.time()
     for old in STATE_DIR.glob("*.json"):
-        if now - old.stat().st_mtime > STATE_MAX_AGE:
-            old.unlink(missing_ok=True)
+        try:
+            if now - old.stat().st_mtime > STATE_MAX_AGE:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass  # another session removed or holds it
     fsUtil.atomicWrite(path, json.dumps({"start": now, "reminded": False}))
 
 
@@ -127,8 +185,11 @@ def brainChangedSince(brain: Path, start: float) -> bool:
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for name in files:
             path = Path(root) / name
-            if not name.startswith(".") and path != CARD_FILE and path.stat().st_mtime > start + START_SLACK:
-                return True
+            try:
+                if not name.startswith(".") and path != CARD_FILE and path.stat().st_mtime > start + START_SLACK:
+                    return True
+            except OSError:
+                continue  # removed while walking
     return False
 
 
@@ -138,10 +199,15 @@ def shouldRemindState(agent: str, data: dict) -> bool:
     path = statePath(agent, data)
     if path is None or not path.is_file():
         return False
-    state = json.loads(fsUtil.readText(path))
-    if state.get("reminded"):
+    try:
+        state = json.loads(fsUtil.readText(path))
+    except (OSError, ValueError):
         return False
-    start = state["start"]
+    if not isinstance(state, dict) or state.get("reminded"):
+        return False
+    start = state.get("start")
+    if not isinstance(start, (int, float)) or isinstance(start, bool):
+        return False
     if cardWritten(session8(agent, data), start):
         return False
     if not brainChangedSince(BRAIN, start):
@@ -156,8 +222,9 @@ def main() -> None:
     agent = parser.parse_args().agent
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         data = None
+    data = data if isinstance(data, dict) else None  # a list, number or string is no hook input
     remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if remind:
         decision = "continue" if agent == "antigravity" else "block"

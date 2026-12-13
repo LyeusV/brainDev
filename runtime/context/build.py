@@ -438,7 +438,7 @@ def readHookInput() -> dict:
         return {}
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):  # RecursionError: deeply nested JSON
         return {}
     return data if isinstance(data, dict) else {}
 

@@ -34,7 +34,8 @@ class TestCardReminder(unittest.TestCase):
 
     def editSession(self):
         return [entry("user", "fix it"),
-                entry("assistant", [{"type": "tool_use", "name": "Edit", "input": {}}])]
+                entry("assistant", [{"type": "text", "text": "w" * cardReminder.MIN_WORK_CHARS},
+                                    {"type": "tool_use", "name": "Edit", "input": {}}])]
 
     def testRemindsAfterEdit(self):
         self.assertTrue(cardReminder.shouldRemind(self.data(self.editSession())))
@@ -45,6 +46,7 @@ class TestCardReminder(unittest.TestCase):
 
     def testRemindsAfterLongChat(self):
         lines = [entry("user", f"q{i}") for i in range(cardReminder.MIN_PROMPTS)]
+        lines.append(entry("assistant", [{"type": "text", "text": "a" * cardReminder.MIN_WORK_CHARS}]))
         self.assertTrue(cardReminder.shouldRemind(self.data(lines)))
 
     def testQuietWhenCardWritten(self):
@@ -123,6 +125,60 @@ class TestCardReminder(unittest.TestCase):
     def testQuietWhenHookActive(self):
         data = self.data(self.editSession(), stop_hook_active=True)
         self.assertFalse(cardReminder.shouldRemind(data))
+
+    def testQuietForShortWork(self):  # an edit with almost no output is no real work
+        lines = [entry("user", "fix typo"), entry("assistant", [{"type": "text", "text": "done"},
+                                                                {"type": "tool_use", "name": "Edit", "input": {"a": "b"}}])]
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
+        lines.append(entry("assistant", [{"type": "tool_use", "name": "Write", "input": {"content": "c" * 300}}]))
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines)))  # tool input counts as work
+
+    def testHarnessMessagesAreNotPrompts(self):
+        work = entry("assistant", [{"type": "text", "text": "a" * cardReminder.MIN_WORK_CHARS}])
+        fake = ["<task-notification>agent done</task-notification>", "  <system-reminder>x</system-reminder>",
+                "<command-name>/clear</command-name>", "Caveat: the messages below were generated",
+                "[Request interrupted by user]", "This session is being continued from a previous conversation."]
+        lines = [entry("user", f"q{i}") for i in range(cardReminder.MIN_PROMPTS - 1)] + [work]
+        lines += [entry("user", text) for text in fake]
+        lines += [json.dumps({"type": "user", "isMeta": True, "message": {"content": "meta"}}),
+                  json.dumps({"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}),
+                  json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}})]
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
+        lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": "look"},
+                                                                          {"type": "image"}]}}))
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines)))  # a prompt with a pasted image counts
+
+    def testWrongShapesNeverCrash(self):
+        for extra in [{"transcript_path": 5}, {"transcript_path": ["x"]}, {"transcript_path": ""},
+                      {"transcript_path": str(Path(self.tmp.name))}]:
+            self.assertFalse(cardReminder.shouldRemind({"session_id": "s1", **extra}), extra)
+        lines = ["5", "[]", "null", '"text"', '{"type": "user", "message": 5}', '{"timestamp": 5}',
+                 '{"timestamp": "not a date"}', '{"type": "assistant", "message": {"content": 5}}',
+                 '{"type": "assistant", "message": {"content": [5, {"type": "tool_use", "name": 7}]}}',
+                 "[" * 100000] + self.editSession()
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines)))
+        self.transcript.write_bytes(b"\xff\xfe broken \x00\n" + "\n".join(self.editSession()).encode())
+        self.assertTrue(cardReminder.shouldRemind({"session_id": "s1", "transcript_path": str(self.transcript)}))
+        for sid in [5, None, ["a"], {"x": 1}, True, "a" * 5000, "../../x"]:
+            self.assertLessEqual(len(cardReminder.sessionId("codex", {"session_id": sid})), cardReminder.SID_MAX)
+            self.assertNotIn("/", cardReminder.sessionId("codex", {"session_id": sid}))
+
+    def testStateFileWrongShapes(self):
+        saved = cardReminder.STATE_DIR
+        cardReminder.STATE_DIR = Path(self.tmp.name) / "state"
+        try:
+            data = {"session_id": "abcd1234"}
+            cardReminder.STATE_DIR.mkdir()
+            for text in ["[]", "5", "{", '{"start": "x"}', '{"start": true}', '{"reminded": false}', ""]:
+                cardReminder.statePath("codex", data).write_text(text, encoding="utf-8")
+                self.assertFalse(cardReminder.shouldRemindState("codex", data), text)
+        finally:
+            cardReminder.STATE_DIR = saved
+
+    def testReasonIsShort(self):
+        text = cardReminder.reason("ab12cd34")
+        self.assertLess(len(text) - len(cardReminder.CARD_FILE.as_posix()), 250)
+        self.assertIn(cardReminder.MARK, text)
 
 
 class TestArchiveBeforeStart(unittest.TestCase):

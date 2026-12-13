@@ -3,6 +3,7 @@ UTF-8 output, hookError.json, doctor line, `python -I` in every hook command."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,19 +60,43 @@ class TestHookProcess(unittest.TestCase):
                     if agentArgs == ["--agent", "antigravity"] and name == "stop.py":
                         self.assertIn(r.stdout.strip(), (b"", b"{}"))
 
+    def testModulesThemselvesSurviveFuzz(self):  # 4.2: not only hidden by hookSafe (BRAIN_HOOK_RAISE shows crashes)
+        inputs = [b"[]", b"null", b"5", b'"text"', b'{"transcript_path": 5, "tool_input": 7}',
+                  b'{"session_id": ["a"], "conversationId": {"x": 1}, "stop_hook_active": "yes"}',
+                  b'{"session_id": "' + b"a" * 5000 + b'"}', b'{"tool_name": "Write", "tool_input": [1]}',
+                  b'{"tool_name": "MultiEdit", "tool_input": {"file_path": "a.md", "edits": 5}, "cwd": 5}',
+                  b"[" * 100000]
+        for name in HOOKS:
+            for agentArgs in ([], ["--agent", "codex"], ["--agent", "antigravity"]):
+                if name == "preToolUse.py" and agentArgs:
+                    continue
+                for stdin in inputs:
+                    r = self.hook(name, stdin, *agentArgs, BRAIN_HOOK_RAISE="1")
+                    self.assertEqual(r.returncode, 0, f"{name} {agentArgs} {stdin[:30]!r}: {r.stderr[-300:]!r}")
+
     def testCrashIsRecordedWithoutText(self):
         before = len(self.errors())
-        r = self.hook("stop.py", b'{"transcript_path": 5}')  # wrong type: a real crash inside the hook
+        copy = Path(self.tmp.name) / "crashing"
+        shutil.copytree(self.brain / ".brain", copy / ".brain")
+        (copy / ".brain" / "memory" / "cardReminder.py").write_text(
+            "def main():\n    raise TypeError('secret note text')\n", encoding="utf-8")
+        full = {**os.environ, "LOCALAPPDATA": str(self.data)}
+        for key in ("BRAIN_SKIP", "BRAIN_HOOK_RAISE"):
+            full.pop(key, None)
+        r = subprocess.run([sys.executable, "-I", str(copy / ".brain" / "hooks" / "stop.py")], input=b"{}",
+                           capture_output=True, env=full, timeout=60)  # a real crash inside the hook module
         self.assertEqual((r.returncode, r.stdout), (0, b""))
         entries = self.errors()
         self.assertEqual(len(entries), before + 1)
         self.assertEqual(set(entries[-1]), {"time", "hook", "error", "brain"})
-        self.assertEqual(entries[-1]["brain"], hookSafe.brainId(self.brain))  # a hash, not the path
+        self.assertEqual(entries[-1]["brain"], hookSafe.brainId(copy))  # a hash, not the path
+        self.assertNotIn("secret note text", json.dumps(entries))
         self.assertEqual(entries[-1]["hook"], "stop")
         self.assertEqual(entries[-1]["error"], "TypeError")
         datetime.strptime(entries[-1]["time"], "%Y-%m-%d %H:%M")
-        r = self.hook("stop.py", b"[]", "--agent", "antigravity")  # crash: Antigravity still gets valid JSON
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"))
+        r = subprocess.run([sys.executable, "-I", str(copy / ".brain" / "hooks" / "stop.py"), "--agent", "antigravity"],
+                           input=b"[]", capture_output=True, env=full, timeout=60)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"))  # crash: Antigravity still gets valid JSON
 
     def testSecretStillBlocks(self):
         secret = json.dumps({"tool_name": "Write", "tool_input": {
