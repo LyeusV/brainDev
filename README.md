@@ -17,7 +17,7 @@ Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
 **Sürüm 0.3.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
 
 - **Bitti:** hafıza ve otomatik kayıt, oturum kartı (eskiler `daily/`'ye taşınır), proje bağlama (`brain link`), 8 beceri, yakalama (kısayol + `inbox/`), Codex / Antigravity desteği, güvenli güncelleme (yedek, `--trial`, `rollback`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/` + `.ignore`, Obsidian ayarları; reference kodunun tam incelemesi ve kararları.
-- **Sıradaki (yol haritası 26-28):** dosya yapısının yeniden düzenlenmesi ([docs/structurePlan.md](docs/structurePlan.md)), reference kararlarının uygulanması (testlerde bulunan 4 hata dahil), `--web` arayüzü. Ayrıca senkron (git + rclone).
+- **Sıradaki (yol haritası 26-28):** dosya yapısının yeniden düzenlenmesi ([docs/plans/structurePlan.md](docs/plans/structurePlan.md)), reference kararlarının uygulanması (testlerde bulunan 4 hata dahil), `--web` arayüzü. Ayrıca senkron (git + rclone).
 - Ayrıntı: [docs/design.md](docs/design.md) "Yol haritası".
 
 ## Kapsam ve sınırlar
@@ -42,7 +42,7 @@ Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
 - Tek kullanıcı, Windows öncelikli; başka işletim sistemleri yalnızca değerse.
 
 ### Kararlaştırılan, henüz uygulanmayan (1.0'a kadar)
-`soul.md` (AI'ın karakteri, kırpılmaz), haftalık `journal.md` (yalnızca `brain-dream` yazar), `knowledge/` (öğrenilen bilgi), `plans/` + `diary/` (`daily/` yerine), `attachments/`, `inbox/.raw/` (ham metin, `.ignore`'da), proje notu `projects/<p>/<p>.md`, reference'tan daha akıllı kırpma, `brain doctor --tokenReport`, yakalama penceresi (açıklama + iptal), `--web`. Ayrıntı: [docs/referenceDeepAnalysis.md](docs/referenceDeepAnalysis.md) bölüm 9.
+`soul.md` (AI'ın karakteri, kırpılmaz), haftalık `journal.md` (yalnızca `brain-dream` yazar), `knowledge/` (öğrenilen bilgi), `plans/` + `diary/` (`daily/` yerine), `attachments/`, `inbox/.raw/` (ham metin, `.ignore`'da), proje notu `projects/<p>/<p>.md`, reference'tan daha akıllı kırpma, `brain doctor --tokenReport`, yakalama penceresi (açıklama + iptal), `--web`. Ayrıntı: [docs/analysis/referenceDeepAnalysis.md](docs/analysis/referenceDeepAnalysis.md) bölüm 9.
 
 ### 1.0'dan sonra (belki)
 Bağlam doluluk ve PreCompact hatırlatıcıları, video motoru, URL çekme / telefon yakalama sunucusu, global hook. Reddedilenler ve nedenleri: [docs/design.md](docs/design.md) "Reddedildi".
@@ -81,7 +81,7 @@ brain/
 └── .brain/                  deploy edilen çalışma kodu
 ```
 
-brainDev ve 1.0 hedef yapısı (özelliğe göre klasörler, `runtime/`, `plans/` + `diary/`, `knowledge/` ...): **[docs/structurePlan.md](docs/structurePlan.md)**. Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
+brainDev ve 1.0 hedef yapısı (özelliğe göre klasörler, `runtime/`, `plans/` + `diary/`, `knowledge/` ...): **[docs/plans/structurePlan.md](docs/plans/structurePlan.md)**. Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
 
 ## İlk 5 dakika
 
@@ -238,14 +238,14 @@ Bilinmesi gerekenler:
 | Dosya | İçerik |
 |---|---|
 | [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), isimlendirme, yol haritası, aday ve reddedilen özellikler, açık sorular |
-| [docs/structurePlan.md](docs/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
-| [docs/referenceDeepAnalysis.md](docs/referenceDeepAnalysis.md) | reference kodunun tam incelemesi, testler, alınacaklar ve **kullanıcı kararları (bölüm 9)** |
-| [docs/referenceDeepPlan.md](docs/referenceDeepPlan.md) | Bu incelemenin çalışma planı |
+| [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
+| [docs/analysis/referenceDeepAnalysis.md](docs/analysis/referenceDeepAnalysis.md) | reference kodunun tam incelemesi, testler, alınacaklar ve **kullanıcı kararları (bölüm 9)** |
+| [docs/plans/referenceDeepPlan.md](docs/plans/referenceDeepPlan.md) | Bu incelemenin çalışma planı |
 | [docs/references/](docs/references/) | İncelemenin parça raporları, grup özetleri ve davranış testi raporları |
-| [docs/referenceReview.md](docs/referenceReview.md) | reference, reference, reference gist, reference/brain kıyası (2026-12-11) |
-| [docs/referenceAnalysis.md](docs/referenceAnalysis.md) | İlk reference analizi ve deneme gözlemleri |
-| [docs/research.md](docs/research.md) | İkinci beyin araştırması: BASB, CODE, PARA, Zettelkasten, AI trendi |
-| [docs/trialBrainInstallLog.md](docs/trialBrainInstallLog.md) | trialBrain kurulum kaydı ve tam kaldırma listesi |
+| [docs/analysis/referenceReview.md](docs/analysis/referenceReview.md) | reference, reference, reference gist, reference/brain kıyası (2026-12-11) |
+| [docs/analysis/referenceAnalysis.md](docs/analysis/referenceAnalysis.md) | İlk reference analizi ve deneme gözlemleri |
+| [docs/analysis/research.md](docs/analysis/research.md) | İkinci beyin araştırması: BASB, CODE, PARA, Zettelkasten, AI trendi |
+| [docs/logs/trialBrainInstallLog.md](docs/logs/trialBrainInstallLog.md) | trialBrain kurulum kaydı ve tam kaldırma listesi |
 | [docs/sessionLog.md](docs/sessionLog.md) | Geliştirme oturumlarının özetleri (en yeni en üstte) ve açık test izleri |
 
 ## Araçlar
