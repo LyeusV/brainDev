@@ -53,6 +53,7 @@ STALE_DAYS = 30         # active project note untouched
 KNOWLEDGE_STALE_DAYS = 180
 LONG_NOTE_CHARS = 20000
 SOUL_CHARS = 600        # docs/brainFormat.md: soul is never cut, so keep it small
+PROFILE_CHARS = 2500    # profile is never cut either
 HOOK_ERROR_DAYS = 7     # report hook crashes this recent
 LIST = 5                # names listed in one aggregated item
 WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
@@ -428,8 +429,9 @@ def checkThresholds(d: Doctor) -> None:
         rules = [l for l in n.text.splitlines() if re.match(r"^[-*]\s+(?!~~)(?![-*\s]*$)\S", l)]  # top level only
         if len(rules) > MAX_RULES:
             d.add("warn", f"memory/rules.md: {len(rules)} rules (more than {MAX_RULES}); merge or drop old ones")
-    if (n := d.note("memory/soul.md")) and n.text is not None and len(n.text.strip()) > SOUL_CHARS:
-        d.add("warn", f"memory/soul.md: {len(n.text.strip())} chars (keep it under ~{SOUL_CHARS}; it is never cut)")
+    for rel, limit in (("memory/soul.md", SOUL_CHARS), ("memory/profile.md", PROFILE_CHARS)):
+        if (n := d.note(rel)) and n.text is not None and len(n.text.strip()) > limit:
+            d.add("warn", f"{rel}: {len(n.text.strip())} chars (keep it under ~{limit}; it is never cut, shorten it yourself)")
 
 
 def similar(a: Path, b: Path) -> bool:

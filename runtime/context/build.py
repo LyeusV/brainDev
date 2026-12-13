@@ -13,8 +13,9 @@ The user's own instructions (profile, soul, rules) come first; DATA_MARK then fr
 project note (linked mode), today's plan, unfinished `- [ ]` items of earlier plans (OPEN_PLAN_DAYS), threads
 (open ones only: heading, Status, Next step), session cards. memory/journal.md is never loaded.
 Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (Claude UTF-16, Codex UTF-8 bytes);
-cards and threads go first, rules only as a last resort (`Why:` parts first, then the middle), profile and
-plans only if nothing else is left; soul never (it is small; past the client cap only the final cut applies). Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
+older cards and threads go first, then the rules (`Why:` parts, struck-out rules, then the middle), then the newest
+card and the rest of the threads, plans last. Profile and soul are never cut (the user's own core; past the client
+cap only the final cut applies); over PROFILE_WARN / SOUL_WARN characters a warning line asks the user to shorten them. Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
 Old layout (format 0, before the migration): daily/ and projects/<p>/README.md are read when the new file is missing.
 Invisible characters are removed and harness-like tags neutralized. Files in a private/ folder are skipped.
 Once a day it adds one line if a new brain version exists (update.notice; off with `brain update --notice off`).
@@ -41,6 +42,8 @@ THREADS_BUDGET = 2000  # memory/threads.md excerpt: threads with the oldest Stat
 PROJECT_BUDGET = 2000  # linked project note: cut from the end
 OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this many days back
 JOURNAL_DAYS = 7       # journal reminder when the last entry is older (and there is newer work)
+SOUL_WARN = 600        # memory/soul.md: never cut, warn above this (doctor too)
+PROFILE_WARN = 2500    # memory/profile.md: never cut, warn above this (doctor too)
 INBOX_HEAD_BYTES = 600  # inbox cards: only this much is read (for `captured:`)
 # Client limits on hook output; written as bytes with LF (main), so the count is exact. Keep a margin.
 CODEX_MAX_BYTES = 9000     # Codex: 10000 bytes (Turkish letters are 2 bytes)
@@ -62,6 +65,7 @@ FAKE_TAG = re.compile(r"[<\uff1c](?=\s*/?\s*(?:system(?:[-_][\w-]*)?|untrusted[\
                       r"(?![\w])[^\n<>\uff1c\uff1e]{0,200}[>\uff1e])", re.I)
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 OPEN_ITEM = re.compile(r"^\s*[-*]\s+\[ \]\s+(\S.*?)\s*$")
+STRUCK = re.compile(r"^\s*[-*]\s+~~.*~~")  # a struck-out rule: no longer valid, cut before the others
 WHY = re.compile(r"\s*\**\bWhy:\**.*?(?=\s*(?:\[permanent\])?\s*(?:~~)?\s*$)", re.I)
 THREAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?\**(?:Status|Next step)\**:", re.I)
 JOURNAL_ENTRY = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
@@ -317,6 +321,16 @@ def journalLine(brain: Path, today: date, cardText: str) -> str:
     return f"journal: last entry {age} days ago, run brain-dream"
 
 
+def sizeWarnings(brain: Path) -> list[str]:
+    """One line per never-cut file over its size: the user shortens it, not the AI."""
+    out = []
+    for rel, limit in (("memory/profile.md", PROFILE_WARN), ("memory/soul.md", SOUL_WARN)):
+        n = len(readPart(brain, rel))
+        if n > limit:
+            out.append(f"warning: {rel} is {n} chars (over {limit}); tell the user once, never shorten it yourself")
+    return out
+
+
 def readPart(brain: Path, rel: str) -> str:
     file = brain / rel
     if "private" in Path(rel).parts or not file.is_file():
@@ -330,9 +344,10 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
          the end of the project note (PROJECT_BUDGET);
-      2. if still too long, in this order: the rest of these three, the newest card, then the rules: `Why:` parts,
-         then rules from the middle (head and tail stay); last resort, from the end: earlier open plan items,
-         today's plan, profile. Soul is never dropped.
+      2. if still too long, in this order: the rest of the older cards and the project note, then the rules: `Why:`
+         parts, struck-out rules, rules from the middle (head and tail stay); then the rest of the threads and the
+         newest card; last resort, from the end: earlier open plan items, today's plan. Profile and soul are never
+         dropped.
     Cuts fall only between items (splitItems); each cut section shows CUT where it was cut.
     report (doctor): filled with {path: characters it adds to the output}, "(header)" for the lines before the files."""
     now = now or datetime.now()
@@ -348,6 +363,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         head.append(line)
     cardText = readPart(brain, "memory/lastSession.md")
     head += [line for line in (inboxLine(brain, today), journalLine(brain, today, cardText), correction) if line]
+    head += sizeWarnings(brain)
 
     def part(rel, note=True, title="", dropHelp=False):
         text = readPart(brain, rel)
@@ -401,12 +417,15 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
             if len(p.render()) <= budget:
                 break
             p.dropped.add(i)
-    steps = [s for _, steps_, _ in soft for s in steps_]  # 2. whole output
-    steps += drops(lastSession, [newest] if newest is not None else [])
+    steps = drops(lastSession, cardOrder) + drops(projectNote, projectOrder)  # 2. whole output
     steps += [(p, "why") for p in (projectRules, rules) if p and any(WHY.search(i) for i in p.items)]
     for p in (projectRules, rules):
-        steps += drops(p, middleOut(len(p.items)) if p else [])
-    for p in (openPlans, plan, profile):  # soul: never (docs/brainFormat.md)
+        if p:
+            struck = [i for i, item in enumerate(p.items) if STRUCK.match(item)]
+            steps += drops(p, struck + [i for i in middleOut(len(p.items)) if i not in struck])
+    steps += drops(threads, threadOrder or [])
+    steps += drops(lastSession, [newest] if newest is not None else [])
+    for p in (openPlans, plan):  # profile, soul: never (docs/brainFormat.md)
         steps += drops(p, range(len(p.items) - 1, -1, -1) if p else [])
     text = render()
     for p, i in steps:

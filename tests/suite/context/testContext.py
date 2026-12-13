@@ -248,15 +248,26 @@ class TestContext(unittest.TestCase):
         self.assertTrue(0 < cut < len(lines) - 2)  # marker where the middle was cut
         self.assertEqual(out.count("- p\n"), 1500)  # profile is never cut for rules
 
-    def testProtectedOnlyAsLastResort(self):
+    def testProfileAndSoulNeverCut(self):  # decision 3.9fix/1: never cut, only a warning line
         self.write("memory/profile.md", "".join(f"- fact {i} " + "f" * 50 + "\n" for i in range(200)))
-        self.write("memory/soul.md", "Calm.")
+        self.write("memory/soul.md", "Calm. " * 120)
         for agent in ["claude", "codex"]:
             out = context.build(self.brain, NOW, agent=agent)
-            self.assertLessEqual(len(out), context.TOTAL_BUDGET)
-            self.assertIn("- fact 0 ", out)  # cut from the end, at an item
-            self.assertIn("[truncated: read memory/profile.md]", out)
-            self.assertIn("Calm.", out)
+            self.assertIn("- fact 199 ", out)
+            self.assertNotIn("[truncated: read memory/profile.md]", out)
+            self.assertIn("warning: memory/profile.md is", out)
+            self.assertIn("warning: memory/soul.md is", out)
+
+    def testTrimOrderRulesBeforeNewestCardAndThreads(self):  # decision 6.3/1-b and 3.6/4
+        rules = ["# Rules", "- ~~old rule~~"] + [f"- rule {i} " + "r" * 200 + "." for i in range(45)]
+        self.write("memory/rules.md", "\n".join(rules) + "\n")
+        self.write("memory/threads.md", "# Open Threads\n\n### topicA\nStatus: open (2026-12-01)\n")
+        self.write("memory/lastSession.md", "# Last Sessions\n\n## 2026-12-13 09:00 · newest · abcdef12\n- did it\n")
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+        self.assertNotIn("old rule", out)  # struck-out rule goes first
+        self.assertIn("newest", out)  # kept: the middle rules went first
+        self.assertIn("### topicA", out)
 
     def testThreadsOpenOnly(self):
         self.write("memory/threads.md", "# Open Threads\n\nformat `### <topic>`\n\n### a\nStatus: open (2026-12-01)\n"

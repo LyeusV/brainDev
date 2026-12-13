@@ -37,7 +37,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Plan or todo for a day: `plans/YYYY-MM-DD.md`. What happened: `diary/YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
 - Person: one note each, `areas/people/<name>.md`. Never write health, intimate, political or financial details.
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`).
-- Link notes with `[[noteName]]` (no folder, no `.md`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
+- Link notes with `[[noteName]]` (no folder, no `.md`; day notes with folder: `[[diary/YYYY-MM-DD]]`, `[[plans/YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
 - After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
