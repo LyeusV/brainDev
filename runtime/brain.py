@@ -13,7 +13,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   hotkey on|off|status [--key K]     Ctrl+Alt+B shortcut for capture (Windows)
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
-  doctor [--fix]                     check the brain's health; --fix repairs what is safe
+  doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
   migrate [--preview]                bring an older brain's notes to the current data format (backup first)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
@@ -76,6 +76,8 @@ def main() -> None:
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("doctor", help="check the brain's health; --fix repairs what is safe")
     p.add_argument("--fix", action="store_true", help="repair safe problems")
+    p.add_argument("--all", dest="showAll", action="store_true", help="list every item (info too), not only the first 5")
+    p.add_argument("--json", dest="asJson", action="store_true", help="all items as JSON")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("cards", help="move due session cards out of memory/lastSession.md (diary, threads, projects)")
     p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
@@ -121,7 +123,7 @@ def main() -> None:
         trash.restore(resolveBrain(args.brain), args.path)
         return
     if args.command == "doctor":
-        sys.exit(doctor.run(resolveBrain(args.brain), args.fix))
+        sys.exit(doctor.run(resolveBrain(args.brain), args.fix, args.showAll, args.asJson))
     if args.command == "cards":
         cards.run(resolveBrain(args.brain), args.preview)
         return

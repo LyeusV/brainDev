@@ -320,14 +320,15 @@ def readPart(brain: Path, rel: str) -> str:
 
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
-          checkUpdate: bool = False, session: str | None = None, agent: str = "claude") -> str:
+          checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None) -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
          the end of the project note (PROJECT_BUDGET);
       2. if still too long, in this order: the rest of these three, the newest card, then the rules: `Why:` parts,
          then rules from the middle (head and tail stay); last resort, from the end: earlier open plan items,
          today's plan, profile. Soul is never dropped.
-    Cuts fall only between items (splitItems); each cut section shows CUT where it was cut."""
+    Cuts fall only between items (splitItems); each cut section shows CUT where it was cut.
+    report (doctor): filled with {path: characters it adds to the output}, "(header)" for the lines before the files."""
     now = now or datetime.now()
     today = now.date()
     head = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
@@ -411,6 +412,10 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         else:
             p.dropped.add(i)
         text = render()
+    if report is not None:
+        report["(header)"] = len("\n".join(head)) + 1
+        for p in parts:
+            report[p.rel] = report.get(p.rel, 0) + len(p.render()) + 1
     return text
 
 

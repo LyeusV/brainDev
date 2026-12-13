@@ -1,13 +1,22 @@
 """brain doctor: check a brain's health; with fix=True repair what is safe.
 
+Output (run): the first line is "All fine" or "N items need you" (N = error, warn and fixable items in the list),
+then the most important SHOW items and "+N more"; --all lists everything (info too), --json prints all items.
+Each check runs in its own try/except: a crashing check is one "check <name> failed" item, the others still run.
+A note that cannot be read is reported as unreadable, never treated as empty. private/ files are only counted.
+
 Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone,
-rewrite hook commands of linked folders that still point to old script paths, remove brain's own temp files
+rewrite hook commands of linked folders that still point to old script paths or lack `python -I`, remove brain's own temp files
 left by interrupted writes. Everything else is reported.
 """
 
+import json
+import os
+import posixpath
 import re
-from datetime import date, datetime
+import shutil
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -15,7 +24,7 @@ from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
 from core import fsUtil, hookSafe
-from install import manifest, update
+from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
 
@@ -26,15 +35,35 @@ MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Op
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
           ".brain/hooks/preToolUse.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
+NEED = ("error", "warn", "fixable")  # levels that need the user; "N items need you" counts these
+ORDER = ["error", "warn", "fixable", "fixed", "info"]
+SHOW = 5  # items shown without --all
+# thresholds (docs/analysis/referenceDeepAnalysis.md 9.6)
+MAX_THREADS = 4         # open threads in memory/threads.md
+MAX_RULES = 35          # rules in memory/rules.md (struck-through ones not counted)
+THREAD_STALE_DAYS = 14  # a thread whose Status date is older is stale
 INBOX_OLD_DAYS = 14
-STALE_DAYS = 30
-WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+STALE_DAYS = 30         # active project note untouched
+KNOWLEDGE_STALE_DAYS = 180
+LONG_NOTE_CHARS = 20000
+SOUL_CHARS = 600        # docs/brainFormat.md: soul is never cut, so keep it small
+HOOK_ERROR_DAYS = 7     # report hook crashes this recent
+LIST = 5                # names listed in one aggregated item
+WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+CODE = re.compile(r"^(```|~~~).*?^\1[^\n]*$|`[^`\n]*`", re.S | re.M)
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
-HOOK_ERROR_DAYS = 7  # report hook crashes this recent
 DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DAY_FOLDERS = ("plans", "diary", "daily")  # daily/: old layout (format 0)
+CONFLICT_NAME = re.compile(r"conflicted copy|\(conflict|\.sync-conflict-|\[conflict\]", re.I)
+COPY_NAME = re.compile(r"^(.+?)(?: \(\d+\)| \d+)$")  # Drive/OneDrive/iCloud: "name (1).md", "name 2.md"
+GIT_MARK = re.compile(r"^(<{7}|>{7})(?: |$)", re.M)
+SCRIPT = re.compile(r'"([^"]*[/\\]\.brain[/\\][^"]*?\.py)"|(\S*[/\\]\.brain[/\\]\S*?\.py)')
+ISOLATED = re.compile(r"\s-\w*I\w*\s")
+PROJECT_DIR = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%")
+CLAUDE_FILES = [Path(".claude") / "settings.json", linkTool.SETTINGS]
 
 
 def frontmatter(text: str) -> dict:
@@ -45,177 +74,500 @@ def frontmatter(text: str) -> dict:
     return {k.strip().lower(): v.strip() for k, v in pairs}
 
 
-def notes(brain: Path) -> list[Path]:
-    """Note files: everything outside tool, runtime and trash folders."""
-    out = []
-    for f in brain.rglob("*"):
-        rel = f.relative_to(brain).parts
-        if f.is_file() and not SKIP_DIRS.intersection(rel[:-1]):
-            out.append(f)
-    return out
+def readBytes(path: Path) -> bytes:
+    return path.read_bytes()
 
 
-def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tuple[str, str]]:
-    """Return (level, message) pairs; level: error, warn, info, fixed, fixable."""
-    today = today or date.today()
-    found: list[tuple[str, str]] = []
+def ago(today: date, days: int) -> str:
+    return f"{today - timedelta(days=days):%Y-%m-%d}"
 
-    def repair(msg: str, action) -> None:
-        if fix:
+
+def short(names: list[str]) -> str:
+    return ", ".join(names[:LIST]) + (f" (+{len(names) - LIST})" if len(names) > LIST else "")
+
+
+class Note:
+    def __init__(self, path: Path, rel: str):
+        self.path, self.rel = path, rel
+        self.parts = rel.split("/")
+        self.private = "private" in self.parts[:-1]
+        self.text: str | None = None  # .md only; None: not read (other file, private) or unreadable
+        self.error = ""               # unreadable: error class
+
+
+class Doctor:
+    def __init__(self, brain: Path, fix: bool, today: date):
+        self.brain, self.fix, self.today = brain, fix, today
+        self.items: list[dict] = []
+        self.current = ""
+        self._notes: list[Note] | None = None
+
+    def add(self, level: str, message: str) -> None:
+        self.items.append({"check": self.current, "level": level, "message": message})
+
+    def repair(self, message: str, action) -> None:
+        if self.fix:
             action()
-            found.append(("fixed", msg))
+            self.add("fixed", message)
         else:
-            found.append(("fixable", msg))
+            self.add("fixable", message)
 
-    # structure
+    def notes(self) -> list[Note]:
+        """Files outside tool, runtime and trash folders; .md read once (private/ never)."""
+        if self._notes is None:
+            self._notes = []
+            for f in sorted(self.brain.rglob("*")):
+                rel = f.relative_to(self.brain)
+                if SKIP_DIRS.intersection(rel.parts[:-1]) or not f.is_file():
+                    continue
+                n = Note(f, rel.as_posix())
+                if f.suffix == ".md" and not n.private:
+                    try:
+                        n.text = readBytes(f).decode("utf-8-sig", errors="replace")
+                    except OSError as e:
+                        n.error = type(e).__name__
+                self._notes.append(n)
+        return self._notes
+
+    def note(self, rel: str) -> Note | None:
+        return next((n for n in self.notes() if n.rel == rel), None)
+
+    def readable(self) -> list[Note]:
+        """Readable .md notes outside private/."""
+        return [n for n in self.notes() if n.text is not None]
+
+
+# ---- checks: each adds items to d; run() isolates them ----
+
+def checkStructure(d: Doctor) -> None:
+    brain = d.brain
     for name in FOLDERS:
         if not (brain / name).is_dir():
-            repair(f"missing folder {name}/", lambda n=name: (brain / n).mkdir(parents=True))
+            d.repair(f"missing folder {name}/", lambda n=name: (brain / n).mkdir(parents=True))
     for stem, title in MEMORY.items():
         file = brain / "memory" / f"{stem}.md"
         if not file.is_file():
-            repair(f"missing memory/{stem}.md", lambda f=file, t=title: (
+            d.repair(f"missing memory/{stem}.md", lambda f=file, t=title: (
                 fsUtil.atomicWrite(f, f"# {t}\n", root=brain)))
     if (brain / "knowledge").is_dir() and not (brain / "knowledge" / "index.md").is_file():
-        repair("missing knowledge/index.md", lambda: fsUtil.atomicWrite(
+        d.repair("missing knowledge/index.md", lambda: fsUtil.atomicWrite(
             brain / "knowledge" / "index.md", "# Knowledge\n", root=brain))
     if (fmt := manifest.brainFormat(brain)) < manifest.FORMAT:
-        found.append(("warn", f"old brain layout (format {fmt}: daily/, projects/<p>/README.md); migration to format "
-                              f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending: "
-                              f"brain migrate --preview, then brain migrate"))
+        d.add("warn", f"old brain layout (format {fmt}: daily/, projects/<p>/README.md); migration to format "
+                      f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending: "
+                      f"brain migrate --preview, then brain migrate")
     if (brain / "projects").is_dir():
-        for p in sorted(d for d in (brain / "projects").iterdir() if d.is_dir() and d.name != "private"):
+        for p in sorted(x for x in (brain / "projects").iterdir() if x.is_dir() and x.name != "private"):
             if not (p / f"{p.name}.md").is_file():
                 old = " (has README.md: old layout)" if (p / "README.md").is_file() else ""
-                found.append(("warn", f"project note missing: projects/{p.name}/{p.name}.md{old}"))
+                d.add("warn", f"project note missing: projects/{p.name}/{p.name}.md{old}")
 
-    # system files (deploy-owned)
+
+def checkUnreadable(d: Doctor) -> None:
+    for n in d.notes():
+        if n.error:
+            d.add("warn", f"{n.rel}: could not read ({n.error}); not checked (this is not the same as empty)")
+
+
+def checkSystem(d: Doctor) -> None:
+    brain = d.brain
     for rel in SYSTEM:
         if not (brain / rel).is_file():
-            found.append(("error", f"missing {rel}: run brain update --force (or deploy from brainDev)"))
+            d.add("error", f"missing {rel}: run brain update --force (or deploy from brainDev)")
     for rel, content in agents.brainFiles(brain).items():
         file = brain / rel
         if not file.is_file() or fsUtil.readText(file) != content:
-            repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
+            d.repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
                 fsUtil.atomicWrite(f, c, root=brain)))
-    since = f"{date.fromordinal(today.toordinal() - HOOK_ERROR_DAYS):%Y-%m-%d}"
-    if recent := [e for e in hookSafe.errors(brain) if str(e.get("time", "")) >= since]:
-        last = recent[-1]
-        found.append(("warn", f"{len(recent)} hook errors in the last {HOOK_ERROR_DAYS} days, last {last.get('time')} "
-                              f"{last.get('hook')}: {last.get('error')} (list: {hookSafe.HOOK_ERRORS})"))
-    if temps := fsUtil.staleTemps(brain):
-        repair(f"{len(temps)} temp files left by interrupted writes (e.g. "
-               f"{temps[0].relative_to(brain).as_posix()})", lambda: [fsUtil.removeTemp(t) for t in temps])
+    agentsFile = brain / userBlock.FILE
+    if agentsFile.is_file() and userBlock.broken(readBytes(agentsFile)):
+        d.add("warn", "AGENTS.md: user rules markers are broken (one missing, doubled or in the wrong order); "
+                      "the next deploy copies the file to trash/ and writes an empty block. Fix the markers first")
     version = update.installed(brain).get("version")
-    found.append(("info", f"version {version}") if version else ("warn", "no version in .brain/version.txt"))
+    d.add("info", f"version {version}") if version else d.add("warn", "no version in .brain/version.txt")
 
-    # links of this brain (links.json is disposable, K6)
-    links = readJson(LINKS_FILE) if LINKS_FILE.is_file() else {}
-    ours = {p: i for p, i in links.items() if Path(i.get("brain", "")) == brain}
-    gone = [p for p in ours if not Path(p).is_dir()]
-    for p in gone:
-        repair(f"linked folder is gone: {p}", lambda p=p: None)
-    if fix and gone:
-        writeJson(LINKS_FILE, {p: i for p, i in links.items() if p not in gone})
-    for p in ours:
-        if p not in gone and not (Path(p) / ".claude" / "settings.local.json").is_file() \
-                and not (Path(p) / ".codex" / "hooks.json").is_file():
-            found.append(("warn", f"linked folder has no brain settings: {p} (run brain link there again)"))
-    for p, info in ours.items():  # hook paths of an older version (brain link there also fixes it)
-        if p not in gone and (stale := linkTool.staleHooks(Path(p), brain)):
-            msg = f"linked folder runs old brain hook paths ({', '.join(stale)}): {p}"
-            if not fix:
-                found.append(("fixable", msg))
-                continue
-            agentList = list(dict.fromkeys(a for a, _ in linkTool.staleFound(Path(p), brain)))
-            if linkTool.rewriteHooks(Path(p), brain, info.get("name") or Path(p).name, agentList):
-                found.append(("fixed", msg))
-            else:
-                found.append(("warn", f"{msg}; not rewritable (hook file is tracked by git), change it by hand"))
 
-    # session context budget: what build() had to cut (lastSession: older cards, normal)
-    now = datetime.combine(today, datetime.now().time())
-    try:
-        cut = context.truncated(context.build(brain, now))
-    except (OSError, ValueError):
-        cut = []
-    for rel in cut:
-        level = "info" if rel == "memory/lastSession.md" else "warn"
-        found.append((level, f"{rel}: not all of it fits the session context (cut at item boundaries). Shorten it."))
-    due = cards.plan(brain, now)
-    if due and due["moves"]:
-        repair(f"memory/lastSession.md: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"
-               " see brain cards --preview)", lambda: cards.archive(brain, now))
-
-    # notes
-    files = notes(brain)
-    stems = {f.stem.lower() for f in files if f.suffix == ".md"}
-    inbox, private = [], 0
-    for f in files:
-        rel = f.relative_to(brain).as_posix()
-        text = f.read_text(encoding="utf-8-sig", errors="replace") if f.suffix == ".md" else ""
-        head = frontmatter(text)
-        kinds = secretScan.scan(text)
-        # private/: count only; names and content never reach the agent, secrets are allowed there
-        if "private" in f.relative_to(brain).parts[:-1]:
-            private += f.name != ".gitkeep"
+def checkManifest(d: Doctor) -> None:
+    """Managed files changed in the brain since the last deploy (deploy backs them up to trash/ and warns)."""
+    known = manifest.read(d.brain).get("files")
+    if not isinstance(known, dict):
+        return
+    generated = set(agents.brainFiles(d.brain))  # checkSystem regenerates them
+    changed, missing = [], []
+    for rel, digest in sorted(known.items()):
+        file = d.brain / rel
+        if rel in generated or not isinstance(digest, str):
             continue
-        if kinds:
-            found.append(("warn", f"looks like a secret ({', '.join(kinds)}) in {rel}: move it to private/"))
-        if BAD_NAME.search(f.name) and not rel.startswith("attachments/"):  # tools name pasted files
-            found.append(("warn", f"name with space or special character: {rel}"))
-        top = rel.split("/", 1)[0]
-        if top in DAY_FOLDERS and f.suffix == ".md" and not DAY_NAME.match(f.name):
-            found.append(("warn", f"{top} note not named YYYY-MM-DD.md: {rel}"))
-        if f.suffix != ".md":
-            continue
-        if head.get("type") == "task" and head.get("status") not in TASK_STATUS:
-            found.append(("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {rel}"))
-        if rel.startswith("inbox/") and not rel.startswith("inbox/.raw/"):
-            inbox.append((head.get("captured", "")[:10] or f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}", rel))
-        due = head.get("reviewat", "")  # keys are lowercased
-        if due and due[:10] <= f"{today:%Y-%m-%d}":
-            found.append(("info", f"review due ({due[:10]}): {rel}"))
-        if rel.startswith("projects/") and f.stem in (f.parent.name, "README") and "status: active" in text:
-            age = (today - date.fromtimestamp(f.stat().st_mtime)).days
-            if age > STALE_DAYS:
-                found.append(("info", f"active project untouched for {age} days: {rel}"))
-        found += brokenLinks(f, text, rel, stems)
-    for f in [brain / "AGENTS.md", *(brain / ".claude" / "skills").glob("*/SKILL.md")]:
-        if f.is_file():
-            found += brokenLinks(f, fsUtil.readText(f), f.relative_to(brain).as_posix(), stems)
-    if private:
-        found.append(("info", f"{private} private files (skipped)"))
-    if inbox:
-        oldest = min(inbox)[0]
-        level = "warn" if oldest < f"{date.fromordinal(today.toordinal() - INBOX_OLD_DAYS):%Y-%m-%d}" else "info"
-        found.append((level, f"inbox: {len(inbox)} waiting, oldest from {oldest} (say 'process my inbox')"))
-    return found
+        if not file.is_file():
+            missing += [] if rel in SYSTEM else [rel]
+        elif manifest.digest(rel, readBytes(file)) != digest:
+            changed.append(rel)
+    if changed:
+        d.add("warn", f"{len(changed)} brain-owned files changed in the brain: {short(changed)}. The next deploy copies "
+                      "them to trash/ and replaces them; keep own rules in the AGENTS.md user block, skill additions "
+                      "in skillsLocal/")
+    if missing:
+        d.add("warn", f"{len(missing)} brain-owned files missing: {short(missing)} (brain update --force)")
 
 
-def brokenLinks(file: Path, text: str, rel: str, stems: set[str]) -> list[tuple[str, str]]:
+def hookCommands(path: Path, agy: bool = False) -> list[tuple[str, str]]:
+    """(event, command) pairs of a hook file; raises ValueError for invalid JSON."""
+    data = readJson(path)
+    events = data.get(agents.AGY_KEY, {}) if agy else data.get("hooks", {})
     out = []
-    text = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)  # examples in code are not links
-    for target in WIKILINK.findall(text):
-        name = Path(target.strip()).stem.lower()
-        if name and name not in stems:
-            out.append(("warn", f"broken link [[{target.strip()}]] in {rel}"))
-    for target in MDLINK.findall(text):
-        if re.match(r"^[a-z]+:", target, re.I) or target.startswith("#"):
-            continue
-        path = unquote(target.split("#", 1)[0])
-        if path and not (file.parent / path).exists():
-            out.append(("warn", f"broken link ({target}) in {rel}"))
+    for event, groups in events.items() if isinstance(events, dict) else []:
+        for group in groups if isinstance(groups, list) else []:
+            handlers = [group] if agy else (group.get("hooks", []) if isinstance(group, dict) else [])
+            for h in handlers:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    out.append((event, h["command"]))
     return out
 
 
-def run(brain: Path, fix: bool) -> int:
-    found = check(brain, fix)
-    order = ["error", "warn", "fixable", "fixed", "info"]
-    print(f"brain doctor: {brain}")
-    for level, msg in sorted(found, key=lambda x: order.index(x[0])):
-        print(f"{level:8} {msg}")
-    count = {lv: sum(1 for l, _ in found if l == lv) for lv in order}
+def hookProblems(folder: Path, brain: Path) -> dict:
+    """Brain hook commands (scripts in some .brain/ folder) of a folder: problems by kind.
+    unreadable: [file]; gone: [script] (other brains' paths; this brain's old paths: link.staleFound);
+    python: [exe]; noIsolate: [agent]; twice: [(event, script)]."""
+    out = {"unreadable": [], "gone": [], "python": [], "noIsolate": [], "twice": []}
+    files = {"claude": CLAUDE_FILES, "codex": [linkTool.CODEX_HOOKS], "antigravity": [linkTool.AGY_HOOKS]}
+    ownRuntime = f"{(brain / '.brain').as_posix()}/".lower()
+    for agent, rels in files.items():
+        seen: dict[tuple[str, str], tuple[int, str]] = {}
+        for rel in rels:
+            if not (folder / rel).is_file():
+                continue
+            try:
+                commands = hookCommands(folder / rel, agent == "antigravity")
+            except (OSError, ValueError) as e:
+                out["unreadable"].append((rel.as_posix(), type(e).__name__))
+                continue
+            for event, cmd in commands:
+                cmd = PROJECT_DIR.sub(folder.as_posix(), cmd)
+                if not (m := SCRIPT.search(cmd)):
+                    continue
+                script = (m.group(1) or m.group(2)).replace("\\", "/")
+                key = (event, os.path.normcase(script))
+                seen[key] = (seen.get(key, (0, ""))[0] + 1, Path(script).name)
+                if not script.lower().startswith(ownRuntime) and not Path(script).is_file():
+                    out["gone"].append(script)
+                exe = cmd[1:].split('"', 1)[0] if cmd.startswith('"') else cmd.split(" ", 1)[0]
+                if not (Path(exe).is_file() if "/" in exe or "\\" in exe else shutil.which(exe)):
+                    out["python"].append(exe)
+                if not ISOLATED.search(cmd[:m.start()] + " "):
+                    out["noIsolate"].append(agent)
+        out["twice"] += [(e, name) for (e, _), (n, name) in seen.items() if n > 1]
+    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
+
+def reportHooks(d: Doctor, problems: dict, where: str) -> None:
+    for rel, error in problems["unreadable"]:
+        d.add("warn", f"{where}: hook file {rel} could not be read ({error}); its hooks do not run")
+    for s in problems["gone"]:
+        d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? run brain link again)")
+    for exe in problems["python"]:
+        d.add("warn", f"{where}: hook command starts {exe}, which is not found; brain hooks do not run")
+    for event, script in problems["twice"]:
+        d.add("warn", f"{where}: hook {event} {script} is registered twice (it runs twice); remove one")
+
+
+def checkHooks(d: Doctor) -> None:
+    problems = hookProblems(d.brain, d.brain)
+    reportHooks(d, problems, "brain")
+    if problems["noIsolate"]:
+        d.add("warn", f"brain: hook commands without python -I ({', '.join(problems['noIsolate'])}); "
+                      "brain update --force writes them again")
+    since = ago(d.today, HOOK_ERROR_DAYS)
+    if recent := [e for e in hookSafe.errors(d.brain) if str(e.get("time", "")) >= since]:
+        last = recent[-1]
+        d.add("warn", f"{len(recent)} hook errors in the last {HOOK_ERROR_DAYS} days, last {last.get('time')} "
+                      f"{last.get('hook')}: {last.get('error')} (list: {hookSafe.HOOK_ERRORS})")
+
+
+def checkTemps(d: Doctor) -> None:
+    if temps := fsUtil.staleTemps(d.brain):
+        d.repair(f"{len(temps)} temp files left by interrupted writes (e.g. "
+                 f"{temps[0].relative_to(d.brain).as_posix()})", lambda: [fsUtil.removeTemp(t) for t in temps])
+
+
+def checkLinks(d: Doctor) -> None:
+    """Linked folders of this brain (links.json is disposable, K6)."""
+    brain = d.brain
+    links = readJson(LINKS_FILE) if LINKS_FILE.is_file() else {}
+    ours = {p: i for p, i in links.items() if isinstance(i, dict) and Path(i.get("brain", "")) == brain}
+    gone = [p for p in ours if not Path(p).is_dir()]
+    for p in gone:
+        d.repair(f"linked folder is gone: {p}", lambda: None)
+    if d.fix and gone:
+        writeJson(LINKS_FILE, {p: i for p, i in links.items() if p not in gone})
+    for p, info in ours.items():
+        if p in gone:
+            continue
+        project = Path(p)
+        if not (project / linkTool.SETTINGS).is_file() and not (project / linkTool.CODEX_HOOKS).is_file():
+            d.add("warn", f"linked folder has no brain settings: {p} (run brain link there again)")
+        problems = hookProblems(project, brain)
+        reportHooks(d, problems, f"linked folder {p}")
+        stale = linkTool.staleHooks(project, brain)
+        old = [f"old brain hook paths ({', '.join(stale)})"] if stale else []
+        old += ["hook commands without python -I"] if problems["noIsolate"] else []
+        if not old:
+            continue
+        msg = f"linked folder runs {' and '.join(old)}: {p}"
+        if not d.fix:
+            d.add("fixable", msg)
+            continue
+        agentList = list(dict.fromkeys([a for a, _ in linkTool.staleFound(project, brain)] + problems["noIsolate"]))
+        if linkTool.rewriteHooks(project, brain, info.get("name") or project.name, agentList):
+            d.add("fixed", msg)
+        else:
+            d.add("warn", f"{msg}; not rewritable (hook file is tracked by git), change it by hand")
+
+
+def checkContext(d: Doctor) -> None:
+    """Session context: what build() had to cut (lastSession: older cards, normal) and characters per file."""
+    now = datetime.combine(d.today, datetime.now().time())
+    sizes: dict = {}
+    text = context.build(d.brain, now, report=sizes)
+    for rel in context.truncated(text):
+        level = "info" if rel == "memory/lastSession.md" else "warn"
+        d.add(level, f"{rel}: not all of it fits the session context (cut at item boundaries). Shorten it.")
+    per = ", ".join(f"{rel} {n}" for rel, n in sorted(sizes.items(), key=lambda x: -x[1]) if n > 1)
+    d.add("info", f"session context: {len(text)} of {context.TOTAL_BUDGET} chars; {per}")
+
+
+def checkCards(d: Doctor) -> None:
+    now = datetime.combine(d.today, datetime.now().time())
+    due = cards.plan(d.brain, now)
+    if due and due["moves"]:
+        d.repair(f"memory/lastSession.md: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"
+                 " see brain cards --preview)", lambda: cards.archive(d.brain, now))
+
+
+def threadList(text: str) -> list[tuple[str, str]]:
+    """Open threads of memory/threads.md: (topic, last Status date or ""). Ends at `## Closed`.
+    Open threads are `### topic` headings; old-style `- topic: state` lines before the first heading count too."""
+    out, inThreads = [], False
+    for line in text.splitlines():
+        s = line.strip()
+        if re.match(r"^##\s+Closed\b", s, re.I):
+            break
+        if s.startswith("### "):
+            out.append([s[4:].strip(), ""])
+            inThreads = True
+        elif not inThreads and re.match(r"^[-*]\s+\S", s):
+            out.append([s[2:].split(":", 1)[0].strip(), ""])
+        elif inThreads and re.match(r"^(?:[-*]\s+)?\**Status\**:", s, re.I) and (days := DAY.findall(s)):
+            out[-1][1] = days[-1]
+    return [tuple(t) for t in out]
+
+
+def checkThresholds(d: Doctor) -> None:
+    if (n := d.note("memory/threads.md")) and n.text is not None:
+        threads = threadList(n.text)
+        if len(threads) > MAX_THREADS:
+            d.add("warn", f"memory/threads.md: {len(threads)} open threads (more than {MAX_THREADS}); "
+                          "close, merge or park some under ## Closed")
+        limit = ago(d.today, THREAD_STALE_DAYS)
+        if old := [f"{t} ({day})" for t, day in threads if day and day < limit]:
+            d.add("warn", f"memory/threads.md: {len(old)} threads with a Status older than {THREAD_STALE_DAYS} days: "
+                          f"{short(old)}; update or close them")
+    if (n := d.note("memory/rules.md")) and n.text is not None:
+        rules = [l for l in n.text.splitlines() if re.match(r"^\s*[-*]\s+(?!~~)\S", l)]
+        if len(rules) > MAX_RULES:
+            d.add("warn", f"memory/rules.md: {len(rules)} rules (more than {MAX_RULES}); merge or drop old ones")
+    if (n := d.note("memory/soul.md")) and n.text is not None and len(n.text.strip()) > SOUL_CHARS:
+        d.add("warn", f"memory/soul.md: {len(n.text.strip())} chars (keep it under ~{SOUL_CHARS}; it is never cut)")
+
+
+def checkConflicts(d: Doctor) -> None:
+    """Sync conflict copies and git conflict markers: warn only, nothing is moved (9.8)."""
+    names = {n.rel for n in d.notes()}
+    for n in d.notes():
+        if n.private:
+            continue
+        stem, suffix = n.path.stem, n.path.suffix
+        copy = COPY_NAME.match(stem)
+        if CONFLICT_NAME.search(n.path.name) or (copy and f"{posixpath.dirname(n.rel)}/{copy.group(1)}{suffix}".lstrip("/")
+                                                 in names):
+            d.add("warn", f"sync conflict copy: {n.rel}; compare it with the original, keep one (brain trash the other)")
+        if n.text and len(GIT_MARK.findall(n.text)) >= 2:
+            d.add("warn", f"{n.rel}: git conflict markers (<<<<<<< / >>>>>>>); resolve them, agents read both sides")
+
+
+def checkNames(d: Doctor) -> None:
+    for n in d.notes():
+        if n.private:
+            continue
+        if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
+            d.add("warn", f"name with space or special character: {n.rel}")
+        if n.parts[0] in DAY_FOLDERS and n.path.suffix == ".md" and not DAY_NAME.match(n.path.name):
+            d.add("warn", f"{n.parts[0]} note not named YYYY-MM-DD.md: {n.rel}")
+
+
+def checkSecrets(d: Doctor) -> None:
+    for n in d.readable():
+        if kinds := secretScan.scan(n.text):
+            d.add("warn", f"looks like a secret ({', '.join(kinds)}) in {n.rel}: move it to private/")
+
+
+def checkNoteFields(d: Doctor) -> None:
+    """Task status, due reviewAt, active projects untouched for long."""
+    today = f"{d.today:%Y-%m-%d}"
+    for n in d.readable():
+        head = frontmatter(n.text)
+        if head.get("type") == "task" and head.get("status") not in TASK_STATUS:
+            d.add("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {n.rel}")
+        due = head.get("reviewat", "")  # keys are lowercased
+        if due and due[:10] <= today:
+            d.add("info", f"review due ({due[:10]}): {n.rel}")
+        if n.parts[0] == "projects" and n.path.stem in (n.path.parent.name, "README") and "status: active" in n.text:
+            age = (d.today - date.fromtimestamp(n.path.stat().st_mtime)).days
+            if age > STALE_DAYS:
+                d.add("info", f"active project untouched for {age} days: {n.rel}")
+
+
+def checkInbox(d: Doctor) -> None:
+    """Waiting cards (oldest), and inbox/.raw files whose card was processed or already filed."""
+    cardsByName, waiting = {}, []
+    for n in d.readable():
+        if n.parts[0] == "inbox" and n.parts[1:2] != [".raw"]:
+            head = frontmatter(n.text)
+            cardsByName[n.path.name] = head
+            waiting.append((head.get("captured", "")[:10] or f"{date.fromtimestamp(n.path.stat().st_mtime):%Y-%m-%d}",
+                            n.rel))
+    if waiting:
+        oldest = min(waiting)[0]
+        level = "warn" if oldest < ago(d.today, INBOX_OLD_DAYS) else "info"
+        d.add(level, f"inbox: {len(waiting)} waiting, oldest from {oldest} (say 'process my inbox')")
+    done = [n.rel for n in d.notes() if n.parts[:2] == ["inbox", ".raw"] and len(n.parts) == 3
+            and n.path.name != ".gitkeep"
+            and (n.path.name not in cardsByName or cardsByName[n.path.name].get("status") == "processed")]
+    if done:
+        d.add("info", f"inbox/.raw: {len(done)} raw captures whose card was processed or filed: {short(done)} "
+                      "(not needed anymore: brain trash them)")
+
+
+def checkKnowledge(d: Doctor) -> None:
+    index = d.note("knowledge/index.md")
+    if not index or index.text is None:
+        return
+    listed = {t.split("|")[0].split("#")[0].strip().lower() for t in WIKILINK.findall(index.text)}
+    concept = [n for n in d.notes() if n.parts[0] == "knowledge" and n.path.suffix == ".md" and n.rel != index.rel]
+    if missing := [n.rel for n in concept if n.path.stem.lower() not in listed]:
+        d.add("warn", f"knowledge/index.md misses {len(missing)} notes: {short(missing)} (one line each: "
+                      "- [[noteName]]: what it is)")
+    limit = (d.today - timedelta(days=KNOWLEDGE_STALE_DAYS)).toordinal()
+    if old := [n.rel for n in concept if date.fromtimestamp(n.path.stat().st_mtime).toordinal() < limit]:
+        d.add("info", f"knowledge: {len(old)} notes untouched for over {KNOWLEDGE_STALE_DAYS} days: {short(old)} "
+                      "(still true?)")
+
+
+def checkLongNotes(d: Doctor) -> None:
+    long = [f"{n.rel} ({len(n.text)})" for n in d.readable() if len(n.text) > LONG_NOTE_CHARS
+            and n.parts[0] != "memory"]  # memory files: checkContext
+    if long:
+        d.add("info", f"{len(long)} notes over {LONG_NOTE_CHARS} chars (split them?): {short(long)}")
+
+
+def resolver(d: Doctor):
+    """Obsidian's rule for [[target]]: exact path from the brain root, then a unique path suffix (bare name =
+    file name anywhere), then relative to the linking note; no extension means .md. Case-insensitive."""
+    rels = {n.rel.lower() for n in d.notes()}
+    byName: dict[str, list[str]] = {}
+    for r in rels:
+        byName.setdefault(r.rsplit("/", 1)[-1], []).append(r)
+
+    def exists(target: str, source: str) -> bool:
+        t = target.replace("\\", "/").strip().lstrip("/").lower()
+        for cand in (t, t + ".md"):
+            if cand in rels or any(r.endswith("/" + cand) for r in byName.get(cand.rsplit("/", 1)[-1], [])):
+                return True
+            if posixpath.normpath(posixpath.join(posixpath.dirname(source.lower()), cand)) in rels:
+                return True
+        return False
+    return exists
+
+
+def brokenLinks(file: Path, text: str, rel: str, exists) -> list[str]:
+    out = []
+    text = CODE.sub("", text)  # examples in code are not links
+    for inner in WIKILINK.findall(text):
+        target = inner.split("|", 1)[0].split("#", 1)[0].strip()
+        if target and not exists(target, rel):  # [[#heading]]: same note
+            out.append(f"broken link [[{inner.strip()}]] in {rel}")
+    for target in MDLINK.findall(text):
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
+            continue
+        path = unquote(target.split("#", 1)[0])
+        if path and not (file.parent / path).exists():
+            out.append(f"broken link ({target}) in {rel}")
+    return out
+
+
+def checkBrokenLinks(d: Doctor) -> None:
+    """Notes (not private/, trash/, inbox/.raw/), AGENTS.md and the brain skills."""
+    exists = resolver(d)
+    for n in d.readable():
+        if n.parts[:2] != ["inbox", ".raw"]:
+            for msg in brokenLinks(n.path, n.text, n.rel, exists):
+                d.add("warn", msg)
+    for f in [d.brain / "AGENTS.md", *sorted((d.brain / ".claude" / "skills").glob("*/SKILL.md"))]:
+        if f.is_file():
+            for msg in brokenLinks(f, fsUtil.readText(f), f.relative_to(d.brain).as_posix(), exists):
+                d.add("warn", msg)
+
+
+def checkPrivate(d: Doctor) -> None:
+    """private/: count only; names and content never reach the agent, secrets are allowed there."""
+    if n := sum(1 for x in d.notes() if x.private and x.path.name != ".gitkeep"):
+        d.add("info", f"{n} private files (skipped)")
+
+
+CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable", checkUnreadable),
+          ("hooks", checkHooks), ("manifest", checkManifest), ("temps", checkTemps), ("links", checkLinks),
+          ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
+          ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),
+          ("noteFields", checkNoteFields), ("inbox", checkInbox), ("knowledge", checkKnowledge),
+          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("private", checkPrivate)]
+
+
+def collect(brain: Path, fix: bool = False, today: date | None = None) -> list[dict]:
+    """All items {check, level, message}; level: error, warn, fixable, fixed, info. A crashing check is one warn item."""
+    d = Doctor(brain, fix, today or date.today())
+    for name, fn in CHECKS:
+        d.current = name
+        try:
+            fn(d)
+        except Exception as e:  # one broken check never stops the others
+            d.add("warn", f"check {name} failed ({type(e).__name__}); its part is not checked")
+    return d.items
+
+
+def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tuple[str, str]]:
+    """(level, message) pairs of collect()."""
+    return [(i["level"], i["message"]) for i in collect(brain, fix, today)]
+
+
+def headline(items: list[dict]) -> str:
+    n = sum(1 for i in items if i["level"] in NEED)
+    return "All fine" if not n else f"{n} item{'s' * (n != 1)} need{'s' * (n == 1)} you"
+
+
+def run(brain: Path, fix: bool, showAll: bool = False, asJson: bool = False) -> int:
+    items = sorted(collect(brain, fix), key=lambda i: ORDER.index(i["level"]))  # stable: check order within a level
+    count = {lv: sum(1 for i in items if i["level"] == lv) for lv in ORDER}
+    if asJson:
+        print(json.dumps({"brain": str(brain), "headline": headline(items), "needYou": sum(count[lv] for lv in NEED),
+                          "counts": count, "items": items}, indent=1, ensure_ascii=False))
+        return 1 if count["error"] else 0
+    need = [i for i in items if i["level"] in NEED]
+    print(headline(items))
+    shown = items if showAll else need[:SHOW] + [i for i in items if i["level"] == "fixed"]
+    for i in shown:
+        print(f"{i['level']:8} {i['message']}")
+    if not showAll and len(need) > SHOW:
+        print(f"+{len(need) - SHOW} more (brain doctor --all)")
     print(f"summary: {count['error']} errors, {count['warn']} warnings, {count['fixable']} fixable, "
-          f"{count['fixed']} fixed" + (" (run brain doctor --fix)" if count["fixable"] else ""))
+          f"{count['fixed']} fixed, {count['info']} info{'' if showAll else ' (--all shows them)'}"
+          + (" (run brain doctor --fix)" if count["fixable"] else "") + f"; brain: {brain}")
     return 1 if count["error"] else 0

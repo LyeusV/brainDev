@@ -7,13 +7,14 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 from tests.helpers import run
 
 
 from doctor import doctor  # noqa: E402
 
 
-class TestDoctor(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -29,6 +30,9 @@ class TestDoctor(unittest.TestCase):
 
     def has(self, found, level, text):
         return any(lv == level and text in msg for lv, msg in found)
+
+
+class TestDoctor(Base):
 
     def testFreshBrainIsClean(self):
         found = self.levels()
@@ -157,6 +161,172 @@ class TestDoctor(unittest.TestCase):
         self.assertIn("/.brain/hooks/sessionStart.py", text)
         self.assertNotIn("context.py", text)
         self.assertFalse(self.has(self.levels(), "fixable", "old brain hook paths"))
+
+
+class TestDoctorRedesign(Base):
+    """4.1: output format, crash isolation, unreadable, thresholds, hooks, manifest, hygiene, links, conflicts."""
+
+    def write(self, rel, text, base=None):
+        f = (base or self.brain) / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8", newline="\n")
+        return f
+
+    def testOutputFormat(self):
+        self.write("resources/a.md", " ".join(f"[[gone{i}]]" for i in range(7)))
+        r = run("doctor", "--brain", str(self.brain))
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines[0], "7 items need you")
+        self.assertEqual(sum(1 for l in lines if l.startswith("warn")), 5)
+        self.assertIn("+2 more (brain doctor --all)", lines)
+        self.assertNotIn("info", [l.split()[0] for l in lines])
+        full = run("doctor", "--brain", str(self.brain), "--all").stdout.splitlines()
+        self.assertEqual(sum(1 for l in full if l.startswith("warn")), 7)
+        self.assertTrue(any(l.startswith("info") and "version" in l for l in full))
+        data = json.loads(run("doctor", "--brain", str(self.brain), "--json").stdout)
+        self.assertEqual(data["needYou"], 7)
+        self.assertEqual(data["headline"], "7 items need you")
+        self.assertEqual(data["needYou"], sum(1 for i in data["items"] if i["level"] in doctor.NEED))
+        self.assertEqual({i["check"] for i in data["items"] if i["level"] == "warn"}, {"brokenLinks"})
+        (self.brain / "resources" / "a.md").write_text("[[gone]]")
+        self.assertEqual(run("doctor", "--brain", str(self.brain)).stdout.splitlines()[0], "1 item needs you")
+        (self.brain / "resources" / "a.md").write_text("ok")
+        self.assertEqual(run("doctor", "--brain", str(self.brain)).stdout.splitlines()[0], "All fine")
+
+    def testCrashingCheckIsIsolated(self):
+        def boom(d):
+            raise RuntimeError("x")
+        checks = [("names", boom) if n == "names" else (n, f) for n, f in doctor.CHECKS]
+        with mock.patch.object(doctor, "CHECKS", checks):
+            found = self.levels()
+        self.assertTrue(self.has(found, "warn", "check names failed (RuntimeError)"))
+        self.assertTrue(self.has(found, "info", "version"))  # later and earlier checks still ran
+        self.assertTrue(self.has(found, "info", "session context"))
+
+    def testUnreadableIsNotEmpty(self):
+        locked = self.write("resources/locked.md", "[[gone]]")
+        self.write("resources/empty.md", "")
+        real = doctor.readBytes
+
+        def fake(path):
+            if path == locked:
+                raise PermissionError("no")
+            return real(path)
+        with mock.patch.object(doctor, "readBytes", fake):
+            found = self.levels()
+        self.assertTrue(self.has(found, "warn", "resources/locked.md: could not read (PermissionError)"))
+        self.assertFalse(self.has(found, "warn", "[[gone]]"))
+        self.assertFalse(self.has(found, "warn", "empty.md"))
+
+    def testThresholds(self):
+        threads = "# Open Threads\n\n" + "".join(
+            f"### t{i}\nStatus: open ({day})\nNext step: x\n"
+            for i, day in enumerate(["2026-11-20", "2026-11-25", "2026-11-26", "2026-12-01", "2026-12-09"]))
+        self.write("memory/threads.md", threads + "## Closed\n### done\nStatus: done (2026-01-01)\n")
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "5 open threads (more than 4)"))
+        self.assertTrue(self.has(found, "warn", "2 threads with a Status older than 14 days: t0 (2026-11-20), t1 (2026-11-25);"))
+        self.assertFalse(self.has(found, "warn", "done (2026"))
+        rules = "# Rules\n" + "".join(f"- rule {i}. Why: x.\n" for i in range(35)) + "- ~~old rule~~\n"
+        self.write("memory/rules.md", rules)
+        self.assertFalse(self.has(self.levels(), "warn", "rules (more than"))
+        self.write("memory/rules.md", rules + "- one more. Why: y.\n")
+        self.assertTrue(self.has(self.levels(), "warn", "memory/rules.md: 36 rules (more than 35)"))
+        self.write("memory/soul.md", "# Soul\n" + "- calm\n" * 100)
+        self.assertTrue(self.has(self.levels(), "warn", "memory/soul.md: "))
+
+    def testBrainHooks(self):
+        cmd = 'python -I "$CLAUDE_PROJECT_DIR/.brain/hooks/sessionStart.py"'
+        self.write(".claude/settings.local.json", json.dumps(
+            {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": cmd}]}]}}))
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "brain: hook SessionStart sessionStart.py is registered twice"))
+        self.write(".claude/settings.local.json", "{not json")
+        self.assertTrue(self.has(self.levels(), "warn", "hook file .claude/settings.local.json could not be read"))
+        self.write(".claude/settings.local.json", json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command",
+                   "command": f'"{self.root.as_posix()}/noPython.exe" -I "{self.root.as_posix()}/old/.brain/hooks/stop.py"'}]}]}}))
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "noPython.exe, which is not found"))
+        self.assertTrue(self.has(found, "warn", "brain script that does not exist"))
+
+    def testLinkedHooksWithoutIsolation(self):
+        project = self.root / "proj"
+        runtime = (self.brain / ".brain").as_posix()
+        hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": f'python "{runtime}/hooks/sessionStart.py"'}]}]}
+        settings = self.write(".claude/settings.local.json", json.dumps({"hooks": hooks}), project)
+        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj"}}))
+        self.assertTrue(self.has(self.levels(), "fixable", "hook commands without python -I"))
+        self.levels(fix=True)
+        self.assertIn("python -I", settings.read_text(encoding="utf-8"))
+        found = self.levels()
+        self.assertFalse(self.has(found, "fixable", "python -I"))
+        self.write(".claude/settings.json", json.dumps({"hooks": json.loads(settings.read_text())["hooks"]}), project)
+        self.assertTrue(self.has(self.levels(), "warn", "hook SessionStart sessionStart.py is registered twice"))
+
+    def testManifestDrift(self):
+        skill = self.brain / ".claude" / "skills" / "brain-doctor" / "SKILL.md"
+        skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))  # line ends only: no change
+        self.assertFalse(self.has(self.levels(), "warn", "changed in the brain"))
+        skill.write_text("my own text")
+        self.assertTrue(self.has(self.levels(), "warn", "1 brain-owned files changed in the brain: "
+                                                        ".claude/skills/brain-doctor/SKILL.md"))
+        (self.brain / ".agents" / "skills" / "brain-recap" / "SKILL.md").unlink()
+        self.assertTrue(self.has(self.levels(), "warn", "brain-owned files missing: .agents/skills/brain-recap/SKILL.md"))
+
+    def testUserBlockBroken(self):
+        f = self.brain / "AGENTS.md"
+        f.write_text(f.read_text(encoding="utf-8").replace("<!-- user rules end -->", ""), encoding="utf-8")
+        self.assertTrue(self.has(self.levels(), "warn", "user rules markers are broken"))
+
+    def testHygiene(self):
+        self.write("inbox/kept.md", "---\ntype: capture\nstatus: new\ncaptured: 2026-12-09 10:00\n---\n")
+        self.write("inbox/done.md", "---\ntype: capture\nstatus: processed\n---\n")
+        for name in ("kept.md", "done.md", "filed.md"):
+            self.write(f"inbox/.raw/{name}", "raw")
+        self.write("knowledge/index.md", "# Knowledge\n- [[listed]]: x\n")
+        self.write("knowledge/listed.md", "x")
+        old = self.write("knowledge/sub/unlisted.md", "x")
+        os.utime(old, (0, 0))
+        self.write("resources/big.md", "x" * (doctor.LONG_NOTE_CHARS + 1))
+        found = self.levels()
+        self.assertTrue(self.has(found, "info", "inbox: 2 waiting"))
+        self.assertTrue(self.has(found, "info", "inbox/.raw: 2 raw captures whose card was processed or filed: "
+                                                "inbox/.raw/done.md, inbox/.raw/filed.md"))
+        self.assertTrue(self.has(found, "warn", "knowledge/index.md misses 1 notes: knowledge/sub/unlisted.md"))
+        self.assertTrue(self.has(found, "info", "knowledge: 1 notes untouched"))
+        self.assertTrue(self.has(found, "info", "1 notes over 20000 chars"))
+        self.assertTrue(self.has(found, "info", "session context: "))
+        self.assertFalse(self.has(found, "warn", "resources/big.md"))
+
+    def testObsidianLinks(self):
+        self.write("projects/notlar/notlar.md", "x")
+        self.write("areas/people/ann.md", "x")
+        self.write("attachments/pic.png", "x")
+        self.write("resources/deep/r.md", "x")
+        self.write("resources/a.md", "\n".join([
+            "[[notlar]] [[projects/notlar/notlar]] [[people/ann#Work|Ann]] ![[pic.png]] [[#local]]",
+            "[[deep/r.md]] [[Ann]] [[../areas/people/ann]] [x](deep/r.md)",
+            "~~~", "[[inFence]]", "~~~", "```py", "[[inCode]]", "```", "`[[inline]]`",
+            "[[people/bob]] [[missing|alias]] [[notlar/other]]"]))
+        self.write("private/p.md", "[[privateGone]]")
+        self.write("inbox/.raw/r.md", "[[rawGone]]")
+        found = [m for lv, m in self.levels() if "broken link" in m]
+        self.assertEqual(sorted(found), sorted([f"broken link [[{t}]] in resources/a.md"
+                                                for t in ("people/bob", "missing|alias", "notlar/other")]))
+
+    def testConflicts(self):
+        self.write("resources/a.md", "x")
+        self.write("resources/a (1).md", "x")
+        self.write("resources/b.sync-conflict-20261201-120000-ABC.md", "x")
+        self.write("resources/c (conflicted copy 2026-12-01).md", "x")
+        self.write("resources/d 2.md", "x")  # no d.md: not a copy
+        self.write("memory/threads.md", "# Open Threads\n<<<<<<< HEAD\n### a\n=======\n### b\n>>>>>>> other\n")
+        found = self.levels()
+        for rel in ("resources/a (1).md", "resources/b.sync-conflict", "resources/c (conflicted copy"):
+            self.assertTrue(self.has(found, "warn", f"sync conflict copy: {rel}"), rel)
+        self.assertFalse(self.has(found, "warn", "sync conflict copy: resources/d 2.md"))
+        self.assertTrue(self.has(found, "warn", "memory/threads.md: git conflict markers"))
+        self.assertTrue((self.brain / "resources" / "a (1).md").is_file())  # warn only
 
 
 if __name__ == "__main__":
