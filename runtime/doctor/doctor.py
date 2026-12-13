@@ -1,6 +1,6 @@
 """brain doctor: check a brain's health; with fix=True repair what is safe.
 
-Safe repairs: create missing folders, memory files and knowledge/index.md, move cards past 5 to diary/, regenerate the Codex/Antigravity hook files
+Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone,
 rewrite hook commands of linked folders that still point to old script paths, remove brain's own temp files
 left by interrupted writes. Everything else is reported.
@@ -26,7 +26,6 @@ MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Op
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
           ".brain/hooks/preToolUse.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
-MAX_CARDS = 5
 INBOX_OLD_DAYS = 14
 STALE_DAYS = 30
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -143,12 +142,11 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found.append(("warn", f"{rel} is {size} chars; only {context.FILE_BUDGET} reach the session. Shorten it."))
     if total > context.TOTAL_BUDGET:
         found.append(("warn", f"memory files total {total} chars, over the {context.TOTAL_BUDGET} session budget"))
-    cardFile = brain / "memory" / "lastSession.md"
-    if cardFile.is_file():
-        n = sum(1 for l in fsUtil.readText(cardFile).splitlines() if l.startswith("## "))
-        if n > MAX_CARDS:
-            repair(f"memory/lastSession.md has {n} cards: move the oldest to diary/ ## Sessions",
-                   lambda: cards.archive(brain))
+    now = datetime.combine(today, datetime.now().time())
+    due = cards.plan(brain, now)
+    if due and due["moves"]:
+        repair(f"memory/lastSession.md: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"
+               " see brain cards --preview)", lambda: cards.archive(brain, now))
 
     # notes
     files = notes(brain)

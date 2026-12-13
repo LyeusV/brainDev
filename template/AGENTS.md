@@ -40,7 +40,7 @@ Save on your own; never ask whether to save, just do it and pick the file yourse
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`, `status:` inbox, active, waiting, blocked, done, cancelled).
 - Link related notes with `[[noteName]]` (no folder, no `.md`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
-- After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; past 5 they move to `diary/` by themselves.
+- After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any, `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves (Open -> `threads.md`, Decision -> project note); ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask.
 - Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory files short.

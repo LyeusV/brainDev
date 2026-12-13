@@ -124,10 +124,13 @@ class TestDoctor(unittest.TestCase):
 
     def testBudgetAndCards(self):
         (self.brain / "memory" / "profile.md").write_text("- x\n" * 1000)
-        (self.brain / "memory" / "lastSession.md").write_text("".join(f"## card {i}\n" for i in range(7)))
+        (self.brain / "memory" / "lastSession.md").write_text("".join(f"## 2026-12-0{i} 10:00 · c{i}\n" for i in range(7, 0, -1)), encoding="utf-8")
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "memory/profile.md is"))
-        self.assertTrue(self.has(found, "fixable", "7 cards"))
+        self.assertTrue(self.has(found, "fixable", "6 cards due"))  # 2026-12-07 is the last working day
+        self.levels(fix=True)
+        self.assertTrue((self.brain / "diary" / "2026-12-01.md").is_file())
+        self.assertFalse(self.has(self.levels(), "fixable", "cards due"))
 
     def testGoneLinkRemovedOnFix(self):
         gone, kept = str(self.root / "gone"), str(self.root)

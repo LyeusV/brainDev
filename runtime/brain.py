@@ -14,6 +14,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   doctor [--fix]                     check the brain's health; --fix repairs what is safe
+  cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
   restore [<path>]                   list the trash or put a path back (never overwrites)
 
@@ -31,6 +32,7 @@ from clients import agents, link as links  # noqa: E402
 from core import fsUtil, paths  # noqa: E402
 from doctor import doctor  # noqa: E402
 from install import deploy, init, pathSetup, rollback, update  # noqa: E402
+from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 
 DEPLOYED = paths.DEPLOYED  # running from a brain, not from brainDev
@@ -74,6 +76,9 @@ def main() -> None:
     p = sub.add_parser("doctor", help="check the brain's health; --fix repairs what is safe")
     p.add_argument("--fix", action="store_true", help="repair safe problems")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("cards", help="move due session cards out of memory/lastSession.md (diary, threads, projects)")
+    p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
+    p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("update", help="check for a new version and deploy it")
     p.add_argument("--check", action="store_true", help="only check and show what would change")
     p.add_argument("--source", help="brainDev folder or URL of its VERSION file (default: last deploy source)")
@@ -113,6 +118,9 @@ def main() -> None:
         return
     if args.command == "doctor":
         sys.exit(doctor.run(resolveBrain(args.brain), args.fix))
+    if args.command == "cards":
+        cards.run(resolveBrain(args.brain), args.preview)
+        return
     if args.command == "rollback":
         rollback.rollback(resolveBrain(args.brain), args.name, args.list, args.whole)
         return

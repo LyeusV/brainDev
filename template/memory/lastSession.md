@@ -1,3 +1,3 @@
 # Last Sessions
 
-Newest card first, right below this line (format: AGENTS.md). Past 5, the oldest move to diary/ by themselves.
+Newest card first, right below this line (format: AGENTS.md). Older days and anything over 3000 chars move to diary/ by themselves (`brain cards --preview`).

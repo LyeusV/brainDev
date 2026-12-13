@@ -169,7 +169,7 @@ def main() -> None:
     if args.agent != "claude":
         cardReminder.markStart(args.agent, data)
     try:
-        cards.archive(BRAIN)  # cards past the newest 5 move to diary/
+        cards.archive(BRAIN)  # due cards move to diary/ (memory/cards.py)
     except (OSError, ValueError, AttributeError):
         pass  # never break session start
     session = cardReminder.session8(args.agent, data)

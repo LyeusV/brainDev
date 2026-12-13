@@ -85,10 +85,10 @@ class TestCards(unittest.TestCase):
     def testOldCardsMoveToDiary(self):
         (self.brain / "diary" / "2026-12-03.md").write_text(encoding="utf-8", data="# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
         moved = cards.archive(self.brain, datetime(2026, 12, 10))
-        self.assertEqual(moved, 2)
+        self.assertEqual(moved, 6)  # by date: only the last working day (2026-12-09) stays
         text = self.file.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# Last Sessions\n\nNewest first.\n\n## 2026-12-09"))
-        self.assertEqual(text.count("\n## "), 5)
+        self.assertEqual(text.count("\n## "), 1)
         self.assertNotIn("task 4", text)
         day3 = (self.brain / "diary" / "2026-12-03.md").read_text(encoding="utf-8")
         self.assertIn("## Plan\n- [ ] a", day3)
