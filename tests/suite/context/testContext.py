@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from tests import helpers  # noqa: F401
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
 from context import build as context  # noqa: E402
 
 NOW = datetime(2026, 12, 6, 21, 40)

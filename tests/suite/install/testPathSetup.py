@@ -3,8 +3,8 @@
 import sys
 import unittest
 from pathlib import Path
+from tests import helpers  # noqa: F401
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
 from install import pathSetup  # noqa: E402
 
 ENTRY = r"C:\LyeusV\brain\.brain"

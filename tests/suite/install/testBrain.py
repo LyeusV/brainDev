@@ -6,16 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-BRAIN = Path(__file__).resolve().parent.parent / "runtime" / "brain.py"
-DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
-
-
-def run(*args, data=None, input=None):
-    env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
-    return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
-                          encoding="utf-8", env=env, input=input)
-
+from tests.helpers import BRAIN, run
 
 class TestBrain(unittest.TestCase):
     def setUp(self):

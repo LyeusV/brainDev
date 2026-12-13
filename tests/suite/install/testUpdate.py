@@ -6,13 +6,12 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from tests.helpers import BRAIN, ROOT, run
 
-from testBrain import BRAIN, run
 
-sys.path.insert(0, str(BRAIN.parent))
 from install import update  # noqa: E402
 
-DEV = BRAIN.parent.parent
+DEV = ROOT
 
 
 class TestUpdate(unittest.TestCase):
@@ -111,10 +110,10 @@ class TestUpdate(unittest.TestCase):
         import shutil, subprocess
         shutil.rmtree(self.brain / "private")
         (self.brain / "templates" / "task.md").unlink()
-        first = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent), "log", "--reverse",
+        first = subprocess.run(["git", "-C", str(ROOT), "log", "--reverse",
                                 "--format=%H", "--", "template/templates/daily.md"],
                                capture_output=True, text=True).stdout.split()[0]
-        old = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent), "show",
+        old = subprocess.run(["git", "-C", str(ROOT), "show",
                               f"{first}:template/templates/daily.md"], capture_output=True).stdout
         (self.brain / "templates" / "daily.md").write_bytes(old)
         (self.brain / "templates" / "project.md").write_text("my own project template")

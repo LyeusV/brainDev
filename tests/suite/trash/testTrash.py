@@ -5,10 +5,9 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from tests.helpers import run
 
-from testBrain import BRAIN, run
 
-sys.path.insert(0, str(BRAIN.parent))
 from memory import cards  # noqa: E402
 
 

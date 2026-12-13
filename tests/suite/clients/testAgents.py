@@ -7,8 +7,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from tests import helpers  # noqa: F401
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
 from clients import agents  # noqa: E402
 from context import build as context  # noqa: E402
 from memory import cardReminder  # noqa: E402

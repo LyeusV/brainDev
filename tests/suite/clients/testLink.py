@@ -7,9 +7,8 @@ import unittest
 import unittest.mock
 from datetime import datetime
 from pathlib import Path
+from tests.helpers import ROOT, run
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "runtime"))
 from clients import link  # noqa: E402
 from context import build as context  # noqa: E402
 

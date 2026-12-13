@@ -169,7 +169,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | `brain capture [link\|dosya\|"metin"] [--why "..."]` | `inbox/`'a yakalama kartı yazar (değer yoksa panodakini alır). Bkz. "Yakalama". |
 | `brain hotkey on` / `off` / `status` [`--key ctrl+alt+b`] | Panodakini yakalayan klavye kısayolunu açar/kapatır. Tek dosya: Başlat menüsünde `brainCapture.lnk`; arka planda çalışan program yok. |
 | `python .brain/hooks/sessionStart.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
-| `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
+| `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). Tek dosya: `python -m unittest tests.suite.capture.testCapture`; tek test: `... testCapture.TestNames.testKind`. (Repo kökünden.) |
 
 Örnek: `python runtime/brain.py deploy C:\LyeusV\brain`
 
@@ -250,7 +250,7 @@ Bilinmesi gerekenler:
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
 | `skills/` | `brain-*` skill'leri (her biri `SKILL.md`); deploy beyindeki `.claude/skills/` ve `.agents/skills/`'e kopyalar. Doğrulama: `claude plugin validate skills` |
 | `template/` | Yeni beynin iskeleti: klasörler, `memory/` dosyaları, not şablonları, beyin için `AGENTS.md` |
-| `tests/` | Testler |
+| `tests/` | Testler: `tests/suite/<özellik>/test*.py` (`runtime/` klasörlerini yansıtır; `suite/` katmanı gerekli: `tests/capture/` gibi bir paket `runtime/capture`'ı gölgelerdi). `tests/helpers.py`: ortak kurulum (`runtime/` yolu, `run()` CLI çalıştırıcı, geçici veri klasörü). |
 | `docs/` | Belgeler (aşağıda) |
 | `tools/` | Yardımcı araçlar (aşağıda) |
 

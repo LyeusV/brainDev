@@ -6,10 +6,9 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from tests.helpers import run
 
-from testBrain import BRAIN, run
 
-sys.path.insert(0, str(BRAIN.parent))
 from doctor import doctor  # noqa: E402
 
 

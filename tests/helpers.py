@@ -1,0 +1,21 @@
+"""Shared test setup: path to runtime/ (feature folders import as `capture`, `context` ...), CLI runner."""
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNTIME = ROOT / "runtime"
+BRAIN = RUNTIME / "brain.py"
+DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
+
+if str(RUNTIME) not in sys.path:
+    sys.path.insert(0, str(RUNTIME))
+
+
+def run(*args, data=None, input=None):
+    env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
+    return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
+                          encoding="utf-8", env=env, input=input)

@@ -4,8 +4,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests import helpers  # noqa: F401
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
 from capture import capture, hotkey  # noqa: E402
 
 

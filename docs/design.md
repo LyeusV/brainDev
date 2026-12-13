@@ -97,7 +97,7 @@ brainDev/
 │                          core/, context/, memory/, safety/, capture/, trash/, doctor/, clients/, install/
 ├── template/              boş beyin iskeleti
 ├── adapters/              claude, codex, antigravity hook/ayar şablonları
-├── tests/
+├── tests/                 suite/<özellik>/ (runtime'ı yansıtır), helpers.py
 └── tools/
 ```
 
