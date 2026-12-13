@@ -33,6 +33,7 @@ class TestNames(unittest.TestCase):
         self.assertEqual(title[len(short)], " ")  # whole words only
         self.assertEqual(capture.shortTitle("a" * 80), "a" * capture.TITLE_CHARS)  # one long word: hard cut
         self.assertEqual(capture.shortTitle("short title"), "short title")
+        self.assertEqual(capture.shortTitle("-" * 80), "-" * capture.TITLE_CHARS)  # review 6 nit 13: never empty
         self.assertEqual(capture.shortTitle("b" * 60 + " next"), "b" * 60)
 
     def testNormUrl(self):

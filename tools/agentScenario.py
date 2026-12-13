@@ -33,6 +33,21 @@ def transcriptOf(session, home=None):
     hits = sorted(Path(home or Path.home(), '.claude', 'projects').glob(f'*/{session}.jsonl'))
     return hits[0] if hits else None
 
+def isReminder(e):
+    """The Stop hook's own entry with the reminder (same rule as runtime/memory/cardReminder.isReminder): a hook
+    attachment, a hook system entry, or a "Stop hook feedback" user message; not a Read of the code or a quote."""
+    a = e.get('attachment')
+    if isinstance(a, dict) and str(a.get('type', '')).startswith('hook'):
+        return MARK in json.dumps(a, ensure_ascii=False)
+    if e.get('type') == 'system' and 'hook' in str(e.get('subtype', '')).lower():
+        return MARK in json.dumps(e, ensure_ascii=False)
+    if e.get('type') != 'user':
+        return False
+    content = e.get('message', {}).get('content') if isinstance(e.get('message'), dict) else e.get('content')
+    if isinstance(content, list):
+        content = '\n'.join(c.get('text', '') for c in content if isinstance(c, dict) and isinstance(c.get('text'), str))
+    return isinstance(content, str) and content.lstrip().startswith('Stop hook feedback') and MARK in content
+
 def readTranscript(path):
     """(every assistant text in order, the card reminder hook fired)."""
     messages, reminded = [], False
@@ -46,11 +61,11 @@ def readTranscript(path):
         if not isinstance(e, dict):
             continue
         if e.get('type') != 'assistant':
-            reminded = reminded or MARK in line
+            reminded = reminded or (MARK in line and isReminder(e))
             continue
         content = e.get('message', {}).get('content') if isinstance(e.get('message'), dict) else None
         for c in content if isinstance(content, list) else []:
-            if isinstance(c, dict) and c.get('type') == 'text' and c.get('text', '').strip():
+            if isinstance(c, dict) and c.get('type') == 'text' and isinstance(c.get('text'), str) and c['text'].strip():
                 messages.append(c['text'])
     return messages, reminded
 

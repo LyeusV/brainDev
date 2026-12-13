@@ -618,8 +618,9 @@ def checkBrokenLinks(d: Doctor) -> None:
         planned += p
     notes = lambda items: len({i.split(": ", 1)[0] for i in items})  # noqa: E731
     byName: dict[str, int] = {}
-    for n in d.notes():
-        if not n.private and n.path.suffix == ".md":
+    for n in d.notes():  # raw captures share their card's name, templates are no target, trash/private are gone
+        if not n.private and n.path.suffix == ".md" and n.parts[:2] != ["inbox", ".raw"] \
+                and n.parts[0] not in ("templates", "trash"):
             byName[n.path.stem.lower()] = byName.get(n.path.stem.lower(), 0) + 1
     rootFiles = {n.rel.lower() for n in d.notes() if "/" not in n.rel}  # [[x]] is exact for a root x.md
     ambiguous = sorted({t for _, text, _ in files for t in bareTargets(text) if byName.get(t.lower(), 0) > 1

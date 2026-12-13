@@ -334,6 +334,14 @@ class TestDoctorRedesign(Base):
         found = [(lv, m) for lv, m in self.levels() if "several notes" in m]
         self.assertEqual(found, [("info", "1 link names match several notes (give the notes unique names): [[README]]")])
 
+    def testAmbiguousIgnoresRawTemplatesTrash(self):  # review 6 risk 12: a raw capture has its card's name
+        self.write("inbox/idea.md", "x")
+        self.write("inbox/.raw/idea.md", "x")
+        self.write("projects/project.md", "x")
+        self.write("trash/2026-12-01_1000/resources/r.md", "x")
+        self.write("resources/r.md", "[[idea]] [[project]] [[r]]")
+        self.assertEqual([m for _, m in self.levels() if "several notes" in m], [])
+
     def testConflicts(self):
         self.write("resources/a.md", "x")
         self.write("resources/a (1).md", "x")

@@ -347,7 +347,7 @@ def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
     space = head.rfind(" ")
     if not text[limit].isspace() and space > 0:
         head = head[:space]
-    return head.rstrip(" ,;:-")
+    return head.rstrip(" ,;:-") or text[:limit]  # a separator line (----) would leave nothing
 
 
 def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:

@@ -31,6 +31,18 @@ class TestAgentScenario(unittest.TestCase):
             self.assertEqual(agentScenario.readTranscript(agentScenario.transcriptOf("none", home=tmp)), ([], False))
             self.assertIsNone(agentScenario.transcriptOf(None, home=tmp))
 
+    def testOnlyHookEntriesCountAsReminder(self):  # review 6 nit 16
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            lines = [{"type": "user", "message": {"content": [{"type": "tool_result", "content": agentScenario.MARK}]}},
+                     {"type": "user", "message": {"content": "why did you say " + agentScenario.MARK}},
+                     {"type": "assistant", "message": {"content": [{"type": "text", "text": 5}, {"type": "text"}]}}]
+            path.write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+            self.assertEqual(agentScenario.readTranscript(path), ([], False))
+            lines.append({"type": "user", "message": {"content": "Stop hook feedback:\n" + agentScenario.MARK}})
+            path.write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+            self.assertEqual(agentScenario.readTranscript(path), ([], True))
+
 
 if __name__ == "__main__":
     unittest.main()
