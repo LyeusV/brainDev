@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clients import agents
-from core import fsUtil, paths
+from core import lock, fsUtil, paths
 
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
@@ -424,13 +424,15 @@ def linksOf(brain: Path, path: Path | None = None) -> dict:
 
 
 def saveLinks(update) -> None:
-    links = loadLinks()
-    update(links)
-    if links:
-        writeJson(LINKS_FILE, links)
-    elif LINKS_FILE.exists():
-        LINKS_FILE.unlink()
-        removeEmptyDir(LINKS_FILE.parent)  # folder may hold other data
+    """Read, change and write links.json under a lock (two link commands at once keep both entries)."""
+    with lock.held(LINKS_FILE.parent, "links"):
+        links = loadLinks()
+        update(links)
+        if links:
+            writeJson(LINKS_FILE, links)
+        elif LINKS_FILE.exists():
+            LINKS_FILE.unlink()
+            removeEmptyDir(LINKS_FILE.parent)  # folder may hold other data
 
 
 # ---- old hook paths (doctor) ----

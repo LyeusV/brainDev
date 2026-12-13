@@ -2,9 +2,9 @@
 
   python .brain/hooks/stop.py [--agent claude|codex|antigravity]   (reads hook JSON from stdin)
 
-"Card written" means memory/lastSession.md has a card heading ending in this session's session8 (cardWritten);
-only without a usable session id the file time is compared with the session start (the card archive and other
-sessions also write the file, so its time alone is no proof).
+"Card written" means this session has its own card file in lastSessions/ (`*-<agent>-<session8>.md`, memory/cards.py);
+without a usable session id: any card file changed since the session start. Format 1 brains (no lastSessions/):
+memory/lastSession.md has a card heading ending in this session's session8 (cardWritten).
 
 Claude (default): state comes from the transcript. Blocks only if this session changed files or had
 at least MIN_PROMPTS real user prompts (harness messages such as <task-notification>, hook feedback, command
@@ -44,7 +44,7 @@ from core import fsUtil, paths
 from memory import cards
 
 BRAIN = paths.ROOT
-CARD_FILE = BRAIN / "memory" / "lastSession.md"
+CARD_FILE = BRAIN / cards.LEGACY  # format 1 only; format 2: BRAIN / cards.DIR
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 WRITE_TOOLS = {"Bash", "PowerShell", "Agent", "Task"}  # and mcp__*: tools that can write files without Write/Edit
 SHELL_TOOLS = {"Bash", "PowerShell"}
@@ -63,12 +63,14 @@ WALK_SKIP = {"node_modules", "__pycache__", "venv", "env", "site-packages", "dis
 ARCHIVE_LOG = "archiveWrites.json"  # in STATE_DIR: {path: mtime} of the card archive's last writes
 START_SLACK = 2  # seconds: writes right at session start (card archive, file time rounding) are not session work
 MARK = "brain: this session did meaningful work"
-NO_WORK = {"plans", "inbox", "trash", "private"}  # top brain folders whose changes alone earn no card
+NO_WORK = {"plans", "inbox", "trash", "private", cards.DIR}  # top brain folders whose changes alone earn no card
 
 
-def reason(sid8: str = cards.UNKNOWN_SESSION, cardFile: Path | None = None) -> str:
-    """Under 300 characters besides the card file path (cardFile: another brain's, for doctor --tokenReport)."""
-    return (f"{MARK} but {(cardFile or CARD_FILE).as_posix()} has no card for it. Add one on top "
+def reason(sid8: str = cards.UNKNOWN_SESSION, cardFile: Path | None = None, agent: str = "claude") -> str:
+    """Under 300 characters besides the card file path (cardFile: given, e.g. another brain's for doctor --tokenReport)."""
+    if cardFile is None:
+        cardFile = cards.cardPath(BRAIN, agent, sid8) if (BRAIN / cards.DIR).is_dir() else CARD_FILE
+    return (f"{MARK} but has no card yet. Write it to {cardFile.as_posix()} "
             f"(`## YYYY-MM-DD HH:mm · topic · {sid8}`, format: AGENTS.md), update memory/threads.md if needed. "
             "If nothing is worth saving or you only made a plan, just stop.")
 
@@ -201,8 +203,18 @@ def readSession(transcript: Path) -> dict:
             "work": work, "tools": tools, "commands": commands}
 
 
-def cardWritten(sid8: str, start: float) -> bool:
-    """A card of this session is in the card file; without a usable session8, the file changed since start."""
+def cardWritten(sid8: str, start: float, agent: str = "claude") -> bool:
+    """This session's card file exists (lastSessions/); without a usable session8, a card file changed since start.
+    Format 1 (no lastSessions/): a card of this session is in memory/lastSession.md, or that file changed since start."""
+    folder = BRAIN / cards.DIR
+    if folder.is_dir():
+        sid = cards.nameSession(sid8)
+        try:
+            if sid != cards.UNKNOWN_NAME and agent in cards.AGENTS:
+                return any(folder.glob(f"*-{agent}-{sid}.md"))
+            return any(f.stat().st_mtime >= start for f in folder.glob("*.md"))
+        except OSError:
+            return False
     if not CARD_FILE.is_file():
         return False
     if re.fullmatch(r"[0-9A-Za-z_-]{8}", sid8) and sid8 != cards.UNKNOWN_SESSION:
@@ -227,7 +239,7 @@ def shouldRemind(data: dict) -> bool:
     start = s["start"]
     if s["reminded"] or start is None or s["work"] < MIN_WORK_CHARS:
         return False
-    if cardWritten(session8("claude", data), start):  # cheap: before any walk
+    if cardWritten(session8("claude", data), start, "claude"):  # cheap: before any walk
         return False
     if s["prompts"] >= MIN_PROMPTS or any(isWork(p, data.get("cwd")) for p in s["edited"]):
         return True
@@ -363,7 +375,7 @@ def shouldRemindState(agent: str, data: dict) -> bool:
     start = state.get("start")
     if not isinstance(start, (int, float)) or isinstance(start, bool):
         return False
-    if cardWritten(session8(agent, data), start):
+    if cardWritten(session8(agent, data), start, agent):
         return False
     if not filesChanged(start, state.get("cwd")):
         return False
@@ -383,7 +395,7 @@ def main() -> None:
     remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if remind:
         decision = "continue" if agent == "antigravity" else "block"
-        print(json.dumps({"decision": decision, "reason": reason(session8(agent, data))}))
+        print(json.dumps({"decision": decision, "reason": reason(session8(agent, data), agent=agent)}))
     elif agent == "antigravity":
         print("{}")  # Antigravity: the same empty JSON answer as hookSafe (crash, BRAIN_SKIP)
 

@@ -16,7 +16,7 @@ class TestFiveSessions(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name)
-        for d in ("memory", "plans", "projects/notesApp"):
+        for d in ("memory", "plans", "projects/notesApp", "lastSessions"):
             (self.brain / d).mkdir(parents=True)
 
     def tearDown(self):
@@ -33,12 +33,9 @@ class TestFiveSessions(unittest.TestCase):
         outputs = {}
         for i, day in enumerate(DAYS):
             now = datetime.fromisoformat(f"{day} 21:00")
-            old = (self.brain / "memory" / "lastSession.md")
-            text = old.read_text(encoding="utf-8") if old.is_file() else "# Last Sessions\n\n"
-            head, rest = text.split("\n\n", 1)[0], text.split("\n\n", 1)[1] if "\n\n" in text else ""
             card = (f"## {day} 20:00 · topic{i} · abcd000{i}\n- did thing{i}\n"
-                    f"**Decision:** decision{i}\n**Open:** open{i}\n**Project:** notesApp\n\n")
-            self.write("memory/lastSession.md", head + "\n\n" + card + rest)
+                    f"**Decision:** decision{i}\n**Open:** open{i}\n**Project:** notesApp\n")
+            self.write(f"lastSessions/{day}-2000-claude-abcd000{i}.md", card)
             self.write(f"plans/{day}.md", f"# {day}\n\n## Plan\n- [ ] planItem{i}\n")
             if i == 1:  # a rule and a thread appear on day 2
                 self.write("memory/threads.md", "# Open Threads\n\n### syncThread\nStatus: open (2026-12-10)\nNext step: pick a tool\n")
@@ -50,7 +47,7 @@ class TestFiveSessions(unittest.TestCase):
             self.assertIn(must, day5)
         for i in range(0, 4):  # unfinished items of earlier plans stay visible
             self.assertIn(f"planItem{i}", day5)
-        live = (self.brain / "memory" / "lastSession.md").read_text(encoding="utf-8")
+        live = cards.liveText(self.brain)[1]
         self.assertIn("topic4", live)  # today's card stays live
         for i in range(0, 3):  # old cards are archived to diary/, not lost
             self.assertNotIn(f"topic{i}", live)

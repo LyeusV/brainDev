@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clients import agents
-from core import fsUtil, paths
+from core import fsUtil, lock, paths
 from doctor import doctor
 from install import manifest, migrate, obsidian, update, userBlock
 
@@ -256,7 +256,15 @@ def changes(target: Path) -> list[str]:
 
 
 def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[str]:
-    """Returns the trash/ copies of owned files that were changed in the brain."""
+    """Returns the trash/ copies of owned files that were changed in the brain. One deploy at a time per brain."""
+    try:
+        with lock.held(target, "deploy", wait=10):
+            return deployLocked(target, check, makeBackup)
+    except lock.Busy:
+        sys.exit(f"error: another deploy of {target} is running; try again in a minute.")
+
+
+def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     if not paths.isBrain(target):
         sys.exit(f"error: {target} is not a brain (needs AGENTS.md and memory/). Use init first.")
     have, new = update.installed(target).get("version", "none"), sourceVersion()

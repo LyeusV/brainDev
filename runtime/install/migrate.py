@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, paths
+from core import fsUtil, lock, paths
 from install import manifest, update
 
 STEPS_DIR = Path(__file__).resolve().parent / "migrations"
@@ -146,6 +146,15 @@ def run(brain: Path, preview: bool) -> int:
     if why:
         print(f"error: {why}. Nothing was changed; {first}, then migrate.")
         return 1
+    try:
+        with lock.held(brain, "cards", wait=10):  # no session start archives cards meanwhile
+            return applyAll(brain)
+    except lock.Busy:
+        print("error: another brain command or a session start is working on this brain; try again in a minute.")
+        return 1
+
+
+def applyAll(brain: Path) -> int:
     print(f"backup: {update.backup(brain)}", flush=True)
     left = 0
     for step in pending(brain):

@@ -30,7 +30,7 @@ The user's second brain (PARA). Reply in the user's language.
 ## Memory
 Save on your own (never ask, pick the file yourself), then one line: `saved: <path>`.
 - Save only what matters later: decisions, preferences, facts, corrections, open work. Skip small talk, one-off requests and passing thoughts; never turn a passing idea into a rule. Nothing worth saving, or already saved: write nothing. Search before a new note; update it if it exists.
-- No brain context loaded: read memory/profile, soul, rules, lastSession, threads.
+- No brain context loaded: read memory/profile, soul, rules, threads and the newest files in lastSessions/.
 - Fact about the user (who, goals, tools, preferences): `memory/profile.md`.
 - Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`): `- rule. Why: reason.` (`Why: unknown` if not said); same correction again: add ` [permanent]`. Max 35 rules.
 - Unfinished topic: `memory/threads.md`, `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; when done move it under `## Closed`.
@@ -39,7 +39,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`).
 - Link notes with `[[noteName]]` (no folder, no `.md`; day notes with folder: `[[diary/YYYY-MM-DD]]`, `[[plans/YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
-- After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
+- After meaningful work: write your session card to the file named `Card:` in the context (`lastSessions/YYYY-MM-DD-HHmm-<agent>-<session>.md`; none given: make that name yourself): `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** <p>` for a project decision. A session that only made a plan gets none. Write only your own card file, never another session's; rewrite it when the session goes on. Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask; for `rules.md` and `profile.md` propose first, write after the user's yes.
 - Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory short.

@@ -403,10 +403,9 @@ class TestArchiveBeforeStart(unittest.TestCase):
                               env=env, cwd=self.brain)
 
     def testFirstSessionOfDayStillReminded(self):
-        card = self.brain / "memory" / "lastSession.md"
-        card.write_text(card.read_text(encoding="utf-8") + "\n## 2020-01-01 10:00 · old · 11111111\n- x\n"
-                        "\n## 2020-01-02 10:00 · older day kept · 22222222\n- y\n"
-                        "\n## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
+        for day, topic, sid in (("01", "old", "11111111"), ("02", "older day kept", "22222222"), ("03", "last day", "33333333")):
+            (self.brain / "lastSessions" / f"2020-01-{day}-1000-codex-{sid}.md").write_text(
+                f"## 2020-01-{day} 10:00 · {topic} · {sid}\n- x\n", encoding="utf-8")
         sid = "4444aaaa-0000-0000-0000-000000000000"
         r = self.hook("sessionStart.py", sid)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -437,9 +436,10 @@ class TestArchiveBeforeStart(unittest.TestCase):
         state = data / "brain" / "sessions" / f"codex-{a}.json"
         old = json.loads(state.read_text(encoding="utf-8"))
         state.write_text(json.dumps({**old, "start": old["start"] - 100}), encoding="utf-8")  # A started earlier
-        card = self.brain / "memory" / "lastSession.md"
-        card.write_text(card.read_text(encoding="utf-8") + "\n## 2020-01-01 10:00 · old · 11111111\n- x\n"
-                        "**Open:** finish it\n\n## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
+        (self.brain / "lastSessions" / "2020-01-01-1000-codex-11111111.md").write_text(
+            "## 2020-01-01 10:00 · old · 11111111\n- x\n**Open:** finish it\n", encoding="utf-8")
+        (self.brain / "lastSessions" / "2020-01-03-1000-codex-33333333.md").write_text(
+            "## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
         r = hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "compact"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.brain / "diary" / "2020-01-01.md").is_file())  # compact: no archive

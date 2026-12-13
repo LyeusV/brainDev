@@ -75,9 +75,10 @@ class TestCards(unittest.TestCase):
         self.brain = Path(self.tmp.name)
         (self.brain / "memory").mkdir()
         (self.brain / "diary").mkdir()
-        self.file = self.brain / "memory" / "lastSession.md"
-        body = "".join(f"## 2026-12-{d:02d} 10:00 · task {d}\n- done: x{d}\n\n" for d in range(9, 2, -1))
-        self.file.write_text(encoding="utf-8", data="# Last Sessions\n\nNewest first.\n\n" + body)
+        (self.brain / "lastSessions").mkdir()
+        for d in range(9, 2, -1):
+            (self.brain / "lastSessions" / f"2026-12-{d:02d}-1000-claude-unknown.md").write_text(
+                f"## 2026-12-{d:02d} 10:00 · task {d}\n- done: x{d}\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -86,9 +87,9 @@ class TestCards(unittest.TestCase):
         (self.brain / "diary" / "2026-12-03.md").write_text(encoding="utf-8", data="# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
         moved = cards.archive(self.brain, datetime(2026, 12, 10))
         self.assertEqual(moved, 6)  # by date: only the last working day (2026-12-09) stays
-        text = self.file.read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("# Last Sessions\n\nNewest first.\n\n## 2026-12-09"))
-        self.assertEqual(text.count("\n## "), 1)
+        text = cards.liveText(self.brain)[1]
+        self.assertTrue(text.startswith("## 2026-12-09"))
+        self.assertEqual(text.count("## "), 1)
         self.assertNotIn("task 4", text)
         day3 = (self.brain / "diary" / "2026-12-03.md").read_text(encoding="utf-8")
         self.assertIn("## Plan\n- [ ] a", day3)

@@ -16,7 +16,7 @@ from pathlib import Path
 from core import fsUtil, paths
 from install import userBlock
 
-FORMAT = 1  # the newest data format this runtime knows (docs/brainFormat.md)
+FORMAT = 2  # the newest data format this runtime knows (docs/brainFormat.md)
 FILE = "manifest.json"  # in <brain>/.brain/
 
 
@@ -44,8 +44,11 @@ def read(brain: Path) -> dict:
 
 
 def layoutFormat(brain: Path) -> int:
-    """Format guessed from the folders: 1 with plans/ and diary/ and no daily/, else 0."""
+    """Format guessed from the folders: 1 with plans/ and diary/ and no daily/, 2 also with lastSessions/ and no
+    memory/lastSession.md, else 0."""
     new = (brain / "plans").is_dir() and (brain / "diary").is_dir() and not (brain / "daily").is_dir()
+    if new and (brain / "lastSessions").is_dir() and not (brain / "memory" / "lastSession.md").is_file():
+        return 2
     return 1 if new else 0
 
 

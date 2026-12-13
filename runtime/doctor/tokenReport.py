@@ -82,7 +82,7 @@ def static(brain: Path, now: datetime | None = None, linksFile: Path = LINKS_FIL
         items.append(item("onUse", f"skill body: {name}", body))
     items.append(item("sometimes", "Stop reminder (at most once per session, no card)",
                       len(json.dumps({"decision": "block", "reason": cardReminder.reason(
-                          "abcd1234", brain / "memory" / "lastSession.md")}))))
+                          "abcd1234", brain / cards.DIR / "2026-01-01-0000-claude-abcd1234.md")}))))
     items.append(item("sometimes", "PreToolUse block (secret in a write)", len(secretScan.blockMessage(["GitHub token"]))))
     for path, name in sorted(links(brain, linksFile).items()):
         linked = context.build(brain, now, project=name, session=cards.UNKNOWN_SESSION)

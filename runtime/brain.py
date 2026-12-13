@@ -83,7 +83,7 @@ def main() -> None:
                    help="tokens brain adds to agent sessions, feature by feature (estimate + Claude session logs)")
     p.add_argument("--days", type=int, help=f"with --tokenReport: session logs of the last N days (default {tokenReport.DAYS})")
     p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("cards", help="move due session cards out of memory/lastSession.md (diary, threads, projects)")
+    p = sub.add_parser("cards", help="move due session cards out of lastSessions/ (diary, threads, projects)")
     p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("migrate", help="bring an older brain's notes to the current data format (backs up first)")

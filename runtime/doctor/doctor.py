@@ -34,9 +34,8 @@ from memory import cards
 from safety import secretScan
 
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
-           "memory", "skillsLocal"]
-MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions",
-          "journal": "Journal"}
+           "memory", "skillsLocal", "lastSessions"]
+MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "journal": "Journal"}
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
           ".brain/hooks/preToolUse.py", ".brain/hooks/userPrompt.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
@@ -156,6 +155,8 @@ class Doctor:
 def checkStructure(d: Doctor) -> None:
     brain = d.brain
     for name in FOLDERS:
+        if name == cards.DIR and (brain / cards.LEGACY).is_file():
+            continue  # format 1: the migration makes it (and splits memory/lastSession.md)
         if not (brain / name).is_dir():
             d.repair(f"missing folder {name}/", lambda n=name: (brain / n).mkdir(parents=True))
     for stem, title in MEMORY.items():
@@ -167,8 +168,7 @@ def checkStructure(d: Doctor) -> None:
         d.repair("missing knowledge/index.md", lambda: fsUtil.atomicWrite(
             brain / "knowledge" / "index.md", "# Knowledge\n", root=brain))
     if (fmt := manifest.brainFormat(brain)) < manifest.FORMAT:
-        d.add("warn", f"old brain layout (format {fmt}: daily/, projects/<p>/README.md); migration to format "
-                      f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending: "
+        d.add("warn", f"old brain data format {fmt}; migration to format {manifest.FORMAT} is pending: "
                       f"brain migrate --preview, then brain migrate")
     if (brain / "projects").is_dir():
         for p in sorted(x for x in (brain / "projects").iterdir() if x.is_dir() and x.name != "private"):
@@ -375,12 +375,12 @@ def newHooks(d: Doctor, p: str, info: dict) -> None:
 
 
 def checkContext(d: Doctor) -> None:
-    """Session context: what build() had to cut (lastSession: older cards, normal) and characters per file."""
+    """Session context: what build() had to cut (cards: older cards, normal) and characters per file."""
     now = datetime.combine(d.today, datetime.now().time())
     sizes: dict = {}
     text = context.build(d.brain, now, report=sizes)
     for rel in context.truncated(text):
-        level = "info" if rel == "memory/lastSession.md" else "warn"
+        level = "info" if rel in (cards.LEGACY, f"{cards.DIR}/") else "warn"
         d.add(level, f"{rel}: not all of it fits the session context (cut at item boundaries). Shorten it.")
     per = ", ".join(f"{rel} {n}" for rel, n in sorted(sizes.items(), key=lambda x: -x[1]) if n > 1)
     d.add("info", f"session context: {len(text)} of {context.TOTAL_BUDGET} chars; {per}")
@@ -390,7 +390,7 @@ def checkCards(d: Doctor) -> None:
     now = datetime.combine(d.today, datetime.now().time())
     due = cards.plan(d.brain, now)
     if due and due["moves"]:
-        d.repair(f"memory/lastSession.md: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"
+        d.repair(f"{cards.DIR}/: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"
                  " see brain cards --preview)", lambda: cards.archive(d.brain, now))
 
 

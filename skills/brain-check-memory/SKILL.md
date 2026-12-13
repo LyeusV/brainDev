@@ -5,7 +5,7 @@ description: Audit memory files and project rules/notes for outdated, duplicate,
 
 # brain-check-memory
 
-1. Run `python .brain/brain.py doctor` first and use its output (do not contradict it; list its warnings under Fix or Your call). Then read `memory/profile.md`, `soul.md`, `rules.md`, `threads.md`, `lastSession.md`, and every `projects/<p>/rules.md` and project note `projects/<p>/<p>.md` (skip private ones).
+1. Run `python .brain/brain.py doctor` first and use its output (do not contradict it; list its warnings under Fix or Your call). Then read `memory/profile.md`, `soul.md`, `rules.md`, `threads.md`, the cards in `lastSessions/`, and every `projects/<p>/rules.md` and project note `projects/<p>/<p>.md` (skip private ones).
 2. Find problems:
    - outdated facts (contradicted by newer notes or cards; dates in the past)
    - duplicates and near-duplicates, also across files

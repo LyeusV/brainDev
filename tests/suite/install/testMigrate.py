@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 from tests.helpers import run
@@ -101,7 +102,7 @@ class TestMigrate(unittest.TestCase):
 
     def testOldBrainIsFormatZero(self):
         self.assertEqual(manifest.brainFormat(self.brain), 0)
-        self.assertEqual([s.__name__.rsplit(".", 1)[1] for s in migrate.pending(self.brain)], ["m001formatOne"])
+        self.assertEqual([s.__name__.rsplit(".", 1)[1] for s in migrate.pending(self.brain)], ["m001formatOne", "m002lastSessions"])
 
     def testPreviewTouchesNothing(self):
         before = tree(self.brain)
@@ -123,7 +124,7 @@ class TestMigrate(unittest.TestCase):
         self.assertIn("backup:", r.stdout)
         self.assertEqual(len(update.backups(self.brain)), 1)
         self.assertIn("1 'leave' lines above need you", r.stdout)
-        self.assertEqual(manifest.read(self.brain)["format"], 1)
+        self.assertEqual(manifest.read(self.brain)["format"], 2)
         self.assertIn("files", manifest.read(self.brain))  # the rest of the manifest stays
         # day 1: plan section to plans/, the rest to diary/
         self.assertEqual(self.read("plans/2026-12-10.md"), "# 2026-12-10\n\n## Plan\n- [ ] call the bank\n")
@@ -164,10 +165,12 @@ class TestMigrate(unittest.TestCase):
         self.assertEqual(self.read("memory/rules.md"), m001.HEADERS["rules.md"][0] + "- answer in Turkish\n")
         self.assertEqual(self.read("memory/threads.md"),
                          m001.HEADERS["threads.md"][0] + "\n### website\nStatus: menu done\n\n## Closed\n")
-        self.assertEqual(self.read("memory/lastSession.md"),
-                         m001.HEADERS["lastSession.md"][0] + "\n## 2026-12-11 10:00 · x\n- done: y\n")
+        # m002: cards split into lastSessions/, the old file in trash/
+        self.assertFalse((self.brain / "memory" / "lastSession.md").exists())
+        self.assertEqual(self.read("lastSessions/2026-12-11-1000-unknown-unknown.md"), "## 2026-12-11 10:00 · x\n- done: y\n")
+        self.assertTrue(list((self.brain / "trash").rglob("memory/lastSession.md")))
         doctor = run("doctor", "--brain", str(self.brain))
-        self.assertNotIn("old brain layout", doctor.stdout)
+        self.assertNotIn("old brain data format", doctor.stdout)
         self.assertNotIn("projects/alpha", doctor.stdout)
 
     def testIdempotent(self):
@@ -217,7 +220,7 @@ class TestMigrate(unittest.TestCase):
         self.assertEqual(manifest.brainFormat(self.brain), 0)
         code, out = self.migrate()
         self.assertEqual(code, 0, out)
-        self.assertEqual(manifest.brainFormat(self.brain), 1)
+        self.assertEqual(manifest.brainFormat(self.brain), 2)
         # same notes as a run without failure
         other = Path(self.tmp.name) / "other"
         shutil.copytree(self.fresh, other)
@@ -245,7 +248,7 @@ class TestMigrate(unittest.TestCase):
         self.assertIn("leave daily/ideas.md", out)
         self.assertEqual(sorted(f.name for f in (self.brain / "daily").iterdir()), [".gitkeep", "ideas.md"])
         self.assertTrue(list((self.brain / "trash").rglob("daily/2026-12-10.md")))
-        self.assertEqual(manifest.brainFormat(self.brain), 1)
+        self.assertEqual(manifest.brainFormat(self.brain), 2)
 
     def testCodeBlockHeadingAndCopiedItems(self):
         text = "# 2026-12-09\n\n## Notes\n```\n## Plan\n- [ ] in code\n```\n- [ ] loose item\n"
@@ -308,7 +311,7 @@ class TestMigrate(unittest.TestCase):
     def testDeployShowsPendingMigrationOnly(self):
         r = run("deploy", str(self.brain))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("migration pending: brain data format 0 -> 1", r.stdout)
+        self.assertIn("migration pending: brain data format 0 -> 2", r.stdout)
         self.assertIn("migrate --preview", r.stdout)
         self.assertTrue((self.brain / "daily" / "2026-12-10.md").is_file())
         self.assertTrue((self.brain / "projects" / "alpha" / "README.md").is_file())
@@ -327,6 +330,29 @@ class TestMigrate(unittest.TestCase):
         code, out = quiet(migrate.run, self.fresh, True)
         self.assertEqual(code, 0)
         self.assertIn("nothing to migrate", out)
+
+
+
+class TestM002(unittest.TestCase):
+    def testSplitCardsAndNotes(self):
+        from install.migrations import m002lastSessions as m002
+        with tempfile.TemporaryDirectory() as tmp:
+            b = Path(tmp)
+            (b / "memory").mkdir()
+            (b / "lastSessions").mkdir()
+            (b / "lastSessions" / "2026-12-12-0900-unknown-ab12cd34.md").write_text("taken")
+            (b / "memory" / "lastSession.md").write_text(
+                "# Last Sessions\n\nNewest card first, right below this line.\nmy own line\n\n"
+                "## 2026-12-12 09:00 · a · ab12cd34\n- x\n\n## 2026-12-11 08:00 · b\n- y\n\n## Notes\nkeep me\n",
+                encoding="utf-8")
+            changes = m002.plan(b, datetime(2026, 12, 13, 10, 0))
+            rels = {c.rel: c for c in changes}
+            self.assertEqual(rels["lastSessions/2026-12-12-0900-unknown-ab12cd34-2.md"].data, "## 2026-12-12 09:00 · a · ab12cd34\n- x\n")
+            self.assertIn("lastSessions/2026-12-11-0800-unknown-unknown.md", rels)
+            notes = rels["diary/2026-12-13.md"].data
+            self.assertIn("my own line", notes)
+            self.assertIn("## Notes\nkeep me", notes)
+            self.assertEqual(changes[-1].kind, "trash")
 
 
 if __name__ == "__main__":

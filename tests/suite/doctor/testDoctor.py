@@ -71,7 +71,7 @@ class TestDoctor(Base):
         self.assertNotEqual(r.returncode, 0)
 
     def testOldLayoutAndProjectNotes(self):
-        self.assertFalse(self.has(self.levels(), "warn", "old brain layout"))
+        self.assertFalse(self.has(self.levels(), "warn", "old brain data format"))
         (self.brain / "daily").mkdir()
         (self.brain / "projects" / "oldApp").mkdir()
         (self.brain / "projects" / "oldApp" / "README.md").write_text("x")
@@ -79,7 +79,7 @@ class TestDoctor(Base):
         (self.brain / "projects" / "newApp" / "newApp.md").write_text("x")
         (self.brain / ".brain" / "manifest.json").unlink()  # no recorded format: taken from the layout
         found = self.levels()
-        self.assertTrue(self.has(found, "warn", "old brain layout (format 0"))
+        self.assertTrue(self.has(found, "warn", "old brain data format 0"))
         self.assertTrue(self.has(found, "warn", "project note missing: projects/oldApp/oldApp.md (has README.md"))
         self.assertFalse(self.has(found, "warn", "projects/newApp"))
 
@@ -130,7 +130,8 @@ class TestDoctor(Base):
 
     def testBudgetAndCards(self):
         (self.brain / "memory" / "profile.md").write_text("- fact\n" * 2000)
-        (self.brain / "memory" / "lastSession.md").write_text("".join(f"## 2026-12-0{i} 10:00 · c{i}\n" for i in range(7, 0, -1)), encoding="utf-8")
+        for i in range(7, 0, -1):
+            (self.brain / "lastSessions" / f"2026-12-0{i}-1000-claude-unknown.md").write_text(f"## 2026-12-0{i} 10:00 · c{i}\n", encoding="utf-8")
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "memory/profile.md: 1"))  # never cut: only a warning
         self.assertTrue(self.has(found, "fixable", "6 cards due"))  # 2026-12-07 is the last working day

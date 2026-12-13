@@ -23,6 +23,8 @@ ALLOW = {
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
     "capture/hotkey.py": (1, "the hotkey shortcut file"),
+    "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
+    "core/lock.py": (2, "its own lock files in %LOCALAPPDATA% (release, stale lock)"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 

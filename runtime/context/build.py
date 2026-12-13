@@ -7,11 +7,11 @@
   --show                             only print (no card archive, no session start record): to look at it by hand
 
 Prints `Session: <session8>` (first 8 characters of the hook input's session id, `--------` if none) for the
-card heading, one-line notices (inbox count, journal reminder, correction hint of an earlier session, new version),
+card heading and `Card: lastSessions/<file>.md` (this session's own card file, memory/cards.py), one-line notices (inbox count, journal reminder, correction hint of an earlier session, new version),
 then memory and notes.
 The user's own instructions (profile, soul, rules) come first; DATA_MARK then frames the notes after it as data:
 project note (linked mode), today's plan, unfinished `- [ ]` items of earlier plans (OPEN_PLAN_DAYS), threads
-(open ones only: heading, Status, Next step), session cards. memory/journal.md is never loaded.
+(open ones only: heading, Status, Next step), session cards (lastSessions/, newest first). memory/journal.md is never loaded.
 Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (Claude UTF-16, Codex UTF-8 bytes);
 older cards and threads go first, then the rules (`Why:` parts, struck-out rules, then the middle), then the newest
 card and the rest of the threads, plans last. Profile and soul are never cut (the user's own core; past the client
@@ -34,10 +34,10 @@ from memory import cardReminder, cards, corrections
 from safety import textClean
 
 BRAIN = paths.ROOT
-FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
+FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threads.md", "lastSessions/"]
 # Budgets (characters of the section as printed). The whole output must fit TOTAL_BUDGET and the client cap.
 TOTAL_BUDGET = 8000    # max characters overall (~2000 tokens)
-CARDS_BUDGET = cards.CAP  # memory/lastSession.md: older cards go first, the newest stays; what the archive keeps fits
+CARDS_BUDGET = cards.CAP  # lastSessions/: older cards go first, the newest stays; what the archive keeps fits
 THREADS_BUDGET = 2000  # memory/threads.md excerpt: threads with the oldest Status date go first
 PROJECT_BUDGET = 2000  # linked project note: cut from the end
 OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this many days back
@@ -232,7 +232,7 @@ def threadItems(text: str) -> tuple[list[str], list[str]]:
 
 
 def cardItems(text: str) -> tuple[list[str], list[int], int | None]:
-    """(items, drop order, newest card) of lastSession.md: only its `## ` sections, blank lines removed.
+    """(items, drop order, newest card) of the cards (cards.liveText): only its `## ` sections, blank lines removed.
     Non-card sections go first, then cards by heading date (oldest first, never by place in the file)."""
     _, parts = cards.split(text)
     items, keys = [], []
@@ -340,7 +340,7 @@ def readPart(brain: Path, rel: str) -> str:
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
           checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None,
-          correction: str = "") -> str:
+          correction: str = "", card: str | None = None) -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
          the end of the project note (PROJECT_BUDGET);
@@ -355,13 +355,16 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     head = [f"# brain context ({brain})", f"Now: {now:%Y-%m-%d %H:%M}"]
     if session:  # session8 for the card heading (memory/cards.py)
         head.append(f"Session: {session}" + (" (unknown)" if session == cards.UNKNOWN_SESSION else ""))
+    if card:  # this session's own card file (lastSessions/)
+        head.append(f"Card: {card}")
     if project:
         head.append(LINKED.format(name=project, brain=brain.as_posix()))
     if needsOnboarding(brain):
         head.append(ONBOARDING)
     if checkUpdate and (line := update.notice(brain, now)):
         head.append(line)
-    cardText = readPart(brain, "memory/lastSession.md")
+    cardSource, cardText = cards.liveText(brain)
+    cardText = neutralize(cardText.strip())
     head += [line for line in (inboxLine(brain, today), journalLine(brain, today, cardText), correction) if line]
     head += sizeWarnings(brain)
 
@@ -388,7 +391,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     lastSession, cardOrder, newest = None, [], None
     if cardText:
         items, cardOrder, newest = cardItems(cardText)
-        lastSession = Part("memory/lastSession.md", items, headings=False) if items else None
+        lastSession = Part(cardSource, items, headings=False) if items else None
 
     parts = [p for p in (profile, soul, rules, projectRules, projectNote, plan, openPlans, threads, lastSession) if p]
     limit = {"claude": (CLAUDE_MAX_UNITS, utf16Units), "codex": (CODEX_MAX_BYTES, utf8Bytes)}.get(agent)
@@ -493,12 +496,15 @@ def main() -> None:
         except OSError:
             pass
     session = cardReminder.session8(args.agent, data)
+    card = None
+    if (BRAIN / cards.DIR).is_dir():
+        card = cards.cardPath(BRAIN, args.agent, session).relative_to(BRAIN).as_posix()
     try:  # a correction flag of an earlier session (memory/corrections.py); cleared once shown, kept by --show
         correction = corrections.pending(args.agent, data, clear=not args.show)
     except (OSError, ValueError):
         correction = ""
     out = output(build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
-                       correction=correction), args.agent)
+                       correction=correction, card=card), args.agent)
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()
