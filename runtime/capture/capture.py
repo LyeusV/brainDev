@@ -3,13 +3,16 @@
   brain capture <url|file|text> [--why W]   no value: take it from the clipboard
   brain capture --ask                       show what will be captured, ask "why?" (used by the hotkey)
 
-Card: inbox/<camelCaseTitle>.md with frontmatter type/source/captured/why/status.
+Card: inbox/<camelCaseTitle>.md with frontmatter type/source/captured/why/trust/status. Captured text is
+untrusted: invisible characters are removed and the raw text sits between two marker lines with a random id
+(it cannot fake the end marker). A title that is a reserved Windows name (con, nul ...) gets a prefix.
 The AI reads and files it later ("process the inbox", brain-process-inbox skill).
 """
 
 import html
 import json
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -21,7 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from core import fsUtil
-from safety import secretScan
+from safety import secretScan, textClean
 
 MAX_NAME = 40
 BIG_FILE = 20 * 1024 * 1024
@@ -40,7 +43,7 @@ def camelName(text: str, fallback: str = "capture") -> str:
         if len(name) + len(part) > MAX_NAME:
             break
         name += part
-    if not name or name[0].isdigit():
+    if not name or name[0].isdigit() or fsUtil.badName(name):  # badName: con, nul, aux ... (Windows)
         name = fallback + name[:1].upper() + name[1:] if name else fallback
     return name[:MAX_NAME]
 
@@ -147,6 +150,12 @@ def card(source: str, title: str, why: str, extra: str = "", body: str = "") -> 
     return "\n".join(lines) + (body.rstrip() + "\n" if body else "")
 
 
+def fenced(text: str) -> str:
+    """Raw captured text between marker lines; the random id means the text cannot close the block itself."""
+    tag = secrets.token_hex(4)
+    return f"<!-- untrusted {tag} start -->\n{text.rstrip()}\n<!-- untrusted {tag} end -->\n"
+
+
 def addWhy(brain: Path, path: Path, why: str) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     text = fsUtil.readText(path).rstrip("\n")
@@ -167,7 +176,7 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
                 addWhy(brain, existing, why)
                 return f"already captured, added why: {existing.relative_to(brain).as_posix()}"
             return f"already captured: {existing.relative_to(brain).as_posix()}"
-        title = fetchTitle(value) or urlsplit(value).netloc + urlsplit(value).path
+        title = textClean.clean(fetchTitle(value) or urlsplit(value).netloc + urlsplit(value).path)
         path = uniquePath(inbox, camelName(title), ".md")
         fsUtil.atomicWrite(path, card(value, title, why), root=brain)
 
@@ -186,9 +195,10 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
         kinds = secretScan.scan(value)
         if kinds and not yes:
             return f"error: this looks like a secret ({', '.join(kinds)}); not captured. Use --yes to capture anyway."
+        value = textClean.clean(value)
         first = value.splitlines()[0][:60]
         path = uniquePath(inbox, camelName(first, "note"), ".md")
-        fsUtil.atomicWrite(path, card("text", first, why, body=value), root=brain)
+        fsUtil.atomicWrite(path, card("text", first, why, body=fenced(value)), root=brain)
 
     return f"captured {kind}: {path.relative_to(brain).as_posix()}"
 
