@@ -4,6 +4,10 @@ Run through core/hookSafe.py: a crash never breaks the agent's turn (fails open,
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
-from core import hookSafe  # noqa: E402
+try:
+    from core import hookSafe  # noqa: E402
+except BaseException:  # broken or half-deployed core/: still fail open (Antigravity expects JSON)
+    sys.stdout.write("{}" if "antigravity" in sys.argv else "")
+    sys.exit(0)
 
 hookSafe.run("preToolUse", "safety.secretScan", block=True)

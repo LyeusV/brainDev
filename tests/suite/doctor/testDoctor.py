@@ -1,6 +1,7 @@
 """brain doctor: reports problems, --fix repairs only the safe ones."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,17 @@ class TestDoctor(unittest.TestCase):
         r = run("doctor", "--brain", str(self.brain))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("0 errors", r.stdout)
+
+    def testStaleTempFilesRemovedByFix(self):
+        old = self.brain / "memory" / ".bt1a2b3c4d.tmp"
+        old.write_text("half written")
+        os.utime(old, (0, 0))
+        fresh = self.brain / "daily" / ".bt9z9z9z9z.tmp"
+        fresh.write_text("a write in progress")
+        self.assertTrue(self.has(self.levels(), "fixable", "1 temp files left by interrupted writes"))
+        self.assertTrue(self.has(self.levels(fix=True), "fixed", "temp files"))
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists())
 
     def testFixesSafeProblems(self):
         (self.brain / "memory" / "threads.md").unlink()

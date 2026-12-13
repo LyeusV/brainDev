@@ -3,6 +3,7 @@
 Verified on Windows (2026-12-07): Codex .codex/hooks.json (SessionStart plain stdout, Stop
 {"decision":"block"}), Antigravity .agents/hooks.json (SessionStart {"injectSteps": ...},
 Stop {"decision":"continue"}; its continuationActive flag stays false, so memory/cardReminder.py keeps its own state).
+Antigravity "nothing to say" is `{}` on every path (no reminder, BRAIN_SKIP, crash); not yet checked with agy -p.
 Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
 """
 

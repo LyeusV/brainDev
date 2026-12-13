@@ -2,7 +2,8 @@
 
 Safe repairs: create missing folders and memory files, move cards past 5 to daily/, regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone,
-rewrite hook commands of linked folders that still point to old script paths. Everything else is reported.
+rewrite hook commands of linked folders that still point to old script paths, remove brain's own temp files
+left by interrupted writes. Everything else is reported.
 """
 
 import re
@@ -84,10 +85,13 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
                 fsUtil.atomicWrite(f, c, root=brain)))
     since = f"{date.fromordinal(today.toordinal() - HOOK_ERROR_DAYS):%Y-%m-%d}"
-    if recent := [e for e in hookSafe.errors() if str(e.get("time", "")) >= since]:
+    if recent := [e for e in hookSafe.errors(brain) if str(e.get("time", "")) >= since]:
         last = recent[-1]
         found.append(("warn", f"{len(recent)} hook errors in the last {HOOK_ERROR_DAYS} days, last {last.get('time')} "
                               f"{last.get('hook')}: {last.get('error')} (list: {hookSafe.HOOK_ERRORS})"))
+    if temps := fsUtil.staleTemps(brain):
+        repair(f"{len(temps)} temp files left by interrupted writes (e.g. "
+               f"{temps[0].relative_to(brain).as_posix()})", lambda: [fsUtil.removeTemp(t) for t in temps])
     version = update.installed(brain).get("version")
     found.append(("info", f"version {version}") if version else ("warn", "no version in .brain/version.txt"))
 

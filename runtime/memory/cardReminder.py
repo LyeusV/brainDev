@@ -101,12 +101,12 @@ def markStart(agent: str, data: dict) -> None:
 
 
 def brainChangedSince(brain: Path, start: float) -> bool:
-    """Any note in the brain (not hidden folders, not the card file) modified after start."""
+    """Any note in the brain (not hidden folders or files such as temp files, not the card file) modified after start."""
     for root, dirs, files in os.walk(brain):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for name in files:
             path = Path(root) / name
-            if path != CARD_FILE and path.stat().st_mtime > start:
+            if not name.startswith(".") and path != CARD_FILE and path.stat().st_mtime > start:
                 return True
     return False
 
@@ -136,9 +136,11 @@ def main() -> None:
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
-        return
-    remind = shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data)
+        data = None
+    remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if remind:
         decision = "continue" if agent == "antigravity" else "block"
         print(json.dumps({"decision": decision, "reason": reason()}))
+    elif agent == "antigravity":
+        print("{}")  # Antigravity: the same empty JSON answer as hookSafe (crash, BRAIN_SKIP)
 

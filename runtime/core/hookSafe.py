@@ -4,13 +4,16 @@
 
 - Any crash (also a failed import) fails open: exit 0 with the empty answer of the client
   (nothing; `{}` for Antigravity, which expects JSON). The error class, hook name and time
-  (no note text, no path) go to HOOK_ERRORS (last KEEP_ERRORS); brain doctor reports them.
+  (no note text, no path; the brain as a short path hash) go to HOOK_ERRORS (last KEEP_ERRORS);
+  brain doctor reports those of its own brain.
 - block=True (PreToolUse secret scan): its deliberate exit 2 still blocks the write.
-- BRAIN_SKIP=1 (internal: nested `claude -p` runs, tests): the hook does nothing.
+- BRAIN_SKIP=1 (internal: nested `claude -p` runs, tests): the hook does nothing (empty answer),
+  except the secret scan (block=True), which always runs.
 - BRAIN_HOOK_RAISE=1 (internal: deploy --trial, tests): crashes are not hidden.
 - stdout and stderr are UTF-8 (Windows consoles default to cp1252/cp857).
 """
 
+import hashlib
 import importlib
 import json
 import os
@@ -34,27 +37,35 @@ def emptyAnswer() -> str:
     return "{}" if agent == "antigravity" else ""
 
 
+def brainId(brain=None) -> str:
+    """Short hash of the brain folder: tells brains apart in the per-machine HOOK_ERRORS without storing the path."""
+    real = os.path.normcase(os.path.realpath(brain or paths.ROOT))
+    return hashlib.sha256(real.encode("utf-8")).hexdigest()[:8]
+
+
 def record(hook: str, error: BaseException) -> None:
-    """Keep the last KEEP_ERRORS hook errors: time, hook, error class. Never raises."""
+    """Keep the last KEEP_ERRORS hook errors: time, hook, error class, brain id. Never raises."""
     try:
         try:
             entries = json.loads(fsUtil.readText(HOOK_ERRORS))
             entries = entries if isinstance(entries, list) else []
         except (OSError, ValueError):
             entries = []
-        entries.append({"time": f"{datetime.now():%Y-%m-%d %H:%M}", "hook": hook, "error": type(error).__name__})
+        entries.append({"time": f"{datetime.now():%Y-%m-%d %H:%M}", "hook": hook, "error": type(error).__name__,
+                        "brain": brainId()})
         fsUtil.atomicWrite(HOOK_ERRORS, json.dumps(entries[-KEEP_ERRORS:], indent=1) + "\n")
     except Exception:
         pass
 
 
-def errors() -> list[dict]:
-    """Recorded hook errors, oldest first (for doctor)."""
+def errors(brain=None) -> list[dict]:
+    """Recorded hook errors, oldest first; with brain only that brain's (for doctor)."""
     try:
         data = json.loads(fsUtil.readText(HOOK_ERRORS))
     except (OSError, ValueError):
         return []
-    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+    found = [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+    return found if brain is None else [e for e in found if e.get("brain") == brainId(brain)]
 
 
 def utf8() -> None:
@@ -67,9 +78,10 @@ def utf8() -> None:
 
 def run(hook: str, module: str, block: bool = False) -> None:
     """Run module.main() as hook; always exits (0, or 2 for a deliberate block)."""
-    if enabled("BRAIN_SKIP"):
-        sys.exit(0)
     utf8()
+    if enabled("BRAIN_SKIP") and not block:
+        sys.stdout.write(emptyAnswer())
+        sys.exit(0)
     try:
         importlib.import_module(module).main()
         failed = None

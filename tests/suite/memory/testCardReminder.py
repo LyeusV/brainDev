@@ -59,6 +59,15 @@ class TestCardReminder(unittest.TestCase):
         lines.append(entry("user", "Stop hook feedback:\nother hook"))
         self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
 
+    def testTempFilesAreNoBrainChange(self):
+        brain = Path(self.tmp.name) / "b"
+        (brain / "daily").mkdir(parents=True)
+        start = time.time() - 10
+        (brain / "daily" / ".bt1234abcd.tmp").write_text("left over")
+        self.assertFalse(cardReminder.brainChangedSince(brain, start))
+        (brain / "daily" / "2026-12-13.md").write_text("note")
+        self.assertTrue(cardReminder.brainChangedSince(brain, start))
+
     def testQuietWhenHookActive(self):
         data = self.data(self.editSession(), stop_hook_active=True)
         self.assertFalse(cardReminder.shouldRemind(data))

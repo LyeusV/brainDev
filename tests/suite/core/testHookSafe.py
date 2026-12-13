@@ -65,7 +65,8 @@ class TestHookProcess(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, b""))
         entries = self.errors()
         self.assertEqual(len(entries), before + 1)
-        self.assertEqual(set(entries[-1]), {"time", "hook", "error"})
+        self.assertEqual(set(entries[-1]), {"time", "hook", "error", "brain"})
+        self.assertEqual(entries[-1]["brain"], hookSafe.brainId(self.brain))  # a hash, not the path
         self.assertEqual(entries[-1]["hook"], "stop")
         self.assertEqual(entries[-1]["error"], "TypeError")
         datetime.strptime(entries[-1]["time"], "%Y-%m-%d %H:%M")
@@ -78,8 +79,8 @@ class TestHookProcess(unittest.TestCase):
         r = self.hook("preToolUse.py", secret)
         self.assertEqual(r.returncode, 2)
         self.assertIn(b"AWS key", r.stderr)
-        r = self.hook("preToolUse.py", secret, BRAIN_SKIP="1")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
+        r = self.hook("preToolUse.py", secret, BRAIN_SKIP="1")  # the secret block ignores BRAIN_SKIP
+        self.assertEqual(r.returncode, 2)
 
     def testSkipDoesNothing(self):
         for name in HOOKS:
@@ -87,6 +88,26 @@ class TestHookProcess(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""), name)
         r = self.hook("sessionStart.py", b"{}", BRAIN_SKIP="0")  # 0 means off
         self.assertIn(b"# brain context", r.stdout)
+        for name in ("sessionStart.py", "stop.py"):  # Antigravity: `{}` on every "nothing to say" path
+            r = self.hook(name, b"{}", "--agent", "antigravity", BRAIN_SKIP="1")
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"), name)
+        r = self.hook("stop.py", b'{"conversationId": "none"}', "--agent", "antigravity")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"))
+
+    def testBrokenCoreFailsOpen(self):
+        hooks = self.brain / ".brain" / "hooks"
+        copy = Path(self.tmp.name) / "broken" / ".brain"
+        (copy / "core").mkdir(parents=True)
+        (copy / "hooks").mkdir()
+        (copy / "core" / "__init__.py").write_text("")
+        (copy / "core" / "hookSafe.py").write_text("def broken(:\n")  # half-deployed file
+        for name in HOOKS:
+            (copy / "hooks" / name).write_bytes((hooks / name).read_bytes())
+            for agentArgs in ([], ["--agent", "antigravity"]):
+                r = subprocess.run([sys.executable, "-I", str(copy / "hooks" / name), *agentArgs],
+                                   input=b"{}", capture_output=True, timeout=60)
+                self.assertEqual(r.returncode, 0, f"{name}: {r.stderr[-300:]!r}")
+                self.assertEqual(r.stdout, b"{}" if agentArgs else b"", name)
 
     def testUtf8Output(self):
         profile = self.brain / "memory" / "profile.md"
@@ -158,7 +179,11 @@ class TestHookSafeInProcess(unittest.TestCase):
         old = f"{today - timedelta(days=doctor.HOOK_ERROR_DAYS + 3):%Y-%m-%d} 10:00"
         hookSafe.HOOK_ERRORS.write_text(json.dumps([{"time": old, "hook": "stop", "error": "KeyError"}]))
         self.assertFalse([m for _, m in doctor.check(brain) if "hook errors" in m])
-        hookSafe.record("sessionStart", TypeError())
+        with mock.patch.object(hookSafe.paths, "ROOT", Path(self.tmp.name) / "otherBrain"):
+            hookSafe.record("stop", KeyError())  # another brain (a test brain) on this machine
+        self.assertFalse([m for _, m in doctor.check(brain) if "hook errors" in m])
+        with mock.patch.object(hookSafe.paths, "ROOT", brain):
+            hookSafe.record("sessionStart", TypeError())
         lines = [(lv, m) for lv, m in doctor.check(brain) if "hook errors" in m]
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0][0], "warn")
