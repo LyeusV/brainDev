@@ -59,7 +59,7 @@ C:\LyeusV\
 
 ### brain (deploy sonrası)
 
-Not (2026-12-12): aşağıdaki yapı adım 27'de değişecek: `daily/` yerine `plans/` + `diary/`, yeni `knowledge/`, `memory/soul.md`, `memory/journal.md`, `inbox/.raw/`, proje notu `README.md` olmayacak. Kesin yapı adım 26'da.
+Not (2026-12-12): aşağıdaki yapı adım 27'de değişecek: `daily/` yerine `plans/` + `diary/`, yeni `knowledge/`, `memory/soul.md`, `memory/journal.md`, `inbox/.raw/`, `attachments/`, proje notu `projects/<proje>/<proje>.md` (README değil). Kesin yapı adım 26'da.
 
 ```
 brain/
@@ -181,7 +181,7 @@ brainDev/
     - Katmanlar: `soul.md`, `journal.md` (haftalık), `## Decisions` + tekrar eden kararlar journal'a, `knowledge/`, `plans/` + `diary/`, `inbox/.raw/`.
     - Alınacaklar listesi (analiz 3.1-3.3, 25 ve 26 hariç), test kalıpları (3.4), `python -I`, `trust: untrusted`, düzeltme ipucu, `brain-dream`, `brain doctor --tokenReport`, AGENTS kullanıcı bloğu, yakalama penceresi (açıklama + `Esc`/`Ctrl+X` iptal, gizli bilgi yalnızca uyarı), Web Clipper şablonu.
     - Ö1-Ö8 (adım 24).
-28. [ ] `--web`: yerel web arayüzü (reference'taki gibi), **1.0'a dahil** (2026-12-12). Ayrıntılar konuşulacak: ne gösterecek, yalnız okuma mı.
+28. [ ] `--web`: yerel web arayüzü, **1.0'a dahil** (2026-12-12). İşlevler reference'taki `--web` ile aynı; görünüm kullanıcının tarzında (lyeusv.com marka kimliği ve renkleri baz alınır). Hiçbir yerde reference adı geçmez, **LyeusV** yazar. Uygulamadan önce reference web modülü ve lyeusv.com ayrıntılı incelenir; sonra birlikte gözden geçirilip düzeltilir.
 
 ### Aday özellikler (sıralanmadı)
 
@@ -215,7 +215,6 @@ brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin 
 
 - Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
 - Ev sunucusu (2026-12-11, konuşulacak): rclone sync mi, sunucuda Obsidian mı? Obsidian olursa notlar telefondan da görülür, web'e bir port/subdomain ile açılır (ör. `note.example.com`). Google Drive: rclone (kullanıcı zaten kullanıyor).
-- reference kararlarından kalan (2026-12-12, analiz 9.10): proje notunun adı (`notes.md`, `brain.md`, `<proje>.md`), ekran görüntüsü/ek klasörü, `--web` ayrıntıları.
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil); önce ilerlenecek (2026-12-09).
 
 Kapanan sorular (2026-12-09):
