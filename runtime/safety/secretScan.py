@@ -86,6 +86,10 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
     found = scan(written(toolInput))
     if not found:
         return None
+    return blockMessage(found)
+
+
+def blockMessage(found: list[str]) -> str:
     return (f"brain: blocked, this looks like a secret ({', '.join(found)}). Secrets go only into a new file in private/. "
             "Tell the user; put it there or save a placeholder like <secret in private/> instead.")
 

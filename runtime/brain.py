@@ -14,6 +14,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
+  doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
   cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
   migrate [--preview]                bring an older brain's notes to the current data format (backup first)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
@@ -31,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # runtime folder; also
 from capture import capture, hotkey  # noqa: E402
 from clients import agents, link as links  # noqa: E402
 from core import fsUtil, paths  # noqa: E402
-from doctor import doctor  # noqa: E402
+from doctor import doctor, tokenReport  # noqa: E402
 from install import deploy, init, migrate, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
@@ -78,6 +79,9 @@ def main() -> None:
     p.add_argument("--fix", action="store_true", help="repair safe problems")
     p.add_argument("--all", dest="showAll", action="store_true", help="list every item (info too), not only the first 5")
     p.add_argument("--json", dest="asJson", action="store_true", help="all items as JSON")
+    p.add_argument("--tokenReport", action="store_true",
+                   help="tokens brain adds to agent sessions, feature by feature (estimate + Claude session logs)")
+    p.add_argument("--days", type=int, default=tokenReport.DAYS, help="with --tokenReport: session logs of the last N days")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("cards", help="move due session cards out of memory/lastSession.md (diary, threads, projects)")
     p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
@@ -122,6 +126,8 @@ def main() -> None:
     if args.command == "restore":
         trash.restore(resolveBrain(args.brain), args.path)
         return
+    if args.command == "doctor" and args.tokenReport:
+        sys.exit(tokenReport.run(resolveBrain(args.brain), args.days, args.asJson))
     if args.command == "doctor":
         sys.exit(doctor.run(resolveBrain(args.brain), args.fix, args.showAll, args.asJson))
     if args.command == "cards":

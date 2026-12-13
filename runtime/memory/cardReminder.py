@@ -46,9 +46,9 @@ START_SLACK = 2  # seconds: writes right at session start (card archive, file ti
 MARK = "brain: this session did meaningful work"
 
 
-def reason(sid8: str = cards.UNKNOWN_SESSION) -> str:
-    """Under 300 characters besides the card file path."""
-    return (f"{MARK} but {CARD_FILE.as_posix()} has no card for it. Add one on top "
+def reason(sid8: str = cards.UNKNOWN_SESSION, cardFile: Path | None = None) -> str:
+    """Under 300 characters besides the card file path (cardFile: another brain's, for doctor --tokenReport)."""
+    return (f"{MARK} but {(cardFile or CARD_FILE).as_posix()} has no card for it. Add one on top "
             f"(`## YYYY-MM-DD HH:mm · topic · {sid8}`, format: AGENTS.md), update memory/threads.md if needed. "
             "If nothing is worth saving or you only made a plan, just stop.")
 

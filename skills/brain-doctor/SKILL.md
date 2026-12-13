@@ -10,5 +10,6 @@ description: Check the brain's health - missing files, broken hooks and links, m
 3. `fixable` items: say what the fix does and ask once; on yes run `python .brain/brain.py doctor --fix`.
 4. Warnings you can solve with notes (broken link, long memory file, too many threads/rules, bad name, conflict copy): offer a fix, apply only after a yes; never delete, use `brain trash`. `error` on system files: suggest `python .brain/brain.py update --force` (or rollback).
 5. Run doctor again after changes and report the first line.
+6. "How many tokens does brain cost / what is too big?": run `doctor --tokenReport`; name the largest items and the session start total (numbers are estimates).
 
 Local additions: if `skillsLocal/brain-doctor.md` exists in the brain, read it and follow it too; it wins on conflict.
