@@ -132,17 +132,15 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             else:
                 found.append(("warn", f"{msg}; not rewritable (hook file is tracked by git), change it by hand"))
 
-    # session context budget
-    total = 0
-    for rel in context.FILES:
-        file = brain / rel
-        size = len(fsUtil.readText(file).strip()) if file.is_file() else 0
-        total += size
-        if size > context.FILE_BUDGET:
-            found.append(("warn", f"{rel} is {size} chars; only {context.FILE_BUDGET} reach the session. Shorten it."))
-    if total > context.TOTAL_BUDGET:
-        found.append(("warn", f"memory files total {total} chars, over the {context.TOTAL_BUDGET} session budget"))
+    # session context budget: what build() had to cut (lastSession: older cards, normal)
     now = datetime.combine(today, datetime.now().time())
+    try:
+        cut = context.truncated(context.build(brain, now))
+    except (OSError, ValueError):
+        cut = []
+    for rel in cut:
+        level = "info" if rel == "memory/lastSession.md" else "warn"
+        found.append((level, f"{rel}: not all of it fits the session context (cut at item boundaries). Shorten it."))
     due = cards.plan(brain, now)
     if due and due["moves"]:
         repair(f"memory/lastSession.md: {len(due['moves'])} cards due for diary/ (older day or over {cards.CAP} chars;"

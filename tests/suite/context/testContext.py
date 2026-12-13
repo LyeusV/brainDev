@@ -114,7 +114,7 @@ class TestContext(unittest.TestCase):
         emoji = "\U0001F600"  # 1 code point, 2 UTF-16 units
         for name in ["profile", "rules", "threads"]:
             self.write(f"memory/{name}.md", emoji * 2400)
-        text = context.build(self.brain, NOW)
+        text = context.build(self.brain, NOW, agent="antigravity")  # no client cap in build
         self.assertLess(len(text), 10000)  # fits in code points
         self.assertGreater(context.utf16Units(text), context.CLAUDE_MAX_UNITS)  # but not in Claude's unit
         out = context.output(text, "claude")
@@ -135,16 +135,191 @@ class TestContext(unittest.TestCase):
         self.write("projects/private/README.md", "secret project")
         self.assertNotIn("secret project", context.build(self.brain, NOW, project="private"))
 
-    def testBudgets(self):
-        self.write("memory/profile.md", "a" * 5000)
-        out = context.build(self.brain, NOW)
-        self.assertIn("[truncated", out)
-        for name in ["rules", "threads", "lastSession"]:
-            self.write(f"memory/{name}.md", "b" * 2400)
-        out = context.build(self.brain, NOW)
-        self.assertLessEqual(len(out), context.TOTAL_BUDGET + 200)
-        self.assertIn("[budget reached", out)
+    def section(self, out, title):
+        """Lines of one printed section (`## <title>` up to the blank line before the next one)."""
+        lines = out.splitlines()
+        start = lines.index(f"## {title}") + 1
+        end = next((i for i in range(start, len(lines)) if not lines[i]), len(lines))
+        return lines[start:end]
 
+    def card(self, day, time, topic, body):
+        return f"## {day} {time} · {topic} · abcd1234\n- {body}\n**Open:** none\n\n"
+
+    def bigBrain(self, turkish=False):
+        """s09: big lastSession + big threads + soul/profile/rules/plans."""
+        word = "çalışma ğüşiöç " if turkish else "working notes "
+        self.write("memory/profile.md", "# Profile\n" + "".join(f"- fact {i}: likes order\n" for i in range(15)))
+        self.write("memory/soul.md", "# Soul\nCalm, direct, honest; explain simply.")
+        self.write("memory/rules.md", "# Rules\n" + "".join(f"- rule {i}: do it this way. Why: corrected on day {i}.\n" for i in range(20)))
+        self.write("plans/2026-12-06.md", "# 2026-12-06\n\n## Plan\n- [ ] finish 3.6\n- [x] review\n\n## Notes\n- note zzPlanNote\n")
+        self.write("plans/2026-12-02.md", "# 2026-12-02\n\n## Plan\n- [ ] call the bank\n")
+        cardsText = "# Last Sessions\n\nNewest card first.\n\n"
+        for h in range(20):  # file order is not date order on purpose
+            cardsText += self.card("2026-12-06" if h % 2 else "2026-12-05", f"{h:02d}:00", f"card{h}", word * 12)
+        self.write("memory/lastSession.md", cardsText)
+        threads = "# Open Threads\n\nformat line\n\n"
+        for i in range(40):
+            threads += f"### topic{i}\nStatus: open (2026-11-{10 + i})\nNext step: step {i}\nDetails: {word * 15}\n\n"
+        threads += "## Closed\n\n### zzClosed\nStatus: done (2026-11-01)\n"
+        self.write("memory/threads.md", threads)
+
+    def testS09ProtectedIntactCardsCutFirst(self):
+        for turkish, agent in [(False, "claude"), (True, "codex"), (False, "antigravity")]:
+            self.bigBrain(turkish)
+            out = context.build(self.brain, NOW, agent=agent)
+            self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+            self.assertLessEqual(context.utf8Bytes(out), context.CODEX_MAX_BYTES)
+            self.assertEqual(context.output(out, agent if agent != "antigravity" else "claude"), out)  # no hard cut
+            for i in range(15):
+                self.assertIn(f"- fact {i}: likes order", out)
+            self.assertIn("Calm, direct, honest; explain simply.", out)
+            for i in range(20):  # rules whole, reasons included
+                self.assertIn(f"- rule {i}: do it this way. Why: corrected on day {i}.", out)
+            self.assertNotIn("Why: parts dropped", out)
+            self.assertIn("- [ ] finish 3.6", out)
+            self.assertIn("zzPlanNote", out)
+            self.assertIn("- 2026-12-02: call the bank", out)
+            self.assertIn("[truncated: read memory/lastSession.md]", out)
+            self.assertIn("[truncated: read memory/threads.md]", out)
+            self.assertIn("· card19 ·", out)  # newest by date (2026-12-06 19:00), though last in the file
+            self.assertNotIn("· card0 ·", out)  # oldest by date goes first, though first in the file
+            self.assertIn("### topic39", out)  # newest Status date stays
+            self.assertNotIn("### topic0\n", out)
+            self.assertNotIn("zzClosed", out)
+            self.assertNotIn("Details:", out)
+            self.assertEqual(out, context.build(self.brain, NOW, agent=agent))  # deterministic
+
+    def testSectionBudgets(self):
+        self.write("memory/lastSession.md", "".join(self.card("2026-12-06", f"{h:02d}:00", f"c{h}", "x" * 300) for h in range(12)))
+        out = context.build(self.brain, NOW)
+        cardsPart = "\n".join(self.section(out, "memory/lastSession.md"))
+        self.assertLessEqual(len(cardsPart), context.CARDS_BUDGET)
+        self.assertIn("· c11 ·", cardsPart)
+        self.assertNotIn("· c0 ·", cardsPart)
+        self.assertIn("[truncated: read memory/lastSession.md]", cardsPart)
+        self.assertEqual(context.truncated(out), ["memory/lastSession.md"])
+
+    def testCutsOnlyAtItemBoundaries(self):
+        (self.brain / "projects" / "p").mkdir(parents=True)
+        note = "# p\n- goal: ship\n\n## Notes\n" + "".join(
+            f"- note {i} " + "n" * 80 + f"\n  continued {i} " + "c" * 60 + "\n" for i in range(30))
+        note += "```\ncode line one\ncode line two\n```\n## Decisions\n" + "".join(f"- 2026-12-0{i}: d{i}\n" for i in range(1, 10))
+        self.write("projects/p/p.md", note)
+        out = context.build(self.brain, NOW, project="p")
+        lines = self.section(out, "projects/p/p.md")
+        source = set(note.splitlines())
+        self.assertEqual(lines[-1], "[truncated: read projects/p/p.md]")
+        for line in lines[:-1]:
+            self.assertIn(line, source)  # whole lines only
+        for i in range(30):  # an item keeps its continuation line or goes whole
+            self.assertEqual(f"- note {i} " + "n" * 80 in lines, f"  continued {i} " + "c" * 60 in lines)
+        self.assertIn("- goal: ship", lines)
+        self.assertNotIn("## Decisions", lines)  # a heading whose items are all cut goes too
+        self.assertLessEqual(len("\n".join(lines)), context.PROJECT_BUDGET)
+
+    def testItemsSplit(self):
+        text = "# Title\n- a\n  more a\n\n- b\n```\nx\n\n- y\n```\npara\n"
+        self.assertEqual(context.splitItems(text), ["- a\n  more a", "- b", "```\nx\n\n- y\n```", "para"])
+
+    def testRulesWhyFirstThenHeadAndTail(self):
+        rules = "# Rules\n" + "".join(f"- rule {i}: {'r' * 60}. Why: {'w' * 60}.\n" for i in range(40))
+        rules += "~~- old rule. Why: was wrong.~~\n- last rule. Why: newest. [permanent]\n"
+        self.write("memory/rules.md", rules)
+        out = context.build(self.brain, NOW)  # ~5900 chars of rules: fits without cuts
+        self.assertIn("- rule 20: " + "r" * 60 + ". Why: ", out)
+        self.write("memory/profile.md", "- p\n" * 600)  # 2400 chars of profile: reasons must go
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+        self.assertIn("[truncated: Why: parts dropped, read memory/rules.md]", out)
+        self.assertNotIn("Why: " + "w" * 60, out)
+        for i in range(40):
+            self.assertIn(f"- rule {i}: {'r' * 60}.", out)
+        self.assertIn("~~- old rule.~~", out)
+        self.assertIn("- last rule. [permanent]", out)
+        self.assertNotIn("[truncated: read memory/rules.md]", out)
+        self.write("memory/profile.md", "- p\n" * 1500)  # now rules lose their middle too
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+        lines = self.section(out, "memory/rules.md")
+        self.assertTrue(lines[0].startswith("- rule 0: "))  # head
+        self.assertEqual(lines[-2], "- last rule. [permanent]")  # tail (newest)
+        self.assertEqual(lines[-1], "[truncated: Why: parts dropped, read memory/rules.md]")
+        cut = lines.index("[truncated: read memory/rules.md]")
+        self.assertTrue(0 < cut < len(lines) - 2)  # marker where the middle was cut
+        self.assertEqual(out.count("- p\n"), 1500)  # profile is never cut for rules
+
+    def testProtectedOnlyAsLastResort(self):
+        self.write("memory/profile.md", "".join(f"- fact {i} " + "f" * 50 + "\n" for i in range(200)))
+        self.write("memory/soul.md", "Calm.")
+        for agent in ["claude", "codex"]:
+            out = context.build(self.brain, NOW, agent=agent)
+            self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+            self.assertIn("- fact 0 ", out)  # cut from the end, at an item
+            self.assertIn("[truncated: read memory/profile.md]", out)
+            self.assertIn("Calm.", out)
+
+    def testThreadsOpenOnly(self):
+        self.write("memory/threads.md", "# Open Threads\n\nformat `### <topic>`\n\n### a\nStatus: open (2026-12-01)\n"
+                   "Some detail\n- **Next step:** do a\n\n### b\nNext step: do b\n\n## Closed\n\n### c\nStatus: done\n")
+        lines = self.section(context.build(self.brain, NOW), "memory/threads.md (open: heading, Status, Next step)")
+        self.assertEqual(lines, ["### a", "Status: open (2026-12-01)", "- **Next step:** do a", "### b", "Next step: do b"])
+        self.write("memory/threads.md", "# Open Threads\n- older free text thread\n")  # older brains: no ### threads
+        self.assertIn("- older free text thread", context.build(self.brain, NOW))
+        self.write("memory/threads.md", "# Open Threads\n\n## Closed\n### c\n")
+        self.assertNotIn("threads", context.build(self.brain, NOW))
+
+    def testOpenPlanItems(self):
+        (self.brain / "daily").mkdir()
+        self.write("plans/2026-12-06.md", "## Plan\n- [ ] today item")
+        self.write("plans/2026-12-04.md", "## Plan\n- [ ] a\n- [x] done b\n  - [ ] nested c\n- [ ]\n")
+        self.write("plans/2026-11-22.md", "- [ ] edge day")  # 14 days back: still in
+        self.write("plans/2026-11-21.md", "- [ ] too old")
+        self.write("plans/2026-12-07.md", "- [ ] tomorrow")
+        self.write("daily/2026-12-03.md", "- [ ] old layout item")
+        self.write("daily/2026-12-04.md", "- [ ] daily twin")  # plans/ wins on the same day
+        out = context.build(self.brain, NOW)
+        lines = self.section(out, "plans/ open items, last 14 days")
+        self.assertEqual(lines, ["- 2026-11-22: edge day", "- 2026-12-03: old layout item", "- 2026-12-04: a", "- 2026-12-04: nested c"])
+        self.assertIn("- [ ] today item", out)
+
+    def testJournalReminder(self):
+        line = lambda: [l for l in context.build(self.brain, NOW).splitlines() if l.startswith("journal:")]
+        self.assertEqual(line(), [])  # nothing at all
+        (self.brain / "diary").mkdir()
+        self.write("diary/2026-11-25.md", "x")
+        self.assertEqual(line(), ["journal: no entry yet, run brain-dream"])  # 11 days of work, no entry
+        self.write("memory/journal.md", "# Journal\n\n## 2026-11-10 - 2026-11-20\n- zzJournalText\n")
+        self.assertEqual(line(), ["journal: last entry 16 days ago, run brain-dream"])
+        self.assertNotIn("zzJournalText", context.build(self.brain, NOW))
+        (self.brain / "diary" / "2026-11-25.md").unlink()
+        self.assertEqual(line(), [])  # nothing new since the entry (holiday)
+        self.write("memory/lastSession.md", self.card("2026-12-05", "10:00", "t", "x"))
+        self.assertEqual(line(), ["journal: last entry 16 days ago, run brain-dream"])  # a newer card counts
+        self.write("memory/journal.md", "## 2026-11-10 - 2026-11-20\n\n## 2026-11-21 - 2026-11-30\n")
+        self.assertEqual(line(), [])  # 6 days: not yet
+
+    def testInboxLine(self):
+        self.assertNotIn("inbox:", context.build(self.brain, NOW))
+        (self.brain / "inbox" / ".raw").mkdir(parents=True)
+        self.write("inbox/a.md", "---\ntype: capture\ncaptured: 2026-12-01 10:00\nstatus: new\n---\n")
+        self.write("inbox/b.md", "---\ncaptured: 2026-12-04 10:00\n---\n")
+        self.write("inbox/.raw/a.md", "raw")
+        self.write("inbox/file.pdf", "pdf")  # its .md card is the item
+        self.assertIn("inbox: 2 waiting, oldest 5 days (process only when asked)\n", context.build(self.brain, NOW))
+
+    def testCodexAndClaudeFitInBuild(self):
+        self.write("memory/profile.md", "".join(f"- ğüşiöç {i} " + "ç" * 40 + "\n" for i in range(40)))
+        self.write("memory/threads.md", "".join(f"### ş{i}\nStatus: açık (2026-12-01)\n" for i in range(60)))
+        out = context.build(self.brain, NOW, agent="codex")
+        self.assertLessEqual(context.utf8Bytes(out), context.CODEX_MAX_BYTES)
+        self.assertNotIn(context.TRUNCATED.strip(), out)
+        for i in range(40):
+            self.assertIn(f"- ğüşiöç {i} ", out)
+        self.write("memory/profile.md", "".join(f"- {i} " + "\U0001F600" * 60 + "\n" for i in range(60)))
+        out = context.build(self.brain, NOW, agent="claude")
+        self.assertLessEqual(context.utf16Units(out), context.CLAUDE_MAX_UNITS)
+        self.assertIn("[truncated: read memory/threads.md]", out)  # threads go before the profile
+        self.assertIn("- 59 ", out)
 
 if __name__ == "__main__":
     unittest.main()
