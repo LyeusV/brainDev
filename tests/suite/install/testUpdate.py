@@ -125,6 +125,7 @@ class TestUpdate(unittest.TestCase):
         import shutil, subprocess
         shutil.rmtree(self.brain / "private")
         (self.brain / "templates" / "task.md").unlink()
+        (self.brain / "templates" / "webClipper.json").unlink()  # older brain: no Web Clipper template yet
         (self.brain / "memory" / "soul.md").unlink()  # seed files of a newer format: added when missing
         (self.brain / "memory" / "rules.md").write_text("my rules")
         first = subprocess.run(["git", "-C", str(ROOT), "log", "--reverse",
@@ -137,6 +138,7 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         self.assertTrue((self.brain / "private" / ".gitkeep").is_file())
         self.assertTrue((self.brain / "templates" / "task.md").is_file())
+        self.assertTrue((self.brain / "templates" / "webClipper.json").is_file())
         self.assertTrue((self.brain / "memory" / "soul.md").is_file())
         self.assertEqual((self.brain / "memory" / "rules.md").read_text(), "my rules")
         self.assertIn("## Decisions", (self.brain / "templates" / "project.md").read_text())

@@ -150,7 +150,7 @@ def skeleton(target: Path) -> dict[str, bytes]:
             rel = f.relative_to(TEMPLATE).as_posix()
             if not (target / rel).exists():
                 out[rel] = f.read_bytes()
-    for f in (TEMPLATE / "templates").glob("*.md"):
+    for f in sorted((TEMPLATE / "templates").glob("*.md")) + sorted((TEMPLATE / "templates").glob("*.json")):
         rel, new = f"templates/{f.name}", f.read_bytes()
         dst = target / rel
         if not dst.is_file():

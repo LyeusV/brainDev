@@ -20,7 +20,7 @@ class TestBrain(unittest.TestCase):
         r = run("init", str(self.target))
         self.assertEqual(r.returncode, 0, r.stderr)
         for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/plans.md", "templates/person.md", "templates/task.md",
-                     "templates/diary.md", "templates/project.md", "plans", "diary", "knowledge/index.md", "attachments",
+                     "templates/diary.md", "templates/project.md", "templates/webClipper.json", ".brain/capture/window.py", "plans", "diary", "knowledge/index.md", "attachments",
                      "inbox/.raw", "memory/soul.md", "memory/journal.md",
                      "private", "areas/people", "skillsLocal",
                      "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/hooks/sessionStart.py", ".brain/version.txt",

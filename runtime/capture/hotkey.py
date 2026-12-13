@@ -1,5 +1,5 @@
 """brain hotkey on|off|status: a Start Menu shortcut with a key (default Ctrl+Alt+B) that runs
-`brain capture --ask` on the clipboard (Windows).
+`brain capture --ask` on the clipboard (Windows): the capture window (window.py), console as fallback.
 
 Writes one file: %APPDATA%/Microsoft/Windows/Start Menu/Programs/brainCapture.lnk. No background process.
 """

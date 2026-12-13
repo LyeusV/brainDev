@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "brain inbox",
+  "behavior": "create",
+  "noteNameFormat": "{{title|camel|safe_name}}",
+  "path": "inbox",
+  "noteContentFormat": "# {{title}}\n\n{{content}}",
+  "properties": [
+    {"name": "type", "value": "capture", "type": "text"},
+    {"name": "source", "value": "{{url}}", "type": "text"},
+    {"name": "captured", "value": "{{date|date:\"YYYY-MM-DD\"}}", "type": "date"},
+    {"name": "why", "value": "", "type": "text"},
+    {"name": "trust", "value": "untrusted", "type": "text"},
+    {"name": "status", "value": "new", "type": "text"}
+  ],
+  "triggers": []
+}

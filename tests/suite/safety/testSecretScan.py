@@ -125,10 +125,12 @@ class TestSecretScan(unittest.TestCase):
         self.assertNotIn("bank", msgs)
         self.assertNotIn("Hunter2xyz", msgs)
 
-    def testCaptureRefusesSecretText(self):
+    def testCaptureWarnsAndSavesSecretText(self):
         r = run("capture", f"my token {FAKE_GH}", "--brain", str(self.brain))
-        self.assertIn("looks like a secret", r.stdout)
-        self.assertEqual(sorted(p.name for p in (self.brain / "inbox").iterdir()), [".gitkeep", ".raw"])
+        self.assertIn("warning: possible GitHub token", r.stderr)
+        self.assertNotIn(FAKE_GH, r.stderr + r.stdout)
+        self.assertIn("captured text", r.stdout)
+        self.assertTrue((self.brain / "inbox" / "textWithPossibleSecret.md").is_file())
 
 
 if __name__ == "__main__":
