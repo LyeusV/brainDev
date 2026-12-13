@@ -6,7 +6,7 @@ The user's second brain (PARA). Reply in the user's language.
 - `inbox/`: quick capture, sort later (`inbox/.raw/`: raw text, open only from its card)
 - `plans/YYYY-MM-DD.md`: todos and plans of a day
 - `diary/YYYY-MM-DD.md`: what happened that day, old session cards
-- `projects/<name>/<name>.md`: active work with an end (optional `rules.md`)
+- `projects/<name>/<name>.md`: active work with an end (optional `rules.md`; other notes there: unique names, no `README.md`)
 - `areas/`: ongoing (school, career, health ...)
 - `knowledge/`: lasting knowledge from several sources, in own words, with source links; listed in `knowledge/index.md`
 - `resources/`: raw material: links, documents, snippets
@@ -39,7 +39,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`).
 - Link notes with `[[noteName]]` (no folder, no `.md`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
-- After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any, `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
+- After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask; for `rules.md` and `profile.md` propose first, write after the user's yes.
 - Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory short.

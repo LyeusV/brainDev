@@ -592,6 +592,16 @@ def brokenLinks(file: Path, text: str, rel: str, exists) -> tuple[list[str], lis
     return broken, planned
 
 
+def bareTargets(text: str) -> list[str]:
+    """[[name]] targets without a folder (the ones a name clash can mislead), outside code."""
+    out = []
+    for inner in WIKILINK.findall(CODE.sub("", text)):
+        target = inner.split("|", 1)[0].split("#", 1)[0].strip().rstrip("\\").strip()
+        if target and "/" not in target.replace("\\", "/"):
+            out.append(target[:-3] if target.lower().endswith(".md") else target)
+    return out
+
+
 def checkBrokenLinks(d: Doctor) -> None:
     """Notes (not private/, trash/, inbox/.raw/, templates/: placeholders like [[{{date}}]]), AGENTS.md and the
     brain skills. One item per kind, not one per link: broken (warn) and not created yet (info)."""
@@ -607,6 +617,16 @@ def checkBrokenLinks(d: Doctor) -> None:
         broken += b
         planned += p
     notes = lambda items: len({i.split(": ", 1)[0] for i in items})  # noqa: E731
+    byName: dict[str, int] = {}
+    for n in d.notes():
+        if not n.private and n.path.suffix == ".md":
+            byName[n.path.stem.lower()] = byName.get(n.path.stem.lower(), 0) + 1
+    rootFiles = {n.rel.lower() for n in d.notes() if "/" not in n.rel}  # [[x]] is exact for a root x.md
+    ambiguous = sorted({t for _, text, _ in files for t in bareTargets(text) if byName.get(t.lower(), 0) > 1
+                        and t.lower() + ".md" not in rootFiles})
+    if ambiguous:  # [[README]] with two README.md files: Obsidian picks one, the agent may read the other
+        d.add("info", f"{len(ambiguous)} link names match several notes (give the notes unique names): "
+                      f"{short([f'[[{t}]]' for t in ambiguous])}")
     if broken:
         d.add("warn", f"{len(broken)} broken links in {notes(broken)} notes: {short(broken)}")
     if planned:

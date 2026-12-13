@@ -26,6 +26,15 @@ class TestNames(unittest.TestCase):
         self.assertEqual(capture.camelName("2026 plan"), "capture2026Plan")
         self.assertLessEqual(len(capture.camelName("word " * 30)), capture.MAX_NAME)
 
+    def testShortTitleCutsAtSpace(self):  # 6.3 problem 8
+        title = "SQLite FTS5 ipuçları: bm25 sıralaması ve tam metin arama içinde öbek sorgusu"
+        short = capture.shortTitle(title)
+        self.assertTrue(title.startswith(short) and len(short) <= capture.TITLE_CHARS)
+        self.assertEqual(title[len(short)], " ")  # whole words only
+        self.assertEqual(capture.shortTitle("a" * 80), "a" * capture.TITLE_CHARS)  # one long word: hard cut
+        self.assertEqual(capture.shortTitle("short title"), "short title")
+        self.assertEqual(capture.shortTitle("b" * 60 + " next"), "b" * 60)
+
     def testNormUrl(self):
         same = ["https://www.youtube.com/watch?v=abc123&t=10", "https://youtu.be/abc123",
                 "https://m.youtube.com/shorts/abc123", "https://music.youtube.com/watch?v=abc123"]

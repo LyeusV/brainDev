@@ -42,6 +42,7 @@ LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 BIG_FILE = 20 * 1024 * 1024
 BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
 TITLE_TIMEOUT = 5
+TITLE_CHARS = 60  # a text capture's title: its first line, cut at a space
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 FRONT_KEYS = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 PLAIN = re.compile(r"^[A-Za-z0-9_/(][^\n]*$")
@@ -338,13 +339,24 @@ def _freePair(inbox: Path, stem: str) -> tuple[Path, Path]:
     return path, inbox / ".raw" / path.name
 
 
+def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
+    """At most limit characters, cut at the last space (no half word); one long word is cut hard."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    space = head.rfind(" ")
+    if not text[limit].isspace() and space > 0:
+        head = head[:space]
+    return head.rstrip(" ,;:-")
+
+
 def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
     value = textClean.clean(value).strip()
     if not value:
         raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
     first = oneLine(value.splitlines()[0])
     # the first line names the card: keep a secret out of the file name and heading (whole line scanned)
-    first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else first[:60]
+    first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else shortTitle(first)
     if len(value) <= RAW_CHARS:
         path = uniquePath(inbox, camelName(first, "note"), ".md")
         fsUtil.atomicWrite(path, card("text", first, why, body=fenced(value)), root=brain)

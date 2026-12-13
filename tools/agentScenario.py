@@ -3,8 +3,10 @@
   python tools/agentScenario.py --brain C:\\LyeusV\\testBrain --id s02a --prompt "..." [--out DIR] [--agent claude]
 
 Runs `claude -p` (model sonnet, acceptEdits) in --brain, then writes <out>/<brainName>-<id>.json:
-prompt, answer, seconds, cost, turns, files added/changed/removed (size) and unified diffs of
-changed text files (capped). Default out: docs/references/referenceTests/raw next to this script.
+prompt, answer (last result), messages (every assistant text of the session, from its transcript
+~/.claude/projects/*/<session>.jsonl: a Stop hook turn hides the first answer), stopReminder (the card
+reminder hook fired), seconds, cost, turns, files added/changed/removed (size) and unified diffs of changed text
+files (capped). Default out: docs/references/referenceTests/raw next to this script.
 """
 import argparse, difflib, hashlib, json, os, subprocess, sys, time
 from pathlib import Path
@@ -22,6 +24,35 @@ def scan(root):
             text = raw.decode('utf-8', 'replace') if p.suffix in TEXT and len(raw) < 200_000 else None
             out[str(p.relative_to(root)).replace('\\', '/')] = (len(raw), hashlib.sha1(raw).hexdigest(), text)
     return out
+
+MARK = 'brain: this session did meaningful work'  # runtime/memory/cardReminder.py
+
+def transcriptOf(session, home=None):
+    if not session:
+        return None
+    hits = sorted(Path(home or Path.home(), '.claude', 'projects').glob(f'*/{session}.jsonl'))
+    return hits[0] if hits else None
+
+def readTranscript(path):
+    """(every assistant text in order, the card reminder hook fired)."""
+    messages, reminded = [], False
+    if path is None or not Path(path).is_file():
+        return messages, reminded
+    for line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        if e.get('type') != 'assistant':
+            reminded = reminded or MARK in line
+            continue
+        content = e.get('message', {}).get('content') if isinstance(e.get('message'), dict) else None
+        for c in content if isinstance(content, list) else []:
+            if isinstance(c, dict) and c.get('type') == 'text' and c.get('text', '').strip():
+                messages.append(c['text'])
+    return messages, reminded
 
 def main():
     ap = argparse.ArgumentParser()
@@ -44,6 +75,7 @@ def main():
     except Exception:
         j = {'result': r.stdout[-4000:], 'parse_error': True}
     after = scan(root)
+    messages, reminded = readTranscript(transcriptOf(j.get('session_id')))
     added = {k: after[k][0] for k in after.keys() - before.keys()}
     removed = {k: before[k][0] for k in before.keys() - after.keys()}
     changed = {k: [before[k][0], after[k][0]] for k in after.keys() & before.keys() if after[k][1] != before[k][1]}
@@ -55,7 +87,7 @@ def main():
         d = ''.join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), k, k, n=1))
         diffs[k] = d[:a.diffcap] + ('\n...[cut]' if len(d) > a.diffcap else '')
     rec = dict(id=a.id, brain=str(root), prompt=a.prompt, seconds=secs, exit=r.returncode,
-               answer=j.get('result'), cost=j.get('total_cost_usd'), turns=j.get('num_turns'),
+               answer=j.get('result'), messages=messages, stopReminder=reminded, cost=j.get('total_cost_usd'), turns=j.get('num_turns'),
                session=j.get('session_id'), stderr=r.stderr[-2000:], added=added, changed=changed,
                removed=removed, diffs=diffs)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)

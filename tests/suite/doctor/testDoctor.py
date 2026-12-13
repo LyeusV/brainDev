@@ -325,6 +325,15 @@ class TestDoctorRedesign(Base):
             ("warn", "2 broken links in 1 notes: resources/a.md: [[people/bob]], resources/a.md: [[notlar/other]]"),
             ("info", "1 links to notes not created yet in 1 notes: resources/a.md: [[missing]]")])
 
+    def testAmbiguousLinkNames(self):  # 6.3 problem 4: [[README]] with two README.md files
+        self.write("projects/a/README.md", "x")
+        self.write("projects/b/README.md", "x")
+        self.write("private/notlar.md", "x")
+        self.write("projects/notlar/notlar.md", "x")
+        self.write("resources/r.md", "[[README]] [[notlar]] [[projects/a/README]] `[[README]]`")
+        found = [(lv, m) for lv, m in self.levels() if "several notes" in m]
+        self.assertEqual(found, [("info", "1 link names match several notes (give the notes unique names): [[README]]")])
+
     def testConflicts(self):
         self.write("resources/a.md", "x")
         self.write("resources/a (1).md", "x")

@@ -1,6 +1,6 @@
 ---
 status: active
-started: YYYY-MM-DD
+started: {{date:YYYY-MM-DD}}
 reviewAt:
 ---
 # projectName
