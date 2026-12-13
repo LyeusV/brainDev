@@ -219,6 +219,69 @@ class TestCardReminder(unittest.TestCase):
         finally:
             cardReminder.STATE_DIR = saved
 
+    # ---- 6.3 ----
+
+    def useBrain(self, name):
+        root = Path(self.tmp.name)
+        brain = root / name
+        (brain / "memory").mkdir(parents=True)
+        card = brain / "memory" / "lastSession.md"
+        card.write_text("# Last Sessions\n", encoding="utf-8")
+        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
+        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / f"state{name}"
+        self.addCleanup(lambda: setattr(cardReminder, "BRAIN", saved[0]) or setattr(cardReminder, "CARD_FILE", saved[1])
+                        or setattr(cardReminder, "STATE_DIR", saved[2]))
+        return brain
+
+    def touch(self, path, text="x"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        later = time.time() + 5
+        os.utime(path, (later, later))
+
+    def bashSession(self, command="python - <<EOF ... EOF"):
+        return [entry("user", "save this"),
+                entry("assistant", [{"type": "text", "text": "w" * cardReminder.MIN_WORK_CHARS},
+                                    {"type": "tool_use", "name": "Bash", "input": {"command": command}}])]
+
+    def testBashWriteIsSeen(self):  # problem 1: a note written by a script, no Write/Edit in the transcript
+        brain = self.useBrain("bashBrain")
+        data = self.data(self.bashSession(), session_id="b0b0b0b0-1111")
+        cardReminder.markStart("claude", data)
+        self.assertFalse(cardReminder.shouldRemind(data))  # nothing changed yet
+        self.touch(brain / "memory" / "threads.md")
+        self.assertTrue(cardReminder.shouldRemind(data))
+
+    def testBashWriteWithoutStateUsesTranscriptStart(self):  # an older deploy recorded no start for Claude
+        brain = self.useBrain("bashBrain2")
+        lines = self.bashSession()
+        lines[0] = entry("user", "save this", ts="2020-01-01T00:00:00.000Z")
+        self.touch(brain / "knowledge" / "fts.md")
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines, session_id="c0c0c0c0")))
+
+    def testIgnoredFoldersAreNoWork(self):  # problem 1 and 2: plans, inbox, trash, private, .brain, the card
+        brain = self.useBrain("quietBrain")
+        data = self.data(self.bashSession(), session_id="d0d0d0d0")
+        cardReminder.markStart("claude", data)
+        for rel in ("plans/2026-12-13.md", "inbox/idea.md", "trash/old.md", "private/key.md", ".brain/log.txt",
+                    "memory/lastSession.md"):
+            self.touch(brain / rel)
+        self.assertFalse(cardReminder.shouldRemind(data))
+        self.assertFalse(cardReminder.brainChangedSince(brain, time.time() - 60, cardReminder.NO_WORK))
+
+    def testPlanOnlyEditsAreNoWork(self):  # problem 2: s04, s06b
+        brain = self.useBrain("planBrain")
+        def session(*paths):
+            return [entry("user", "plan my day"),
+                    entry("assistant", [{"type": "text", "text": "w" * cardReminder.MIN_WORK_CHARS}]
+                          + [{"type": "tool_use", "name": "Write", "input": {"file_path": p}} for p in paths])]
+        plan = str(brain / "plans" / "2026-12-13.md")
+        self.assertFalse(cardReminder.shouldRemind(self.data(session(plan, "inbox/idea.md"), cwd=str(brain), session_id="e0e0e0e0")))
+        self.assertTrue(cardReminder.shouldRemind(self.data(session(plan, str(brain / "memory" / "rules.md")), session_id="e0e0e0e0")))
+        self.assertTrue(cardReminder.shouldRemind(self.data(session(str(Path(self.tmp.name) / "app" / "main.py")), session_id="e0e0e0e0")))
+        self.assertTrue(cardReminder.isWork(None))  # unknown target: assume work
+        self.assertFalse(cardReminder.isWork(str(brain / "memory" / "lastSession.md")))
+
     def testReasonIsShort(self):
         text = cardReminder.reason("ab12cd34")
         self.assertLess(len(text) - len(cardReminder.CARD_FILE.as_posix()), 250)
@@ -253,9 +316,14 @@ class TestArchiveBeforeStart(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.brain / "diary" / "2020-01-01.md").is_file())  # the archive ran
         self.assertEqual(self.hook("stop.py", sid).stdout.strip(), "")  # no work yet: no reminder
-        note = self.brain / "inbox" / "idea.md"
-        note.write_text("idea", encoding="utf-8")
         later = time.time() + 5
+        for rel in ("inbox/idea.md", "plans/2026-12-13.md"):  # a loose idea or a plan alone: no card (6.3 problem 2)
+            note = self.brain / rel
+            note.write_text("idea", encoding="utf-8")
+            os.utime(note, (later, later))
+        self.assertEqual(self.hook("stop.py", sid).stdout.strip(), "")
+        note = self.brain / "knowledge" / "idea.md"
+        note.write_text("idea", encoding="utf-8")
         os.utime(note, (later, later))
         self.assertIn('"decision": "block"', self.hook("stop.py", sid).stdout)
 

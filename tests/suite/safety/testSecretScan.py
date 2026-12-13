@@ -112,7 +112,23 @@ class TestSecretScan(unittest.TestCase):
 
     def testHookInSettings(self):
         settings = json.loads((self.brain / ".claude" / "settings.json").read_text())
-        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit")
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|Bash|PowerShell")
+
+    def testShellWriteIntoBrain(self):  # 6.3 problem 1: a note written by a script skipped the check
+        brain, other = str(self.brain), str(Path(self.tmp.name) / "app")
+        def shell(command, cwd=brain, tool="Bash"):
+            return secretScan.hook({"tool_name": tool, "cwd": cwd, "tool_input": {"command": command}},
+                                   self.brain.resolve())
+        self.assertIsNotNone(shell(f"echo 'key {FAKE_GH}' > inbox/x.md"))
+        self.assertIsNotNone(shell(f"python - <<'EOF'\nopen('n.md','w').write('{FAKE_GH}')\nEOF"))
+        self.assertIsNotNone(shell(f"Set-Content {brain}\\inbox\\x.md '{FAKE_GH}'", cwd=other, tool="PowerShell"))
+        self.assertIsNone(shell(f"echo '{FAKE_GH}' > private/gh.md"))  # private/ is the place for secrets
+        self.assertIsNone(shell(f"curl -H 'Authorization: token {FAKE_GH}' https://api.github.com"))  # no write
+        self.assertIsNone(shell(f"echo 'key {FAKE_GH}' > .env", cwd=other))  # not the brain
+        self.assertIsNone(shell("echo 'plain note' > inbox/x.md"))
+        for data in [{"tool_name": "Bash"}, {"tool_name": "Bash", "tool_input": {"command": 5}},
+                     {"tool_name": "Bash", "cwd": 5, "tool_input": {"command": f"echo {FAKE_GH} > x"}}]:
+            self.assertIsNone(secretScan.hook(data, self.brain.resolve()), data)
 
     def testDoctor(self):
         (self.brain / "resources" / "aws.md").write_text("password: Hunter2xyz", encoding="utf-8")

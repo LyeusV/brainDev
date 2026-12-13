@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from tests import helpers  # noqa: F401
+from tests import helpers
 
 from context import build as context  # noqa: E402
 
@@ -284,6 +284,19 @@ class TestContext(unittest.TestCase):
         self.assertIn("- first rule. Why: x.", out)
         self.write("memory/soul.md", "# Soul\n\nWarm and patient.\n")  # soul is prose: kept
         self.assertIn("Warm and patient.", context.build(self.brain, NOW))
+
+    def testTemplateHelpOfProfileAndSoulNotLoaded(self):  # 6.3 problem 7
+        template = helpers.ROOT / "template" / "memory"
+        for name in ("profile.md", "soul.md"):
+            help = [line for line in (template / name).read_text(encoding="utf-8").splitlines()[1:] if line.strip()]
+            self.assertTrue(help and all(line in context.HELP_LINES for line in help), name)  # template and code agree
+            (self.brain / "memory" / name).write_text((template / name).read_text(encoding="utf-8"), encoding="utf-8")
+        out = context.build(self.brain, NOW)
+        for line in context.HELP_LINES:
+            self.assertNotIn(line, out)
+        self.assertNotIn("memory/soul.md", out)  # nothing left: no empty section
+        self.write("memory/profile.md", "# Profile\n\nWho the user is, preferences, tools. Short bullets.\n- likes tea\n")
+        self.assertIn("- likes tea", context.build(self.brain, NOW))
 
     def testSoulNeverDropped(self):  # review 3 risk 11
         self.write("memory/profile.md", "".join(f"- fact {i} " + "f" * 50 + "\n" for i in range(400)))

@@ -1,7 +1,10 @@
 """Find secrets (passwords, keys, tokens) before they land in notes.
 
-  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit): blocks writes into the
-                                  brain that contain a secret; reads hook JSON from stdin, exit 2 = block
+  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|Bash|PowerShell): blocks writes
+                                  into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
+Shell commands: blocked only when the command text holds a secret, looks like a write (WRITE_HINT) and aims at the
+brain (run in the brain, or the brain path in the text) and not at private/. A guess from the text: a script that
+reads the secret from elsewhere is missed. Linked projects run this hook only for Write/Edit (Bash there is too frequent).
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
 Known token formats (prefix list) and `name: value` / `NAME=value` lines (.env, config, JSON) whose name holds
 password, passwd, pwd, secret, token, api key, access key, account key, private key (also DB_PASSWORD,
@@ -47,6 +50,10 @@ PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}\[\]]|\$\(|x{4,}|\*{3,}|0{6,}|exa
                          r"dummy|fake|redacted|changeme|change[_-]me|replace[_-]?me|insert[_-]|not[_-]?a[_-]?real|"
                          r"^(?:pass(?:word)?|secret|pwd|token|test|demo)$")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
+SHELL_TOOLS = {"Bash", "PowerShell"}
+WRITE_HINT = re.compile(r">|\b(?:write|write_text|writelines|Set-Content|Add-Content|Out-File|tee|cp|copy|mv|move|"
+                        r"Copy-Item|Move-Item|New-Item)\b", re.I)
+PRIVATE = re.compile(r"(?:^|[\\/\s\"'])private[\\/]", re.I)
 
 
 def placeholder(value: str, kind: str = "") -> bool:
@@ -85,8 +92,27 @@ def written(toolInput: dict) -> str:
     return "\n".join(p for p in parts if isinstance(p, str))
 
 
+def shellHook(data: dict, brain: Path) -> str | None:
+    """A shell command that writes a secret into the brain (see the module doc), or None."""
+    command = data["tool_input"].get("command") if isinstance(data.get("tool_input"), dict) else None
+    if not isinstance(command, str) or not WRITE_HINT.search(command) or PRIVATE.search(command):
+        return None
+    cwd = data.get("cwd")
+    try:
+        here = isinstance(cwd, str) and bool(cwd) and (Path(cwd).resolve() == brain or brain in Path(cwd).resolve().parents)
+    except OSError:
+        here = False
+    folded = command.replace("\\", "/").lower()
+    if not here and brain.as_posix().lower() not in folded:
+        return None
+    found = scan(command)
+    return blockMessage(found) if found else None
+
+
 def hook(data: dict, brain: Path = BRAIN) -> str | None:
     """Reason to block, or None."""
+    if isinstance(data, dict) and data.get("tool_name") in SHELL_TOOLS:
+        return shellHook(data, brain)
     if not isinstance(data, dict) or data.get("tool_name") not in EDIT_TOOLS:
         return None
     toolInput = data.get("tool_input")
