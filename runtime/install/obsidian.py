@@ -14,7 +14,9 @@ SETTINGS = {
     "daily-notes.json": {"folder": "plans", "format": "YYYY-MM-DD", "template": "templates/plans"},  # "today" button: plans/<today>.md
     "templates.json": {"folder": "templates"},
     "app.json": {"useMarkdownLinks": False, "newLinkFormat": "shortest"},  # [[wikilinks]]
+    "graph.json": {"search": "-path:memory -path:templates -path:private -path:trash"},  # hub files out of the graph
 }
+KEEP_USER = {"search"}  # set only while the user has no value of their own
 
 
 def load(f: Path) -> dict | None:
@@ -36,7 +38,10 @@ def pending(brain: Path) -> dict[str, dict]:
     out = {}
     for name, keys in SETTINGS.items():
         have = load(folder / name)
-        if have is not None and any(have.get(k) != v for k, v in keys.items()):
+        if have is None:
+            continue
+        keys = {k: v for k, v in keys.items() if not (k in KEEP_USER and have.get(k))}
+        if any(have.get(k) != v for k, v in keys.items()):
             out[name] = {**have, **keys}
     return out
 

@@ -105,6 +105,11 @@ class TestUpdate(unittest.TestCase):
         daily = json.loads((obs / "daily-notes.json").read_text())  # Obsidian's "today" button opens plans/<today>.md
         self.assertEqual((daily["folder"], daily["template"]), ("plans", "templates/plans"))
         self.assertEqual((obs / "templates.json").read_text(), "not json")  # broken file left alone
+        self.assertIn("-path:memory", json.loads((obs / "graph.json").read_text())["search"])  # hub files filtered
+        (obs / "graph.json").write_text('{"search": "tag:#mine", "showTags": true}')
+        self.cli("deploy", str(self.brain))
+        graph = json.loads((obs / "graph.json").read_text())
+        self.assertEqual((graph["search"], graph["showTags"]), ("tag:#mine", True))  # user filter kept
         self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
     def testDeployAddsSkeletonAndRefreshesUnchangedTemplates(self):
