@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-13 · Durum: UYGULAMA, sürüm 0.4.0 (adım 1-6, 8, 9, 11-27 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma, 28 `--web`. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
+*Son güncelleme: 2026-12-13 · Durum: UYGULAMA, sürüm 0.5.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-27 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma, 28 `--web`. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 
@@ -75,12 +75,12 @@ brain/
 ├── resources/             bulunan malzeme: link, belge, snippet
 ├── attachments/           ekran görüntüleri, ekler
 ├── archive/               biten / pasif
+├── lastSessions/          oturum kartları, oturum başına bir dosya (format 2, 2026-12-13)
 ├── memory/                AI'ın bildikleri
 │   ├── profile.md         kim olduğu, tercihleri
 │   ├── soul.md            AI'ın karakteri (kırpılmaz)
 │   ├── rules.md           düzeltmeler → kalıcı kurallar (- rule. Why: reason.)
 │   ├── threads.md         açık konular (### topic / Status / Next step)
-│   ├── lastSession.md     son oturum kartları
 │   └── journal.md         haftalık gözlemler (yalnız brain-dream yazar)
 ├── templates/             plans, diary, project, person, task, webClipper.json
 ├── private/               AI okumaz, bağlama girmez
@@ -195,6 +195,7 @@ brainDev/
     - Alınacaklar listesi (analiz 3.1-3.3, 25 ve 26 hariç), test kalıpları (3.4), `python -I`, `trust: untrusted`, düzeltme ipucu, `brain-dream`, `brain doctor --tokenReport`, AGENTS kullanıcı bloğu, yakalama penceresi (açıklama + `Esc` iptal, gizli bilgi yalnızca uyarı), Web Clipper şablonu.
     - Ö1-Ö8 (adım 24).
     - Yapıldı 2026-12-13 (0.4.0; ayrıntı `docs/plans/implementationPlan.md` "İlerleme", raporlar `docs/plans/runs/`): hepsi uygulandı, 369 test, gerçek ajan senaryoları (`runs/agentTests.md`) ve altı bağımsız inceleme. Yapılmayan / kısmen: Antigravity'de düzeltme ipucu (hook biçimi doğrulanmadı); Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok; gerçek kısayol (`Ctrl+Alt+B`) ve Web Clipper içe aktarma elle denenmedi; planlı olarak sonraya: `--web` (adım 28), sync (adım 7). Kullanıcı kararı bekleyen noktalar: `docs/plans/implementationQuestions.md` (tahmin edilmedi). Maliyet: aynı 15 oturum $1.306 (önceki $1.26, +%3.6).
+    - Kullanıcı kararları uygulandı 2026-12-13 (0.5.0; plan `docs/plans/decisionsPlan.md`, kararlar `docs/plans/implementationQuestions.md` "Kararlar"): `lastSessions/` (session başına kart dosyası, format 2, migration m002), lock (`core/lock.py`), `brain unlink --trash/--archive`, soul ve profile hiç kırpılmaz, kırpma sırası 6.3/1-b, üstü çizili kurallar önce, gün linkleri klasörlü, `[x]` -> diary, `__init__.py`, eski hook yolları kaldırıldı, yakalama penceresinde yalnız `Esc` iptal. 376 test; gerçek paralel `claude -p` testi (iki session, iki ayrı kart dosyası). Gerçek beyin sıfırdan kuruldu.
 28. [ ] `--web`: yerel web arayüzü, **1.0'a dahil** (2026-12-12). İşlevler reference'taki `--web` ile aynı; görünüm kullanıcının tarzında (lyeusv.com marka kimliği ve renkleri baz alınır). Hiçbir yerde reference adı geçmez, **LyeusV** yazar. Uygulamadan önce reference web modülü ve lyeusv.com ayrıntılı incelenir; sonra birlikte gözden geçirilip düzeltilir.
 
 ### Aday özellikler (sıralanmadı)

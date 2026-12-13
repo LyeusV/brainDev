@@ -14,15 +14,15 @@ Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
 
 ## Durum
 
-**Sürüm 0.4.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
+**Sürüm 0.5.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
 
-- **Bitti (0.4.0):** `runtime/` özellik klasörleri, format 1 beyin düzeni ve `brain migrate`, katmanlı hafıza (`soul`, `journal`, `plans`, `diary`, `knowledge`), akıllı kırpma, kart arşivi, güvenli yazma ve hook koruması, `doctor` (+ `--tokenReport`), yakalama penceresi, 9 beceri (`brain-dream` dahil), düzeltme ipucu, gerçek ajan senaryo testleri ve bağımsız incelemeler (bkz. [docs/plans/runs/](docs/plans/runs/)).
+- **Bitti (0.5.0):** session başına kart dosyası (`lastSessions/`, format 2), lock, `unlink --trash/--archive`, soul/profile hiç kırpılmaz. **0.4.0:** `runtime/` özellik klasörleri, format 1 beyin düzeni ve `brain migrate`, katmanlı hafıza (`soul`, `journal`, `plans`, `diary`, `knowledge`), akıllı kırpma, kart arşivi, güvenli yazma ve hook koruması, `doctor` (+ `--tokenReport`), yakalama penceresi, 9 beceri (`brain-dream` dahil), düzeltme ipucu, gerçek ajan senaryo testleri ve bağımsız incelemeler (bkz. [docs/plans/runs/](docs/plans/runs/)).
 - **Henüz yok:** `--web` arayüzü (yol haritası 28) ve senkron (git + rclone, adım 7). Kullanıcı kararı bekleyen sorular: [docs/plans/implementationQuestions.md](docs/plans/implementationQuestions.md).
 - Ayrıntı: [docs/design.md](docs/design.md) "Yol haritası".
 
 ## Kapsam ve sınırlar
 
-### Yapabildikleri (0.4.0)
+### Yapabildikleri (0.5.0)
 - Oturum başında hafızayı (profil, soul, kurallar, açık konular, son kartlar, bugünün planı) bütçeli olarak AI'a verir (en çok 8000 karakter, ~2000 token).
 - AI bilgi, karar, plan ve fikirleri sormadan doğru dosyaya kaydeder; anlamlı işten sonra oturum kartı yazar, unutursa bir kez hatırlatılır.
 - Başka proje klasörlerinde de çalışır (`brain link`), yalnızca o klasöre yerel ayar yazarak.
@@ -124,7 +124,7 @@ brainDev/
 ├── tests/            helpers.py + suite/<özellik>/ (runtime'ı yansıtır)
 ├── tools/            snapshot.ps1, agentScenario.py
 ├── docs/             belgeler (aşağıda)
-└── VERSION           0.4.0
+└── VERSION           0.5.0
 ```
 
 Yapının gerekçesi: **[docs/plans/structurePlan.md](docs/plans/structurePlan.md)**. Eski düzendeki (0.3, `daily/`) beyin: deploy yeni klasörleri ekler, eski notlara dokunmaz; bağlam `plans/<bugün>.md` yoksa `daily/<bugün>.md`'yi, `<p>.md` yoksa `README.md`'yi okur; doctor "old brain layout" der; deploy bekleyen geçişin planını gösterir ama notlara dokunmaz. Taşımayı sen başlatırsın: `brain migrate --preview`, sonra `brain migrate` (aşağıda "Geçiş"). Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
@@ -261,6 +261,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satırlar (yukarıdaki dosyalar için) | `link` / `unlink` |
 | `<proje>\...\<dosya>.bak` | Yukarıdaki dosyalardan senin girdilerini de içerenin değişiklik öncesi kopyası (dosya başına bir, üzerine yazılır). `unlink` silmez, adını söyler; elle silinir. | `link` / `unlink` / `doctor --fix` |
 | `%LOCALAPPDATA%\brain\backups\` | Deploy ve geçiş öncesi tam beyin yedekleri (beyin başına son 3) | `deploy`, `brain update`, `brain migrate` |
+| `%LOCALAPPDATA%\brain\locks\` | Kısa ömürlü lock dosyaları (`<beyin hash>-cards.lock`, `-deploy.lock`, `links.lock`): kart arşivi, migrate, deploy ve `links.json` aynı anda iki kez çalışmasın. İş bitince silinir; 60 sn'den eskisi bozuk sayılıp kırılır. | `runtime/core/lock.py` |
 | `%LOCALAPPDATA%\brain\update.json` | Yeni sürüm bildirimi açık/kapalı ve son kontrol günü | `hooks/sessionStart.py`, `brain update --notice` |
 | `%LOCALAPPDATA%\brain\hookError.json` | Son 10 hook hatası: zaman, hook adı, hata sınıfı, beyin yolunun kısa hash'i (metin yok). `brain doctor` son 7 günü bildirir; silinebilir | `hooks/*.py` |
 | `%LOCALAPPDATA%\brain\corrections\` | Düzeltme ipucu işaretleri: zaman, sayı, `session8` (mesaj metni yok). Sonraki oturum başında okunup silinir; silinebilir | `hooks/userPrompt.py` / `hooks/sessionStart.py` |
