@@ -95,6 +95,32 @@ class TestNames(unittest.TestCase):
                 hotkey.hotkeyString(bad)
 
 
+class TestHotkeyTarget(unittest.TestCase):  # decision 5.1/7: Windows Terminal + python
+    def testWindowsTerminal(self):
+        brain = Path("C:/b")
+        with mock.patch.object(hotkey.shutil, "which", return_value="C:/wt.exe"):
+            program, args = hotkey.target(brain)
+        self.assertEqual(program, "C:/wt.exe")
+        self.assertIn("capture --ask --console", args)
+        self.assertIn(f"--size {hotkey.TERMINAL_SIZE}", args)
+        self.assertNotIn("pythonw", args.lower())
+
+    def testNoTerminal(self):
+        with mock.patch.object(hotkey.shutil, "which", return_value=None):
+            program, args = hotkey.target(Path("C:/b"))
+        self.assertTrue(program.lower().endswith("cmd.exe"))
+        self.assertIn("capture --ask", args)
+
+    def testConsoleSkipsWindow(self):
+        with tempfile.TemporaryDirectory() as t:
+            brain = Path(t)
+            (brain / "inbox").mkdir()
+            with mock.patch.object(window, "ask", side_effect=AssertionError("window")), \
+                    mock.patch.object(capture, "askConsole", return_value=None), redirect_stdout(io.StringIO()) as out:
+                capture.run(brain, "https://example.com/x", "", ask=True, yes=False, console=True)
+            self.assertIn("cancelled", out.getvalue())
+
+
 class TestWindowLogic(unittest.TestCase):
     def testKeys(self):
         self.assertEqual(window.keyAction("Escape"), window.CANCEL)
@@ -267,7 +293,7 @@ class TestCapture(unittest.TestCase):
             self.seen = (previewText, warns)
             return answer
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(window, "ask", fake), mock.patch.object(capture.time, "sleep", lambda s: None), \
+        with mock.patch.object(window, "ask", fake), \
                 redirect_stdout(out), redirect_stderr(err):
             capture.run(self.brain, value, "", ask=True, yes=False)
         return out.getvalue()

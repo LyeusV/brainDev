@@ -144,7 +144,7 @@ Kurulumdan sonra (veya bir şeyin bozulduğundan şüphelenince) sırayla dene:
 
 Bir şeyi görünce hemen `inbox/`'a at, sonra AI'a işlet:
 
-1. **Kopyala** (link, metin veya Gezgin'de dosya) → **`Ctrl+Alt+B`** → küçük pencere (`runtime/capture/window.py`, tkinter) ne kaydedileceğini ve varsa uyarıları gösterir; altta tek satır "neden kaydediyorum" alanı (boş bırakılabilir; AI sonra neden kaydettiğini bilsin). **Enter** (ya da Ctrl+Enter, Save düğmesi) kaydeder; Tab ile bir düğmeye geçtiysen Enter o düğmeye basar (Cancel'da Enter iptal eder). **Esc** (ya da Cancel, pencereyi kapatmak) hiçbir şey yazmadan iptal eder. Ctrl+X her zamanki gibi keser. tkinter ya da ekran yoksa aynı sorular konsolda sorulur (Ctrl+C = iptal). Kısayol bir konsol penceresi de açar; sonuç orada 2 sn görünür.
+1. **Kopyala** (link, metin veya Gezgin'de dosya) → **`Ctrl+Alt+B`** → küçük bir Windows Terminal penceresi açılır (python doğrudan çalışır, kabuk ve PowerShell profili yüklenmez; ~200 ms, karar 5.1/7). Ne kaydedileceğini ve varsa uyarıları gösterir, "neden kaydediyorum" diye sorar (boş bırakılabilir; AI sonra neden kaydettiğini bilsin). **Enter** kaydeder, **Ctrl+C** hiçbir şey yazmadan iptal eder. Kayıt ya da iptalden sonra pencere hemen kapanır; yalnız hata olursa okuyabilesin diye Enter bekler. Windows Terminal yoksa kısayol cmd ile küçük bir tkinter penceresi açar (`runtime/capture/window.py`: Enter kaydeder, Esc iptal eder). Elle: `brain capture --ask` pencereyle, `brain capture --ask --console` terminalde sorar.
    Terminalden pencere olmadan: `brain capture` (pano), `brain capture <link|dosya|"metin"> --note "..."` (`--why` eski adı, hâlâ çalışır).
 2. Beyinde **"inbox'ı işle"**: AI sayfayı/dosyayı okur, karta özet + önemli noktalar yazar, doğru klasöre taşır, belirsizleri sorar.
 
@@ -268,7 +268,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `%LOCALAPPDATA%\brain\sessions\` | Oturum başlangıç saatleri ve kart arşivinin yazdığı dosyalar (`archiveWrites.json`) (kart hatırlatıcısı için; silinebilir) | `hooks/sessionStart.py` / `hooks/stop.py` |
 | `~\.codex\config.toml` | Codex klasöre güvenince kendisi `[projects.'...'] trust_level` ekler (brain yazmaz; kaldırmak için o bloğu sil) | Codex |
 | Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
-| `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → `brain capture --ask`) | `brain hotkey on` / `off` |
+| `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → Windows Terminal'de `brain capture --ask --console`; Windows Terminal yoksa cmd ile `--ask`) | `brain hotkey on` / `off` |
 
 Bilinmesi gerekenler:
 - Beynin `AGENTS.md`'sini yalnız kullanıcı kuralları bloğunda düzenle; geri kalanını bir sonraki `deploy` üzerine yazar (senin hâlin `trash/`'e kopyalanır). Kalıcı kişisel kurallar bu bloğa veya `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.

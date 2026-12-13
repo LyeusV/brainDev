@@ -21,7 +21,6 @@ import re
 import secrets
 import subprocess
 import sys
-import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -434,7 +433,9 @@ def askConsole(preview: str, warns: list[str], brain: Path) -> str | None:
         return None
 
 
-def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
+def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, console: bool = False) -> None:
+    """ask: preview and a note first (window, or the console with console=True). Saved or cancelled: closes at
+    once (hotkey: fast); an error waits for Enter so it can be read."""
     from capture import window
     try:
         if value is None:
@@ -454,6 +455,8 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
         if ask:
             preview = window.preview(values)
             try:
+                if console:
+                    raise window.Unavailable("console asked")
                 why = window.ask(preview, warns, brain / "inbox")
             except window.Unavailable:
                 why = askConsole(preview, warns, brain)
@@ -468,8 +471,6 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
                 print(capture(brain, v, why, yes))
             except fsUtil.WriteRefused as e:
                 raise SystemExit(f"error: not captured, {e}")
-        if ask:
-            time.sleep(2)
     except SystemExit as e:
         print(e)
         if ask:
