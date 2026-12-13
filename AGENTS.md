@@ -29,4 +29,5 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - A choice that is the user's: never guess; write it down as a question, skip that part, go on.
 
 ## Docs
-- Keep `README.md` usable without reading code: every command and how to run it. Add a short entry to `docs/sessionLog.md` per session.
+- `README.md` is the project's front page; keep it current and organized as a task, not an afterthought. Anyone (or any agent) must learn from it alone: what brain does and does not do, how it works, the file structure, every command, and links to the docs. Update it in the same commit as any change to behaviour, commands, structure or scope.
+- Add a short entry to `docs/sessionLog.md` per session.

@@ -1,12 +1,87 @@
 # brainDev
 
-**brain** sisteminin geliştirme projesi: AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu, İngilizce isimlendirmeli kişisel ikinci beyin.
+**brain**, AI ajanları (Claude Code ana, Codex, Antigravity) için sade ve token dostu bir kişisel ikinci beyindir. Notlar düz Markdown dosyalarıdır (Obsidian ile açılır); AI her oturumun başında kısa bir hafıza bağlamı alır, öğrendiklerini sormadan doğru dosyaya yazar. Bu depo (brainDev) brain'in geliştirme projesidir: kaynak kod, beyin şablonu, beceriler, testler ve belgeler.
 
-- Bu klasör (`C:\LyeusV\code\brainDev`): kaynak kod, şablonlar, belgeler, testler.
-- `C:\LyeusV\brain`: beynin kendisi (notlar + hafıza). Doğrudan içinde geliştirme yapılmaz; çalışma kodunu `brain deploy` ile alır.
-- `C:\LyeusV\trialBrain`: reference denemesi; sadece referans, iz bırakmadan silinecek.
+- **brainDev** (bu klasör, ör. `C:\LyeusV\code\brainDev`): geliştirme. Kod burada yazılır.
+- **Beyin** (ör. `C:\LyeusV\brain`): notlar ve hafıza. İçinde kod geliştirilmez; çalışma kodunu `brain deploy` ile alır.
+- **trialBrain** (ör. `C:\LyeusV\trialBrain`): reference denemesi; yalnızca referans ve test için, 1.0'dan önce iz bırakmadan kaldırılacak.
 
-> **Durum (2026-12-11):** Sürüm 0.3.0. Çalışanlar: hafıza, otomatik kayıt, oturum kartı (eskiler `daily/`'ye taşınır), proje bağlama, 8 skill, yakalama, Codex / Antigravity, güvenli güncelleme (yedek, `--trial`, `rollback [--all]`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/` + `.ignore`, Obsidian ayarları. Sıradaki: sync (git + rclone), referans repo incelemesi.
+Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
+
+## İçindekiler
+
+[Durum](#durum) · [Kapsam ve sınırlar](#kapsam-ve-sınırlar) · [Nasıl çalışır (özet)](#nasıl-çalışır-özet) · [Dosya yapısı](#dosya-yapısı) · [Yakalama](#yakalama) · [Neler söyleyebilirsin](#neler-söyleyebilirsin) · [Komutlar](#komutlar) · [Nasıl çalışır](#nasıl-çalışır) · [Güncelleme](#güncelleme) · [Beyin dışına yazılanlar](#beyin-dışına-yazılanlar) · [Belgeler](#belgeler) · [Geliştirme kuralları](#geliştirme-kuralları)
+
+## Durum
+
+**Sürüm 0.3.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
+
+- **Bitti:** hafıza ve otomatik kayıt, oturum kartı (eskiler `daily/`'ye taşınır), proje bağlama (`brain link`), 8 beceri, yakalama (kısayol + `inbox/`), Codex / Antigravity desteği, güvenli güncelleme (yedek, `--trial`, `rollback`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/` + `.ignore`, Obsidian ayarları; reference kodunun tam incelemesi ve kararları.
+- **Sıradaki (yol haritası 26-28):** dosya yapısının yeniden düzenlenmesi ([docs/structurePlan.md](docs/structurePlan.md)), reference kararlarının uygulanması (testlerde bulunan 4 hata dahil), `--web` arayüzü. Ayrıca senkron (git + rclone).
+- Ayrıntı: [docs/design.md](docs/design.md) "Yol haritası".
+
+## Kapsam ve sınırlar
+
+### Yapabildikleri (0.3.0)
+- Oturum başında hafızayı (profil, kurallar, açık konular, son kartlar, bugünün notu) bütçeli olarak AI'a verir (en çok 8000 karakter, ~2000 token).
+- AI bilgi, karar, plan ve fikirleri sormadan doğru dosyaya kaydeder; anlamlı işten sonra oturum kartı yazar, unutursa bir kez hatırlatılır.
+- Başka proje klasörlerinde de çalışır (`brain link`), yalnızca o klasöre yerel ayar yazarak.
+- Link, metin, dosya ve panodakini tek tuşla `inbox/`'a yakalar; AI sonra okur, özetler ve yerine taşır.
+- Hiçbir notu kalıcı silmez: silme = `trash/`'e taşıma, tek komutla geri alınır.
+- Şifre ve anahtar gibi gizli bilgiyi beyne yazılmadan yakalar (Claude), `private/` klasörünü AI'dan saklar.
+- Kendi sağlığını kontrol eder (`brain doctor`), güncellemeden önce tam yedek alır, geri alınabilir.
+
+### Yapmadıkları (bilinçli sınırlar)
+- **Arama motoru yok:** SQLite, indeks, her mesajda otomatik bağlam ekleme yok; AI gerektiğinde dosyalarda kendisi arar.
+- **Arka planda iş yok:** gece derleyicisi, arka plan ajanı, zamanlanmış görev ya da ikinci bir (ücretli) model yok; her iş elle ya da oturum içinde başlar.
+- **Global ayar yok:** brain kullanıcının genel Claude/Codex ayarlarına yazmaz; her şey klasör bazında ve geri alınabilir.
+- **Kalıcı silme yok:** AI ve kod notları yalnızca `trash/`'e taşır; çöpü yalnızca kullanıcı boşaltır (K17).
+- Codex ve Antigravity'de yazmadan önce gizli bilgi engeli yok (yalnızca `doctor` ve kural).
+- YouTube konuşma metni yok (yalnızca başlık ve açıklama); giriş gerektiren sayfalar okunamayabilir.
+- Henüz yok: senkron (git + rclone), `--web` arayüzü.
+- Tek kullanıcı, Windows öncelikli; başka işletim sistemleri yalnızca değerse.
+
+### Kararlaştırılan, henüz uygulanmayan (1.0'a kadar)
+`soul.md` (AI'ın karakteri, kırpılmaz), haftalık `journal.md` (yalnızca `brain-dream` yazar), `knowledge/` (öğrenilen bilgi), `plans/` + `diary/` (`daily/` yerine), `attachments/`, `inbox/.raw/` (ham metin, `.ignore`'da), proje notu `projects/<p>/<p>.md`, reference'tan daha akıllı kırpma, `brain doctor --tokenReport`, yakalama penceresi (açıklama + iptal), `--web`. Ayrıntı: [docs/referenceDeepAnalysis.md](docs/referenceDeepAnalysis.md) bölüm 9.
+
+### 1.0'dan sonra (belki)
+Bağlam doluluk ve PreCompact hatırlatıcıları, video motoru, URL çekme / telefon yakalama sunucusu, global hook. Reddedilenler ve nedenleri: [docs/design.md](docs/design.md) "Reddedildi".
+
+## Nasıl çalışır (özet)
+
+```
+oturum açılır  ->  SessionStart hook  ->  .brain/context.py  ->  hafıza bağlamı AI'a
+konuşma        ->  AI notları doğrudan düzenler (AGENTS.md kurallarıyla)
+yazmadan önce  ->  PreToolUse hook (Claude) -> gizli bilgi taraması
+cevap biter    ->  Stop hook -> kart yazılmadıysa bir kez hatırlatma
+yakalama       ->  Ctrl+Alt+B -> inbox/ kartı -> "inbox'ı işle" -> doğru klasör
+```
+
+Tek doğruluk kaynağı Markdown dosyalarıdır; yanında ikinci bir veritabanı yoktur. Hook'lar model çağırmaz, düz Python standart kütüphanesiyle çalışır. Ayrıntılar aşağıda "Nasıl çalışır" bölümünde.
+
+## Dosya yapısı
+
+Beyin (deploy sonrası, 0.3.0):
+
+```
+brain/
+├── AGENTS.md, CLAUDE.md     AI talimatları (deploy yazar)
+├── inbox/                   hızlı yakalama
+├── daily/                   YYYY-MM-DD.md (planlar, notlar, eski oturum kartları)
+├── projects/<p>/            projeler (README.md, isteğe bağlı rules.md)
+├── areas/                   süregelen alanlar (people/, school/ ...)
+├── resources/               kaynaklar
+├── archive/                 biten işler
+├── memory/                  profile.md, rules.md, threads.md, lastSession.md
+├── templates/               not şablonları
+├── private/                 AI okumaz
+├── trash/                   silinenler (yalnız kullanıcı boşaltır)
+├── skillsLocal/             kendi beceri eklerin
+├── .ignore                  AI aramasının atladığı yerler (dosya, içinde liste)
+└── .brain/                  deploy edilen çalışma kodu
+```
+
+brainDev ve 1.0 hedef yapısı (özelliğe göre klasörler, `runtime/`, `plans/` + `diary/`, `knowledge/` ...): **[docs/structurePlan.md](docs/structurePlan.md)**. Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
 
 ## İlk 5 dakika
 
@@ -162,14 +237,29 @@ Bilinmesi gerekenler:
 
 | Dosya | İçerik |
 |---|---|
-| [docs/design.md](docs/design.md) | Kararlar, mimari, yol haritası, açık sorular |
+| [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), isimlendirme, yol haritası, aday ve reddedilen özellikler, açık sorular |
+| [docs/structurePlan.md](docs/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
+| [docs/referenceDeepAnalysis.md](docs/referenceDeepAnalysis.md) | reference kodunun tam incelemesi, testler, alınacaklar ve **kullanıcı kararları (bölüm 9)** |
+| [docs/referenceDeepPlan.md](docs/referenceDeepPlan.md) | Bu incelemenin çalışma planı |
+| [docs/references/](docs/references/) | İncelemenin parça raporları, grup özetleri ve davranış testi raporları |
+| [docs/referenceReview.md](docs/referenceReview.md) | reference, reference, reference gist, reference/brain kıyası (2026-12-11) |
+| [docs/referenceAnalysis.md](docs/referenceAnalysis.md) | İlk reference analizi ve deneme gözlemleri |
 | [docs/research.md](docs/research.md) | İkinci beyin araştırması: BASB, CODE, PARA, Zettelkasten, AI trendi |
-| [docs/referenceAnalysis.md](docs/referenceAnalysis.md) | reference analizi + deneme gözlemleri |
-| [docs/referenceReview.md](docs/referenceReview.md) | reference, reference, reference gist, reference/brain derin inceleme ve kıyas (2026-12-11) |
 | [docs/trialBrainInstallLog.md](docs/trialBrainInstallLog.md) | trialBrain kurulum kaydı ve tam kaldırma listesi |
-| [docs/sessionLog.md](docs/sessionLog.md) | Geliştirme oturumlarının özetleri (en yeni en üstte) |
+| [docs/sessionLog.md](docs/sessionLog.md) | Geliştirme oturumlarının özetleri (en yeni en üstte) ve açık test izleri |
 
 ## Araçlar
 
 - `tools/snapshot.ps1`: bir aracın klasör dışında dokunabileceği her yerin fotoğrafı (kalıntı kontrolü için).
 - `tools/snapshotBeforeTrialBrain.txt`: reference kurulumundan önceki temiz durum. Sadece yerelde; git'e girmez (kişisel yollar içerir).
+- `tools/agentScenario.py`: gerçek ajan (`claude -p`) senaryo testleri için çalıştırıcı (test beyinlerinde).
+
+## Geliştirme kuralları
+
+Tam liste: [AGENTS.md](AGENTS.md). Özet:
+- İsimler İngilizce camelCase, emoji yok; tarih `YYYY-MM-DD`, saat 24 saat `HH:mm`.
+- Önce sadelik (MVP), Python standart kütüphanesi; kalite maliyetten önce gelir (K16).
+- Hiçbir yol sabit değil (K12); beyin/brainDev dışına yazılan her şey belgelenir ve geri alınabilir.
+- Gerçek ajan testleri test beyinlerinde; her iz `docs/sessionLog.md` "Open test traces"e yazılır.
+- Kararlar `docs/design.md`'de; kullanıcının kararı tahmin edilmez, soru olarak yazılır.
+- Bu README projenin ön yüzüdür: davranış, komut, yapı ya da kapsam değişince aynı commit'te güncellenir.
