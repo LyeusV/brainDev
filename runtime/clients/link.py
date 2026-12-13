@@ -20,6 +20,8 @@ Guards (link, unlink, doctor --fix through rewriteHooks):
 - backup: before a file that holds user entries changes, it is copied to <file>.bak next to it (one per file,
   overwritten each time; added to .git/info/exclude with the file). Files holding only our entries get none.
 - link refuses the root of a drive, the home folder, the brain, a folder inside it and a folder holding it.
+doctor --fix (rewriteHooks) only rewrites the command of our handlers that are still there: it never adds back
+what the user removed (a hook, the brain in additionalDirectories, the config.toml block).
 """
 
 import copy
@@ -40,6 +42,8 @@ AGY_HOOKS = Path(".agents") / "hooks.json"
 FILES = {"claude": [SETTINGS], "codex": [CODEX_HOOKS, CODEX_CONFIG], "antigravity": [AGY_HOOKS]}
 EXCLUDE_MARK = "# added by brain link"
 TOML_START, TOML_END = "# added by brain link", "# end brain link"
+# the user's config already sets this table: [sandbox_workspace_write], a dotted key or an inline table
+SANDBOX_TABLE = re.compile(r"^\s*(?:\[\s*)?[\"']?sandbox_workspace_write\b", re.M)
 LINKS_FILE = paths.DATA_DIR / "links.json"
 
 
@@ -290,7 +294,7 @@ def linkCodex(project: Path, brain: Path, name: str) -> str | None:
     config = project / CODEX_CONFIG
     old = fsUtil.readText(config) if config.exists() else ""
     text = withoutTomlBlock(old)
-    if "[sandbox_workspace_write]" in text:
+    if SANDBOX_TABLE.search(text):
         return (f"note: {CODEX_CONFIG.as_posix()} already has [sandbox_workspace_write]; add "
                 f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
     if tomlBlock(brain) in old.replace("\r\n", "\n"):
@@ -394,13 +398,21 @@ def removeExclude(project: Path) -> None:
 
 # ---- links list ----
 
-def loadLinks() -> dict:
-    """links.json is disposable (K6): a broken one counts as empty."""
+def loadLinks(path: Path | None = None) -> dict:
+    """links.json is disposable (K6): a broken one, or one of the wrong shape, counts as empty; entries that are not
+    an object with a string "brain" are left out."""
     try:
-        links = readJson(LINKS_FILE)
-    except (OSError, ValueError, RecursionError):
+        links = readJson(path or LINKS_FILE)
+    except (OSError, ValueError, RecursionError, UnicodeDecodeError):
         return {}
-    return {p: i for p, i in links.items() if isinstance(i, dict)} if isinstance(links, dict) else {}
+    if not isinstance(links, dict):
+        return {}
+    return {p: i for p, i in links.items() if isinstance(i, dict) and isinstance(i.get("brain"), str)}
+
+
+def linksOf(brain: Path, path: Path | None = None) -> dict:
+    """Entries of links.json that belong to this brain."""
+    return {p: i for p, i in loadLinks(path).items() if samePath(i["brain"], brain)}
 
 
 def saveLinks(update) -> None:
@@ -436,7 +448,7 @@ def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
                     cmd = h.get("command") if isinstance(h, dict) else None
                     cmd = cmd.replace("\\", "/") if isinstance(cmd, str) else ""
                     at = cmd.lower().find(runtime.lower())  # isOurs ignores case too
-                    script = cmd[at + len(runtime):].split('"', 1)[0] if at >= 0 else ""
+                    script = re.split(r'["\s]', cmd[at + len(runtime):], 1)[0] if at >= 0 else ""
                     if script and (script in LEGACY_SCRIPTS or not (brain / ".brain" / script).is_file()):
                         pair = (next(a for a, files in FILES.items() if rel in files), script)
                         if pair not in out:
@@ -449,17 +461,85 @@ def staleHooks(project: Path, brain: Path) -> list[str]:
     return list(dict.fromkeys(script for _, script in staleFound(project, brain)))
 
 
-def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str]) -> list[str]:
-    """Write the current hook commands again (what link writes, with its guards); files tracked by git and files
-    link may not change (Skip) are skipped. Returns the agents it rewrote."""
+def currentCommands(brain: Path, name: str, agent: str) -> dict:
+    """{event: command} that link writes today for an agent."""
+    if agent == "claude":
+        return hookCommands(brain, name)
+    if agent == "codex":
+        return {e: g[0]["hooks"][0]["command"] for e, g in agents.codexHooks(brain, name).items()}
+    return {e: hs[0]["command"] for e, hs in agents.agyHooks(brain, name).items()}
+
+
+def ourHandlers(data: dict, agent: str, brain: Path):
+    """(event, handler) of our handlers in a checked hook file."""
+    events = data.get(agents.AGY_KEY if agent == "antigravity" else "hooks") or {}
+    for event, groups in events.items():
+        for group in groups:
+            for h in [group] if agent == "antigravity" else group.get("hooks", []):
+                if ourHandler(h, brain):
+                    yield event, h
+
+
+def fixCommands(data: dict, brain: Path, name: str, agent: str) -> bool:
+    """Replace the command of our handlers that differ from today's (old script path, no -I) in place.
+    Handlers of events link does not write are left alone. True if anything changed."""
+    want, changed = currentCommands(brain, name, agent), False
+    for event, h in ourHandlers(data, agent, brain):
+        new = want.get(event)
+        for key in ("command", "commandWindows"):
+            if new and key in h and isOurs(h[key], brain) and h[key] != new:
+                h[key], changed = new, True
+    return changed
+
+
+def checkFile(data: dict, agent: str, brain: Path) -> None:
+    if agent == "claude":
+        checkClaude(data)
+    elif agent == "codex":
+        checkHooks(data.get("hooks"), CODEX_HOOKS)
+    else:
+        checkAgy(data, brain)
+
+
+STRIP = {"claude": removeOurs, "codex": codexStrip, "antigravity": agyStrip}
+
+
+def excludeFiles(project: Path, agent: str) -> list[str]:
+    """Add the agent's files (and their .bak) that exist to .git/info/exclude; returns what was added."""
+    added = []
+    for rel in FILES[agent]:
+        for each in (rel, backupPath(rel)):
+            if (project / each).exists() and addExclude(project, each):
+                added.append(each.as_posix())
+    return added
+
+
+def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str], dry: bool = False) -> list[str]:
+    """doctor --fix: rewrite only the commands of our existing handlers (fixCommands), with link's guards (git
+    tracked file, Skip) and backup; never adds a hook, directory or block back. Returns the agents whose hook file
+    changed (dry: would change)."""
     done = []
     for agent in agentList:
         if agent not in FILES or any(gitTracked(project, rel) for rel in FILES[agent]):
             continue
+        rel = FILES[agent][0]
         try:
-            linkAgent(project, brain, name, agent)
-        except Skip:
+            data, _ = loadJson(project, rel)
+            checkFile(data, agent, brain)
+        except (OSError, Skip):
             continue
+        if not fixCommands(data, brain, name, agent):
+            continue
+        if not dry:
+            def change(d, agent=agent):
+                checkFile(d, agent, brain)
+                fixCommands(d, brain, name, agent)
+                return d
+            try:
+                editJson(project, rel, change, lambda d, agent=agent: STRIP[agent](d, brain))
+            except Skip:
+                continue
+            excludeFiles(project, agent)
         done.append(agent)
     return done
 
@@ -470,9 +550,10 @@ def refused(project: Path, brain: Path, home: Path | None = None) -> str | None:
     """Why project must not be linked, or None. Paths are compared with links and junctions resolved."""
     real = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
     p, b = real(project), real(brain)
+    home = home or Path.home()
     if Path(p).parent == Path(p):
         return "it is the root of a drive"
-    if p == real(home or Path.home()):
+    if p == real(home) or sameFile(project, home):
         return "it is your home folder"
     if p == b:
         return "it is the brain itself (the brain needs no link)"
@@ -481,6 +562,14 @@ def refused(project: Path, brain: Path, home: Path | None = None) -> str | None:
     if Path(p) in Path(b).parents:
         return "it holds the brain (its agents would see the brain as a project folder)"
     return None
+
+
+def sameFile(a: Path, b: Path) -> bool:
+    """Same folder by volume and file id (catches other spellings, e.g. \\\\localhost\\c$\\...)."""
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
 
 
 def linkAgent(project: Path, brain: Path, name: str, agent: str) -> str | None:
@@ -508,10 +597,8 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
         except Skip as e:
             print(f"skipped {agent}: {e}; not changed (fix or remove it, then link again)")
             continue
-        for rel in FILES[agent]:
-            for each in (rel, backupPath(rel)):
-                if (project / each).exists() and addExclude(project, each):
-                    print(f"added {each.as_posix()} to .git/info/exclude")
+        for each in excludeFiles(project, agent):
+            print(f"added {each} to .git/info/exclude")
         if note:
             print(note)
         done.append(agent)

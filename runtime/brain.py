@@ -81,7 +81,7 @@ def main() -> None:
     p.add_argument("--json", dest="asJson", action="store_true", help="all items as JSON")
     p.add_argument("--tokenReport", action="store_true",
                    help="tokens brain adds to agent sessions, feature by feature (estimate + Claude session logs)")
-    p.add_argument("--days", type=int, default=tokenReport.DAYS, help="with --tokenReport: session logs of the last N days")
+    p.add_argument("--days", type=int, help=f"with --tokenReport: session logs of the last N days (default {tokenReport.DAYS})")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("cards", help="move due session cards out of memory/lastSession.md (diary, threads, projects)")
     p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
@@ -127,7 +127,13 @@ def main() -> None:
         trash.restore(resolveBrain(args.brain), args.path)
         return
     if args.command == "doctor" and args.tokenReport:
-        sys.exit(tokenReport.run(resolveBrain(args.brain), args.days, args.asJson))
+        if args.days is not None and args.days < 1:
+            sys.exit("error: --days must be 1 or more.")
+        if args.fix or args.showAll:
+            print("note: --fix and --all are not used with --tokenReport", file=sys.stderr)
+        sys.exit(tokenReport.run(resolveBrain(args.brain), args.days or tokenReport.DAYS, args.asJson))
+    if args.command == "doctor" and args.days is not None:
+        print("note: --days is used only with --tokenReport", file=sys.stderr)
     if args.command == "doctor":
         sys.exit(doctor.run(resolveBrain(args.brain), args.fix, args.showAll, args.asJson))
     if args.command == "cards":

@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -102,14 +103,14 @@ class TestDoctor(Base):
         (self.brain / "inbox" / "old.md").write_text("---\ncaptured: 2026-11-01 10:00\n---\n")
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "resources/a b.md"))
-        self.assertTrue(self.has(found, "warn", "[[gone]]"))
+        self.assertTrue(self.has(found, "info", "1 links to notes not created yet in 1 notes: resources/a b.md: [[gone]]"))
         self.assertFalse(self.has(found, "warn", "[[c]]"))
         self.assertFalse(self.has(found, "warn", "example"))
-        self.assertTrue(self.has(found, "warn", "(nope.md)"))
+        self.assertTrue(self.has(found, "warn", "1 broken links in 1 notes: resources/a b.md: (nope.md)"))
         self.assertTrue(self.has(found, "warn", "plans note not named YYYY-MM-DD.md: plans/today.md"))
         self.assertFalse(self.has(found, "warn", "diary/2026-12-01.md"))
         self.assertFalse(self.has(found, "warn", "Pasted image"))
-        self.assertTrue(self.has(found, "info", "review due (2026-12-01)"))
+        self.assertTrue(self.has(found, "remind", "review due (reviewAt reached) for 1 notes: resources/a b.md (2026-12-01)"))
         self.assertTrue(self.has(found, "warn", "inbox: 1 waiting, oldest from 2026-11-01"))
 
     def testPrivateAndTasks(self):
@@ -173,7 +174,8 @@ class TestDoctorRedesign(Base):
         return f
 
     def testOutputFormat(self):
-        self.write("resources/a.md", " ".join(f"[[gone{i}]]" for i in range(7)))
+        for i in range(7):
+            self.write(f"resources/bad name{i}.md", "x")
         r = run("doctor", "--brain", str(self.brain))
         lines = r.stdout.splitlines()
         self.assertEqual(lines[0], "7 items need you")
@@ -187,10 +189,11 @@ class TestDoctorRedesign(Base):
         self.assertEqual(data["needYou"], 7)
         self.assertEqual(data["headline"], "7 items need you")
         self.assertEqual(data["needYou"], sum(1 for i in data["items"] if i["level"] in doctor.NEED))
-        self.assertEqual({i["check"] for i in data["items"] if i["level"] == "warn"}, {"brokenLinks"})
-        (self.brain / "resources" / "a.md").write_text("[[gone]]")
+        self.assertEqual({i["check"] for i in data["items"] if i["level"] == "warn"}, {"names"})
+        for i in range(1, 7):
+            (self.brain / "resources" / f"bad name{i}.md").unlink()
         self.assertEqual(run("doctor", "--brain", str(self.brain)).stdout.splitlines()[0], "1 item needs you")
-        (self.brain / "resources" / "a.md").write_text("ok")
+        (self.brain / "resources" / "bad name0.md").unlink()
         self.assertEqual(run("doctor", "--brain", str(self.brain)).stdout.splitlines()[0], "All fine")
 
     def testCrashingCheckIsIsolated(self):
@@ -289,8 +292,8 @@ class TestDoctorRedesign(Base):
         os.utime(old, (0, 0))
         self.write("resources/big.md", "x" * (doctor.LONG_NOTE_CHARS + 1))
         found = self.levels()
-        self.assertTrue(self.has(found, "info", "inbox: 2 waiting"))
-        self.assertTrue(self.has(found, "info", "inbox/.raw: 2 raw captures whose card was processed or filed: "
+        self.assertTrue(self.has(found, "remind", "inbox: 2 waiting"))
+        self.assertTrue(self.has(found, "remind", "inbox/.raw: 2 raw captures whose card was processed or filed: "
                                                 "inbox/.raw/done.md, inbox/.raw/filed.md"))
         self.assertTrue(self.has(found, "warn", "knowledge/index.md misses 1 notes: knowledge/sub/unlisted.md"))
         self.assertTrue(self.has(found, "info", "knowledge: 1 notes untouched"))
@@ -310,9 +313,10 @@ class TestDoctorRedesign(Base):
             "[[people/bob]] [[missing|alias]] [[notlar/other]]"]))
         self.write("private/p.md", "[[privateGone]]")
         self.write("inbox/.raw/r.md", "[[rawGone]]")
-        found = [m for lv, m in self.levels() if "broken link" in m]
-        self.assertEqual(sorted(found), sorted([f"broken link [[{t}]] in resources/a.md"
-                                                for t in ("people/bob", "missing|alias", "notlar/other")]))
+        found = [(lv, m) for lv, m in self.levels() if "broken links" in m or "not created yet" in m]
+        self.assertEqual(found, [
+            ("warn", "2 broken links in 1 notes: resources/a.md: [[people/bob]], resources/a.md: [[notlar/other]]"),
+            ("info", "1 links to notes not created yet in 1 notes: resources/a.md: [[missing]]")])
 
     def testConflicts(self):
         self.write("resources/a.md", "x")
@@ -327,6 +331,162 @@ class TestDoctorRedesign(Base):
         self.assertFalse(self.has(found, "warn", "sync conflict copy: resources/d 2.md"))
         self.assertTrue(self.has(found, "warn", "memory/threads.md: git conflict markers"))
         self.assertTrue((self.brain / "resources" / "a (1).md").is_file())  # warn only
+
+
+class TestReview4(Base):
+    """Review 4 regressions: private names, fixes that change nothing, links.json shapes, link check noise, ..."""
+
+    write = TestDoctorRedesign.write
+
+    def items(self, fix=False):
+        return doctor.collect(self.brain, fix, date(2026, 12, 10))
+
+    def link(self, project, info=None):
+        doctor.LINKS_FILE.write_text(json.dumps({str(project): info or {"brain": str(self.brain), "name": "proj"}}))
+
+    def testPrivateIsNeverNamed(self):  # bug 1, nit 10
+        old = [self.write("knowledge/private/bankAccounts.md", "x"),
+               self.write("inbox/.raw/private/rawSecretName.md", "x"),
+               self.write("projects/p/private/secretPlan.md", "x"),
+               self.write("private/hiddenFolder/.bt1a2b3c4d.tmp", "x")]
+        for f in old:
+            os.utime(f, (0, 0))
+        self.write("resources/a.md", "[[private/linkedSecret]] [x](private/mdSecret.md)")
+        text = json.dumps(self.items())
+        for name in ("bankAccounts", "rawSecretName", "secretPlan", "hiddenFolder", "linkedSecret", "mdSecret"):
+            self.assertNotIn(name, text)
+        self.assertIn("1 temp files left", text)
+        self.assertIn("(a private/ path)", text)
+
+    def testForeignHookWithoutIsolationIsNotFixable(self):  # bug 2
+        project = self.root / "proj"
+        own = f'python "{project.as_posix()}/tools/.brain/own.py"'
+        settings = self.write(".claude/settings.local.json", json.dumps(
+            {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": own}]}]}}), project)
+        (project / "tools" / ".brain").mkdir(parents=True)
+        (project / "tools" / ".brain" / "own.py").write_text("")
+        self.link(project)
+        before = settings.read_text()
+        for fix in (False, True, False):
+            found = self.items(fix)
+            self.assertFalse([i for i in found if i["level"] in ("fixable", "fixed")], found)
+        self.assertEqual(settings.read_text(), before)
+
+    def testUnfixableOldPathIsWarnNotFixable(self):  # bug 2: a fix that cannot change anything is never offered
+        project = self.root / "proj"
+        old = f'python "{(self.brain / ".brain").as_posix()}/context.py"'
+        self.write(".claude/settings.json", json.dumps(  # team file name: brain link never writes it
+            {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": old}]}]}}), project)
+        self.write(".claude/settings.local.json", "{}", project)
+        self.link(project)
+        found = self.items()
+        self.assertTrue(any(i["level"] == "warn" and "python -I" in i["message"] for i in found), found)
+        self.assertFalse([i for i in found if i["level"] == "fixable"])
+
+    def testBrokenLinksFile(self):  # bug 3
+        for text in ("{bad", "[1, 2]", json.dumps({"x": {"brain": 123}}), json.dumps({"x": "y"}), '"text"'):
+            doctor.LINKS_FILE.write_text(text)
+            found = self.items(fix=True)
+            self.assertFalse([i for i in found if "failed" in i["message"]], text)
+        doctor.LINKS_FILE.write_text("[1, 2]")
+        self.assertTrue(self.has(self.levels(), "info", "links.json could not be read or has the wrong shape"))
+
+    def testFixKeepsWhatTheUserRemoved(self):  # risk 15: only fix what is there
+        project = self.root / "proj"
+        old = f'python "{(self.brain / ".brain").as_posix()}/context.py" --project "proj"'
+        user = {"type": "command", "command": "echo mine"}
+        settings = self.write(".claude/settings.local.json", json.dumps({"hooks": {
+            "SessionStart": [{"hooks": [user, {"type": "command", "command": old}]}]}}), project)
+        self.link(project)
+        self.items(fix=True)
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(list(data["hooks"]), ["SessionStart"])  # no Stop, no PreToolUse added back
+        self.assertNotIn("permissions", data)  # brain not added back to additionalDirectories
+        handlers = data["hooks"]["SessionStart"][0]["hooks"]
+        self.assertEqual(handlers[0], user)
+        self.assertIn("/.brain/hooks/sessionStart.py", handlers[1]["command"])
+        self.assertTrue(settings.with_name("settings.local.json.bak").is_file())  # held a user entry
+
+    def testUnreachableDriveIsKept(self):  # nit 13
+        letter = next((c for c in "QRSTUVWXYZ" if not Path(f"{c}:/").exists()), None)
+        if letter is None:
+            self.skipTest("no free drive letter")
+        gone = f"{letter}:\\offline\\proj"
+        self.link(gone)
+        found = self.items(fix=True)
+        self.assertTrue(any(i["level"] == "info" and "not reachable" in i["message"] for i in found))
+        self.assertIn(gone, json.loads(doctor.LINKS_FILE.read_text()))
+
+    def testLinkCheckDoesNotNag(self):  # risk 4
+        self.write("attachments/img.png", "x")
+        self.write("resources/python.md", "x")
+        self.write("resources/a.md", "| a | [[python\\|Py]] |\n[doc](<python.md>) ![](img.png) [t](python.md \"title\")\n"
+                                     + " ".join(f"[[planned{i}]]" for i in range(30)))
+        self.write("templates/day.md", "[[{{date}}]] [[templateGone/x]]")
+        found = self.levels()
+        self.assertFalse([m for lv, m in found if "broken links" in m], found)
+        self.assertTrue(self.has(found, "info", "30 links to notes not created yet in 1 notes"))
+        self.assertFalse([m for lv, m in found if "template" in m])
+
+    def testCodeIsNotChecked(self):  # risk 5, nit 12
+        self.write("knowledge/git.md", "```\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n```\n"
+                                       "````md\n```\n[[inFence4]]\n```\n````\n")
+        found = self.levels()
+        self.assertFalse([m for lv, m in found if "conflict markers" in m or "inFence4" in m], found)
+
+    def testNumberedTitlesAreNoCopies(self):  # risk 6
+        self.write("knowledge/python.md", "# Python\n- dynamic\n- typed at runtime\n")
+        self.write("knowledge/python 3.md", "# Python 3\n- print is a function\n- f-strings\n")
+        body = "".join(f"- line {i}\n" for i in range(20))
+        self.write("resources/notes.md", body)
+        self.write("resources/notes 2.md", body + "- one more\n")
+        found = self.levels()
+        self.assertFalse(self.has(found, "warn", "sync conflict copy: knowledge/python 3.md"))
+        self.assertTrue(self.has(found, "warn", "sync conflict copy: resources/notes 2.md"))
+
+    def testRuleCountTopLevelOnly(self):  # risk 7
+        rules = "# Rules\n" + "".join(f"- rule {i}\n  - example a\n  * example b\n" for i in range(35)) + "* * *\n- - -\n"
+        self.write("memory/rules.md", rules)
+        self.assertFalse(self.has(self.levels(), "warn", "rules (more than"))
+
+    def testRemindersShownNotCounted(self):  # risk 8, nit 29
+        self.write("resources/r.md", "---\nreviewAt: 2026-12-01\n---\n")
+        self.write("inbox/.raw/done.md", "raw")
+        r = run("doctor", "--brain", str(self.brain))
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines[0], "All fine")
+        self.assertTrue(any(l.startswith("remind") and "review due" in l for l in lines), lines)
+        self.assertTrue(any(l.startswith("remind") and "inbox/.raw" in l for l in lines), lines)
+
+    def testJunctionAndGitNotWalked(self):  # risk 9
+        self.write(".git/objects/aa/note.md", "[[gitGone/x]]")
+        outside = self.root / "outside"
+        self.write("secretOutside.md", "[[outsideGone/x]]", outside)
+        loop = self.brain / "resources" / "loop"
+        out = self.brain / "resources" / "out"
+        for link, target in ((loop, self.brain), (out, outside)):
+            r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+            if r.returncode:
+                self.skipTest("cannot create a junction")
+        try:
+            text = json.dumps(self.items())
+            self.assertNotIn("gitGone", text)
+            self.assertNotIn("outsideGone", text)
+            self.assertNotIn("resources/loop", text)
+        finally:
+            for link in (loop, out):
+                os.rmdir(link)  # removes the junction only
+
+    def testFileGoneDuringCheck(self):  # nit 11
+        self.write("knowledge/index.md", "# Knowledge\n")
+        f = self.write("knowledge/vanish.md", "x")
+        self.write("inbox/card.md", "x")
+        d = doctor.Doctor(self.brain, False, date(2026, 12, 10))
+        d.notes()
+        f.unlink()
+        (self.brain / "inbox" / "card.md").unlink()
+        for check in (doctor.checkKnowledge, doctor.checkInbox, doctor.checkNoteFields):
+            check(d)  # no FileNotFoundError
 
 
 if __name__ == "__main__":

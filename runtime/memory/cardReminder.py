@@ -9,14 +9,17 @@ sessions also write the file, so its time alone is no proof).
 Claude (default): state comes from the transcript. Blocks only if this session changed files or had
 at least MIN_PROMPTS real user prompts (harness messages such as <task-notification>, hook feedback, command
 wrappers, compact summaries are not prompts), the assistant wrote at least MIN_WORK_CHARS (text and tool input),
-the card is not written, and the reminder is not in the transcript yet.
+the card is not written, and the reminder is not in the transcript yet (only a hook entry counts: a Read of this
+file or a user quoting the reminder does not).
 
 Never twice in a row: stop_hook_active (the turn is already a hook continuation) means quiet. Any hook input
 (not an object, wrong types, unreadable transcript or state file) gives "no reminder", never a crash.
 
 Codex / Antigravity: their transcripts are not a stable format, so the SessionStart hook records the session
-start in STATE_DIR/<sessionId>.json (after the card archive ran). Reminds once if a brain note changed since then
-and the card is not written. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
+start in STATE_DIR/<sessionId>.json (after the card archive ran), with the session's folder (`cwd`) when it is a
+linked project outside the brain. Reminds once if a brain note or a file of that folder changed since then and the
+card is not written. Each walk stops after WALK_MAX files and skips hidden folders, node_modules and virtual envs.
+A change made by another program in that time (another session, git pull, sync) also counts. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
 """
 
 import argparse
@@ -36,12 +39,15 @@ CARD_FILE = BRAIN / "memory" / "lastSession.md"
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 MIN_PROMPTS = 8
 MIN_WORK_CHARS = 300  # assistant output below this is no real work (a greeting, one short answer)
-SYNTHETIC = ("<", "Stop hook feedback", "PreToolUse:", "PostToolUse:", "Caveat:", "[Request interrupted",
+SYNTHETIC = ("<task-notification", "<system-reminder", "<command-", "<local-command", "<bash-", "<user-prompt-submit-hook",
+             "Stop hook feedback", "PreToolUse:", "PostToolUse:", "Caveat:", "[Request interrupted",
              "This session is being continued from a previous conversation")  # harness text in a user entry
 SYNTHETIC_FLAGS = ("isMeta", "isCompactSummary", "isVisibleInTranscriptOnly", "isSidechain")
 SID_MAX = 100  # a session id longer than this is cut (file name length)
 STATE_DIR = paths.DATA_DIR / "sessions"
 STATE_MAX_AGE = 7 * 86400
+WALK_MAX = 20000  # files looked at per folder on a Stop (a huge folder costs at most this many stats)
+WALK_SKIP = {"node_modules", "__pycache__", "venv", "env", "site-packages"}
 START_SLACK = 2  # seconds: writes right at session start (card archive, file time rounding) are not session work
 MARK = "brain: this session did meaningful work"
 
@@ -90,18 +96,36 @@ def epoch(stamp) -> float | None:
         return None
 
 
+def entryText(entry: dict) -> str:
+    content = entry.get("message", {}).get("content") if isinstance(entry.get("message"), dict) else entry.get("content")
+    if isinstance(content, list):
+        content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and isinstance(c.get("text"), str))
+    return content if isinstance(content, str) else ""
+
+
+def isReminder(entry: dict) -> bool:
+    """A Stop hook's own entry that carries the reminder: a hook attachment, or the "Stop hook feedback" message."""
+    a = entry.get("attachment")
+    if isinstance(a, dict) and str(a.get("type", "")).startswith("hook"):
+        return MARK in json.dumps(a, ensure_ascii=False)
+    if entry.get("type") == "system" and "hook" in str(entry.get("subtype", "")).lower():
+        return MARK in json.dumps(entry, ensure_ascii=False)
+    text = entryText(entry) if entry.get("type") == "user" else ""
+    return text.lstrip().startswith("Stop hook feedback") and MARK in text
+
+
 def readSession(transcript: Path) -> tuple[float | None, int, bool, bool, int]:
     """Return (start time as epoch, real user prompt count, any file edits, already reminded, assistant chars)."""
     start, prompts, edited, reminded, work = None, 0, False, False, 0
     with transcript.open(encoding="utf-8", errors="replace") as f:
         for line in f:
-            reminded = reminded or MARK in line
             try:
                 entry = json.loads(line)
             except (json.JSONDecodeError, RecursionError):
                 continue
             if not isinstance(entry, dict):
                 continue
+            reminded = reminded or (MARK in line and isReminder(entry))
             if start is None and entry.get("timestamp"):
                 start = epoch(entry["timestamp"])
             if promptText(entry) is not None:
@@ -176,14 +200,25 @@ def markStart(agent: str, data: dict) -> None:
                 old.unlink(missing_ok=True)
         except OSError:
             pass  # another session removed or holds it
-    fsUtil.atomicWrite(path, json.dumps({"start": now, "reminded": False}))
+    state = {"start": now, "reminded": False}
+    cwd = data.get("cwd")
+    if isinstance(cwd, str) and cwd and Path(cwd).is_dir():
+        folder = Path(cwd).resolve()
+        if folder != BRAIN.resolve() and BRAIN.resolve() not in folder.parents:
+            state["cwd"] = str(folder)  # a linked project: its own files count as work too
+    fsUtil.atomicWrite(path, json.dumps(state))
 
 
 def brainChangedSince(brain: Path, start: float) -> bool:
-    """Any note in the brain (not hidden folders or files such as temp files, not the card file) modified after start."""
+    """Any file in the folder (not hidden folders or files such as temp files, not the card file, not WALK_SKIP
+    folders) modified after start. Stops after WALK_MAX files."""
+    seen = 0
     for root, dirs, files in os.walk(brain):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in WALK_SKIP]
         for name in files:
+            seen += 1
+            if seen > WALK_MAX:
+                return False
             path = Path(root) / name
             try:
                 if not name.startswith(".") and path != CARD_FILE and path.stat().st_mtime > start + START_SLACK:
@@ -210,7 +245,9 @@ def shouldRemindState(agent: str, data: dict) -> bool:
         return False
     if cardWritten(session8(agent, data), start):
         return False
-    if not brainChangedSince(BRAIN, start):
+    cwd = state.get("cwd")
+    if not brainChangedSince(BRAIN, start) and not (isinstance(cwd, str) and Path(cwd).is_dir()
+                                                    and brainChangedSince(Path(cwd), start)):
         return False
     fsUtil.atomicWrite(path, json.dumps({**state, "reminded": True}))
     return True

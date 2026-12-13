@@ -9,6 +9,7 @@
   readText(path)                  utf-8, a BOM (PowerShell 5.1 writes one) is dropped
   badName(name)                   why a file name is not portable to Windows, or None
   staleTemps(root)                temp files of a write that was killed (TEMP_PREFIX, older than TEMP_MAX_AGE)
+  walkFiles(root, skip)           files under root; folders named in skip, symlinks and junctions are not entered
 Brain notes are written as given: LF stays LF.
 """
 
@@ -148,13 +149,31 @@ def staleTemps(root: Path, now: float | None = None) -> list[Path]:
     """Temp files left by a killed write (hook timeout, power loss) anywhere under root."""
     now = now or time.time()
     out = []
-    for p in Path(root).rglob(f"{TEMP_PREFIX}*{TEMP_SUFFIX}"):
+    for p in walkFiles(root, {".git"}):
+        if not (p.name.startswith(TEMP_PREFIX) and p.name.endswith(TEMP_SUFFIX)):
+            continue
         try:
-            if p.is_file() and now - p.stat().st_mtime > TEMP_MAX_AGE:
+            if now - p.stat().st_mtime > TEMP_MAX_AGE:
                 out.append(p)
         except OSError:
             continue
     return out
+
+
+def isLink(path: Path) -> bool:
+    """A symlink or a Windows junction (a junction is not a symlink for os.path.islink)."""
+    return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda p: False)(path))
+
+
+def walkFiles(root: Path, skip: set | frozenset = frozenset()):
+    """Files under root, sorted per folder. Folders named in skip (at any depth), symlinked or junction folders
+    and symlinked files are skipped: a link inside the brain must not loop or reach files outside it."""
+    for top, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in skip and not isLink(os.path.join(top, d)))
+        for name in sorted(files):
+            path = Path(top) / name
+            if not os.path.islink(path):
+                yield path
 
 
 def removeTemp(path: Path) -> None:

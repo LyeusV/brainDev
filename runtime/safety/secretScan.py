@@ -3,8 +3,12 @@
   python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit): blocks writes into the
                                   brain that contain a secret; reads hook JSON from stdin, exit 2 = block
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
-Known token formats (prefix list) and "password: value" lines; placeholder values of docs and examples
-(sk-..., <your-key>, xxxx, ...EXAMPLE, YOUR_TOKEN, ${X}, changeme, one repeated character) do not count.
+Known token formats (prefix list) and `name: value` / `NAME=value` lines (.env, config, JSON) whose name holds
+password, passwd, pwd, secret, token, api key, access key, account key, private key (also DB_PASSWORD,
+aws_secret_access_key, client_secret ...). Such a value counts only if it looks random: at least 10 characters,
+letters and digits, not a path or URL, not a call `f(x)`, not words joined by - _ . (v2-release-notes, gpt4o-mini).
+Placeholder values of docs and examples (sk-..., <your-key>, xxxx, ...EXAMPLE, YOUR_TOKEN, ${X}, changeme, one
+repeated character) do not count. A real password made only of letters (correcthorsebatterystaple) is missed.
 """
 
 import json
@@ -16,6 +20,9 @@ from core import paths
 
 BRAIN = paths.ROOT
 RAND = r"(?=[A-Za-z0-9_-]*\d)"  # a real key mixes in digits: "sk-learn-is-a-library" is no key
+SECRET_NAME = (r"(?<![A-Za-z0-9])[A-Za-z0-9_.-]*?(?:password|passwd|pwd|şifre|sifre|parola|secret|token|api[_ -]?key|"
+               r"access[_-]?key|account[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]+)*")  # DB_PASSWORD, client_secret
+VALUE = r"[^\s\"'`<>()]"  # a value ends at a quote, space, bracket: getToken(user1) is a call
 PATTERNS = [  # (kind, regex); a group named v is the value the placeholder check looks at (else the whole match)
     ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
     ("AWS key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -31,8 +38,8 @@ PATTERNS = [  # (kind, regex); a group named v is the value the placeholder chec
     ("JWT", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     ("bearer token", r"(?i)\bbearer\s+(?P<v>(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}=*)"),
     ("password in URL", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:(?P<v>[^\s:/@]{3,})@[^\s/]"),
-    ("password or key", r"(?i)\b(?:password|passwd|pwd|şifre|sifre|parola|api[_ -]?key|secret|token)\s*[:=]\s*"
-                        r"[\"']?(?P<v>(?=[^\s\"'`]*\d)(?=[^\s\"'`]*[A-Za-z])[^\s\"'`<>]{8,})"),
+    ("password or key", r"(?i)" + SECRET_NAME + r"[\"']?\s*[:=]\s*[\"']?"
+                        r"(?P<v>(?=" + VALUE + r"*\d)(?=" + VALUE + r"*[A-Za-z])" + VALUE + r"{10,})"),
 ]
 COMPILED = [(name, re.compile(p)) for name, p in PATTERNS]
 # docs and examples: sk-..., <your-key>, xxxx, AKIAIOSFODNN7EXAMPLE, YOUR_TOKEN, ${TOKEN}, changeme, ****
@@ -47,7 +54,17 @@ def placeholder(value: str, kind: str = "") -> bool:
     if kind == "private key":  # value: the text after the header; a bare header counts (doctor, half pasted keys)
         return bool(re.search(r"\.\.\.|…|[<{]", value))
     core = re.sub(r"^[A-Za-z]+[_-]", "", value)  # drop a prefix such as ghp_ or sk- before counting characters
-    return bool(PLACEHOLDER.search(value)) or len(set(core.lower()) - set("-_")) <= 3
+    if PLACEHOLDER.search(value) or len(set(core.lower()) - set("-_")) <= 3:
+        return True
+    return kind == "password or key" and notRandom(value)
+
+
+def notRandom(value: str) -> bool:
+    """A `name: value` value that is no secret: a path or URL, or words joined by - _ . (v2-release-notes)."""
+    if "://" in value or re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%])", value):
+        return True
+    parts = [p for p in re.split(r"[-_.]", value) if p]
+    return len(parts) > 1 and all(p.isalpha() or len(p) <= 5 for p in parts)
 
 
 def scan(text: str) -> list[str]:

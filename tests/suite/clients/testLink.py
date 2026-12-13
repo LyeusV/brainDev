@@ -285,7 +285,7 @@ class TestLink(unittest.TestCase):
 
     def testDoctorFixRewriteSkipsInvalidJson(self):
         self.writeSettings('{"hooks": ')
-        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude", "codex"]), ["codex"])
+        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude", "codex"]), [])  # nothing to fix
         self.assertEqual(self.settings.read_text(encoding="utf-8"), '{"hooks": ')
 
     def testBrokenLinksListIsDisposable(self):
@@ -310,6 +310,59 @@ class TestLink(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--brain", r.stderr)
 
+
+    # ---- review 4 ----
+
+    def testRewriteOnlyOursAndExcludesBackup(self):  # risk 15, bug 2
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        old = f'python "{self.brain.as_posix()}/.brain/context.py" --project "myApp"'
+        self.writeSettings(json.dumps({"hooks": {"SessionStart": [{"hooks": [
+            {"type": "command", "command": "echo mine"}, {"type": "command", "command": old}]}]}}))
+        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude"], dry=True), ["claude"])
+        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude"]), ["claude"])
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(list(data), ["hooks"])
+        self.assertEqual(list(data["hooks"]), ["SessionStart"])
+        exclude = (self.project / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+        self.assertIn(".claude/settings.local.json.bak", exclude)
+        self.assertEqual(link.rewriteHooks(self.project, self.brain, "myApp", ["claude"]), [])  # nothing left
+
+    def testCodexDottedSandboxKeyIsNotDuplicated(self):  # risk 16
+        toml = self.project / ".codex" / "config.toml"
+        for own in ('sandbox_workspace_write.writable_roots = ["D:/x"]\n',
+                    'sandbox_workspace_write = { writable_roots = ["D:/x"] }\n',
+                    '[sandbox_workspace_write.extra]\nx = 1\n'):
+            toml.parent.mkdir(exist_ok=True)
+            toml.write_bytes(own.encode())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                link.link(self.project, self.brain, None, ["codex"])
+            self.assertEqual(toml.read_bytes().decode(), own)
+            self.assertIn("already has [sandbox_workspace_write]", out.getvalue())
+
+    def testHomeInOtherSpellingIsRefused(self):  # nit 17: compared by file id too
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        other = Path(self.tmp.name) / "homeOtherSpelling"
+        other.mkdir()
+        self.assertIsNone(link.refused(other, self.brain, home))
+        with unittest.mock.patch.object(link.os.path, "samefile", side_effect=lambda a, b: True):
+            self.assertIn("home", link.refused(other, self.brain, home))
+
+    def testUnquotedCommandIsNotStale(self):  # nit 18
+        cmd = f"python -I {self.brain.as_posix()}/.brain/hooks/stop.py --x"
+        (self.brain / ".brain" / "hooks").mkdir(parents=True)
+        (self.brain / ".brain" / "hooks" / "stop.py").write_text("")
+        self.writeSettings(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": cmd}]}]}}))
+        self.assertEqual(link.staleFound(self.project, self.brain), [])
+
+    def testLoadLinksShapes(self):  # bug 3
+        link.LINKS_FILE.parent.mkdir(parents=True)
+        for text in ("{bad", "[1, 2]", '"x"', '{"p": 5}', '{"p": {"brain": 123}}'):
+            link.LINKS_FILE.write_text(text, encoding="utf-8")
+            self.assertEqual(link.loadLinks(), {}, text)
+        link.LINKS_FILE.write_text(json.dumps({"p": {"brain": str(self.brain)}, "q": {"brain": "elsewhere"}}))
+        self.assertEqual(list(link.linksOf(self.brain)), ["p"])
 
 if __name__ == "__main__":
     unittest.main()

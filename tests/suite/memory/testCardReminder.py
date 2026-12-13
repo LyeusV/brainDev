@@ -122,6 +122,50 @@ class TestCardReminder(unittest.TestCase):
         finally:
             cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = saved
 
+    # ---- review 4 ----
+
+    def testOnlyHookEntriesCountAsReminded(self):  # nit 20
+        read = json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "MARK = \"" + cardReminder.MARK + "\""}]}})
+        quote = entry("user", "why did you say: " + cardReminder.MARK + "?")
+        said = entry("assistant", [{"type": "text", "text": cardReminder.MARK}])
+        self.assertTrue(cardReminder.shouldRemind(self.data(self.editSession() + [read, quote, said])))
+        hook = json.dumps({"type": "attachment", "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop",
+                                                                "blockingError": cardReminder.reason()}})
+        self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession() + [hook])))
+
+    def testPromptStartingWithAngleBracketCounts(self):  # nit 21
+        lines = [entry("user", f"<div>q{i}</div>") for i in range(cardReminder.MIN_PROMPTS)]
+        lines.append(entry("assistant", [{"type": "text", "text": "a" * cardReminder.MIN_WORK_CHARS}]))
+        self.assertTrue(cardReminder.shouldRemind(self.data(lines)))
+        lines = [entry("user", f"<task-notification>{i}</task-notification>") for i in range(cardReminder.MIN_PROMPTS)]
+        lines.append(entry("assistant", [{"type": "text", "text": "a" * cardReminder.MIN_WORK_CHARS}]))
+        self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
+
+    def testStateRemindsForWorkInLinkedFolder(self):  # risk 19
+        root = Path(self.tmp.name)
+        brain, project = root / "brain3", root / "app"
+        (brain / "memory").mkdir(parents=True)
+        (project / "node_modules").mkdir(parents=True)
+        card = brain / "memory" / "lastSession.md"
+        card.write_text("# Last Sessions\n", encoding="utf-8")
+        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
+        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / "state3"
+        try:
+            data = {"session_id": "11112222-aaaa", "cwd": str(project)}
+            cardReminder.markStart("codex", data)
+            later = time.time() + 5
+            dep = project / "node_modules" / "x.js"
+            dep.write_text("installed")
+            os.utime(dep, (later, later))
+            self.assertFalse(cardReminder.shouldRemindState("codex", data))  # node_modules is no work
+            code = project / "main.py"
+            code.write_text("work")
+            os.utime(code, (later, later))
+            self.assertTrue(cardReminder.shouldRemindState("codex", data))
+        finally:
+            cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = saved
+
     def testQuietWhenHookActive(self):
         data = self.data(self.editSession(), stop_hook_active=True)
         self.assertFalse(cardReminder.shouldRemind(data))
@@ -214,6 +258,7 @@ class TestArchiveBeforeStart(unittest.TestCase):
         later = time.time() + 5
         os.utime(note, (later, later))
         self.assertIn('"decision": "block"', self.hook("stop.py", sid).stdout)
+
 
 
 if __name__ == "__main__":

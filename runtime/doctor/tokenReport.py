@@ -7,9 +7,11 @@ Only on request; nothing of this runs at session start.
    loads only on use (skill bodies), and each linked folder's session start.
    Tokens are an ESTIMATE: characters / CHARS_PER_TOKEN (about right for English; Turkish and code need more tokens).
 2. Real use (when Claude session logs exist): <claude dir>/projects/<slug of the brain or a linked folder>/*.jsonl,
-   changed in the last `days` days. Numbers only, never note text: per session the API calls and their usage fields
+   changed in the last `days` days, and only logs whose `cwd` field is the brain or a linked folder (slugs of other
+   folders can be the same: `C:\a b` and `C:\a-b`). Numbers only, never note text: per session the API calls and their usage fields
    (input, cache write, cache read, output tokens; one count per message id), the first call's whole input, how much
-   of it brain put there (hook output, brain AGENTS.md/CLAUDE.md, brain skill list lines; chars estimated as tokens),
+   of it brain put there before that call (hook output, brain AGENTS.md/CLAUDE.md, brain skill list lines; chars
+   estimated as tokens; a resume, /clear or compact later in the session is not added),
    Stop reminders, and Claude's own cost figure when the log has one. Read-only. Lines it cannot read or does not
    know are skipped and counted. <claude dir>: CLAUDE_CONFIG_DIR if set, else ~/.claude.
 """
@@ -20,7 +22,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from clients.link import LINKS_FILE, readJson
+from clients.link import LINKS_FILE, linksOf
 from context import build as context
 from install import userBlock
 from memory import cardReminder, cards
@@ -53,13 +55,9 @@ def description(skill: Path) -> str:
 
 
 def links(brain: Path, linksFile: Path) -> dict[str, str]:
-    """Linked folders of this brain: {path: project name}."""
-    try:
-        data = readJson(linksFile) if linksFile.is_file() else {}
-    except (OSError, ValueError):
-        return {}
-    return {p: (i.get("name") or Path(p).name) for p, i in data.items()
-            if isinstance(i, dict) and Path(i.get("brain", "")) == brain}
+    """Linked folders of this brain: {path: project name}; a broken or wrong-shaped links.json counts as empty."""
+    return {p: (i["name"] if isinstance(i.get("name"), str) and i["name"] else Path(p).name)
+            for p, i in linksOf(brain, linksFile).items()}
 
 
 def static(brain: Path, now: datetime | None = None, linksFile: Path = LINKS_FILE) -> dict:
@@ -128,12 +126,17 @@ def number(value) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def readSession(path: Path, brain: Path) -> dict:
-    """Numbers of one session log; never any text."""
+def normPath(value) -> str:
+    return os.path.normcase(os.path.normpath(value)) if isinstance(value, str) and value else ""
+
+
+def readSession(path: Path, brain: Path, folders: set[str] | None = None) -> dict | None:
+    """Numbers of one session log; never any text. folders (normPath): None if the log's first `cwd` is not one
+    of them, or it has none. brainChars: only what came before the first API call."""
     usage: dict[str, dict] = {}  # message id: usage (a message is logged once per content block)
     out = {"session": path.stem[:8], "date": "", "skipped": 0, "brainChars": 0, "reminders": 0, "cost": None}
-    skillSeen = False
-    root = str(brain).lower().replace("/", "\\")
+    skillSeen, called, cwdSeen = False, False, False
+    root = str(brain).lower().replace("/", "\\").rstrip("\\") + "\\"
     with path.open(encoding="utf-8", errors="replace") as f:
         for n, line in enumerate(f):
             try:
@@ -144,15 +147,21 @@ def readSession(path: Path, brain: Path) -> dict:
             if not isinstance(e, dict):
                 out["skipped"] += 1
                 continue
+            if folders is not None and not cwdSeen and isinstance(e.get("cwd"), str):
+                if normPath(e["cwd"]) not in folders:
+                    return None
+                cwdSeen = True
             if not out["date"] and isinstance(e.get("timestamp"), str) and re.match(r"\d{4}-\d{2}-\d{2}", e["timestamp"]):
                 out["date"] = e["timestamp"][:10]
             a = e.get("attachment")
             if isinstance(a, dict):
                 kind = str(a.get("type", ""))
-                if kind.startswith("hook") and a.get("hookEvent") == "SessionStart" and ".brain" in str(a.get("command", ".brain")):
-                    out["brainChars"] += textLen(a.get("content"))
-                elif kind.startswith("hook") and a.get("hookEvent") == "Stop" and cardReminder.MARK in json.dumps(a):
+                if kind.startswith("hook") and a.get("hookEvent") == "Stop" and cardReminder.MARK in json.dumps(a):
                     out["reminders"] += 1
+                elif called:
+                    pass  # after the first call: a resume, /clear or compact runs SessionStart again
+                elif kind.startswith("hook") and a.get("hookEvent") == "SessionStart" and ".brain" in str(a.get("command", "")):
+                    out["brainChars"] += textLen(a.get("content"))
                 elif kind == "instructions" and isinstance(a.get("files"), list):
                     out["brainChars"] += sum(textLen(x.get("content")) for x in a["files"] if isinstance(x, dict)
                                              and str(x.get("path", "")).lower().replace("/", "\\").startswith(root))
@@ -164,9 +173,12 @@ def readSession(path: Path, brain: Path) -> dict:
             m = e.get("message")
             if e.get("type") == "assistant" and isinstance(m, dict) and isinstance(m.get("usage"), dict):
                 usage[str(m.get("id") or f"line{n}")] = m["usage"]
+                called = True
     calls = list(usage.values())
     keys = {"input": "input_tokens", "cacheWrite": "cache_creation_input_tokens", "cacheRead": "cache_read_input_tokens",
             "output": "output_tokens"}
+    if folders is not None and not cwdSeen:
+        return None
     for k, field in keys.items():
         out[k] = sum(number(u.get(field)) for u in calls)
     out["calls"] = len(calls)
@@ -178,7 +190,9 @@ def readSession(path: Path, brain: Path) -> dict:
 
 def real(brain: Path, days: int = DAYS, today: date | None = None, linksFile: Path = LINKS_FILE) -> dict:
     root = claudeDir() / "projects"
-    folders = {slug(brain).lower()} | {slug(Path(p)).lower() for p in links(brain, linksFile)}
+    linked = links(brain, linksFile)
+    folders = {slug(brain).lower()} | {slug(Path(p)).lower() for p in linked}
+    cwds = {normPath(str(brain))} | {normPath(p) for p in linked}
     since = datetime.combine((today or date.today()) - timedelta(days=days), datetime.min.time()).timestamp()
     sessions, skipped, found = [], 0, []
     try:
@@ -191,10 +205,12 @@ def real(brain: Path, days: int = DAYS, today: date | None = None, linksFile: Pa
             try:
                 if f.stat().st_mtime < since:
                     continue
-                s = readSession(f, brain)
+                s = readSession(f, brain, cwds)
             except OSError:
                 skipped += 1
                 continue
+            if s is None:
+                continue  # a log of another folder with the same slug
             skipped += s.pop("skipped")
             if s["calls"]:
                 sessions.append(s)

@@ -87,14 +87,14 @@ class TestStatic(Base):
 
 class TestReal(Base):
 
-    def session(self, sid: str) -> list[str]:
+    def session(self, sid: str, cwd: Path | None = None) -> list[str]:
         brainAgents = str(self.brain / "AGENTS.md")
         usage = {"input_tokens": 2, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 8000,
                  "output_tokens": 50}
         return [
             "not json\n",
             "[1, 2]\n",
-            entry(type="attachment", timestamp="2026-12-12T10:00:00Z", attachment={
+            entry(type="attachment", timestamp="2026-12-12T10:00:00Z", cwd=str(cwd or self.brain), attachment={
                 "type": "hook_success", "hookEvent": "SessionStart", "command": 'python -I "x/.brain/hooks/sessionStart.py"',
                 "content": SECRET_NOTE + "c" * 783}),
             entry(type="attachment", attachment={"type": "instructions", "files": [
@@ -113,7 +113,7 @@ class TestReal(Base):
     def testNumbersFromALog(self):
         self.log(self.brain, "aaaaaaaa-1111", self.session("a"))
         self.log(self.brain, "bbbbbbbb-2222", self.session("b"), old=True)  # outside --days
-        self.log(self.root / "elsewhere", "cccccccc-3333", self.session("c"))  # another folder
+        self.log(self.root / "elsewhere", "cccccccc-3333", self.session("c", self.root / "elsewhere"))  # another folder
         rl = tokenReport.real(self.brain, 30, date(2026, 12, 13), self.links)
         self.assertEqual(len(rl["sessions"]), 1)
         s = rl["sessions"][0]
@@ -130,7 +130,7 @@ class TestReal(Base):
         project = self.root / "app"
         project.mkdir()
         self.links.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "app"}}), encoding="utf-8")
-        self.log(project, "dddddddd-4444", self.session("d"))
+        self.log(project, "dddddddd-4444", self.session("d", project))
         report = {"brain": str(self.brain), "static": tokenReport.static(self.brain, linksFile=self.links),
                   "real": tokenReport.real(self.brain, linksFile=self.links)}
         self.assertEqual(len(report["real"]["sessions"]), 1)
@@ -142,7 +142,8 @@ class TestReal(Base):
     def testNoLogsAndUnknownFormat(self):
         rl = tokenReport.real(self.brain, linksFile=self.links)
         self.assertEqual(rl["sessions"], [])
-        self.log(self.brain, "eeeeeeee", [entry(type="assistant", message={"id": "x", "usage": "weird"}),
+        self.log(self.brain, "eeeeeeee", [entry(type="user", cwd=str(self.brain)),
+                                         entry(type="assistant", message={"id": "x", "usage": "weird"}),
                                          entry(type="assistant", message={"id": "y", "usage": {"input_tokens": "1"}})])
         rl = tokenReport.real(self.brain, linksFile=self.links)
         self.assertEqual(rl["sessions"][0]["input"], 0)  # wrong type: counted as 0, no crash
@@ -160,6 +161,48 @@ class TestReal(Base):
         self.assertEqual(data["charsPerToken"], tokenReport.CHARS_PER_TOKEN)
         self.assertEqual(data["real"]["days"], 1)
 
+
+    # ---- review 4 ----
+
+    def testOnlyLogsOfTheseFolders(self):  # risk 24: slug collisions are checked by the cwd inside the log
+        self.log(self.brain, "aaaaaaaa", self.session("a"))
+        self.log(self.brain, "bbbbbbbb", self.session("b", self.root / "brain_"))  # same slug, other folder
+        self.log(self.brain, "cccccccc", [entry(type="assistant", message={"id": "x", "usage": {"input_tokens": 1}})])
+        rl = tokenReport.real(self.brain, 30, date(2026, 12, 13), self.links)
+        self.assertEqual([s["session"] for s in rl["sessions"]], ["aaaaaaaa"])
+
+    def testBrainPathIsAFolderPrefix(self):  # risk 25
+        lines = self.session("a")
+        lines.insert(3, entry(type="attachment", attachment={"type": "instructions", "files": [
+            {"path": str(self.root / "brainArchive" / "CLAUDE.md"), "content": "z" * 7000}]}))
+        self.log(self.brain, "aaaaaaaa", lines)
+        s = tokenReport.real(self.brain, 30, date(2026, 12, 13), self.links)["sessions"][0]
+        self.assertEqual(s["brainChars"], 800 + 4000 + 101)
+
+    def testOnlyTheFirstStartCounts(self):  # risk 26, nit 27
+        lines = self.session("a")
+        lines.append(entry(type="attachment", attachment={"type": "hook_success", "hookEvent": "SessionStart",
+                                                          "command": 'python -I "x/.brain/hooks/sessionStart.py"',
+                                                          "content": "r" * 900}))  # compact / resume later
+        lines.insert(3, entry(type="attachment", attachment={"type": "hook_success", "hookEvent": "SessionStart",
+                                                             "content": "n" * 500}))  # no command: not brain's
+        self.log(self.brain, "aaaaaaaa", lines)
+        s = tokenReport.real(self.brain, 30, date(2026, 12, 13), self.links)["sessions"][0]
+        self.assertEqual(s["brainChars"], 800 + 4000 + 101)
+
+    def testBrokenLinksFileNoCrash(self):  # bug 3
+        for text in ("{bad", "[1, 2]", json.dumps({"x": {"brain": 123}}), json.dumps({"x": [1]})):
+            self.links.write_text(text, encoding="utf-8")
+            self.assertEqual(tokenReport.links(self.brain, self.links), {}, text)
+            tokenReport.real(self.brain, linksFile=self.links)
+            tokenReport.static(self.brain, linksFile=self.links)
+
+    def testDaysValidated(self):  # nit 28
+        r = run("doctor", "--tokenReport", "--days", "0", "--brain", str(self.brain))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--days must be 1 or more", r.stderr)
+        r = run("doctor", "--days", "3", "--brain", str(self.brain))
+        self.assertIn("--days is used only with --tokenReport", r.stderr)
 
 if __name__ == "__main__":
     unittest.main()
