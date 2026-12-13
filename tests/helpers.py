@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "runtime"
 BRAIN = RUNTIME / "brain.py"
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
+os.environ["LOCALAPPDATA"] = DATA.name  # also for runtime modules imported in-process (core/paths.py)
+os.environ.pop("BRAIN_SKIP", None)  # a nested run must still test the hooks
 
 if str(RUNTIME) not in sys.path:
     sys.path.insert(0, str(RUNTIME))

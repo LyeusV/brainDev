@@ -33,9 +33,9 @@ def hookCommands(brain: Path, name: str) -> dict:
     """Claude hook commands for a linked project."""
     runtime = (brain / ".brain").as_posix()
     return {
-        "SessionStart": f'python "{runtime}/hooks/sessionStart.py" --project "{name}"',
-        "Stop": f'python "{runtime}/hooks/stop.py"',
-        "PreToolUse": f'python "{runtime}/hooks/preToolUse.py"',
+        "SessionStart": f'python -I "{runtime}/hooks/sessionStart.py" --project "{name}"',
+        "Stop": f'python -I "{runtime}/hooks/stop.py"',
+        "PreToolUse": f'python -I "{runtime}/hooks/preToolUse.py"',
     }
 
 

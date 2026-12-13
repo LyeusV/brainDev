@@ -15,7 +15,7 @@ AGY_KEY = "brain"  # top-level key in .agents/hooks.json
 
 
 def command(brain: Path, script: str, agent: str, project: str | None = None) -> str:
-    cmd = f'python "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
+    cmd = f'python -I "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
     return cmd + (f' --project "{project}"' if project else "")
 
 

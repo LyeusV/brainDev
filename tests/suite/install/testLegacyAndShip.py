@@ -61,7 +61,8 @@ class TestLegacyAndShip(unittest.TestCase):
         with mock.patch.object(deploy.subprocess, "run", side_effect=lambda c, **k: calls.append(c) or real(c, **k)):
             with tempfile.TemporaryDirectory() as t:
                 deploy.trial(self.brain, Path(t) / "trialCopy", False)
-        names = {Path(c[1]).name for c in calls if len(c) > 1 and "hooks" in c[1]}
+        names = {Path(c[-1]).name for c in calls if len(c) > 1 and "hooks" in c[-1]}
+        self.assertTrue(all("-I" in c for c in calls if "hooks" in c[-1]))
         self.assertEqual(names, {"sessionStart.py", "stop.py", "preToolUse.py"})
 
     def linkOld(self, project):

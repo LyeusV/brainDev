@@ -5,6 +5,7 @@ runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__
 and the source no longer has are removed. Notes and memory are never touched.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -200,13 +201,15 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
             problems.append(f"note changed: {rel}")
     if update.installed(folder).get("version") != sourceVersion():
         problems.append("version.txt does not show the new version")
-    ctx = subprocess.run([sys.executable, str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
-                         capture_output=True, text=True, encoding="utf-8")
+    env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}  # hooks hide crashes from the agent, not from the trial
+    env.pop("BRAIN_SKIP", None)
+    ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
+                         capture_output=True, text=True, encoding="utf-8", env=env)
     if ctx.returncode != 0 or "# brain context" not in ctx.stdout:
         problems.append(f"hooks/sessionStart.py failed: {ctx.stderr.strip()[-300:]}")
     for hook in ("stop.py", "preToolUse.py"):  # their own import chains; must exit 0 with empty input
-        r = subprocess.run([sys.executable, str(folder / RUNTIME_DIR / "hooks" / hook)], cwd=folder, input="{}",
-                           capture_output=True, text=True, encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / hook)], cwd=folder, input="{}",
+                           capture_output=True, text=True, encoding="utf-8", env=env)
         if r.returncode != 0:
             problems.append(f"hooks/{hook} failed (exit {r.returncode}): {r.stderr.strip()[-300:]}")
     problems += [f"doctor: {msg}" for level, msg in doctor.check(folder) if level == "error"]

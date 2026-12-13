@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.brain/hooks/sessionStart.py\""
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.brain/hooks/sessionStart.py\""
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.brain/hooks/stop.py\""
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.brain/hooks/stop.py\""
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.brain/hooks/preToolUse.py\""
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.brain/hooks/preToolUse.py\""
           }
         ]
       }

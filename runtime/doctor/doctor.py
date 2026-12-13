@@ -13,7 +13,7 @@ from urllib.parse import unquote
 from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
-from core import fsUtil
+from core import fsUtil, hookSafe
 from install import update
 from memory import cards
 from safety import secretScan
@@ -30,6 +30,7 @@ WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
+HOOK_ERROR_DAYS = 7  # report hook crashes this recent
 DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 
 
@@ -82,6 +83,11 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         if not file.is_file() or fsUtil.readText(file) != content:
             repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
                 fsUtil.atomicWrite(f, c, root=brain)))
+    since = f"{date.fromordinal(today.toordinal() - HOOK_ERROR_DAYS):%Y-%m-%d}"
+    if recent := [e for e in hookSafe.errors() if str(e.get("time", "")) >= since]:
+        last = recent[-1]
+        found.append(("warn", f"{len(recent)} hook errors in the last {HOOK_ERROR_DAYS} days, last {last.get('time')} "
+                              f"{last.get('hook')}: {last.get('error')} (list: {hookSafe.HOOK_ERRORS})"))
     version = update.installed(brain).get("version")
     found.append(("info", f"version {version}") if version else ("warn", "no version in .brain/version.txt"))
 
