@@ -2,9 +2,11 @@
 
   python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|Bash|PowerShell): blocks writes
                                   into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
-Shell commands: blocked only when the command text holds a secret, looks like a write (WRITE_HINT) and aims at the
-brain (run in the brain, or the brain path in the text) and not at private/. A guess from the text: a script that
-reads the secret from elsewhere is missed. Linked projects run this hook only for Write/Edit (Bash there is too frequent).
+Shell commands: blocked only when the command text holds a secret and writes into the brain outside private/: a write
+target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, open(x, 'w'), Path(x).write_text) inside the brain,
+or a script write call (.write(, print(file=, open(.., 'w')) without a readable target, run in the brain or naming a
+brain path outside private/. `2>&1`, `> /dev/null` and words in a commit message are no write. A guess from the
+text: a script that reads the secret from elsewhere is missed. Linked projects run this hook only for Write/Edit (Bash there is too frequent).
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
 Known token formats (prefix list) and `name: value` / `NAME=value` lines (.env, config, JSON) whose name holds
 password, passwd, pwd, secret, token, api key, access key, account key, private key (also DB_PASSWORD,
@@ -22,38 +24,54 @@ from pathlib import Path
 from core import paths
 
 BRAIN = paths.ROOT
-RAND = r"(?=[A-Za-z0-9_-]*\d)"  # a real key mixes in digits: "sk-learn-is-a-library" is no key
-SECRET_NAME = (r"(?<![A-Za-z0-9])[A-Za-z0-9_.-]*?(?:password|passwd|pwd|şifre|sifre|parola|secret|token|api[_ -]?key|"
-               r"access[_-]?key|account[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]+)*")  # DB_PASSWORD, client_secret
+RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is-a-library" is no key
+# Every pattern is linear: a name or prefix starts only where the character run starts (lookbehind on the whole run
+# class, not just letters), lookaheads are bounded and nested repeats are capped. A lazy prefix that could restart
+# after every - . _ made the scan quadratic (review 6 bug 11: 400 KB of "-" took minutes).
+SECRET_NAME = (r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?(?:password|passwd|pwd|şifre|sifre|parola|secret|token|"
+               r"api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]+){0,4}")  # DB_PASSWORD
 VALUE = r"[^\s\"'`<>()]"  # a value ends at a quote, space, bracket: getToken(user1) is a call
 PATTERNS = [  # (kind, regex); a group named v is the value the placeholder check looks at (else the whole match)
-    ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
+    ("private key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
     ("AWS key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})"),
     ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
-    ("Anthropic key", r"\bsk-ant-" + RAND + r"[A-Za-z0-9_-]{20,}"),
-    ("OpenAI key", r"\bsk-(?!ant-)" + RAND + r"[A-Za-z0-9_-]{20,}"),  # also sk-proj-, sk-svcacct-
+    ("Anthropic key", r"(?<![A-Za-z0-9_-])sk-ant-" + RAND + r"[A-Za-z0-9_-]{20,}"),
+    ("OpenAI key", r"(?<![A-Za-z0-9_-])sk-(?!ant-)" + RAND + r"[A-Za-z0-9_-]{20,}"),  # also sk-proj-, sk-svcacct-
     ("Stripe key", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
     ("Slack token", r"\b(?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,}"),
     ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}"),
     ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
     ("npm token", r"\bnpm_[A-Za-z0-9]{36}"),
-    ("JWT", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
-    ("bearer token", r"(?i)\bbearer\s+(?P<v>(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}=*)"),
-    ("password in URL", r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:(?P<v>[^\s:/@]{3,})@[^\s/]"),
-    ("password or key", r"(?i)" + SECRET_NAME + r"[\"']?\s*[:=]\s*[\"']?"
-                        r"(?P<v>(?=" + VALUE + r"*\d)(?=" + VALUE + r"*[A-Za-z])" + VALUE + r"{10,})"),
+    ("JWT", r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("bearer token", r"(?i)\bbearer[ \t]{1,10}(?P<v>(?=[A-Za-z0-9._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{20,}=*)"),
+    ("password in URL", r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{0,30}://[^\s:/@]{1,200}:(?P<v>[^\s:/@]{3,200})@[^\s/]"),
+    ("password or key", r"(?i)" + SECRET_NAME + r"[\"']?[ \t]{0,10}[:=][ \t]{0,10}[\"']?"
+                        r"(?P<v>(?=" + VALUE + r"{0,200}\d)(?=" + VALUE + r"{0,200}[A-Za-z])" + VALUE + r"{10,})"),
 ]
 COMPILED = [(name, re.compile(p)) for name, p in PATTERNS]
+CHUNK, OVERLAP = 4000, 400  # scan(): piece size and overlap
 # docs and examples: sk-..., <your-key>, xxxx, AKIAIOSFODNN7EXAMPLE, YOUR_TOKEN, ${TOKEN}, changeme, ****
 PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}\[\]]|\$\(|x{4,}|\*{3,}|0{6,}|example|sample|your[_-]|placeholder|"
                          r"dummy|fake|redacted|changeme|change[_-]me|replace[_-]?me|insert[_-]|not[_-]?a[_-]?real|"
                          r"^(?:pass(?:word)?|secret|pwd|token|test|demo)$")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
-WRITE_HINT = re.compile(r">|\b(?:write|write_text|writelines|Set-Content|Add-Content|Out-File|tee|cp|copy|mv|move|"
-                        r"Copy-Item|Move-Item|New-Item)\b", re.I)
-PRIVATE = re.compile(r"(?:^|[\\/\s\"'])private[\\/]", re.I)
+TARGET = r"(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}'|[^\s;|&<>()\"']{1,400})"  # one path argument
+WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is the file written
+    r"(?<![-=<>&0-9])[0-9]?>>?(?![&=>])[ \t]{0,10}" + TARGET,  # > x, >> x, 2> x; not 2>&1, >=, ->
+    r"\|[ \t]{0,10}tee\b(?:[ \t]{1,10}-{1,2}[A-Za-z-]{1,20})*[ \t]{1,10}" + TARGET,
+    r"\b(?:Set-Content|Add-Content|Out-File)\b(?:[ \t]{1,10}-(?:Literal)?(?:File)?Path)?[ \t]{1,10}(?!-)" + TARGET,
+    r"\bopen\([ \t]{0,10}" + TARGET + r"[ \t]{0,10},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]",
+    r"\bPath\([ \t]{0,10}" + TARGET + r"[ \t]{0,10}\)[ \t]{0,10}\.[ \t]{0,10}write_(?:text|bytes)\b",
+)]
+COPY = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:cp|mv|copy|move|Copy-Item|Move-Item)\b([^;&|\n]{0,2000})", re.I)
+ARG = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|\S+")
+NULL_TARGETS = {"/dev/null", "$null", "nul", "null", "/dev/stdout", "/dev/stderr"}
+CODE_WRITE = re.compile(r"\.write\(|\bwrite_(?:text|bytes)\(|\bwritelines\(|\bprint\([^)\n]{0,2000}\bfile[ \t]{0,3}=|"
+                        r"\bopen\([^)\n]{0,2000},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]|"
+                        r"\b(?:Set-Content|Add-Content|Out-File|New-Item|WriteAllText)\b", re.I)
+
 
 
 def placeholder(value: str, kind: str = "") -> bool:
@@ -74,14 +92,25 @@ def notRandom(value: str) -> bool:
     return len(parts) > 1 and all(p.isalpha() or len(p) <= 5 for p in parts)
 
 
+def chunks(text: str):
+    """The text in overlapping pieces of CHUNK characters: a safety net that keeps any one regex run short even on a
+    5 MB capture; OVERLAP is longer than any secret, so one cut in half is still whole in the next piece."""
+    if len(text) <= CHUNK:
+        yield text
+        return
+    for i in range(0, len(text), CHUNK - OVERLAP):
+        yield text[i:i + CHUNK]
+        if i + CHUNK >= len(text):
+            return
+
+
 def scan(text: str) -> list[str]:
     """Kinds of secrets found (no values); example and placeholder values are skipped."""
     found = []
     for name, rx in COMPILED:
-        for m in rx.finditer(text):
-            if not placeholder(m.group("v") if "v" in rx.groupindex else m.group(0), name):
-                found.append(name)
-                break
+        if any(not placeholder(m.group("v") if "v" in rx.groupindex else m.group(0), name)
+               for piece in chunks(text) for m in rx.finditer(piece)):
+            found.append(name)
     return found
 
 
@@ -92,21 +121,81 @@ def written(toolInput: dict) -> str:
     return "\n".join(p for p in parts if isinstance(p, str))
 
 
-def shellHook(data: dict, brain: Path) -> str | None:
-    """A shell command that writes a secret into the brain (see the module doc), or None."""
-    command = data["tool_input"].get("command") if isinstance(data.get("tool_input"), dict) else None
-    if not isinstance(command, str) or not WRITE_HINT.search(command) or PRIVATE.search(command):
+def unquote(arg: str) -> str:
+    return arg[1:-1] if len(arg) > 1 and arg[0] == arg[-1] and arg[0] in "\"'" else arg
+
+
+def normPath(text: str) -> str:
+    """Lower case, forward slashes, Git Bash /c/x as c:/x."""
+    text = text.replace("\\", "/").lower()
+    return re.sub(r"^/([a-z])/", r"\1:/", text)
+
+
+def writeTargets(command: str) -> list[str]:
+    """Paths the command writes to, as far as the text shows: redirects (not 2>&1 or /dev/null), | tee, Set-Content,
+    Add-Content, Out-File, cp/mv/Copy-Item/Move-Item destination, open(path, 'w'), Path(path).write_text."""
+    targets = [unquote(m.group(1)) for rx in WRITE_TARGETS for m in rx.finditer(command)]
+    for m in COPY.finditer(command):
+        args = [unquote(a) for a in ARG.findall(m.group(1)) if not a.startswith("-")]
+        if len(args) >= 2:
+            targets.append(args[-1])
+    return [t for t in targets if t and t.lower() not in NULL_TARGETS]
+
+
+def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
+    """True: the path is in the brain and not in private/; False: elsewhere or in private/; None: cannot tell (a
+    relative path without a usable cwd, a $variable)."""
+    norm, root = normPath(path), normPath(brain.as_posix()).rstrip("/")
+    if norm == root or norm.startswith(root + "/"):
+        rel = norm[len(root):].strip("/").split("/")
+        return "private" not in rel[:-1]
+    if re.match(r"^(?:[a-z]:/|/|~)", norm):
+        return False  # another absolute path
+    if "$" in norm or "%" in norm:
         return None
-    cwd = data.get("cwd")
+    if base is None:
+        return False  # a relative path outside the brain's folder
+    try:
+        full = (base / path).resolve()
+    except (OSError, ValueError):
+        return None
+    if full != brain and brain not in full.parents:
+        return False
+    return "private" not in full.relative_to(brain).parts[:-1]
+
+
+def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
+    """The command writes into the brain outside private/ (see the module doc). Decided by the write targets; a
+    script that writes without a readable target (open(p, 'w') with a variable) counts if it runs in the brain or
+    names a brain path outside private/."""
     try:
         here = isinstance(cwd, str) and bool(cwd) and (Path(cwd).resolve() == brain or brain in Path(cwd).resolve().parents)
     except OSError:
         here = False
-    folded = command.replace("\\", "/").lower()
-    if not here and brain.as_posix().lower() not in folded:
+    base = Path(cwd).resolve() if here else None
+    results = [inBrain(t, base, brain) for t in writeTargets(command)]
+    if any(results) or (here and None in results):
+        return True
+    if not CODE_WRITE.search(command) or (results and None not in results):
+        return False  # no write call, or every write target is known and outside the brain (or in private/)
+    folded = re.sub(r"(?<![\w.])/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
+    root = re.escape(normPath(brain.as_posix()).rstrip("/"))
+    mentions = ["private" not in m.group(1).split("/")[:-1]
+                for m in re.finditer(root + r"(?![^/\s\"'`;|&<>)])((?:/[^\s\"'`;|&<>)]{0,400})?)", folded)]
+    if mentions:  # brain paths in the text (C:/x/brain/..., /c/x/brain/...; not a sibling such as brainBackup)
+        return any(mentions)
+    return here
+
+
+def shellHook(data: dict, brain: Path) -> str | None:
+    """A shell command that writes a secret into the brain (see the module doc), or None."""
+    command = data["tool_input"].get("command") if isinstance(data.get("tool_input"), dict) else None
+    if not isinstance(command, str):
         return None
     found = scan(command)
-    return blockMessage(found) if found else None
+    if not found or not writesIntoBrain(command, data.get("cwd"), brain):
+        return None
+    return blockMessage(found)
 
 
 def hook(data: dict, brain: Path = BRAIN) -> str | None:
