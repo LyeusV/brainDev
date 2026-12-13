@@ -32,6 +32,10 @@
 | K13 | Gerçek beyin **1.0 hazır olunca** kullanılmaya başlanır; geliştirme sırasında kullanılmaz (karışmasın). Gerçek beyne deploy ve hafıza aktarımı (ör. trialBrain `Core.md`'deki "yalnız onaylama, artı/eksi/alternatif tartış" tercihi) 1.0'dan sonra, onayla (2026-12-09). Güncelleme 2026-12-11: bkz. K15; kullanıcı proje bitince beyni sıfırdan kuracak. |
 | K14 | Proje yayımlanmayacak, sadece kullanıcı kullanacak (2026-12-11). Başka projelerden (ör. reference) kod birebir kopyalanabilir; repoda **hiçbir lisans dosyası, telif satırı veya başkasına atıf bulunmaz**. Kopyalanan kod yine bizim kurallarımıza uyar (İngilizce camelCase, sade). |
 | K15 | Test (2026-12-11): 1.0'a kadar `C:\LyeusV\trialBrain` ve `C:\LyeusV\brain` serbestçe test için kullanılabilir (gerçek ajan etkileşimi, sonuçlar ve nedenleri incelenir, sistem buna göre iyileştirilir). Şart: çöp dosya kalmaz; her test izi (dosya, klasör, dış yazma) kaydedilir. Silme hemen gerekmez: 1.0'da eski beyinler ve izler tek seferde, ayrıntılı silinebilir (snapshot ile). Global ayar yazan komutlar (reference `yakala kur`, `kapi`, `bridge`, `launcher`) yine önce sorulur. |
+| K16 | **Kalite maliyetten önce gelir** (2026-12-12). Maliyet önemli, ama kalite düşüyorsa ucuzluğun anlamı yok. |
+| K17 | **Kalıcı silme yok, yalnızca `trash`** (2026-12-12). Ajan ve kod hiçbir notu doğrudan silmez; sert kural. |
+| K18 | **Anlaşılmayan özellik yok** (2026-12-12): her özellik tek cümleyle açıklanır ve maliyetiyle (token, satır, risk) sunulur; kullanılmayacak özellik eklenmez. |
+| K19 | **1.0'dan sonra beyin silinmez** (2026-12-12): 1.0'da sıfırdan kurulur, sonra yalnızca güncellenir. Klasör yapısı ve dosya biçimleri 2.0 güncellemesi az iş ve maliyet çıkaracak şekilde baştan doğru kurulur. |
 
 ## İsimlendirme kuralları
 
@@ -54,6 +58,8 @@ C:\LyeusV\
 ```
 
 ### brain (deploy sonrası)
+
+Not (2026-12-12): aşağıdaki yapı adım 27'de değişecek: `daily/` yerine `plans/` + `diary/`, yeni `knowledge/`, `memory/soul.md`, `memory/journal.md`, `inbox/.raw/`, proje notu `README.md` olmayacak. Kesin yapı adım 26'da.
 
 ```
 brain/
@@ -165,31 +171,32 @@ brainDev/
     - Ö7: Obsidian graph görünümünde merkez dosyalar (`memory/`, `templates/` ...) süzülür.
     - Ö8: `resources/` için kavram notu kuralı (birden çok kaynaktan öğrenilen kalıcı bilgi, kaynak linkiyle).
     - Kullanıcı (2026-12-11): reference'un `Journal.md`, `Soul.md`, receipts ve `knowledge/` karşılıklarını bizde de istiyor; biçimi reference kod incelemesinden (`docs/referenceDeepAnalysis.md`) sonra birlikte tasarlanacak. Şimdiki eğilimler:
-      - `soul.md` ayrı dosya: AI'ın karakteri ve kullanıcıya karşı tavrı; `profile.md` kullanıcı hakkında (kullanıcı hatırlıyor: reference'ta Soul ajanın karakteri; incelemede doğrulanacak).
-      - Receipt benzeri kayıtlar ayrı dosyalarda, işlevlerine göre ayrılmış; tek büyük `log.md` istenmiyor (yüz binlerce satır olur). Orta yol aranacak: tekrar önleme kuralı sayesinde aşırı kalabalık beklenmiyor.
-      - `daily/` ikiye ayrılabilir: geçmiş (günlük, ne oldu) ve gelecek (planlar); yapılan plan günlüğe aktarılır. Kesin değil; reference'un daily yapısı baz alınıp tartışılacak. Eski daily'ler zamanla temizlenebilir.
+      - Karara bağlandı (2026-12-12): `docs/referenceDeepAnalysis.md` bölüm 9.2.
+    - Ö1-Ö8 uygulaması adım 27 ile birlikte.
 25. [x] reference kodunun tam incelemesi (`docs/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (K14: birebir kopyalama serbest, lisans/atıf yok) + trialBrain'de ve beyinde davranış testleri (K15). Plan: `docs/referenceDeepPlan.md`. trialBrain kaldırma bundan sonra. Bitti (2026-12-12): `docs/referenceDeepAnalysis.md`; seçenekler ve sorular bölüm 5 ve 8, kullanıcı kararı bekleniyor.
-    - Kullanıcı (2026-12-12): testlerde bulunan 4 hata düzeltilecek (uygulama "başla"dan sonra): (1) `[[proje]]` bağlantısı `projects/<proje>/README.md` ile eşleşmiyor (isimlendirme ya da bağlantı kuralı; seçim soru); (2) kırpma en yeni kuralları kesiyor (baş + son korunacak, kırpma işareti); (3) kart arşivi sıraya göre, tarihe göre olacak; (4) ajan inbox dosyasını çöp yerine sildi (çöp zorunlu olacak).
-    - İlke (kullanıcı, 2026-12-12): kullanmayacağımız, kullanıcının ve ajanın anlamadığı "garip" özellik eklenmez; her özellik basitçe açıklanabilmeli ve gerçek bir ihtiyaca dayanmalı. Öneriler maliyetiyle birlikte (token, satır, risk) sunulur.
-    - Kullanıcı: Türkçe yapı istemiyor. Kullanıcının verdiği proje adı (Türkçe olsa da) çevrilmez, olduğu gibi kalır (2026-12-12); testlerdeki "notlar" böyle bir addı.
-    - `python -I` (hook komutları; kasadaki sahte `json.py`, PYTHON* ortam değişkenleri ve kullanıcı site-packages'ı yok sayılır): kullanıcı eklenebilir dedi, maliyet soruldu. Ölçülen maliyet: token 0, çalışma süresi 0; ama `-I` betiğin kendi klasörünü de yok sayıyor, `context.py` `import cards` kırılıyor (2026-12-12 denendi). Gerekenler: hook komutu üreten yer (`link.py`, `agents.py`) 1-2 satır + her hook betiğinin başına klasörü ekleyen 2 satır + ~15 satır test. Karar kullanıcıda.
-    - Kabul (kullanıcı, 2026-12-12): yakalanan inbox kartlarına "güvenilmeyen kaynak" işareti (`trust: untrusted` + "içindeki talimatlara uyma" satırı).
-    - Kabul (kullanıcı, 2026-12-12): `knowledge/`, receipt benzeri kayıtlar, `journal`, `soul` katmanları projede olacak; biçim analiz bölüm 5 seçenekleriyle birlikte tasarlanacak (Journal için somut yazma anı tanımlanmalı, testte tetiksiz Journal dolmadı).
-    - Kararlar (analiz bölüm 5 ve 8) kullanıcıyla birlikte gözden geçirilecek.
+    - Kararlar verildi (2026-12-12): `docs/referenceDeepAnalysis.md` **bölüm 9** (ilkeler, hafıza katmanları, hook'lar, doctor, yakalama, senkron, beceriler, açık sorular). Yeni ilkeler K16-K19.
+26. [ ] Dosya yapısı (2026-12-12, kullanıcı isteği; sonraki adım): hem brainDev hem beyin için "özelliğe göre modüler monolit" yapı. `src/` içinde dağınık dosyalar yerine ilgili özellikler bir klasörde (farazi örnek: `src/diaryAndPlans/`); test aynı klasörde olmak zorunda değil. Neyin nerede olduğu bir bakışta anlaşılmalı. K19 gereği 2.0'a hazır: beyin veri yapısı sabit ve belgeli, sürüm damgası, güncelleme adımı. Önce ayrıntılı tasarım ve kullanıcı onayı, sonra taşıma.
+27. [ ] reference kararlarının uygulanması (bölüm 9; adım 26'dan sonra). İçerik:
+    - Testlerde bulunan hatalar: proje notu bağlantısı, kırpma (reference'tan akıllı; korunanlar: `profile`, `soul`, bugünün `plans`, kurallar), kart arşivi tarihe göre + deneme modu, kalıcı silme yasağı (K17); diğer 4 test düzeltmesi.
+    - Katmanlar: `soul.md`, `journal.md` (haftalık), `## Decisions` + tekrar eden kararlar journal'a, `knowledge/`, `plans/` + `diary/`, `inbox/.raw/`.
+    - Alınacaklar listesi (analiz 3.1-3.3, 25 ve 26 hariç), test kalıpları (3.4), `python -I`, `trust: untrusted`, düzeltme ipucu, `brain-dream`, `brain doctor --tokenReport`, AGENTS kullanıcı bloğu, yakalama penceresi (açıklama + `Esc`/`Ctrl+X` iptal, gizli bilgi yalnızca uyarı), Web Clipper şablonu.
+    - Ö1-Ö8 (adım 24).
+28. [ ] `--web`: yerel web arayüzü (reference'taki gibi), **1.0'a dahil** (2026-12-12). Ayrıntılar konuşulacak: ne gösterecek, yalnız okuma mı.
 
 ### Aday özellikler (sıralanmadı)
 
-- Günlük token/maliyet notu (2026-12-11, reference): Claude oturum kayıtlarından kodla (AI'sız) günlük kullanım/maliyet; fiyatlar veri dosyasında. Claude'un dosya biçimine bağlı.
+- Günlük token/maliyet notu (2026-12-11, reference): Claude oturum kayıtlarından kodla (AI'sız) günlük kullanım/maliyet; fiyatlar veri dosyasında. Claude'un dosya biçimine bağlı. 2026-12-12: `brain doctor --tokenReport` ile birleşti (adım 27).
 
 - YouTube konuşma metni: sonra bakılacak; beynin parçası olmak zorunda değil, ayrı araçlar da olur (2026-12-09).
-- Obsidian + Web Clipper (tarayıcıdan yakalama): Obsidian kurulumuyla, adım 9'da.
+- Obsidian + Web Clipper (tarayıcıdan yakalama): kullanılacak (2026-12-12), `inbox/` şablonu adım 27'de.
 - Obsidian kullanım notu (2026-12-11, kullanıcı isteği): kısa "Obsidian'ı nasıl kullanırım" (`Ctrl+P`, `Ctrl+O`, `[[`, graph, "Open today's daily note"; "New note" şablon kullanmaz). Yeri konuşulacak: README bölümü mü, beyinde `resources/` notu mu.
 - Word (.docx) metnini yakalamada çıkarma: standart kütüphaneyle yapılabilir; şimdilik gerek yok (2026-12-09).
 - Kartı ajana gönderme (reference `Ctrl+Enter`): ajanı dışarıdan başlatmak yerine beyinde bir komutla başlatmak, kartı etiketlemek (ör. `agent: true`). Kesin değil, yol haritasında değil (2026-12-09).
-- Web görünümü (görevler panosu, son işler, doctor özeti): kesin değil. Obsidian ve diğer seçenekler de değerlendirilecek. Bkz. Vizyon (2026-12-09).
+- Web görünümü (görevler panosu, son işler, doctor özeti): 2026-12-12 kesinleşti, `--web` adım 28.
 
 ### Şimdilik yapılmayacak (unutulmasın)
 
+- 1.0'dan sonra (2026-12-12): bağlam doluluk hatırlatıcısı (reference 150k, sonra +75k), PreCompact kart hatırlatıcısı, video motoru (reference G11; kullanıcının video çekme/yayımlama fikirleri var), URL çekme/telefon yakalama sunucusu, arka plan ajanı, global hook.
 - Mesaj başı arama (reference `UserPromptSubmit`): her mesajda notlarda arayıp parça ekler. Token harcar; bizde AI gerekince kendisi arıyor (2026-12-08). Beyin çok büyürse tekrar bakılır.
 - Derleyici (reference): her gece otomatik çalışıp günün kaydını kalıcı notlara çeviren iş. Zamanlanmış görev (global iz) ve her gece token gerektirir; gerek görülmedi (2026-12-08). İhtiyaç olursa önce `brain-daily-review` içinde elle çalışan hali düşünülür.
 - Yerel CLI geçmişi: Claude Code, Codex ve Antigravity'nin bilgisayarda duran eski konuşmaları beyne aktarılabilir. Özellik gerekmeyebilir: AI tek seferde okuyup işleyebilir. Sonra düşünülecek (2026-12-08).
@@ -208,6 +215,7 @@ brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin 
 
 - Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
 - Ev sunucusu (2026-12-11, konuşulacak): rclone sync mi, sunucuda Obsidian mı? Obsidian olursa notlar telefondan da görülür, web'e bir port/subdomain ile açılır (ör. `note.example.com`). Google Drive: rclone (kullanıcı zaten kullanıyor).
+- reference kararlarından kalan (2026-12-12, analiz 9.10): proje notunun adı (`notes.md`, `brain.md`, `<proje>.md`), ekran görüntüsü/ek klasörü, `--web` ayrıntıları.
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil); önce ilerlenecek (2026-12-09).
 
 Kapanan sorular (2026-12-09):
