@@ -1,7 +1,7 @@
 """Migration 0 -> 1: the 0.3 layout (daily/, projects/<p>/README.md) to format 1 (docs/brainFormat.md).
 
-- daily/<d>.md: plan sections (## Plan, ## Todo, ## Tasks) go to plans/<d>.md, everything else (notes, sessions)
-  to diary/<d>.md. Unchecked `- [ ]` items outside a plan section stay in the diary and are also copied to
+- daily/<d>.md: plan sections (## Plan, ## Todo, ## Tasks) go to plans/<d>.md, except done `- [x]` items: they go
+  to diary/<d>.md ## Done (decision 3.8/2). Everything else (notes, sessions) goes to diary/<d>.md. Unchecked `- [ ]` items outside a plan section stay in the diary and are also copied to
   plans/<d>.md ## Plan. An item already in the target as whole lines is not added again (never a substring test,
   so no text is dropped); an existing target keeps its text. Front matter goes to the top of the diary file
   (of plans/<d>.md if the day is only a plan).
@@ -26,6 +26,7 @@ TITLE = "0.3 layout -> format 1 (daily/ -> plans/ + diary/, projects/<p>/README.
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 PLAN_HEADINGS = {"plan", "plans", "todo", "to do", "tasks"}
 OPEN_ITEM = re.compile(r"^\s*[-*] \[ \]\s*(\S.*)$")
+DONE_ITEM = re.compile(r"^[-*] \[[xX]\]")
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 FOLDERS = ["plans", "diary", "attachments", "inbox/.raw"]  # get a .gitkeep when missing
@@ -180,8 +181,13 @@ def splitDay(day: str, text: str, plans: str | None, diary: str | None) -> tuple
     planSecs = [(h, b) for h, b in secs if isPlan(h) and hasText(b)]
     restSecs = [(h, b) for h, b in secs if not isPlan(h) and b.strip()]
     newPlans = plans if plans is not None else f"{title}\n"
+    done = []
     for h, b in planSecs:
-        newPlans = addSection(newPlans, h, b)
+        found = items(b)
+        done += ["\n".join(i).rstrip("\n") for i in found if DONE_ITEM.match(i[0])]
+        b = "\n".join("\n".join(i).rstrip("\n") for i in found if not DONE_ITEM.match(i[0]))
+        if hasText(b):
+            newPlans = addSection(newPlans, h, b)
     rest = head + "\n" + "\n".join(b for _, b in restSecs)
     have = {line.strip() for line in newPlans.split("\n")}
     copied = [line.strip() for line in rest.split("\n") if OPEN_ITEM.match(line) and line.strip() not in have]
@@ -189,6 +195,8 @@ def splitDay(day: str, text: str, plans: str | None, diary: str | None) -> tuple
         newPlans = addSection(newPlans, "## Plan", "\n".join(dict.fromkeys(copied)))
     newDiary = diary if diary is not None else f"{title}\n"
     newDiary = addSection(newDiary, None, head)
+    if done:
+        newDiary = addSection(newDiary, "## Done", "\n".join(done))
     for h, b in restSecs:
         newDiary = addSection(newDiary, h, b)
     newPlans = newPlans if newPlans != f"{title}\n" else None

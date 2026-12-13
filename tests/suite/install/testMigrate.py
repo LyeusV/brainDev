@@ -126,8 +126,9 @@ class TestMigrate(unittest.TestCase):
         self.assertEqual(manifest.read(self.brain)["format"], 1)
         self.assertIn("files", manifest.read(self.brain))  # the rest of the manifest stays
         # day 1: plan section to plans/, the rest to diary/
-        self.assertEqual(self.read("plans/2026-12-10.md"), "# 2026-12-10\n\n## Plan\n- [x] write the plan\n- [ ] call the bank\n")
+        self.assertEqual(self.read("plans/2026-12-10.md"), "# 2026-12-10\n\n## Plan\n- [ ] call the bank\n")
         diary = self.read("diary/2026-12-10.md")
+        self.assertIn("## Done\n- [x] write the plan", diary)  # decision 3.8/2: done items go to the diary
         self.assertIn("## Notes\nMet Ali about the website.", diary)
         self.assertIn("## Sessions\n### 14:05 · website\n- done: menu", diary)
         self.assertNotIn("call the bank", diary)
@@ -193,7 +194,7 @@ class TestMigrate(unittest.TestCase):
         (self.brain / "diary" / "2026-12-10.md").write_text("# 2026-12-10\n\n## Sessions\n### 18:00 · later\n- z\n",
                                                             encoding="utf-8")
         self.migrate()
-        self.assertEqual(self.read("plans/2026-12-10.md"), "# 2026-12-10\n\n## Plan\n- [ ] new item\n- [x] write the plan\n"
+        self.assertEqual(self.read("plans/2026-12-10.md"), "# 2026-12-10\n\n## Plan\n- [ ] new item\n"
                                                            "- [ ] call the bank\n\n## Notes\nmine\n")
         diary = self.read("diary/2026-12-10.md")
         self.assertIn("## Sessions\n### 18:00 · later\n- z\n### 14:05 · website\n- done: menu", diary)
