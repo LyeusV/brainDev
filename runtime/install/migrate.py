@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil
+from core import fsUtil, paths
 from install import manifest, update
 
 STEPS_DIR = Path(__file__).resolve().parent / "migrations"
@@ -106,6 +106,27 @@ def notice(brain: Path) -> str:
             f"\nRun `{cmd} --preview` to see all, then `{cmd}` (a full backup is made first).")
 
 
+def runningVersion() -> str:
+    """Version of the code running now: its brain's version.txt when deployed, else brainDev's VERSION."""
+    if paths.DEPLOYED:
+        return update.installed(paths.ROOT).get("version", "")
+    f = paths.ROOT / "VERSION"
+    return fsUtil.readText(f).strip() if f.is_file() else ""
+
+
+def oldRuntime(brain: Path) -> str:
+    """Why the brain's own .brain/ is older than this code ("" if not): migrating then would leave hooks that keep
+    writing the old layout. Run from the brain's own .brain/, there is nothing to compare."""
+    if paths.DEPLOYED and paths.ROOT.resolve() == brain.resolve():
+        return ""
+    have, new = update.installed(brain).get("version", ""), runningVersion()
+    if not isinstance(manifest.read(brain).get("files"), dict):
+        return "its .brain/ was deployed before the manifest (0.3)"
+    if update.parse(have) < update.parse(new):
+        return f"its .brain/ is {have or 'unknown'}, this code is {new}"
+    return ""
+
+
 def run(brain: Path, preview: bool) -> int:
     fmt = manifest.brainFormat(brain)
     if fmt > manifest.FORMAT:
@@ -114,10 +135,17 @@ def run(brain: Path, preview: bool) -> int:
     if not pending(brain):
         print(f"brain data format {fmt}: nothing to migrate")
         return 0
+    why = oldRuntime(brain)
+    first = f"run `python <brainDev>/runtime/brain.py deploy {brain}` first"
     if preview:
         print("\n".join(planLines(brain)))
         print("preview only: nothing was changed. Run `brain migrate` to apply (a full backup is made first).")
+        if why:
+            print(f"note: {why}; {first}.")
         return 0
+    if why:
+        print(f"error: {why}. Nothing was changed; {first}, then migrate.")
+        return 1
     print(f"backup: {update.backup(brain)}", flush=True)
     left = 0
     for step in pending(brain):

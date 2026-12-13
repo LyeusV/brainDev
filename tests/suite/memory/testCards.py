@@ -21,6 +21,10 @@ class TestCardHeading(unittest.TestCase):
         self.assertEqual(cards.parse("## 2026-12-13 14:05 · deploy fix"),
                          {"date": "2026-12-13", "time": "14:05", "topic": "deploy fix", "session": None, "keep": False})
         self.assertEqual(cards.parse("## 2026-12-13 14:05 · a · b · --------")["session"], "--------")
+        old = cards.parse("## 2026-12-10 14:00 · website · redesign")  # review 3 nit 14: no hex: part of the topic
+        self.assertEqual((old["topic"], old["session"]), ("website · redesign", None))
+        self.assertFalse(cards.parse("## 2026-12-10 14:00 · fix [keep] notes")["keep"])  # [keep] only at the end
+        self.assertTrue(cards.parse("## 2026-12-10 14:00 · fix · ab12cd34 [keep]")["keep"])
         self.assertEqual(cards.parse("## 2026-12-13 14:05 · a · b · --------")["topic"], "a · b")
         self.assertIsNone(cards.parse("## Notes"))
         self.assertIsNone(cards.parse("# Last Sessions"))

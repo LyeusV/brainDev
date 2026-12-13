@@ -268,6 +268,33 @@ class TestContext(unittest.TestCase):
         self.write("memory/threads.md", "# Open Threads\n\n## Closed\n### c\n")
         self.assertNotIn("threads", context.build(self.brain, NOW))
 
+    def testOldThreadLinesKept(self):  # review 3 risk 7: plain lines before the first ### stay visible
+        self.write("memory/threads.md", "# Open Threads\n\nUnfinished topics. Remove when done.\n"
+                   "- website redesign: waiting for Ann\n- tax form: due 2026-12-20\n\n### brain\nStatus: open (2026-12-05)\n")
+        lines = self.section(context.build(self.brain, NOW), "memory/threads.md (open: heading, Status, Next step)")
+        self.assertEqual(lines, ["- website redesign: waiting for Ann", "- tax form: due 2026-12-20", "### brain",
+                                 "Status: open (2026-12-05)"])
+        items, order = context.threadItems("# T\n- a\n- b\n### c\nStatus: open (2026-12-01)\n")
+        self.assertEqual(order[:2], [1, 0])  # plain lines go first, from the end
+
+    def testFormatHelpLineNotLoaded(self):  # review 3 nit 13
+        self.write("memory/rules.md", "# Rules\n\nOne line each: `- rule. Why: reason.`\n- first rule. Why: x.\n")
+        out = context.build(self.brain, NOW)
+        self.assertNotIn("One line each", out)
+        self.assertIn("- first rule. Why: x.", out)
+        self.write("memory/soul.md", "# Soul\n\nWarm and patient.\n")  # soul is prose: kept
+        self.assertIn("Warm and patient.", context.build(self.brain, NOW))
+
+    def testSoulNeverDropped(self):  # review 3 risk 11
+        self.write("memory/profile.md", "".join(f"- fact {i} " + "f" * 50 + "\n" for i in range(400)))
+        self.write("memory/soul.md", "".join(f"- trait {i}\n" for i in range(30)))
+        out = context.build(self.brain, NOW, agent="codex")
+        self.assertIn("- trait 29", out)
+        self.assertNotIn("[truncated: read memory/soul.md]", out)
+
+    def testCardsBudgetHoldsWhatArchiveKeeps(self):  # review 3 risk 10
+        self.assertGreaterEqual(context.CARDS_BUDGET, context.cards.CAP)
+
     def testOpenPlanItems(self):
         (self.brain / "daily").mkdir()
         self.write("plans/2026-12-06.md", "## Plan\n- [ ] today item")

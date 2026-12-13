@@ -27,10 +27,11 @@ from core import fsUtil
 
 CAP = 3000  # characters of memory/lastSession.md
 UNKNOWN_SESSION = "--------"  # session8 when the client gives no session id
-KEEP_MARK = re.compile(r"\s*\[keep\]", re.I)
-# `## YYYY-MM-DD HH:mm · topic · <session8>` (format 1) or `## YYYY-MM-DD HH:mm · topic` (older cards)
+KEEP_MARK = re.compile(r"\s*\[keep\]\s*$", re.I)  # only at the end of the heading
+# `## YYYY-MM-DD HH:mm · topic · <session8>` (format 1) or `## YYYY-MM-DD HH:mm · topic` (older cards). session8 is
+# hex (all clients give UUID-like ids) or `--------`, so `· website · redesign` stays one topic.
 HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*?)"
-                     r"(?:\s*·\s*([0-9A-Za-z_-]{8}))?\s*$")
+                     r"(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 OPEN = re.compile(r"^\s*(?:[-*]\s+)?\*\*Open:\*\*\s*(.*?)\s*$", re.M)
 DECISION = re.compile(r"^\s*(?:[-*]\s+)?\*\*Decision:\*\*\s*(.*?)\s*$", re.M)

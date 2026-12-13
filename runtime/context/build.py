@@ -4,6 +4,7 @@
   python <brain>/.brain/hooks/sessionStart.py --project N  (in a linked project folder, see clients/link.py)
   --agent claude|codex|antigravity  output format; codex/antigravity also record the session start
                                      for cardReminder (hook JSON on stdin)
+  --show                             only print (no card archive, no session start record): to look at it by hand
 
 Prints `Session: <session8>` (first 8 characters of the hook input's session id, `--------` if none) for the
 card heading, one-line notices (inbox count, journal reminder, new version), then memory and notes.
@@ -11,8 +12,8 @@ The user's own instructions (profile, soul, rules) come first; DATA_MARK then fr
 project note (linked mode), today's plan, unfinished `- [ ]` items of earlier plans (OPEN_PLAN_DAYS), threads
 (open ones only: heading, Status, Next step), session cards. memory/journal.md is never loaded.
 Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (Claude UTF-16, Codex UTF-8 bytes);
-cards and threads go first, rules only as a last resort (`Why:` parts first, then the middle), soul, profile and
-plans only if nothing else is left. Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
+cards and threads go first, rules only as a last resort (`Why:` parts first, then the middle), profile and
+plans only if nothing else is left; soul never (it is small; past the client cap only the final cut applies). Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
 Old layout (format 0, before the migration): daily/ and projects/<p>/README.md are read when the new file is missing.
 Invisible characters are removed and harness-like tags neutralized. Files in a private/ folder are skipped.
 Once a day it adds one line if a new brain version exists (update.notice; off with `brain update --notice off`).
@@ -34,7 +35,7 @@ BRAIN = paths.ROOT
 FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
 # Budgets (characters of the section as printed). The whole output must fit TOTAL_BUDGET and the client cap.
 TOTAL_BUDGET = 8000    # max characters overall (~2000 tokens)
-CARDS_BUDGET = 2500    # memory/lastSession.md: older cards go first, the newest stays
+CARDS_BUDGET = cards.CAP  # memory/lastSession.md: older cards go first, the newest stays; what the archive keeps fits
 THREADS_BUDGET = 2000  # memory/threads.md excerpt: threads with the oldest Status date go first
 PROJECT_BUDGET = 2000  # linked project note: cut from the end
 OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this many days back
@@ -160,14 +161,21 @@ def level(heading: str) -> int:
     return len(heading) - len(heading.lstrip("#"))
 
 
-def splitItems(text: str) -> list[str]:
+def splitItems(text: str, dropHelp: bool = False) -> list[str]:
     """Blocks that may be cut between: a line that starts at column 0 (a list item, heading, paragraph line) starts
     one, indented lines belong to the item above, a code fence stays whole. Blank lines and a leading `# ` title
-    (the section heading names the file) are left out."""
+    (the section heading names the file) are left out. dropHelp (files of `- ` lines: rules, threads): a plain
+    paragraph right under the title is the file's format help (AGENTS.md has it), left out too."""
     items, fence = [], False
     lines = text.splitlines()
     if lines and lines[0].startswith("# "):
         lines = lines[1:]
+        if dropHelp:
+            start = next((i for i, line in enumerate(lines) if line.strip()), len(lines))
+            end = start
+            while end < len(lines) and lines[end].strip() and not re.match(r"\s*(?:[-*+]\s|\d+[.)]\s|#|```|~~~)", lines[end]):
+                end += 1
+            lines = lines[end:]
     for line in lines:
         if cards.FENCE.match(line):
             if fence:
@@ -190,12 +198,16 @@ def splitItems(text: str) -> list[str]:
 
 def threadItems(text: str) -> tuple[list[str], list[str]]:
     """(items, drop order) of the open threads: `### <topic>` + its Status / Next step lines; `## Closed` and
-    everything after it left out. A file without `### ` threads (older brains): plain items, cut from the end."""
+    everything after it left out. Plain lines before the first `### ` (older brains, `- topic: state`) are items
+    too, cut from the end first."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if re.match(r"##\s+Closed\s*$", line, re.I):
             lines = lines[:i]
             break
+    first = next((i for i, line in enumerate(lines) if line.startswith("### ")), len(lines))
+    loose = [i for i in splitItems("\n".join(lines[:first]), dropHelp=True) if not i.startswith("#")]
+    lines = lines[first:]
     threads, dates = [], []
     for line in lines:
         if line.startswith("### "):
@@ -205,11 +217,9 @@ def threadItems(text: str) -> tuple[list[str], list[str]]:
             threads[-1].append(line.strip())
             if not dates[-1] and (m := DAY.search(line)) and "status" in line.lower():
                 dates[-1] = m.group()
-    if not threads:
-        items = splitItems("\n".join(lines))
-        return items, list(range(len(items) - 1, -1, -1))
     order = sorted(range(len(threads)), key=lambda i: (dates[i], -i))  # no date first, then oldest; ties: lower first
-    return ["\n".join(t) for t in threads], order
+    n = len(loose)  # plain lines before the first `###` (older format): dropped from the end, before dated threads
+    return loose + ["\n".join(t) for t in threads], list(range(n - 1, -1, -1)) + [n + i for i in order]
 
 
 def cardItems(text: str) -> tuple[list[str], list[int], int | None]:
@@ -316,7 +326,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
          the end of the project note (PROJECT_BUDGET);
       2. if still too long, in this order: the rest of these three, the newest card, then the rules: `Why:` parts,
          then rules from the middle (head and tail stay); last resort, from the end: earlier open plan items,
-         today's plan, profile, soul.
+         today's plan, profile. Soul is never dropped.
     Cuts fall only between items (splitItems); each cut section shows CUT where it was cut."""
     now = now or datetime.now()
     today = now.date()
@@ -332,14 +342,15 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     cardText = readPart(brain, "memory/lastSession.md")
     head += [line for line in (inboxLine(brain, today), journalLine(brain, today, cardText)) if line]
 
-    def part(rel, note=True, title=""):
+    def part(rel, note=True, title="", dropHelp=False):
         text = readPart(brain, rel)
-        return Part(rel, splitItems(text), title, note) if text else None
+        return Part(rel, splitItems(text, dropHelp), title, note) if text else None
 
-    profile, soul, rules = part("memory/profile.md", False), part("memory/soul.md", False), part("memory/rules.md", False)
+    profile, soul = part("memory/profile.md", False), part("memory/soul.md", False)
+    rules = part("memory/rules.md", False, dropHelp=True)
     projectRules = projectNote = None
     if project:
-        projectRules = part(f"projects/{project}/rules.md", False)
+        projectRules = part(f"projects/{project}/rules.md", False, dropHelp=True)
         note = f"projects/{project}/{project}.md"
         projectNote = part(note if (brain / note).is_file() else f"projects/{project}/README.md")  # README: old layout
     todayRel = f"plans/{today:%Y-%m-%d}.md"
@@ -387,7 +398,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     steps += [(p, "why") for p in (projectRules, rules) if p and any(WHY.search(i) for i in p.items)]
     for p in (projectRules, rules):
         steps += drops(p, middleOut(len(p.items)) if p else [])
-    for p in (openPlans, plan, profile, soul):
+    for p in (openPlans, plan, profile):  # soul: never (docs/brainFormat.md)
         steps += drops(p, range(len(p.items) - 1, -1, -1) if p else [])
     text = render()
     for p, i in steps:
@@ -432,14 +443,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", help="linked project name")
     parser.add_argument("--agent", default="claude", choices=["claude", "codex", "antigravity"])
+    parser.add_argument("--show", action="store_true", help="only print the context: move no cards, record nothing")
     args = parser.parse_args()
     data = readHookInput()
-    if args.agent != "claude":
-        cardReminder.markStart(args.agent, data)
-    try:
-        cards.archive(BRAIN)  # due cards move to diary/ (memory/cards.py)
-    except (OSError, ValueError, AttributeError):
-        pass  # never break session start
+    if not args.show:
+        try:
+            cards.archive(BRAIN)  # due cards move to diary/ (memory/cards.py); before markStart, so its writes
+        except (OSError, ValueError, AttributeError):  # are not this session's work
+            pass  # never break session start
+        if args.agent != "claude":
+            cardReminder.markStart(args.agent, data)
     session = cardReminder.session8(args.agent, data)
     out = output(build(project=args.project, checkUpdate=True, session=session, agent=args.agent), args.agent)
     sys.stdout.flush()

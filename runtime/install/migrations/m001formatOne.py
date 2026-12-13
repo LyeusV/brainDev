@@ -2,7 +2,9 @@
 
 - daily/<d>.md: plan sections (## Plan, ## Todo, ## Tasks) go to plans/<d>.md, everything else (notes, sessions)
   to diary/<d>.md. Unchecked `- [ ]` items outside a plan section stay in the diary and are also copied to
-  plans/<d>.md ## Plan. Text already in the target is not added again; an existing target keeps its text.
+  plans/<d>.md ## Plan. An item already in the target as whole lines is not added again (never a substring test,
+  so no text is dropped); an existing target keeps its text. Front matter goes to the top of the diary file
+  (of plans/<d>.md if the day is only a plan).
   Afterwards daily/ (only dated files and .gitkeep left) goes to trash/; other files in it stay (reported).
 - projects/<p>/README.md -> projects/<p>/<p>.md (if <p>.md exists: both stay, reported).
 - New folders and seed files (never over a user file), .ignore gets inbox/.raw/, Obsidian daily notes -> plans/,
@@ -87,11 +89,47 @@ def hasText(body: str) -> bool:
     return any(line.strip() and not re.fullmatch(r"\s*[-*] \[ \]\s*", line) for line in body.split("\n"))
 
 
+def norm(line: str) -> str:
+    """A line for the "already there" test: spaces collapsed, a checkbox counts as the same item done or not."""
+    return " ".join(re.sub(r"^\s*([-*]) \[[ xX]\]", r"\1 [ ]", line).split())
+
+
+def items(block: str) -> list[list[str]]:
+    """Whole items of a block: a `#` heading with everything up to the next heading, else a line at column 0 with
+    the indented lines under it; a code fence stays whole. Blank lines are kept inside an item."""
+    out, fenced, grouped = [], False, False
+    for line in block.split("\n"):
+        top = line.strip() and line[:1] not in (" ", "\t")
+        if not fenced and top and line.startswith("#"):
+            out.append([line])
+            grouped = True
+        elif not fenced and top and not grouped:
+            out.append([line])
+        elif out:
+            out[-1].append(line)
+        elif line.strip():
+            out.append([line])
+        if FENCE.match(line):
+            fenced = not fenced
+    return out
+
+
+def missing(text: str, block: str) -> str:
+    """The items of block that are not already whole lines of text (whole items, never a substring match).
+    Nothing missing: ""; all missing: block unchanged."""
+    have = {norm(line) for line in text.split("\n") if line.strip()}
+    found = items(block)
+    keep = [i for i in found if not all(norm(line) in have for line in i if line.strip())]
+    if len(keep) == len(found):
+        return block
+    return "\n".join("\n".join(i).rstrip("\n") for i in keep)
+
+
 def addSection(text: str, heading: str | None, block: str) -> str:
     """Add block under heading (at the end of that section; a new section at the end of text if missing).
-    heading None: right below the `# ` title line. Nothing is added if the block is already in text."""
-    block = block.strip("\n")
-    if not block.strip() or block in text:
+    heading None: right below the `# ` title line. Items already in text as whole lines are not added again."""
+    block = missing(text, block.strip("\n"))
+    if not block.strip():
         return text
     lines = text.rstrip("\n").split("\n")
     if heading is None:
@@ -107,8 +145,32 @@ def addSection(text: str, heading: str | None, block: str) -> str:
     return "\n".join(lines[:end] + [block] + gap + lines[end:]).rstrip("\n") + "\n"
 
 
+def frontMatter(text: str) -> tuple[str, str]:
+    """(leading `---` ... `---` block with its lines, rest of text); ("", text) if there is none."""
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() in ("---", "...")), None)
+        if end is not None:
+            return "\n".join(lines[:end + 1]), "\n".join(lines[end + 1:])
+    return "", text
+
+
+def withFrontMatter(text: str, fm: str) -> str:
+    """text with the front matter fm at its top; a file that has front matter gets only the missing lines in it."""
+    have, rest = frontMatter(text)
+    if not have:
+        return fm + "\n" + text
+    old = have.split("\n")
+    new = [line for line in fm.split("\n")[1:-1] if line.strip() and norm(line) not in {norm(x) for x in old}]
+    return "\n".join(old[:-1] + new + old[-1:]) + "\n" + rest if new else text
+
+
 def splitDay(day: str, text: str, plans: str | None, diary: str | None) -> tuple[str | None, str | None]:
-    """New content of plans/<day>.md and diary/<day>.md (None: no file needed)."""
+    """New content of plans/<day>.md and diary/<day>.md (None: no file needed). Front matter (`tags:`,
+    `reviewAt:` ...) stays at the top of one file: the diary, or plans if the day has nothing else."""
+    fm, text = frontMatter(text)
+    pfm, plans = frontMatter(plans) if plans is not None else ("", None)
+    dfm, diary = frontMatter(diary) if diary is not None else ("", None)
     head, secs = split(text)
     title = f"# {day}"
     headLines = head.split("\n")
@@ -129,7 +191,18 @@ def splitDay(day: str, text: str, plans: str | None, diary: str | None) -> tuple
     newDiary = addSection(newDiary, None, head)
     for h, b in restSecs:
         newDiary = addSection(newDiary, h, b)
-    return (newPlans if newPlans != f"{title}\n" else None), (newDiary if newDiary != f"{title}\n" else None)
+    newPlans = newPlans if newPlans != f"{title}\n" else None
+    newDiary = newDiary if newDiary != f"{title}\n" else None
+    if pfm:
+        newPlans = pfm + "\n" + (newPlans or plans)
+    if dfm:
+        newDiary = dfm + "\n" + (newDiary or diary)
+    if fm:
+        if newDiary is None and newPlans is not None:
+            newPlans = withFrontMatter(newPlans, fm)
+        else:
+            newDiary = withFrontMatter(newDiary or f"{title}\n", fm)
+    return newPlans, newDiary
 
 
 def planDaily(brain: Path) -> list[Change]:

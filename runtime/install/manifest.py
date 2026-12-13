@@ -5,7 +5,7 @@
 format is the version of the brain's data (docs/brainFormat.md); only a migration changes it. A brain without
 a manifest gets it from its layout (0: old daily/ layout, 1: plans/ + diary/). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
-AGENTS.md is hashed without its user block (install/userBlock.py).
+Hashes ignore line endings (CRLF = LF); AGENTS.md is hashed without its user block (install/userBlock.py).
 """
 
 import hashlib
@@ -29,8 +29,9 @@ def sha(data: bytes) -> str:
 
 
 def digest(rel: str, data: bytes) -> str:
-    """The hash kept for rel; AGENTS.md: only the part deploy owns (the user block is the user's)."""
-    return sha(userBlock.managed(data) if rel == userBlock.FILE else data)
+    """The hash kept for rel, line endings as LF (a git checkout or sync with autocrlf is no change);
+    AGENTS.md: only the part deploy owns (the user block is the user's)."""
+    return sha(userBlock.managed(data) if rel == userBlock.FILE else data.replace(b"\r\n", b"\n"))
 
 
 def read(brain: Path) -> dict:

@@ -1,10 +1,12 @@
 """brain deploy: install or update a brain's system files from brainDev (run from brainDev only).
 
 Deploy owns: MANAGED_FILES, the generated Codex/Antigravity hook files, brain-* skills and the whole
-runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__). Files it owned before
-and the source no longer has are removed. Notes and memory are never touched.
+runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__). Files listed in the manifest
+that the source no longer has are removed; other files in those folders were never shipped (strays): left, or
+moved to trash/ when the brain has no manifest yet. Notes and memory are never touched.
 .brain/manifest.json records the data format and the sha256 of every owned file; an owned file changed in the
-brain since the last deploy is copied to trash/ first (install/manifest.py). The user block of AGENTS.md
+brain since the last deploy is copied to trash/ first (install/manifest.py; without a manifest: a managed file
+that matches no shipped version). The user block of AGENTS.md
 (between its user rules markers) is the user's: deploy keeps it exactly (install/userBlock.py).
 An older data format is not migrated here: deploy prints the plan and asks for `brain migrate` (install/migrate.py).
 """
@@ -65,12 +67,10 @@ def wanted(target: Path) -> dict[str, bytes | None]:
     files[userBlock.FILE] = userBlock.merge(files[userBlock.FILE], agentsFile.read_bytes() if agentsFile.is_file() else None)
     # Codex and Antigravity hooks need absolute paths, so they are generated for this brain.
     files.update({name: text.encode("utf-8") for name, text in agents.brainFiles(target).items()})
-    owned = [f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS] + [RUNTIME_DIR]
-    for pattern in owned:  # current deployed files; removed unless the source still has them
-        for old in target.glob(pattern):
-            for f in ([old] if old.is_file() else old.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts:
-                    files[f.relative_to(target).as_posix()] = None
+    listed = manifestFiles(target)
+    for rel in present(target):  # deployed before (in the manifest) and no longer in the source: removed
+        if rel in listed:
+            files[rel] = None
     for skill in (s for s in SKILLS.iterdir() if s.is_dir() and s.name.startswith(SKILL_PREFIX)):
         for f in (f for f in skill.rglob("*") if f.is_file()):
             for rel in SKILLS_TARGETS:
@@ -83,15 +83,58 @@ def wanted(target: Path) -> dict[str, bytes | None]:
     return files
 
 
-def shipped(rel: str) -> set[bytes]:
-    """Every version of template/<rel> in git history (line endings ignored)."""
+def manifestFiles(target: Path) -> set[str]:
+    """Files the last deploy wrote (manifest `files`); empty without a manifest."""
+    known = manifest.read(target).get("files")
+    return set(known) if isinstance(known, dict) else set()
+
+
+def present(target: Path) -> list[str]:
+    """Files now in the folders deploy owns (brain-* skill folders, .brain/), caches left out."""
+    out = []
+    for pattern in [f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS] + [RUNTIME_DIR]:
+        for old in target.glob(pattern):
+            for f in ([old] if old.is_file() else old.rglob("*")):
+                if f.is_file() and "__pycache__" not in f.parts:
+                    out.append(f.relative_to(target).as_posix())
+    return sorted(out)
+
+
+def strays(target: Path, files: dict[str, bytes | None]) -> list[str]:
+    """Files in the owned folders that deploy never shipped (not in the source, not in the manifest): a user's own
+    skill or note there, or old runtime files of a brain without a manifest. Never deleted: deploy moves them to
+    trash/ (K17) when there is no manifest (an old brain: almost always old runtime files), else leaves them."""
+    skip = {f"{RUNTIME_DIR}/{update.VERSION_FILE}", f"{RUNTIME_DIR}/{manifest.FILE}"}
+    return [rel for rel in present(target) if rel not in files and rel not in skip]
+
+
+def shipped(rel: str, src: str | None = None) -> set[bytes]:
+    """Every version of brainDev's src (default template/<rel>) in git history (line endings ignored)."""
+    src = src or f"template/{rel}"
     try:
-        log = subprocess.run(["git", "-C", str(DEV_ROOT), "log", "--format=%H", "--", f"template/{rel}"],
+        log = subprocess.run(["git", "-C", str(DEV_ROOT), "log", "--format=%H", "--", src],
                              capture_output=True, text=True, check=True).stdout.split()
-        return {subprocess.run(["git", "-C", str(DEV_ROOT), "show", f"{h}:template/{rel}"],
+        return {subprocess.run(["git", "-C", str(DEV_ROOT), "show", f"{h}:{src}"],
                                capture_output=True, check=True).stdout.replace(b"\r\n", b"\n") for h in log}
     except (OSError, subprocess.CalledProcessError):
         return set()
+
+
+def unmanifested(target: Path, files: dict[str, bytes | None]) -> list[str]:
+    """Without a manifest (first deploy after 0.3): MANAGED_FILES whose text (AGENTS.md: without the user block,
+    line endings ignored) is no version brainDev ever shipped, so the user changed them."""
+    if manifestFiles(target):
+        return []
+    out = []
+    for rel, src in MANAGED_FILES.items():
+        dst = target / rel
+        if not dst.is_file() or dst.read_bytes() == files.get(rel):
+            continue
+        norm = lambda b: userBlock.managed(b) if rel == userBlock.FILE else b.replace(b"\r\n", b"\n")  # noqa: E731
+        known = {norm(src.read_bytes())} | {norm(v) for v in shipped(rel, src.relative_to(DEV_ROOT).as_posix())}
+        if norm(dst.read_bytes()) not in known:
+            out.append(rel)
+    return out
 
 
 def skeleton(target: Path) -> dict[str, bytes]:
@@ -140,7 +183,7 @@ def brokenBlock(target: Path) -> bool:
 
 def toKeep(target: Path, files: dict[str, bytes | None]) -> list[str]:
     """Owned files to copy to trash/ before deploy writes: changed in the brain, or AGENTS.md with broken markers."""
-    rels = manifest.localChanges(target, files)
+    rels = manifest.localChanges(target, files) + unmanifested(target, files)
     return rels + [userBlock.FILE] if brokenBlock(target) and userBlock.FILE not in rels else rels
 
 
@@ -151,6 +194,10 @@ def changes(target: Path) -> list[str]:
     out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
     files = wanted(target)
     out += [f"keep {rel} (changed in the brain; a copy goes to trash/)" for rel in manifest.localChanges(target, files)]
+    out += [f"keep {rel} (no manifest, not a shipped version; a copy goes to trash/)" for rel in unmanifested(target, files)]
+    noManifest = not manifestFiles(target)
+    out += [f"trash {rel} (not shipped by deploy; moved to trash/)" if noManifest else
+            f"leave {rel} (not shipped by deploy; deploy does not touch it)" for rel in strays(target, files)]
     if brokenBlock(target):
         out.append(f"keep {userBlock.FILE} (user rules markers broken; a copy goes to trash/, the block starts empty)")
     for name, content in sorted(files.items()):
@@ -178,7 +225,7 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
         print("\n".join(plan) if plan else "no file changes")
         pendingMigration(target)
         return []
-    if not plan and have == new and manifest.path(target).is_file():
+    if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target):
         print("already up to date")
         pendingMigration(target)
         return []
@@ -186,15 +233,26 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
         print(f"backup: {update.backup(target)}")
     files = wanted(target)
     broken = brokenBlock(target)
-    kept = manifest.keep(target, toKeep(target, files))
+    noManifest = not manifestFiles(target)
+    loose = strays(target, files)
+    kept = manifest.keep(target, toKeep(target, files) + (loose if noManifest else []))
     for copy in kept:
         rel = copy.split('/', 2)[2]
+        if rel in loose:
+            continue
         if rel == userBlock.FILE and broken:
             print(f"warning: {rel}: the user rules markers were broken (missing, doubled or out of order); "
                   f"your version is in {copy}. Copy your rules back between the markers.")
         else:
-            print(f"warning: {rel} was changed in the brain; your version is in {copy}. "
+            move = " Move your own lines into its user rules block." if rel == userBlock.FILE else ""
+            print(f"warning: {rel} was changed in the brain; your version is in {copy}.{move} "
                   f"Personal rules belong in the user rules block of {userBlock.FILE} or in memory/rules.md.")
+    for rel in loose:
+        if noManifest:  # copied to trash/ above, so removing it below loses nothing
+            files[rel] = None
+            print(f"warning: {rel} was not shipped by deploy (old file or your own); moved to trash/")
+        else:
+            print(f"note: {rel} was not shipped by deploy; left as it is (own skills: a name without `{SKILL_PREFIX}`)")
     for name, content in files.items():
         dst = target / name
         if content is None:
@@ -213,9 +271,9 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
             if d.is_dir() and not any(d.iterdir()):
                 d.rmdir()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,
+    manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)  # before version.txt: a
+    fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,  # crash between them leaves "not up to date"
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", root=target)
-    manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
     pendingMigration(target)
     return kept

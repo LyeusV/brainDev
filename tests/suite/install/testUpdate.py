@@ -9,7 +9,7 @@ from pathlib import Path
 from tests.helpers import BRAIN, ROOT, run
 
 
-from install import update  # noqa: E402
+from install import manifest, update  # noqa: E402
 
 DEV = ROOT
 
@@ -63,11 +63,20 @@ class TestUpdate(unittest.TestCase):
         old.mkdir()
         (old / "SKILL.md").write_text("x")
         (self.brain / ".brain" / "gone.py").write_text("x")
+        mf = self.brain / ".brain" / "manifest.json"  # both shipped by an earlier deploy
+        data = json.loads(mf.read_text(encoding="utf-8"))
+        for rel in (".claude/skills/brain-gone/SKILL.md", ".brain/gone.py"):
+            data["files"][rel] = manifest.digest(rel, b"x")
+        mf.write_text(json.dumps(data), encoding="utf-8")
+        mine = self.brain / ".brain" / "myNote.txt"  # never shipped: left
+        mine.write_text("mine")
         local = self.brain / "skillsLocal" / "brain-check-memory.md"
         local.write_text("my addition")
         self.cli("deploy", str(self.brain))
         self.assertFalse(old.exists())
         self.assertFalse((self.brain / ".brain" / "gone.py").exists())
+        self.assertFalse((self.brain / "trash").exists())  # unchanged since deploy: no copy needed
+        self.assertEqual(mine.read_text(), "mine")
         self.assertEqual(local.read_text(), "my addition")
 
     def testRollbackRestoresSystemKeepsNotes(self):

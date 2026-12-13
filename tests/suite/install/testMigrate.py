@@ -254,6 +254,56 @@ class TestMigrate(unittest.TestCase):
         self.assertIn("- [ ] loose item", plans)
         self.assertEqual(m001.splitDay("2026-12-09", text, plans, diary), (plans, diary))
 
+    def testSubstringIsNotAlreadyThere(self):  # review 3 bug 1: whole items, never a substring match
+        day = "# 2026-12-10\n\n## Plan\n- [ ] call Bob\n\n## Notes\nmet Ann\n"
+        plans, diary = m001.splitDay("2026-12-10", day, "# 2026-12-10\n\n## Plan\n- [ ] call Bob about the car\n",
+                                     "# 2026-12-10\n\n## Notes\nmet Anna at lunch\n")
+        self.assertIn("\n- [ ] call Bob\n", plans)
+        self.assertIn("\nmet Ann\n", diary)
+        self.assertEqual(m001.splitDay("2026-12-10", day, plans, diary), (plans, diary))
+        # a whole item already there (done meanwhile, other spacing) is not added again
+        plans2, _ = m001.splitDay("2026-12-10", day, "# 2026-12-10\n\n## Plan\n- [x]  call Bob\n", None)
+        self.assertEqual(plans2.count("call Bob"), 1)
+        # a session block counts as a whole: its heading missing means the block is added
+        diary3 = m001.addSection("# d\n\n## Sessions\n### 09:00 · a\n- done: menu\n", "## Sessions",
+                                 "### 14:05 · website\n- done: menu")
+        self.assertIn("### 14:05 · website\n- done: menu", diary3)
+
+    def testFrontMatterStaysOnTop(self):  # review 3 bug 2
+        day = "---\ntags: [x]\nreviewAt: 2026-12-20\n---\n# 2026-12-10\n## Plan\n- [ ] a\n\n## Notes\nn\n"
+        plans, diary = m001.splitDay("2026-12-10", day, None, None)
+        self.assertTrue(diary.startswith("---\ntags: [x]\nreviewAt: 2026-12-20\n---\n# 2026-12-10\n"))
+        self.assertEqual(diary.count("# 2026-12-10"), 1)
+        self.assertEqual(plans, "# 2026-12-10\n\n## Plan\n- [ ] a\n")
+        self.assertEqual(m001.splitDay("2026-12-10", day, plans, diary), (plans, diary))
+        only = "---\nreviewAt: 2026-12-20\n---\n# 2026-12-10\n## Plan\n- [ ] a\n"
+        plans, diary = m001.splitDay("2026-12-10", only, None, None)
+        self.assertIsNone(diary)
+        self.assertTrue(plans.startswith("---\nreviewAt: 2026-12-20\n---\n# 2026-12-10\n"))
+        # an existing diary with its own front matter gets the missing keys inside it
+        _, diary = m001.splitDay("2026-12-10", day, None, "---\ntags: [x]\n---\n# 2026-12-10\n\n## Done\n- y\n")
+        self.assertTrue(diary.startswith("---\ntags: [x]\nreviewAt: 2026-12-20\n---\n# 2026-12-10\n"))
+        self.assertIn("## Done\n- y", diary)
+
+    def testOldRuntimeRefused(self):  # review 3 risk 8
+        self.assertEqual(migrate.oldRuntime(self.brain), "")
+        ver = self.brain / ".brain" / "version.txt"
+        text = ver.read_text(encoding="utf-8")
+        ver.write_text(text.replace("version: ", "version: 0.0."), encoding="utf-8")
+        self.assertIn("is 0.0.", migrate.oldRuntime(self.brain))
+        ver.write_text(text, encoding="utf-8")
+        data = manifest.read(self.brain)
+        data.pop("files")
+        (self.brain / ".brain" / "manifest.json").write_text(json.dumps(data), encoding="utf-8")
+        code, out = self.migrate()
+        self.assertEqual(code, 1)
+        self.assertIn("deploy", out)
+        self.assertTrue((self.brain / "daily").is_dir())
+        self.assertEqual(update.backups(self.brain), [])
+        code, out = self.migrate(preview=True)
+        self.assertEqual(code, 0)
+        self.assertIn("first", out)
+
     def testDeployShowsPendingMigrationOnly(self):
         r = run("deploy", str(self.brain))
         self.assertEqual(r.returncode, 0, r.stderr)
