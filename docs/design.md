@@ -185,6 +185,7 @@ brainDev/
 
 ### Aday özellikler (sıralanmadı)
 
+- `history` ve `logs` (2026-12-13, kullanıcının aklına geldi, henüz düşünülmedi): beyinde böyle dosya/klasörler olabilir. Sonra konuşulacak.
 - Günlük token/maliyet notu (2026-12-11, reference): Claude oturum kayıtlarından kodla (AI'sız) günlük kullanım/maliyet; fiyatlar veri dosyasında. Claude'un dosya biçimine bağlı. 2026-12-12: `brain doctor --tokenReport` ile birleşti (adım 27).
 
 - YouTube konuşma metni: sonra bakılacak; beynin parçası olmak zorunda değil, ayrı araçlar da olur (2026-12-09).
