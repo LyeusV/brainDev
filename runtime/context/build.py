@@ -459,10 +459,16 @@ def main() -> None:
     args = parser.parse_args()
     data = readHookInput()
     if not args.show:
-        try:
-            cards.archive(BRAIN)  # due cards move to diary/ (memory/cards.py); before markStart, so its writes
-        except (OSError, ValueError, AttributeError):  # are not this session's work
+        written: list = []
+        try:  # due cards move to diary/ (memory/cards.py); not on compact (the same session goes on)
+            if data.get("source") != "compact":
+                cards.archive(BRAIN, written=written)
+        except (OSError, ValueError, AttributeError):
             pass  # never break session start
+        try:  # the archive's writes are no session's work, also not for a session already open (card reminder)
+            cardReminder.recordWrites(written)
+        except (OSError, ValueError):
+            pass
         try:  # every agent: Claude's Stop hook falls back to it after writes by Bash or scripts
             cardReminder.markStart(args.agent, data)
         except OSError:

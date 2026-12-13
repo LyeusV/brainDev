@@ -198,8 +198,9 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
     return result
 
 
-def archive(brain: Path, now: datetime | None = None) -> int:
-    """Move due cards out of memory/lastSession.md (see the module doc); number of cards moved."""
+def archive(brain: Path, now: datetime | None = None, written: list | None = None) -> int:
+    """Move due cards out of memory/lastSession.md (see the module doc); number of cards moved. written: the paths
+    written are appended to it (the card reminder does not count them as a session's work)."""
     result = plan(brain, now)
     if not result or not result["moves"]:
         return 0
@@ -207,6 +208,8 @@ def archive(brain: Path, now: datetime | None = None) -> int:
         old = fsUtil.readText(path) if path.is_file() else None
         if text != old:
             fsUtil.atomicWrite(path, text, root=brain)
+            if written is not None:
+                written.append(path)
     file = brain / "memory" / "lastSession.md"
     if fsUtil.readText(file) != result["original"]:
         return 0  # a session wrote its card meanwhile: leave the live file, the next run finishes the job

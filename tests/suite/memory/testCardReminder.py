@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from tests import helpers  # noqa: F401
 
@@ -282,6 +283,101 @@ class TestCardReminder(unittest.TestCase):
         self.assertTrue(cardReminder.isWork(None))  # unknown target: assume work
         self.assertFalse(cardReminder.isWork(str(brain / "memory" / "lastSession.md")))
 
+    # ---- review 6 ----
+
+    def toolSession(self, *tools, ts="2026-01-01T00:00:00.000Z"):
+        return [entry("user", "look at this", ts=ts),
+                entry("assistant", [{"type": "text", "text": "w" * cardReminder.MIN_WORK_CHARS}]
+                      + [{"type": "tool_use", "name": n, "input": i} for n, i in tools], ts=ts)]
+
+    def testReadOnlySessionIgnoresForeignChanges(self):  # risk 1: Read/Grep cannot write, no walk
+        brain = self.useBrain("readBrain")
+        data = self.data(self.toolSession(("Read", {"file_path": "x.md"}), ("Grep", {}), ("WebFetch", {})),
+                         session_id="f0f0f0f0")
+        cardReminder.markStart("claude", data)
+        self.touch(brain / "knowledge" / "x.md")  # another session or Obsidian
+        self.assertFalse(cardReminder.shouldRemind(data))
+        for tool in ("Bash", "PowerShell", "Agent", "Task", "mcp__fs__write_file"):
+            self.assertTrue(cardReminder.shouldRemind(self.data(self.toolSession((tool, {})), session_id="f0f0f0f0")),
+                            tool)
+
+    def testArchiveWritesAreNoWork(self):  # risk 2: another session's start archives cards into diary/ and threads
+        brain = self.useBrain("archiveBrain")
+        data = self.data(self.bashSession(), session_id="a1a1a1a1")
+        cardReminder.markStart("claude", data)
+        diary, threads = brain / "diary" / "2026-12-12.md", brain / "memory" / "threads.md"
+        self.touch(diary)
+        self.touch(threads)
+        cardReminder.recordWrites([diary, threads])
+        self.assertFalse(cardReminder.shouldRemind(data))
+        self.touch(threads, "edited by this session")
+        later = time.time() + 9
+        os.utime(threads, (later, later))
+        self.assertTrue(cardReminder.shouldRemind(data))
+
+    def testCardCheckedBeforeWalk(self):  # nit 4: no walk once the card is written
+        brain = self.useBrain("cheapBrain")
+        cardReminder.CARD_FILE.write_text("## 2026-12-13 10:00 · x · a2a2a2a2\n", encoding="utf-8")
+        self.touch(brain / "knowledge" / "x.md")
+        saved = cardReminder.brainChangedSince
+        cardReminder.brainChangedSince = lambda *a: self.fail("walked although the card is written")
+        try:
+            self.assertFalse(cardReminder.shouldRemind(self.data(self.bashSession(), session_id="a2a2a2a2")))
+        finally:
+            cardReminder.brainChangedSince = saved
+
+    def testWalkCapIsUnknown(self):  # risk 3: over WALK_MAX the walk says unknown; Claude asks the command texts
+        brain = self.useBrain("bigBrain")
+        for i in range(5):
+            (brain / "resources" / f"n{i}.md").parent.mkdir(parents=True, exist_ok=True)
+            (brain / "resources" / f"n{i}.md").write_text("old", encoding="utf-8")
+            os.utime(brain / "resources" / f"n{i}.md", (0, 0))
+        saved = cardReminder.WALK_MAX
+        cardReminder.WALK_MAX = 3
+        try:
+            self.assertIsNone(cardReminder.brainChangedSince(brain, time.time()))
+            quiet = self.data(self.toolSession(("Bash", {"command": "ls resources"})), session_id="a3a3a3a3",
+                              cwd=str(brain))
+            self.assertFalse(cardReminder.shouldRemind(quiet))
+            loud = self.data(self.toolSession(("Bash", {"command": "echo hi > knowledge/k.md"})),
+                             session_id="a3a3a3a3", cwd=str(brain))
+            self.assertTrue(cardReminder.shouldRemind(loud))
+            self.assertFalse(cardReminder.filesChanged(time.time()))  # Codex: unknown is no reminder
+        finally:
+            cardReminder.WALK_MAX = saved
+
+    def testLinkedProjectBuildOutputIsNoWork(self):  # risk 5
+        brain = self.useBrain("linkBrain")
+        project = Path(self.tmp.name) / "app"
+        (project / "src").mkdir(parents=True)
+        data = self.data(self.toolSession(("Bash", {"command": "npm test"})), session_id="a4a4a4a4", cwd=str(project))
+        cardReminder.markStart("claude", data)
+        self.assertEqual(cardReminder.readState("claude", data).get("cwd"), str(project.resolve()))
+        for rel in ("dist/app.js", "build/x.o", "target/x", "coverage/lcov.info", "src/main.py"):
+            self.touch(project / rel)
+        self.assertFalse(cardReminder.shouldRemind(data))  # Claude: only brain files count for a script
+        since = time.time() - 60
+        self.assertTrue(cardReminder.filesChanged(since, str(project)))  # Codex: its source file counts
+        (project / "src" / "main.py").unlink()
+        self.assertFalse(cardReminder.filesChanged(since, str(project)))  # build output alone does not
+        self.touch(brain / "knowledge" / "k.md")
+        self.assertTrue(cardReminder.shouldRemind(data))
+
+    def testResumedSessionCountsFromResume(self):  # nit 6: claude --resume keeps the old session id
+        brain = self.useBrain("resumeBrain")
+        now = time.time()
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+        lines = (self.toolSession(("Read", {}), ts=iso(now - 10 * 3600))
+                 + self.toolSession(("Bash", {"command": "python x.py"}), ts=iso(now - 3600)))
+        data = self.data(lines, session_id="a5a5a5a5")
+        note = brain / "knowledge" / "k.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("x", encoding="utf-8")
+        os.utime(note, (now - 5 * 3600, now - 5 * 3600))  # changed in the pause: another session's work
+        self.assertFalse(cardReminder.shouldRemind(data))
+        os.utime(note, (now - 1800, now - 1800))
+        self.assertTrue(cardReminder.shouldRemind(data))
+
     def testReasonIsShort(self):
         text = cardReminder.reason("ab12cd34")
         self.assertLess(len(text) - len(cardReminder.CARD_FILE.as_posix()), 250)
@@ -326,6 +422,30 @@ class TestArchiveBeforeStart(unittest.TestCase):
         note.write_text("idea", encoding="utf-8")
         os.utime(note, (later, later))
         self.assertIn('"decision": "block"', self.hook("stop.py", sid).stdout)
+
+
+    def testOtherSessionsArchiveIsNoWork(self):  # review 6 risk 2, end to end; compact does not archive
+        data = Path(self.tmp.name) / "data"
+        def hook(name, payload):
+            env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "LOCALAPPDATA": str(data)}
+            env.pop("BRAIN_SKIP", None)
+            return subprocess.run([sys.executable, "-I", str(self.brain / ".brain" / "hooks" / name), "--agent", "codex"],
+                                  input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
+                                  env=env, cwd=self.brain)
+        a = "5555aaaa-0000"
+        self.assertEqual(hook("sessionStart.py", {"session_id": a}).returncode, 0)
+        state = data / "brain" / "sessions" / f"codex-{a}.json"
+        old = json.loads(state.read_text(encoding="utf-8"))
+        state.write_text(json.dumps({**old, "start": old["start"] - 100}), encoding="utf-8")  # A started earlier
+        card = self.brain / "memory" / "lastSession.md"
+        card.write_text(card.read_text(encoding="utf-8") + "\n## 2020-01-01 10:00 · old · 11111111\n- x\n"
+                        "**Open:** finish it\n\n## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
+        r = hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "compact"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.brain / "diary" / "2020-01-01.md").is_file())  # compact: no archive
+        self.assertEqual(hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "startup"}).returncode, 0)
+        self.assertTrue((self.brain / "diary" / "2020-01-01.md").is_file())  # session B's start archived
+        self.assertEqual(hook("stop.py", {"session_id": a}).stdout.strip(), "")  # A did nothing itself
 
 
 

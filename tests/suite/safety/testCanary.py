@@ -43,9 +43,22 @@ class TestCanary(unittest.TestCase):
             self.assertTrue(r.stdout.strip(), args)  # real output, so the check below means something
             self.assertNotIn(MARK.encode(), r.stdout + r.stderr, args)
 
-    def testStopAndPromptHooks(self):
-        for name in ("stop.py", "userPrompt.py"):
-            r = self.hook(name, b'{"session_id": "abcd1234", "prompt": "no, wrong"}')
+    def workTranscript(self, name):
+        """A transcript with enough work and a Write to a brain note, so the Stop hook really answers."""
+        tr = Path(self.tmp.name) / name
+        tr.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"content": [
+            {"type": "tool_use", "name": "Write",
+             "input": {"file_path": str(self.brain / "knowledge" / "x.md"), "content": "y" * 400}}]}}),
+            encoding="utf-8")
+        return tr
+
+    def testStopAndPromptHooks(self):  # review 6 nit 14: the hooks must really answer, else the check means nothing
+        stop = self.hook("stop.py", json.dumps({"session_id": "abcd1234",
+                                                "transcript_path": str(self.workTranscript("s.jsonl"))}).encode())
+        self.assertIn(b'"decision": "block"', stop.stdout)
+        prompt = self.hook("userPrompt.py", b'{"session_id": "abcd1234", "prompt": "no, wrong"}')
+        self.assertEqual(prompt.returncode, 0, prompt.stderr)
+        for r in (stop, prompt):
             self.assertNotIn(MARK.encode(), r.stdout + r.stderr)
 
     def testDoctorOutputs(self):
@@ -61,13 +74,17 @@ class TestCanary(unittest.TestCase):
         self.assertNotIn(f"# {MARK}", r.stdout)
 
     def testCardReminderOutput(self):
-        tr = Path(self.tmp.name) / "t.jsonl"
-        lines = [json.dumps({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Write", "input": {"file_path": "x.md", "content": "y" * 400}}]}})]
-        tr.write_text("\n".join(lines), encoding="utf-8")
-        r = self.hook("stop.py", json.dumps({"session_id": "abcd1234", "transcript_path": str(tr)}).encode())
-        self.assertNotIn(MARK.encode(), r.stdout + r.stderr)
-
+        for args in ([], ["--agent", "codex"]):
+            if args:  # Codex: the state file and a changed note decide
+                self.hook("sessionStart.py", b'{"session_id": "cdef5678"}', *args)
+                note = self.brain / "knowledge" / "y.md"
+                note.write_text("y", encoding="utf-8")
+                later = note.stat().st_mtime + 10
+                os.utime(note, (later, later))
+            r = self.hook("stop.py", json.dumps({"session_id": "abcd1234" if not args else "cdef5678",
+                                                 "transcript_path": str(self.workTranscript("t.jsonl"))}).encode(), *args)
+            self.assertIn(b"this session did meaningful work", r.stdout, args)  # the reminder is printed
+            self.assertNotIn(MARK.encode(), r.stdout + r.stderr, args)
 
 if __name__ == "__main__":
     unittest.main()

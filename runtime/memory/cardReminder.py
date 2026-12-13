@@ -11,7 +11,10 @@ at least MIN_PROMPTS real user prompts (harness messages such as <task-notificat
 wrappers, compact summaries are not prompts), the assistant wrote at least MIN_WORK_CHARS (text and tool input),
 the card is not written, and the reminder is not in the transcript yet (only a hook entry counts: a Read of this
 file or a user quoting the reminder does not). Changed files: Write/Edit targets in the transcript; without such an
-edit but with other tool calls (a script run with Bash can write notes), the file walk below, as for Codex.
+edit but with a tool call that can write (WRITE_TOOLS: Bash, PowerShell, a subagent, an MCP tool; not Read, Grep ...),
+the file walk below over the brain only (a linked project's build output is no note), since the later of the recorded
+start and the first entry after a pause of RESUME_GAP (a resumed session). Walk unknown (over WALK_MAX files): a
+shell command of the session that writes into the brain by its text (safety/secretScan.writesIntoBrain) decides.
 
 Only plans/ and inbox/ changed (a plan, a loose idea): no work (AGENTS.md: a session that only made a plan gets no
 card). trash/, private/, hidden folders (.brain/) and the card file never count.
@@ -22,8 +25,10 @@ Never twice in a row: stop_hook_active (the turn is already a hook continuation)
 Codex / Antigravity: their transcripts are not a stable format, so the SessionStart hook records the session
 start (every agent, Claude for the fallback above) in STATE_DIR/<agent>-<sessionId>.json (after the card archive ran), with the session's folder (`cwd`) when it is a
 linked project outside the brain. Reminds once if a brain note or a file of that folder changed since then and the
-card is not written. Each walk stops after WALK_MAX files and skips hidden folders, node_modules and virtual envs.
-A change made by another program in that time (another session, git pull, sync) also counts. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
+card is not written. Each walk skips hidden folders (.obsidian, .brain), node_modules, virtual envs and build output
+(WALK_SKIP) and files whose last write was the card archive (ARCHIVE_LOG: another session's start archives cards into
+diary/ and threads.md); after WALK_MAX files the answer is "unknown", which is no reminder here. A change made by
+another program in that time (another session, Obsidian, git pull, sync) still counts. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
 """
 
 import argparse
@@ -41,6 +46,9 @@ from memory import cards
 BRAIN = paths.ROOT
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+WRITE_TOOLS = {"Bash", "PowerShell", "Agent", "Task"}  # and mcp__*: tools that can write files without Write/Edit
+SHELL_TOOLS = {"Bash", "PowerShell"}
+RESUME_GAP = 4 * 3600  # seconds between two transcript entries: a resumed session, count changes from there on
 MIN_PROMPTS = 8
 MIN_WORK_CHARS = 300  # assistant output below this is no real work (a greeting, one short answer)
 SYNTHETIC = ("<task-notification", "<system-reminder", "<command-", "<local-command", "<bash-", "<user-prompt-submit-hook",
@@ -51,7 +59,8 @@ SID_MAX = 100  # a session id longer than this is cut (file name length)
 STATE_DIR = paths.DATA_DIR / "sessions"
 STATE_MAX_AGE = 7 * 86400
 WALK_MAX = 20000  # files looked at per folder on a Stop (a huge folder costs at most this many stats)
-WALK_SKIP = {"node_modules", "__pycache__", "venv", "env", "site-packages"}
+WALK_SKIP = {"node_modules", "__pycache__", "venv", "env", "site-packages", "dist", "build", "target", "coverage", "out"}
+ARCHIVE_LOG = "archiveWrites.json"  # in STATE_DIR: {path: mtime} of the card archive's last writes
 START_SLACK = 2  # seconds: writes right at session start (card archive, file time rounding) are not session work
 MARK = "brain: this session did meaningful work"
 NO_WORK = {"plans", "inbox", "trash", "private"}  # top brain folders whose changes alone earn no card
@@ -140,24 +149,29 @@ def isWork(path, cwd=None, brain: Path | None = None) -> bool:
     return rel.parts[0] not in NO_WORK and not any(part.startswith(".") for part in rel.parts[:-1])
 
 
-def editTargets(content) -> tuple[list, bool]:
-    """(paths of Write/Edit tool calls, any other tool call) in one assistant entry."""
-    targets, other = [], False
+def editTargets(content) -> tuple[list, bool, list]:
+    """(paths of Write/Edit tool calls, any other tool call that can write, shell command texts) in one entry."""
+    targets, other, commands = [], False, []
     for c in content if isinstance(content, list) else []:
         if not isinstance(c, dict) or c.get("type") != "tool_use":
             continue
-        if c.get("name") in EDIT_TOOLS:
-            inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+        name = c.get("name") if isinstance(c.get("name"), str) else ""
+        inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+        if name in EDIT_TOOLS:
             targets.append(inp.get("file_path", inp.get("notebook_path")))
-        else:
+        elif name in WRITE_TOOLS or name.startswith("mcp__"):
             other = True
-    return targets, other
+            if name in SHELL_TOOLS and isinstance(inp.get("command"), str):
+                commands.append(inp["command"])
+    return targets, other, commands
 
 
-def readSession(transcript: Path) -> tuple[float | None, int, list, bool, int, bool]:
-    """Return (start time as epoch, real user prompt count, edited paths, already reminded, assistant chars,
-    any non-edit tool call)."""
+def readSession(transcript: Path) -> dict:
+    """start (epoch of the first entry), resumed (epoch of the first entry after a RESUME_GAP pause, else start),
+    prompts (real user prompts), edited (paths), reminded, work (assistant chars), tools (a tool call that can
+    write), commands (shell command texts)."""
     start, prompts, edited, reminded, work, tools = None, 0, [], False, 0, False
+    resumed, last, commands = None, None, []
     with transcript.open(encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -167,17 +181,24 @@ def readSession(transcript: Path) -> tuple[float | None, int, list, bool, int, b
             if not isinstance(entry, dict):
                 continue
             reminded = reminded or (MARK in line and isReminder(entry))
-            if start is None and entry.get("timestamp"):
-                start = epoch(entry["timestamp"])
+            stamp = epoch(entry["timestamp"]) if entry.get("timestamp") else None
+            if stamp is not None:
+                if start is None:
+                    start = resumed = stamp
+                elif last is not None and stamp - last > RESUME_GAP:
+                    resumed = stamp
+                last = stamp
             if promptText(entry) is not None:
                 prompts += 1
             elif entry.get("type") == "assistant" and isinstance(entry.get("message"), dict):
                 content = entry["message"].get("content")
                 work += workChars(content)
-                targets, other = editTargets(content)
+                targets, other, shell = editTargets(content)
                 edited += targets
                 tools = tools or other
-    return start, prompts, edited, reminded, work, tools
+                commands += shell
+    return {"start": start, "resumed": resumed, "prompts": prompts, "edited": edited, "reminded": reminded,
+            "work": work, "tools": tools, "commands": commands}
 
 
 def cardWritten(sid8: str, start: float) -> bool:
@@ -200,20 +221,26 @@ def shouldRemind(data: dict) -> bool:
     if not isinstance(path, str) or not path or not Path(path).is_file():
         return False
     try:
-        start, prompts, edited, reminded, work, tools = readSession(Path(path))
+        s = readSession(Path(path))
     except OSError:
         return False
-    if reminded or start is None or work < MIN_WORK_CHARS:
+    start = s["start"]
+    if s["reminded"] or start is None or s["work"] < MIN_WORK_CHARS:
         return False
-    changed = any(isWork(p, data.get("cwd")) for p in edited)
-    if not changed and tools:  # Bash, PowerShell, a script: look at the files themselves
-        state = readState("claude", data)
-        since = state.get("start") if state else None
-        since = since if isinstance(since, (int, float)) and not isinstance(since, bool) else start
-        changed = filesChanged(since, state.get("cwd") if state else None)
-    if not (changed or prompts >= MIN_PROMPTS):
+    if cardWritten(session8("claude", data), start):  # cheap: before any walk
         return False
-    return not cardWritten(session8("claude", data), start)
+    if s["prompts"] >= MIN_PROMPTS or any(isWork(p, data.get("cwd")) for p in s["edited"]):
+        return True
+    if not s["tools"]:
+        return False
+    state = readState("claude", data)  # Bash, PowerShell, a script: look at the brain's files themselves
+    since = state.get("start") if state else None
+    since = since if isinstance(since, (int, float)) and not isinstance(since, bool) else start
+    changed = brainChangedSince(BRAIN, max(since, s["resumed"]), NO_WORK)
+    if changed is None:  # too many files to tell: the command texts decide
+        from safety import secretScan
+        changed = any(secretScan.writesIntoBrain(c, data.get("cwd"), BRAIN.resolve()) for c in s["commands"])
+    return changed
 
 
 # ---- Codex / Antigravity: state file based ----
@@ -259,21 +286,50 @@ def markStart(agent: str, data: dict) -> None:
     fsUtil.atomicWrite(path, json.dumps(state))
 
 
-def brainChangedSince(brain: Path, start: float, skipTop: set | frozenset = frozenset()) -> bool:
+def recordWrites(paths: list) -> None:
+    """Called by context/build.py after the card archive: its writes are no session's work (see brainChangedSince)."""
+    if not paths:
+        return
+    log = archiveLog()
+    for path in paths:
+        try:
+            log[str(Path(path).resolve())] = Path(path).stat().st_mtime
+        except OSError:
+            continue
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fsUtil.atomicWrite(STATE_DIR / ARCHIVE_LOG, json.dumps(log))
+
+
+def archiveLog() -> dict:
+    try:
+        log = json.loads(fsUtil.readText(STATE_DIR / ARCHIVE_LOG))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return {k: v for k, v in log.items() if isinstance(v, (int, float)) and time.time() - v < STATE_MAX_AGE} \
+        if isinstance(log, dict) else {}
+
+
+def brainChangedSince(brain: Path, start: float, skipTop: set | frozenset = frozenset()) -> bool | None:
     """Any file in the folder (not hidden folders or files such as temp files, not the card file, not WALK_SKIP
-    folders, not skipTop folders right under it) modified after start. Stops after WALK_MAX files."""
-    seen = 0
+    folders, not skipTop folders right under it, not a file the card archive wrote last) modified after start.
+    None (unknown) after WALK_MAX files."""
+    seen, archived = 0, None
     for root, dirs, files in os.walk(brain):
         top = Path(root) == brain
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in WALK_SKIP and not (top and d in skipTop)]
         for name in files:
             seen += 1
             if seen > WALK_MAX:
-                return False
+                return None
             path = Path(root) / name
             try:
-                if not name.startswith(".") and path != CARD_FILE and path.stat().st_mtime > start + START_SLACK:
-                    return True
+                if name.startswith(".") or path == CARD_FILE:
+                    continue
+                mtime = path.stat().st_mtime
+                if mtime > start + START_SLACK:
+                    archived = archiveLog() if archived is None else archived
+                    if archived.get(str(path.resolve())) != mtime:
+                        return True
             except OSError:
                 continue  # removed while walking
     return False
@@ -291,10 +347,11 @@ def readState(agent: str, data: dict) -> dict | None:
 
 
 def filesChanged(start: float, cwd=None) -> bool:
-    """A brain note (not NO_WORK folders) or a file of the linked folder cwd changed since start."""
+    """Codex / Antigravity: a brain note (not NO_WORK folders) or a file of the linked folder cwd changed since start.
+    Unknown (a huge folder) counts as no change: at most one missed reminder."""
     if brainChangedSince(BRAIN, start, NO_WORK):
         return True
-    return isinstance(cwd, str) and Path(cwd).is_dir() and brainChangedSince(Path(cwd), start)
+    return isinstance(cwd, str) and Path(cwd).is_dir() and bool(brainChangedSince(Path(cwd), start))
 
 
 def shouldRemindState(agent: str, data: dict) -> bool:
