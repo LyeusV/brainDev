@@ -28,7 +28,7 @@ RUNTIME_DIR = paths.RUNTIME_DIR
 SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (editor backups, .env ...)
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
-IGNORE_LINES = ["private/", "trash/"]
+IGNORE_LINES = ["private/", "trash/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
 # personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
 MANAGED_FILES = {

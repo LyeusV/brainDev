@@ -9,6 +9,7 @@ plus .git/info/exclude (marked lines) for those files when the project is a git 
 and %LOCALAPPDATA%/brain/links.json (list of links, disposable, see K6).
 A file tracked by git is a team file: that agent is skipped and nothing is changed for it.
 unlink removes exactly what link added, and empty files and folders it leaves.
+Files are the user's: their CRLF line ends and BOM are kept (fsUtil keepNewlines); a symlinked file is refused.
 """
 
 import json
@@ -56,7 +57,7 @@ def readJson(path: Path) -> dict:
 
 
 def writeJson(path: Path, data: dict) -> None:
-    fsUtil.atomicWrite(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    fsUtil.atomicWrite(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", keepNewlines=True)
 
 
 def saveOrDelete(path: Path, data: dict) -> None:
@@ -165,7 +166,7 @@ def linkCodex(project: Path, brain: Path, name: str) -> str | None:
                 f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
     if text and not text.endswith("\n"):
         text += "\n"
-    fsUtil.atomicWrite(config, text + ("\n" if text else "") + tomlBlock(brain))
+    fsUtil.atomicWrite(config, text + ("\n" if text else "") + tomlBlock(brain), keepNewlines=True)
     return None
 
 
@@ -182,7 +183,7 @@ def unlinkCodex(project: Path, brain: Path) -> None:
     if config.is_file():
         text = withoutTomlBlock(fsUtil.readText(config)).rstrip("\n")
         if text.strip():
-            fsUtil.atomicWrite(config, text + "\n")
+            fsUtil.atomicWrite(config, text + "\n", keepNewlines=True)
         else:
             config.unlink()
             removeEmptyDir(config.parent)
@@ -232,7 +233,7 @@ def addExclude(project: Path, rel: Path = SETTINGS) -> bool:
     text = fsUtil.readText(exclude) if exclude.exists() else ""
     if text and not text.endswith("\n"):
         text += "\n"
-    fsUtil.atomicWrite(exclude, f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n")
+    fsUtil.atomicWrite(exclude, f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n", keepNewlines=True)
     return True
 
 
@@ -250,7 +251,7 @@ def removeExclude(project: Path) -> None:
             skipNext = True
             continue
         out.append(line)
-    fsUtil.atomicWrite(exclude, "".join(out))
+    fsUtil.atomicWrite(exclude, "".join(out), keepNewlines=True)
 
 
 # ---- links list ----

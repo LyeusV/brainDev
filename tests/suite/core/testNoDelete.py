@@ -9,39 +9,50 @@ from tests import helpers  # noqa: F401
 from capture import capture  # noqa: E402
 
 RUNTIME = helpers.RUNTIME
+# (?<!links): brain.py calls `links.unlink(project, brain)`, the `brain unlink` command (a function, not a delete)
 DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
-# Files that may delete, and why. Everything else in runtime/ must never delete.
+# Files that may delete: number of delete calls and why. Everything else in runtime/ must never delete;
+# a new delete call in a listed file fails too until its count is raised here (review every new one).
 ALLOW = {
-    "trash/trash.py": "trash empty (user command)",
-    "install/deploy.py": "deploy's own files, __pycache__, trial copy",
-    "install/rollback.py": "undo of deploy: its own files",
-    "install/update.py": "old backups of the system files",
-    "core/fsUtil.py": "own temp file after a failed atomic write",
-    "memory/cardReminder.py": "old session state files in %LOCALAPPDATA%",
-    "clients/link.py": "files that brain link added to project folders and links.json",
-    "capture/hotkey.py": "the hotkey shortcut file",
+    "trash/trash.py": (3, "trash empty (user command) and empty trash folders"),
+    "install/deploy.py": (5, "deploy's own files, __pycache__, empty runtime folders, trial copy"),
+    "install/rollback.py": (2, "system files it puts back (never notes; --whole moves notes to trash/)"),
+    "install/update.py": (1, "old backups in %LOCALAPPDATA%"),
+    "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),
+    "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
+    "clients/link.py": (4, "files that brain link added to project folders and links.json"),
+    "capture/hotkey.py": (1, "the hotkey shortcut file"),
 }
+SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 
 
 def sources():
     return {p.relative_to(RUNTIME).as_posix(): p.read_text(encoding="utf-8") for p in RUNTIME.rglob("*.py")}
 
 
+def deletes():
+    return {rel: n for rel, text in sources().items() if (n := len(DELETE.findall(text)))}
+
+
 class TestNoDelete(unittest.TestCase):
     def testOnlyAllowlistedFilesDelete(self):
-        found = {rel for rel, text in sources().items() if DELETE.search(text)}
-        self.assertEqual(found - set(ALLOW), set(), "delete call outside the allowlist: notes go to brain trash")
+        found = deletes()
+        self.assertEqual(set(found) - set(ALLOW), set(), "delete call outside the allowlist: notes go to brain trash")
+        for rel, n in found.items():
+            self.assertLessEqual(n, ALLOW[rel][0], f"{rel}: new delete call; review it, then raise the count")
 
     def testAllowlistHasNoStaleEntries(self):
-        found = {rel for rel, text in sources().items() if DELETE.search(text)}
-        self.assertEqual(set(ALLOW) - found, set())
+        found = deletes()
+        self.assertEqual({rel: n for rel, (n, _) in ALLOW.items()}, found)
 
     def testNoShellUse(self):
         for rel, text in sources().items():
             self.assertNotIn("shell=True", text, rel)
             self.assertNotIn("os.system(", text, rel)
             self.assertNotIn("os.popen(", text, rel)
-            self.assertIsNone(re.search(r"subprocess\.\w+\(\s*f?[\"']", text), f"{rel}: command must be an argv list")
+            for arg in SUBPROCESS_ARG.findall(text):  # a list literal, or a name assigned a list in the same file
+                ok = arg.startswith("[") or re.search(rf"^\s*{re.escape(arg)} = \[", text, re.M)
+                self.assertTrue(ok, f"{rel}: subprocess command {arg!r} must be an argv list")
 
     def testGitPathsAfterDoubleDash(self):
         text = (RUNTIME / "clients" / "link.py").read_text(encoding="utf-8")

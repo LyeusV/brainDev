@@ -85,11 +85,11 @@ class TestUpdate(unittest.TestCase):
 
     def testDeployAddsIgnoreLinesKeepsUserLines(self):
         (self.brain / ".ignore").write_text("myStuff/\nprivate/")
-        self.assertIn("update .ignore (+ trash/)", self.cli("deploy", str(self.brain), "--check").stdout)
+        self.assertIn("update .ignore (+ trash/ .bt*.tmp)", self.cli("deploy", str(self.brain), "--check").stdout)
         self.cli("deploy", str(self.brain))
-        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", ".bt*.tmp"])
         self.cli("deploy", str(self.brain))
-        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/"])
+        self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", ".bt*.tmp"])
 
     def testDeployMergesObsidianKeysOnly(self):
         self.cli("deploy", str(self.brain))
@@ -129,11 +129,20 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         (self.brain / "inbox" / "before.md").write_text("changed")
         (self.brain / "inbox" / "after.md").write_text("written after update")
+        oldTrash = self.brain / "trash" / "2026-01-01-0000" / "old.md"
+        oldTrash.parent.mkdir(parents=True)
+        oldTrash.write_text("trashed earlier")
         r = self.cli("rollback", "--all", "--brain", str(self.brain))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
         self.assertEqual((self.brain / "inbox" / "before.md").read_text(), "before")
         self.assertFalse((self.brain / "inbox" / "after.md").exists())
+        self.assertEqual(oldTrash.read_text(), "trashed earlier")  # trash/ stays as it is
+        moved = [d for d in (self.brain / "trash").iterdir() if d != oldTrash.parent]  # K17: current notes go to the trash, not deleted
+        self.assertEqual(len(moved), 1)
+        self.assertEqual((moved[0] / "inbox" / "after.md").read_text(), "written after update")
+        self.assertEqual((moved[0] / "inbox" / "before.md").read_text(), "changed")
+        self.assertIn(f"trash/{moved[0].name}/", r.stdout)
         newest = max(self.backups(), key=lambda b: b.name)
         self.assertEqual((newest / "inbox" / "after.md").read_text(), "written after update")
 

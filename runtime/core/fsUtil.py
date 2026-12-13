@@ -1,28 +1,37 @@
 """Safe file writes for the brain: one place for atomic writes, BOM-tolerant reads and the write boundary.
 
-  atomicWrite(path, text|bytes, root=None)   temp file in the same folder + os.replace; with root: refuse
-                                             paths outside root (also through a symlink/junction) and bad names
-  copyFile(src, dst, root=None)              the same for a file copy
-  readText(path)                             utf-8, a BOM (PowerShell 5.1 writes one) is dropped
-  badName(name)                              why a file name is not portable to Windows, or None
-Text is written as given (no newline translation): LF stays LF.
+  atomicWrite(path, text|bytes, root=None, keepNewlines=False)
+                                  temp file in the same folder + os.replace; with root: refuse paths outside
+                                  root (also through a symlink/junction) and bad names. A symlinked file is
+                                  always refused (os.replace would replace the link, not its target).
+                                  keepNewlines: for files the user owns (project settings): keep their CRLF and BOM
+  copyFile(src, dst, root=None)   the same for a file copy
+  readText(path)                  utf-8, a BOM (PowerShell 5.1 writes one) is dropped
+  badName(name)                   why a file name is not portable to Windows, or None
+  staleTemps(root)                temp files of a write that was killed (TEMP_PREFIX, older than TEMP_MAX_AGE)
+Brain notes are written as given: LF stays LF.
 """
 
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 from pathlib import Path
 
-RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{i}" for i in [*range(1, 10), *"¹²³"]),
+            *(f"LPT{i}" for i in [*range(1, 10), *"¹²³"])}
 BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
 RETRIES = 5        # Windows: a file open in another program (sync client, antivirus, editor) refuses os.replace
 RETRY_WAIT = 0.225  # seconds
+TEMP_PREFIX, TEMP_SUFFIX = ".bt", ".tmp"  # short: a long note name must not push the temp path over MAX_PATH
+TEMP_MAX_AGE = 3600  # seconds; an older temp file is left over from a killed write
+BOM = b"\xef\xbb\xbf"
 
 
 class WriteRefused(ValueError):
-    """The path is outside the brain or its name is not allowed."""
+    """The path is outside the brain, its name is not allowed, or it is a link."""
 
 
 def badName(name: str) -> str | None:
@@ -52,10 +61,11 @@ def check(path: Path, root: Path) -> None:
     if not inside(path, root):
         raise WriteRefused(f"outside the brain (or through a link leading out): {path}")
     try:  # names as given: Windows would silently drop a trailing dot or space
-        rel = path.relative_to(root)
-    except ValueError:  # root spelled differently (short name, link); the resolved path is checked above
-        rel = Path(path.name)
-    for part in rel.parts:
+        parts = path.relative_to(root).parts
+    except ValueError:  # root spelled differently (short name, link): folders from the resolved paths, name as given
+        real = Path(os.path.realpath(path)).relative_to(os.path.realpath(root)).parts
+        parts = (*real[:-1], path.name)
+    for part in parts:
         if reason := badName(part):
             raise WriteRefused(f"bad file name {part!r}: {reason}")
 
@@ -64,14 +74,23 @@ def readText(path: Path) -> str:
     return Path(path).read_text(encoding="utf-8-sig")
 
 
+def readOnly(path: Path) -> bool:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return bool(getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_READONLY", 0)) \
+        or not st.st_mode & stat.S_IWRITE
+
+
 def replace(src: Path, dst: Path) -> None:
-    """os.replace with a short retry loop for files locked on Windows."""
+    """os.replace with a short retry loop for files locked on Windows (not for read-only files)."""
     for attempt in range(RETRIES):
         try:
             os.replace(src, dst)
             return
         except PermissionError:
-            if attempt == RETRIES - 1:
+            if attempt == RETRIES - 1 or readOnly(dst):
                 raise
             time.sleep(RETRY_WAIT)
 
@@ -80,8 +99,10 @@ def _atomic(path: Path, fill, root: Path | None) -> None:
     path = Path(path)
     if root is not None:
         check(path, root)
+    if path.is_symlink() or getattr(os.path, "isjunction", lambda p: False)(path):
+        raise WriteRefused(f"is a link; write its target instead: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=TEMP_SUFFIX, dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as f:
             fill(f)
@@ -93,9 +114,26 @@ def _atomic(path: Path, fill, root: Path | None) -> None:
         raise
 
 
-def atomicWrite(path: Path, data: str | bytes, root: Path | None = None, encoding: str = "utf-8") -> None:
-    """Write the whole file or nothing. root: the brain; writes outside it are refused."""
+def sameStyle(path: Path, raw: bytes) -> bytes:
+    """raw (LF) in the newline style and BOM of the existing file at path."""
+    try:
+        old = Path(path).read_bytes()
+    except OSError:
+        return raw
+    if b"\r\n" in old:
+        raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    if old.startswith(BOM) and not raw.startswith(BOM):
+        raw = BOM + raw
+    return raw
+
+
+def atomicWrite(path: Path, data: str | bytes, root: Path | None = None, encoding: str = "utf-8",
+                keepNewlines: bool = False) -> None:
+    """Write the whole file or nothing. root: the brain; writes outside it are refused.
+    keepNewlines: keep the existing file's CRLF and BOM (files the user owns, outside the brain)."""
     raw = data.encode(encoding) if isinstance(data, str) else data
+    if keepNewlines:
+        raw = sameStyle(path, raw)
     _atomic(path, lambda f: f.write(raw), root)
 
 
@@ -104,3 +142,23 @@ def copyFile(src: Path, dst: Path, root: Path | None = None) -> None:
     with open(src, "rb") as s:
         _atomic(dst, lambda f: shutil.copyfileobj(s, f), root)
     shutil.copystat(src, dst)
+
+
+def staleTemps(root: Path, now: float | None = None) -> list[Path]:
+    """Temp files left by a killed write (hook timeout, power loss) anywhere under root."""
+    now = now or time.time()
+    out = []
+    for p in Path(root).rglob(f"{TEMP_PREFIX}*{TEMP_SUFFIX}"):
+        try:
+            if p.is_file() and now - p.stat().st_mtime > TEMP_MAX_AGE:
+                out.append(p)
+        except OSError:
+            continue
+    return out
+
+
+def removeTemp(path: Path) -> None:
+    """Remove one of our own leftover temp files (never a note: only TEMP_PREFIX*TEMP_SUFFIX names)."""
+    path = Path(path)
+    if path.name.startswith(TEMP_PREFIX) and path.name.endswith(TEMP_SUFFIX):
+        path.unlink(missing_ok=True)

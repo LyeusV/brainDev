@@ -114,6 +114,92 @@ class TestFsUtil(unittest.TestCase):
         with self.assertRaises(fsUtil.WriteRefused):
             fsUtil.atomicWrite(self.brain / "bad." / "x.md", "x", root=self.brain)
 
+    def testNameGateMore(self):
+        for bad in ("CONIN$", "conout$.txt", "COM¹", "lpt³.md"):
+            self.assertIsNotNone(fsUtil.badName(bad), bad)
+
+    def testGateChecksFoldersWhenRootIsALink(self):
+        alias = self.root / "alias"
+        if not junction(alias, self.brain):
+            self.skipTest("cannot create a junction or symlink here")
+        try:  # root spelled through a link: the new folder names are still checked
+            with self.assertRaises(fsUtil.WriteRefused):
+                fsUtil.check(self.brain / "CON" / "x.md", alias)
+            fsUtil.check(self.brain / "inbox" / "x.md", alias)
+        finally:
+            os.rmdir(alias)
+
+    def testRefusesSymlinkedFile(self):
+        target = self.brain / "target.md"
+        target.write_text("target", encoding="utf-8")
+        link = self.brain / "memory.md"
+        with mock.patch.object(Path, "is_symlink", lambda p: p.name == "memory.md"):  # runs without symlink rights
+            with self.assertRaises(fsUtil.WriteRefused):
+                fsUtil.atomicWrite(link, "new", root=self.brain)
+        self.assertFalse(link.exists())
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("file symlinks need Developer Mode or admin here")
+        with self.assertRaises(fsUtil.WriteRefused):
+            fsUtil.atomicWrite(link, "new", root=self.brain)
+        with self.assertRaises(fsUtil.WriteRefused):
+            fsUtil.atomicWrite(link, "new")  # also outside the brain (dotfiles-managed settings)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), "target")
+
+    def testShortTempNameAndStaleTemps(self):
+        f = self.brain / ("n" * 200 + ".md")
+        seen = []
+        real = os.replace
+
+        def spy(src, dst):
+            seen.append(Path(src).name)
+            real(src, dst)
+        with mock.patch.object(fsUtil.os, "replace", side_effect=spy):
+            fsUtil.atomicWrite(f, "x")
+        self.assertTrue(seen[0].startswith(fsUtil.TEMP_PREFIX) and len(seen[0]) < 20, seen[0])
+        old = self.brain / "daily" / f"{fsUtil.TEMP_PREFIX}abc{fsUtil.TEMP_SUFFIX}"
+        old.parent.mkdir()
+        old.write_text("half")
+        new = self.brain / f"{fsUtil.TEMP_PREFIX}new{fsUtil.TEMP_SUFFIX}"
+        new.write_text("in progress")
+        os.utime(old, (0, 0))
+        self.assertEqual(fsUtil.staleTemps(self.brain), [old])
+        fsUtil.removeTemp(old)
+        fsUtil.removeTemp(f)  # never a note
+        self.assertFalse(old.exists())
+        self.assertTrue(f.exists())
+
+    def testNoRetryOnReadOnly(self):
+        f = self.brain / "ro.md"
+        f.write_text("old", encoding="utf-8")
+        os.chmod(f, 0o444)
+        calls = []
+
+        def locked(src, dst):
+            calls.append(1)
+            raise PermissionError(5, "denied")
+        try:
+            with mock.patch.object(fsUtil.os, "replace", side_effect=locked):
+                with self.assertRaises(PermissionError):
+                    fsUtil.atomicWrite(f, "new")
+        finally:
+            os.chmod(f, 0o666)
+        self.assertEqual(len(calls), 1)
+
+    def testKeepNewlinesForUserFiles(self):
+        f = self.outside / "config.toml"
+        f.write_bytes(b"\xef\xbb\xbfa = 1\r\nb = 2\r\n")
+        fsUtil.atomicWrite(f, "a = 1\nb = 3\n", keepNewlines=True)
+        self.assertEqual(f.read_bytes(), b"\xef\xbb\xbfa = 1\r\nb = 3\r\n")
+        lf = self.outside / "lf.toml"
+        lf.write_bytes(b"a = 1\n")
+        fsUtil.atomicWrite(lf, "a = 2\n", keepNewlines=True)
+        self.assertEqual(lf.read_bytes(), b"a = 2\n")
+        fsUtil.atomicWrite(self.outside / "new.toml", "x\n", keepNewlines=True)
+        self.assertEqual((self.outside / "new.toml").read_bytes(), b"x\n")
+
     def testCopyFile(self):
         src = self.outside / "pic.png"
         src.write_bytes(b"png")

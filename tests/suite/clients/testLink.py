@@ -119,6 +119,23 @@ class TestLink(unittest.TestCase):
         self.assertEqual((self.project / ".codex" / "config.toml").read_text(encoding="utf-8"), ownToml)
         self.assertEqual(json.loads((self.project / ".agents" / "hooks.json").read_text(encoding="utf-8")), ownAgy)
 
+    def testUserCrlfFilesKeepTheirLineEnds(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.project / ".codex").mkdir()
+        toml = self.project / ".codex" / "config.toml"
+        exclude = self.project / ".git" / "info" / "exclude"
+        toml.write_bytes(b'model = "gpt-5"\r\napproval = "never"\r\n')
+        exclude.write_bytes(b"# mine\r\n*.log\r\n")
+        before = {f: f.read_bytes() for f in (toml, exclude)}
+        with unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name,
+                                                   "HOME": self.tmp.name, "USERPROFILE": self.tmp.name}):
+            link.link(self.project, self.brain, None)
+            for f in before:
+                data = f.read_bytes()
+                self.assertEqual(data.count(b"\n"), data.count(b"\r\n"), f)  # no lone LF
+            link.unlink(self.project, self.brain)
+        self.assertEqual({f: f.read_bytes() for f in before}, before)
+
     def testExistingSandboxSectionIsNotTouched(self):
         (self.project / ".codex").mkdir()
         own = '[sandbox_workspace_write]\nwritable_roots = ["D:/x"]\n'

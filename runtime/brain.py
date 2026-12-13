@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # runtime folder; also
 
 from capture import capture, hotkey  # noqa: E402
 from clients import agents, link as links  # noqa: E402
-from core import paths  # noqa: E402
+from core import fsUtil, paths  # noqa: E402
 from doctor import doctor  # noqa: E402
 from install import deploy, init, pathSetup, rollback, update  # noqa: E402
 from trash import trash  # noqa: E402
@@ -143,9 +143,13 @@ def main() -> None:
             bad = [a for a in chosen if a not in agents.AGENTS]
             if bad:
                 sys.exit(f"error: unknown agent {', '.join(bad)}; use {', '.join(agents.AGENTS)}")
-            links.link(project, brain, args.name, chosen)
-        else:
-            links.unlink(project, brain)
+        try:
+            if args.command == "link":
+                links.link(project, brain, args.name, chosen)
+            else:
+                links.unlink(project, brain)
+        except fsUtil.WriteRefused as e:  # e.g. a settings file that is a symlink (dotfiles)
+            sys.exit(f"error: {e}")
         return
 
     if DEPLOYED:
