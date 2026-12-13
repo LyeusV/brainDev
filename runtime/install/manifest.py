@@ -5,6 +5,7 @@
 format is the version of the brain's data (docs/brainFormat.md); only a migration changes it. A brain without
 a manifest gets it from its layout (0: old daily/ layout, 1: plans/ + diary/). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
+AGENTS.md is hashed without its user block (install/userBlock.py).
 """
 
 import hashlib
@@ -13,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, paths
+from install import userBlock
 
 FORMAT = 1  # the newest data format this runtime knows (docs/brainFormat.md)
 FILE = "manifest.json"  # in <brain>/.brain/
@@ -24,6 +26,11 @@ def path(brain: Path) -> Path:
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def digest(rel: str, data: bytes) -> str:
+    """The hash kept for rel; AGENTS.md: only the part deploy owns (the user block is the user's)."""
+    return sha(userBlock.managed(data) if rel == userBlock.FILE else data)
 
 
 def read(brain: Path) -> dict:
@@ -56,7 +63,7 @@ def localChanges(brain: Path, files: dict[str, bytes | None]) -> list[str]:
         old, dst = known.get(rel), brain / rel
         if isinstance(old, str) and dst.is_file():
             have = dst.read_bytes()
-            if have != new and sha(have) != old:
+            if have != new and digest(rel, have) != old:
                 out.append(rel)
     return out
 
@@ -76,5 +83,5 @@ def keep(brain: Path, rels: list[str]) -> list[str]:
 
 
 def write(brain: Path, version: str, files: dict[str, bytes], fmt: int) -> None:
-    data = {"format": fmt, "version": version, "files": {rel: sha(c) for rel, c in sorted(files.items())}}
+    data = {"format": fmt, "version": version, "files": {rel: digest(rel, c) for rel, c in sorted(files.items())}}
     fsUtil.atomicWrite(path(brain), json.dumps(data, indent=2) + "\n", root=brain)

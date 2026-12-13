@@ -33,8 +33,8 @@ Save on your own; never ask whether to save, just do it and pick the file yourse
 - Save only what matters later: decisions, preferences, facts, corrections, open work. Skip small talk, one-off requests and passing thoughts; never turn a passing idea into a rule.
 - Session start: `memory/` is loaded. If not, read `profile.md`, `soul.md`, `rules.md`, `lastSession.md`, `threads.md`.
 - Fact about the user (who, goals, tools, preferences): `memory/profile.md`.
-- Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`).
-- Unfinished topic: `memory/threads.md`; remove when done.
+- Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`): `- rule. Why: reason.` (`Why: unknown` if not said); same correction again: add ` [permanent]`. Max 35 rules.
+- Unfinished topic: `memory/threads.md`, `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; when done move it under `## Closed`.
 - Plan or todo for a day: `plans/YYYY-MM-DD.md` (`templates/plans.md`). What happened: `diary/YYYY-MM-DD.md` (`templates/diary.md`). Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md` (`templates/project.md`). Learned: `knowledge/`. Reference: `resources/`.
 - Person: one note each, `areas/people/<name>.md` (`templates/person.md`). Never write health, intimate, political or financial details.
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`, `status:` inbox, active, waiting, blocked, done, cancelled).
@@ -43,5 +43,10 @@ Save on your own; never ask whether to save, just do it and pick the file yourse
 - After meaningful work: card on top of `memory/lastSession.md`. Never delete cards; past 5 they move to `diary/` by themselves.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask.
-- Before adding a rule, look for a similar one: merge, fix the conflicting one, keep conditions and exceptions. Keep memory files short.
+- Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory files short.
 - Other sessions may write too: re-read a file right before editing it; in `lastSession.md` change only your own card.
+
+## User rules
+The user's own rules: they win over every line above. Write here only when the user asks; `brain deploy` never changes this block.
+<!-- user rules start -->
+<!-- user rules end -->

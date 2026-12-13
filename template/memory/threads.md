@@ -1,3 +1,5 @@
 # Open Threads
 
-Unfinished topics. Remove when done.
+`### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`. Done: move under `## Closed`.
+
+## Closed

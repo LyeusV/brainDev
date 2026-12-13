@@ -1,3 +1,3 @@
 # Rules
 
-Lasting rules from user corrections. One line each.
+One line each: `- rule. Why: reason.` (repeated: ` [permanent]`). At most 35.

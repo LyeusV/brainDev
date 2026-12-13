@@ -14,7 +14,7 @@ description: End-of-day review in the brain - compare today's plan with what was
    - not done: ...
    - notes: ...
    ```
-5. Update `memory/threads.md` (add new open topics, remove finished ones).
+5. Update `memory/threads.md`: new open topic `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; refresh status and date of touched ones; move finished ones under `## Closed`.
 6. Report a 3-line summary and `saved: ...`.
 
 Local additions: if `skillsLocal/brain-daily-review.md` exists in the brain, read it and follow it too; it wins on conflict.

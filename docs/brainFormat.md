@@ -31,10 +31,13 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 ## Hafıza dosyaları (`memory/`)
 - `profile.md`: `# Profile`, kısa maddeler (`- `). Kullanıcı kim, tercihleri. Kırpılmaz.
 - `soul.md`: `# Soul`, en çok ~600 karakter. AI'ın karakteri ve kullanıcıya tavrı. Yalnızca kullanıcı yönlendirmesiyle yazılır; kırpılmaz.
-- `rules.md`: `# Rules`, her kural bir satır: `- rule. Why: reason.`; kalıcı kural sonda `[permanent]`. En çok 35 kural (doctor uyarır). Kırpmada önce `Why:` düşer (3.3, 3.6).
-- `threads.md`: `# Open Threads`; açık konu `### <topic>`, altında `Status: <durum> (YYYY-MM-DD)` ve `Next step: <adım>`; biten konular dosya sonunda `## Closed` altına taşınır. En çok 8000 karakter; 14 günden eski `Status:` tarihi = bayat (3.3, 4.1).
+- `rules.md`: `# Rules`, her kural bir satır: `- rule. Why: reason.` (neden bilinmiyorsa `Why: unknown`); aynı düzeltme ikinci kez gelirse sonda `[permanent]`. Çelişen eski kural silinmez: `~~...~~` ile üstü çizilir, yeni satır eklenir. En çok 35 kural (doctor uyarır, 4.1). Kırpmada önce `Why:` düşer (3.6).
+- `threads.md`: `# Open Threads`; açık konu `### <topic>`, altında `Status: <durum> (YYYY-MM-DD)` ve `Next step: <adım>`; biten konular dosya sonunda `## Closed` altına taşınır (şablonda başlık hazır). En çok 8000 karakter; 14 günden eski `Status:` tarihi = bayat (4.1).
 - `lastSession.md`: `# Last Sessions`, kartlar en yeni üstte. Kart: `## YYYY-MM-DD HH:mm · topic · <session8>` (`session8`: oturum kimliğinin ilk 8 karakteri), kısa maddeler, isteğe bağlı `**Decision:** ...` ve `**Open:** ...` satırları. Her oturum yalnız kendi kartını yazar; yalnız plan yapılan oturumda kart yok (3.4). En çok 3000 karakter; fazlası tarihe göre `diary/<kart günü>.md`'ye arşivlenir (3.5).
 - `journal.md`: `# Journal`, girişler eskiden yeniye: `## YYYY-MM-DD - YYYY-MM-DD` (önceki girişten bugüne). Yalnız `brain-dream` yazar (5.2).
+
+## `AGENTS.md` kullanıcı bloğu
+Dosya sonunda `## User rules` başlığı, tek satır açıklama ("they win over every line above"), sonra `<!-- user rules start -->` ... `<!-- user rules end -->`. İşaretlerin arası kullanıcınındır: deploy bayt bayt korur (satır sonları dahil), çelişkide bu blok üstündür, AI yalnız kullanıcı isteyince yazar. İşaret yoksa deploy boş blok ekler. İşaretler bozuksa (biri eksik, birden çok, ters sıra) deploy dosyayı `trash/`'e kopyalar, uyarır ve boş blok yazar. Manifest `AGENTS.md` için yalnız yönetilen kısmın hash'ini tutar: blok içeriği çıkarılmış, satır sonları LF.
 
 ## Gün dosyaları
 - `plans/YYYY-MM-DD.md`: `# YYYY-MM-DD`, `## Plan` altında `- [ ] ` maddeleri, `## Notes`. Yapılmayan madde dosyada kalır.

@@ -4,7 +4,8 @@ Deploy owns: MANAGED_FILES, the generated Codex/Antigravity hook files, brain-* 
 runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__). Files it owned before
 and the source no longer has are removed. Notes and memory are never touched.
 .brain/manifest.json records the data format and the sha256 of every owned file; an owned file changed in the
-brain since the last deploy is copied to trash/ first (install/manifest.py).
+brain since the last deploy is copied to trash/ first (install/manifest.py). The user block of AGENTS.md
+(between its user rules markers) is the user's: deploy keeps it exactly (install/userBlock.py).
 """
 
 import os
@@ -17,7 +18,7 @@ from pathlib import Path
 from clients import agents
 from core import fsUtil, paths
 from doctor import doctor
-from install import manifest, obsidian, update
+from install import manifest, obsidian, update, userBlock
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -31,8 +32,8 @@ SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (edi
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
-# Files deploy owns in the brain (brain path: source). Do not edit them in the brain:
-# personal rules go to memory/rules.md, personal Claude settings to .claude/settings.local.json.
+# Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
+# user block); personal Claude settings go to .claude/settings.local.json.
 SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
 MANAGED_FILES = {
     "AGENTS.md": TEMPLATE / "AGENTS.md",
@@ -59,6 +60,8 @@ def sourceVersion() -> str:
 def wanted(target: Path) -> dict[str, bytes | None]:
     """Every file deploy owns in this brain and its new content (None: remove)."""
     files: dict[str, bytes | None] = {name: src.read_bytes() for name, src in MANAGED_FILES.items()}
+    agentsFile = target / userBlock.FILE  # its user block is kept as it is
+    files[userBlock.FILE] = userBlock.merge(files[userBlock.FILE], agentsFile.read_bytes() if agentsFile.is_file() else None)
     # Codex and Antigravity hooks need absolute paths, so they are generated for this brain.
     files.update({name: text.encode("utf-8") for name, text in agents.brainFiles(target).items()})
     owned = [f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS] + [RUNTIME_DIR]
@@ -129,6 +132,17 @@ def ensureIgnore(target: Path) -> None:
     fsUtil.atomicWrite(f, text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n", root=target)
 
 
+def brokenBlock(target: Path) -> bool:
+    f = target / userBlock.FILE
+    return f.is_file() and userBlock.broken(f.read_bytes())
+
+
+def toKeep(target: Path, files: dict[str, bytes | None]) -> list[str]:
+    """Owned files to copy to trash/ before deploy writes: changed in the brain, or AGENTS.md with broken markers."""
+    rels = manifest.localChanges(target, files)
+    return rels + [userBlock.FILE] if brokenBlock(target) and userBlock.FILE not in rels else rels
+
+
 def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
@@ -136,6 +150,8 @@ def changes(target: Path) -> list[str]:
     out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
     files = wanted(target)
     out += [f"keep {rel} (changed in the brain; a copy goes to trash/)" for rel in manifest.localChanges(target, files)]
+    if brokenBlock(target):
+        out.append(f"keep {userBlock.FILE} (user rules markers broken; a copy goes to trash/, the block starts empty)")
     for name, content in sorted(files.items()):
         dst = target / name
         if content is None:
@@ -166,10 +182,16 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
     if makeBackup:
         print(f"backup: {update.backup(target)}")
     files = wanted(target)
-    kept = manifest.keep(target, manifest.localChanges(target, files))
+    broken = brokenBlock(target)
+    kept = manifest.keep(target, toKeep(target, files))
     for copy in kept:
-        print(f"warning: {copy.split('/', 2)[2]} was changed in the brain; your version is in {copy}. "
-              "Personal rules belong in memory/rules.md.")
+        rel = copy.split('/', 2)[2]
+        if rel == userBlock.FILE and broken:
+            print(f"warning: {rel}: the user rules markers were broken (missing, doubled or out of order); "
+                  f"your version is in {copy}. Copy your rules back between the markers.")
+        else:
+            print(f"warning: {rel} was changed in the brain; your version is in {copy}. "
+                  f"Personal rules belong in the user rules block of {userBlock.FILE} or in memory/rules.md.")
     for name, content in files.items():
         dst = target / name
         if content is None:

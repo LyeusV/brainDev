@@ -38,7 +38,7 @@ Read the file (plain text, JSON or Markdown); handle it like one round answer.
 Big: find the conversations file (ChatGPT `conversations.json`, claude.ai `conversations.json`, Takeout folders). Work in chunks of about 50 conversations, oldest first; after each chunk save, update `inbox/importMemory.md`, report one line. Take only lasting facts about the user, never chat content as notes.
 
 ## Saving (all ways)
-- user facts → `memory/profile.md`; "how to work with me" → `memory/rules.md`; project info → `projects/<name>/<name>.md`; people → `areas/people/`
+- user facts → `memory/profile.md`; "how to work with me" → `memory/rules.md` (`- rule. Why: reason.`); project info → `projects/<name>/<name>.md`; people → `areas/people/`
 - each item with source and date, e.g. `(from ChatGPT memory, 2025-03)`; (guess) items only after the user confirms
 - skip items already in memory; conflict with existing memory: ask, never replace silently
 - translate to English unless the item is a Turkish source (see AGENTS.md); no health, intimate, political or financial details about other people

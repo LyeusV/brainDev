@@ -11,7 +11,7 @@ description: Audit what the brain believes - memory files and project rules/note
    - duplicates and near-duplicates, also across files
    - contradictions (say which entry looks newer)
    - entries in the wrong file (a rule in profile, a project fact in memory ...)
-   - files over ~60 lines
+   - files over ~60 lines; more than 35 rules; rules or threads not in the AGENTS.md format
 3. Verify claims like "waiting", "todo", "not done", "next": compare with the newer cards, `plans/`, `diary/`, file existence, and `git log` of the related project folder when it is a git repo. No source to compare: mark it "unverifiable", do not guess.
 4. Report in three numbered sections: **Fix** (clear, with proposed change), **Your call** (needs the user's decision), **Clean** (one line: what was checked and fine). Nothing found: say so and stop.
 5. Ask which numbers to apply ("all", "1 3", "none"). Never change anything before the answer.
