@@ -6,6 +6,7 @@ and the source no longer has are removed. Notes and memory are never touched.
 .brain/manifest.json records the data format and the sha256 of every owned file; an owned file changed in the
 brain since the last deploy is copied to trash/ first (install/manifest.py). The user block of AGENTS.md
 (between its user rules markers) is the user's: deploy keeps it exactly (install/userBlock.py).
+An older data format is not migrated here: deploy prints the plan and asks for `brain migrate` (install/migrate.py).
 """
 
 import os
@@ -18,7 +19,7 @@ from pathlib import Path
 from clients import agents
 from core import fsUtil, paths
 from doctor import doctor
-from install import manifest, obsidian, update, userBlock
+from install import manifest, migrate, obsidian, update, userBlock
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -175,9 +176,11 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
         print(f"warning: brain data format {fmt} is newer than this brainDev knows ({manifest.FORMAT}); update brainDev first")
     if check:
         print("\n".join(plan) if plan else "no file changes")
+        pendingMigration(target)
         return []
     if not plan and have == new and manifest.path(target).is_file():
         print("already up to date")
+        pendingMigration(target)
         return []
     if makeBackup:
         print(f"backup: {update.backup(target)}")
@@ -214,7 +217,14 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", root=target)
     manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
+    pendingMigration(target)
     return kept
+
+
+def pendingMigration(target: Path) -> None:
+    """Deploy never migrates notes itself: it shows the plan and the command (the user runs brain migrate)."""
+    if text := migrate.notice(target):
+        print(text)
 
 
 def trial(target: Path, folder: Path | None, keep: bool) -> None:

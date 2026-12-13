@@ -81,7 +81,8 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             brain / "knowledge" / "index.md", "# Knowledge\n", root=brain))
     if (fmt := manifest.brainFormat(brain)) < manifest.FORMAT:
         found.append(("warn", f"old brain layout (format {fmt}: daily/, projects/<p>/README.md); migration to format "
-                              f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending, notes stay as they are"))
+                              f"{manifest.FORMAT} (plans/, diary/, projects/<p>/<p>.md) is pending: "
+                              f"brain migrate --preview, then brain migrate"))
     if (brain / "projects").is_dir():
         for p in sorted(d for d in (brain / "projects").iterdir() if d.is_dir() and d.name != "private"):
             if not (p / f"{p.name}.md").is_file():

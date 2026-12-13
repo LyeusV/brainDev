@@ -1,6 +1,6 @@
 # Beyin veri sözleşmesi (format 1)
 
-Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek yerde yazılıdır. Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Sözleşme yalnızca numaralı bir geçişle değişir (`runtime/install/migrations/`, adım 3.8): format numarası artar, geçiş eski beyni yenisine çevirir. `VERSION` kodun sürümüdür (sık değişir), `format` verinin sürümüdür (nadiren). Kaynak kararlar: `docs/analysis/referenceDeepAnalysis.md` bölüm 9, `docs/plans/structurePlan.md` bölüm 4-5. Parantezdeki adım numarası, o kuralı kodda uygulayan adımdır (`docs/plans/implementationPlan.md`); sözleşme şimdiden geçerlidir.
+Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek yerde yazılıdır. Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Sözleşme yalnızca numaralı bir geçişle değişir (`runtime/install/migrations/m<NNN><ad>.py`, `brain migrate [--preview]`): format numarası artar, geçiş eski beyni yenisine çevirir. Geçiş adımı yalnız okuyarak plan çıkarır, aynı planı uygular, iki kez çalışınca ikincisi bir şey yapmaz; önce tam yedek, hiçbir şey silinmez (`trash/`). Format 0 (0.3 düzeni: `daily/`, `projects/<p>/README.md`) → 1: `m001formatOne.py`. `VERSION` kodun sürümüdür (sık değişir), `format` verinin sürümüdür (nadiren). Kaynak kararlar: `docs/analysis/referenceDeepAnalysis.md` bölüm 9, `docs/plans/structurePlan.md` bölüm 4-5. Parantezdeki adım numarası, o kuralı kodda uygulayan adımdır (`docs/plans/implementationPlan.md`); sözleşme şimdiden geçerlidir.
 
 ## Genel
 - Ad: İngilizce camelCase, boşluk/özel karakter/emoji yok. Kullanıcının verdiği adlar (proje adı) çevrilmez. Tarih `YYYY-MM-DD`, saat `HH:mm` (24 saat). Tarihli dosya: `YYYY-MM-DD.md`.
@@ -73,6 +73,6 @@ Dosya başında `---` satırları arasında `key: value`. Anahtarlar camelCase; 
 ```json
 {"format": 1, "version": "0.3.1", "files": {"AGENTS.md": "<sha256>", ".brain/brain.py": "<sha256>"}}
 ```
-- `format`: beynin veri biçimi. Yalnız geçiş değiştirir; deploy korur. Manifest yoksa düzenden çıkarılır: `plans/` + `diary/` var, `daily/` yok → 1, değilse 0 (eski 0.3 düzeni, geçiş bekliyor).
+- `format`: beynin veri biçimi. Yalnız geçiş (`brain migrate`) değiştirir, adım bütünüyle bitince; deploy korur ve bekleyen geçişin planını gösterir, kendisi çalıştırmaz. Manifest yoksa düzenden çıkarılır: `plans/` + `diary/` var, `daily/` yok → 1, değilse 0 (eski 0.3 düzeni, geçiş bekliyor).
 - `files`: deploy'un sahip olduğu her dosya (`AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, Codex/Antigravity hook dosyaları, `brain-*` becerileri, `.brain/` kodu) ve sha256'sı. `version.txt` ve manifestin kendisi hariç. Listede olmayan dosyaya deploy dokunmaz (şablon iskeleti, `.ignore`, `.obsidian/` anahtarları ayrı kurallarla).
 - Deploy, hash'i manifestten farklı (beyinde değiştirilmiş) yönetilen dosyayı değiştirmeden ya da kaldırmadan önce `trash/YYYY-MM-DD-HHmm/<yol>`'a kopyalar ve uyarır. `deploy --check` bunu `keep <yol>` satırıyla gösterir. Doctor manifesti 4.1'de okur.
