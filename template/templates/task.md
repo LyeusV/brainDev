@@ -8,4 +8,6 @@ reviewAt:
 ---
 # taskName
 
+<!-- status: inbox, active, waiting, blocked, done, cancelled -->
+
 ## Notes
