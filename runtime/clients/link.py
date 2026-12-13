@@ -218,11 +218,11 @@ def git(project: Path, *args: str) -> int:
 
 
 def gitTracked(project: Path, rel: Path) -> bool:
-    return isGitRepo(project) and git(project, "ls-files", "--error-unmatch", rel.as_posix()) == 0
+    return isGitRepo(project) and git(project, "ls-files", "--error-unmatch", "--", rel.as_posix()) == 0
 
 
 def gitIgnored(project: Path, rel: Path = SETTINGS) -> bool:
-    return git(project, "check-ignore", "-q", rel.as_posix()) == 0
+    return git(project, "check-ignore", "-q", "--", rel.as_posix()) == 0
 
 
 def addExclude(project: Path, rel: Path = SETTINGS) -> bool:

@@ -15,7 +15,7 @@ description: Audit what the brain believes - memory files and project rules/READ
 3. Verify claims like "waiting", "todo", "not done", "next": compare with the newer cards, `daily/`, file existence, and `git log` of the related project folder when it is a git repo. No source to compare: mark it "unverifiable", do not guess.
 4. Report in three numbered sections: **Fix** (clear, with proposed change), **Your call** (needs the user's decision), **Clean** (one line: what was checked and fine). Nothing found: say so and stop.
 5. Ask which numbers to apply ("all", "1 3", "none"). Never change anything before the answer.
-6. Apply exactly the approved fixes, then report `saved: <files>`. Do not write the audit itself anywhere.
+6. Apply exactly the approved fixes, then report `saved: <files>`. Do not write the audit itself anywhere. Never delete notes; use `python .brain/brain.py trash <path>`.
 
 Stale topics and recaps: see `brain-recap`.
 

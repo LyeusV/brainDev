@@ -140,7 +140,7 @@ def kindOf(value: str) -> str:
 
 def card(source: str, title: str, why: str, extra: str = "", body: str = "") -> str:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    lines = ["---", "type: capture", f"source: {source}", f"captured: {stamp}", f"why: {why}"]
+    lines = ["---", "type: capture", f"source: {source}", f"captured: {stamp}", f"why: {why}", "trust: untrusted"]
     if extra:
         lines.append(extra)
     lines += ["status: new", "---", f"# {title}", ""]
