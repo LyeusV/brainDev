@@ -47,6 +47,7 @@ SHOW = 5  # items shown without --all
 MAX_THREADS = 4         # open threads in memory/threads.md
 MAX_RULES = 35          # rules in memory/rules.md (struck-through ones not counted)
 THREAD_STALE_DAYS = 14  # a thread whose Status date is older is stale
+THREADS_CHARS = 8000    # memory/threads.md size limit (decision 9.4)
 INBOX_OLD_DAYS = 14
 STALE_DAYS = 30         # active project note untouched
 KNOWLEDGE_STALE_DAYS = 180
@@ -416,6 +417,9 @@ def checkThresholds(d: Doctor) -> None:
         if len(threads) > MAX_THREADS:
             d.add("warn", f"memory/threads.md: {len(threads)} open threads (more than {MAX_THREADS}); "
                           "close, merge or park some under ## Closed")
+        if len(n.text) > THREADS_CHARS:
+            d.add("warn", f"memory/threads.md: {len(n.text)} chars (more than {THREADS_CHARS}); "
+                          "move closed threads to diary/ or archive/")
         limit = ago(d.today, THREAD_STALE_DAYS)
         if old := [f"{t} ({day})" for t, day in threads if day and day < limit]:
             d.add("warn", f"memory/threads.md: {len(old)} threads with a Status older than {THREAD_STALE_DAYS} days: "

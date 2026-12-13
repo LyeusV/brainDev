@@ -231,6 +231,9 @@ class TestDoctorRedesign(Base):
         self.assertTrue(self.has(found, "warn", "5 open threads (more than 4)"))
         self.assertTrue(self.has(found, "warn", "2 threads with a Status older than 14 days: t0 (2026-11-20), t1 (2026-11-25);"))
         self.assertFalse(self.has(found, "warn", "done (2026"))
+        self.assertFalse(self.has(found, "warn", "chars (more than 8000)"))
+        self.write("memory/threads.md", threads + "## Closed\n" + "### old\nStatus: done (2026-01-01)\nNext step: none\n" * 200)
+        self.assertTrue(self.has(self.levels(), "warn", "chars (more than 8000)"))
         rules = "# Rules\n" + "".join(f"- rule {i}. Why: x.\n" for i in range(35)) + "- ~~old rule~~\n"
         self.write("memory/rules.md", rules)
         self.assertFalse(self.has(self.levels(), "warn", "rules (more than"))
