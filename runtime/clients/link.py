@@ -269,9 +269,12 @@ def saveLinks(update) -> None:
 
 # ---- old hook paths (doctor) ----
 
-def staleHooks(project: Path, brain: Path) -> list[str]:
-    """Brain scripts the project's hook files run that the brain no longer has (e.g. .brain/context.py of
-    the flat layout, before the hooks moved to .brain/hooks/). Paths relative to .brain/."""
+LEGACY_SCRIPTS = {"context.py", "cardReminder.py", "secretScan.py"}  # flat layout; shims keep them working
+
+
+def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
+    """(agent, script) pairs: brain scripts the project's hook files run that are gone or only legacy shims
+    (e.g. .brain/context.py of the flat layout, before the hooks moved to .brain/hooks/). Script relative to .brain/."""
     runtime = f"{(brain / '.brain').as_posix()}/"
     out = []
     for rel in (SETTINGS, CODEX_HOOKS, AGY_HOOKS):
@@ -285,22 +288,33 @@ def staleHooks(project: Path, brain: Path) -> list[str]:
                 for h in [group] if rel == AGY_HOOKS else group.get("hooks", []):
                     cmd = h.get("command", "")
                     script = cmd.split(runtime, 1)[1].split('"', 1)[0] if isOurs(cmd, brain) else ""
-                    if script and not (brain / ".brain" / script).is_file() and script not in out:
-                        out.append(script)
+                    if script and (script in LEGACY_SCRIPTS or not (brain / ".brain" / script).is_file()):
+                        pair = (next(a for a, files in FILES.items() if rel in files), script)
+                        if pair not in out:
+                            out.append(pair)
     return out
 
 
-def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str]) -> None:
-    """Write the current hook commands again (what link writes); files tracked by git are skipped."""
+def staleHooks(project: Path, brain: Path) -> list[str]:
+    """Scripts (relative to .brain/) the project's hooks run that are gone or legacy shims."""
+    return list(dict.fromkeys(script for _, script in staleFound(project, brain)))
+
+
+def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str]) -> list[str]:
+    """Write the current hook commands again (what link writes); files tracked by git are skipped.
+    Returns the agents it rewrote."""
+    done = []
     for agent in agentList:
         if any(gitTracked(project, rel) for rel in FILES.get(agent, [])):
             continue
+        done.append(agent)
         if agent == "claude":
             linkClaude(project, brain, name)
         elif agent == "codex":
             linkCodex(project, brain, name)
         elif agent == "antigravity":
             linkAgy(project, brain, name)
+    return done
 
 
 # ---- commands ----

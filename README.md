@@ -200,7 +200,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 - Her deploy'dan önce beynin **tamamı** `%LOCALAPPDATA%\brain\backups\<beyin>-<kod>\YYYY-MM-DD-HHmm\`'a kopyalanır; son 3 yedek tutulur. Notları da eski hâline döndürmek gerekirse oradan elle kopyalanır.
 - Deploy notlara dokunmaz. İstisnalar: eksik iskelet klasörlerini (`private/`, `areas/people/` ...) ve eksik şablonları ekler; bir şablonu sadece daha önce gönderilmiş bir sürümle birebir aynıysa (sen değiştirmediysen) yeniler. `.ignore` ve `.obsidian/` için yukarıya bak.
 - Güvenli sıra: `deploy --trial` (kopyada dene) → `deploy --check` (ne değişecek) → `deploy` (yedekli) → sorun varsa `brain rollback`.
-- **Hook yolları (2026-12-13 dosya yapısı):** hook'lar artık `.brain/hooks/sessionStart.py`, `stop.py`, `preToolUse.py`; bu yollar ve `.brain/brain.py` bir daha değişmez. Eski düz yapıyla (`.brain/context.py`, `cardReminder.py`, `secretScan.py`) bağlanmış proje klasörleri deploy'dan sonra çalışmaz: `brain doctor` bunları `fixable` olarak bildirir, `brain doctor --fix` (veya o klasörde tekrar `brain link`) yeni yolları yazar. Eski yapıdaki bir beyin bir kez brainDev'den güncellenir: `python <brainDev>\runtime\brain.py deploy <beyin>` (eski `brain update` `src/brain.py`'yi arar).
+- **Hook yolları (2026-12-13 dosya yapısı):** hook'lar artık `.brain/hooks/sessionStart.py`, `stop.py`, `preToolUse.py`; bu yollar ve `.brain/brain.py` bir daha değişmez. Eski düz yapıyla (`.brain/context.py`, `cardReminder.py`, `secretScan.py`) bağlanmış proje klasörleri çalışmaya devam eder: bu üç yolda yeni giriş noktalarını çağıran küçük geçiş dosyaları durur (yoksa hook exit 2 verir ve Claude'un her yazmasını engellerdi). `brain doctor` yine de bunları `fixable` olarak bildirir, `brain doctor --fix` (veya o klasörde tekrar `brain link`) yeni yolları yazar. Eski yapıdaki bir beyin bir kez brainDev'den güncellenir: `python <brainDev>\runtime\brain.py deploy <beyin>` (eski `brain update` `src/brain.py`'yi arar).
 - **Skill'e kendi ekin:** `brain-*` skill'leri her güncellemede yeniden yazılır. Kendi kuralını `skillsLocal/<skill adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); her skill bu dosyayı okur ve uyar, güncelleme ona dokunmaz.
 
 ## Beyin dışına yazılanlar
@@ -260,6 +260,9 @@ Bilinmesi gerekenler:
 |---|---|
 | [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), isimlendirme, yol haritası, aday ve reddedilen özellikler, açık sorular |
 | [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
+| [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) | Uygulama planı: adımlar ve durumları |
+| [docs/plans/implementationQuestions.md](docs/plans/implementationQuestions.md) | Uygulama sırasında çıkan, kullanıcı kararı bekleyen sorular |
+| [docs/plans/runs/](docs/plans/runs/) | Adım raporları ve incelemeler (`raw/`: `claude -p` senaryo çıktıları) |
 | [docs/analysis/referenceDeepAnalysis.md](docs/analysis/referenceDeepAnalysis.md) | reference kodunun tam incelemesi, testler, alınacaklar ve **kullanıcı kararları (bölüm 9)** |
 | [docs/plans/referenceDeepPlan.md](docs/plans/referenceDeepPlan.md) | Bu incelemenin çalışma planı |
 | [docs/references/](docs/references/) | İncelemenin parça raporları, grup özetleri ve davranış testi raporları |

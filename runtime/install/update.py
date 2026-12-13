@@ -148,5 +148,8 @@ def run(brain: Path, source: str | None, check: bool, force: bool, notice: str |
         return
     if state != "new" and not force:
         return
-    cmd = [sys.executable, str(Path(source) / "runtime" / "brain.py"), "deploy", str(brain)] + (["--check"] if check else [])
+    entry = next((Path(source) / d / "brain.py" for d in ("runtime", "src") if (Path(source) / d / "brain.py").is_file()), None)
+    if entry is None:  # runtime/ is the layout since 0.3.1; src/ the older one
+        sys.exit(f"error: no brain.py in {source}/runtime or {source}/src; check --source.")
+    cmd = [sys.executable, str(entry), "deploy", str(brain)] + (["--check"] if check else [])
     sys.exit(subprocess.run(cmd).returncode)

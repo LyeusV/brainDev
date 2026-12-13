@@ -19,7 +19,8 @@ from safety import secretScan
 
 FOLDERS = ["inbox", "daily", "projects", "areas", "resources", "archive", "templates", "memory", "skillsLocal"]
 MEMORY = {"profile": "Profile", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions"}
-SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py"]
+SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
+          ".brain/hooks/preToolUse.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
 MAX_CARDS = 5
 INBOX_OLD_DAYS = 14
@@ -97,9 +98,15 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found.append(("warn", f"linked folder has no brain settings: {p} (run brain link there again)"))
     for p, info in ours.items():  # hook paths of an older version (brain link there also fixes it)
         if p not in gone and (stale := linkTool.staleHooks(Path(p), brain)):
-            repair(f"linked folder runs old brain hook paths ({', '.join(stale)}): {p}",
-                   lambda p=p, i=info: linkTool.rewriteHooks(Path(p), brain, i.get("name") or Path(p).name,
-                                                          i.get("agents", ["claude"])))
+            msg = f"linked folder runs old brain hook paths ({', '.join(stale)}): {p}"
+            if not fix:
+                found.append(("fixable", msg))
+                continue
+            agentList = list(dict.fromkeys(a for a, _ in linkTool.staleFound(Path(p), brain)))
+            if linkTool.rewriteHooks(Path(p), brain, info.get("name") or Path(p).name, agentList):
+                found.append(("fixed", msg))
+            else:
+                found.append(("warn", f"{msg}; not rewritable (hook file is tracked by git), change it by hand"))
 
     # session context budget
     total = 0
