@@ -490,7 +490,8 @@ def checkNoteFields(d: Doctor) -> None:
             reviews.append(f"{n.rel} ({due[:10]})")
         if n.parts[0] == "projects" and n.path.stem in (n.path.parent.name, "README") and "status: active" in n.text:
             if (t := mtime(n.path)) is not None and (age := (d.today - date.fromtimestamp(t)).days) > STALE_DAYS:
-                d.add("info", f"active project untouched for {age} days: {n.rel}")
+                d.add("info", f"active project untouched for {age} days: {n.rel} (done? brain unlink "
+                              f"{n.path.parent.name} --archive)")
     if reviews:
         d.add("remind", f"review due (reviewAt reached) for {len(reviews)} notes: {short(sorted(reviews))}")
 

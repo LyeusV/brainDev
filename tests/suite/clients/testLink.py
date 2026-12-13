@@ -53,6 +53,35 @@ class TestLink(unittest.TestCase):
         self.assertEqual(len(cmds), 4)  # SessionStart, UserPromptSubmit, Stop, PreToolUse
         self.assertTrue(any('--project "other"' in c for c in cmds))
 
+    def testUnlinkMovesProjectOnlyWhenAsked(self):  # decision 2026-12-13
+        note = self.brain / "projects" / "myApp" / "myApp.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("# myApp\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            link.link(self.project, self.brain, None)
+            link.unlink(self.project, self.brain)
+            self.assertTrue(note.is_file())  # plain unlink: the notes stay
+            self.assertTrue(link.moveProject(self.brain, "myapp", "archive"))
+            self.assertTrue((self.brain / "archive" / "myApp" / "myApp.md").is_file())
+            self.assertFalse(note.parent.exists())
+            self.assertFalse(link.moveProject(self.brain, "myApp", "trash"))  # nothing left to move
+            (self.brain / "projects" / "old").mkdir()
+            self.assertTrue(link.moveProject(self.brain, "old", "trash"))
+        self.assertEqual(len(list((self.brain / "trash").glob("*/projects/old"))), 1)
+
+    def testUnlinkCliArchive(self):
+        brain = Path(self.tmp.name) / "b"
+        self.assertEqual(run("init", str(brain)).returncode, 0)
+        (brain / "projects" / "myApp").mkdir()
+        (brain / "projects" / "myApp" / "myApp.md").write_text("# myApp\n")
+        self.assertEqual(run("link", str(self.project), "--brain", str(brain)).returncode, 0)
+        r = run("unlink", str(self.project), "--archive", "--brain", str(brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((brain / "archive" / "myApp" / "myApp.md").is_file())
+        (brain / "projects" / "gone").mkdir()
+        r = run("unlink", "gone", "--trash", "--brain", str(brain))  # by name, not linked
+        self.assertIn("-> trash/", r.stdout)
+
     def testUnlinkRemovesEverythingWeCreated(self):
         link.link(self.project, self.brain, None)
         link.unlink(self.project, self.brain)

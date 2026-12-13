@@ -6,7 +6,8 @@ From brainDev:
                                      back up the brain, then update its runtime code and agent files
 From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain <dir>:
   link [<project>] [--name N] [--agents A]  use the brain in a project folder (default: current folder, all agents)
-  unlink [<project>]                 undo link
+  unlink [<project>] [--trash|--archive]  undo link; the brain's projects/<p>/ stays, or goes to trash/ or archive/
+                                     (<project>: the folder, or the project name when it is unlinked already)
   links                              list linked folders
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
   capture [<url|file|text>] [--note N] [--ask]  put it into inbox/ (no value: clipboard)
@@ -99,6 +100,12 @@ def main() -> None:
         p = sub.add_parser(name, help=helpText)
         p.add_argument("project", type=Path, nargs="?", default=Path.cwd(), help="project folder")
         p.add_argument("--brain", type=Path, help="brain folder")
+        if name == "unlink":
+            where = p.add_mutually_exclusive_group()
+            where.add_argument("--trash", action="store_const", const="trash", dest="move",
+                               help="also move the brain's projects/<p>/ to trash/")
+            where.add_argument("--archive", action="store_const", const="archive", dest="move",
+                               help="also move the brain's projects/<p>/ to archive/")
         if name == "link":
             p.add_argument("--name", help="project name in the brain (default: folder name)")
             p.add_argument("--agents", default=",".join(agents.AGENTS),
@@ -162,6 +169,10 @@ def main() -> None:
     if args.command in ("link", "unlink"):
         brain = resolveBrain(args.brain)
         project = args.project.resolve()
+        move = getattr(args, "move", None)
+        if args.command == "unlink" and move and not project.is_dir():  # a project name: unlinked already
+            links.moveProject(brain, str(args.project), move)
+            return
         if not project.is_dir():
             sys.exit(f"error: {project} is not a folder.")
         if project == brain or brain in project.parents:
@@ -177,7 +188,11 @@ def main() -> None:
             if args.command == "link":
                 links.link(project, brain, args.name, chosen)
             else:
+                entry = links.loadLinks().get(str(project), {})
+                name = entry.get("name") if isinstance(entry.get("name"), str) else project.name
                 links.unlink(project, brain)
+                if move:
+                    links.moveProject(brain, name, move)
         except fsUtil.WriteRefused as e:  # e.g. a settings file that is a symlink (dotfiles)
             sys.exit(f"error: {e}")
         return

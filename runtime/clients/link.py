@@ -30,6 +30,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -694,6 +695,39 @@ def unlink(project: Path, brain: Path) -> None:
     removeExclude(project)
     saveLinks(lambda links: links.pop(str(project), None))
     print(f"unlinked {project}")
+
+
+def projectFolder(brain: Path, name: str) -> Path | None:
+    """brain/projects/<name> (case ignored), or None."""
+    root = brain / "projects"
+    for folder in sorted(root.iterdir()) if root.is_dir() else []:
+        if folder.is_dir() and folder.name.lower() == name.strip().lower():
+            return folder
+    return None
+
+
+def moveProject(brain: Path, name: str, where: str) -> bool:
+    """`brain unlink --trash|--archive`: projects/<name>/ -> trash/<YYYY-MM-DD-HHmm>/projects/<name>/ or archive/<name>/.
+    Never over an existing folder; nothing is deleted (K17). True if moved."""
+    src = projectFolder(brain, name)
+    if src is None:
+        print(f"no projects/{name}/ in the brain: nothing moved")
+        return False
+    if where == "trash":
+        stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+        dst, n = brain / "trash" / stamp / "projects" / src.name, 2
+        while dst.exists():
+            dst, n = brain / "trash" / f"{stamp}-{n}" / "projects" / src.name, n + 1
+    else:
+        dst = brain / "archive" / src.name
+        if dst.exists():
+            print(f"error: archive/{src.name} exists already; nothing moved (rename one of them)")
+            return False
+    fsUtil.check(dst, brain)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    print(f"moved projects/{src.name}/ -> {dst.relative_to(brain).as_posix()}/")
+    return True
 
 
 def listLinks() -> None:

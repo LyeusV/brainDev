@@ -36,6 +36,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Unfinished topic: `memory/threads.md`, `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; when done move it under `## Closed`.
 - Plan or todo for a day: `plans/YYYY-MM-DD.md`. What happened: `diary/YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
 - Person: one note each, `areas/people/<name>.md`. Never write health, intimate, political or financial details.
+- User says archive or trash a project: `python <brain>/.brain/brain.py unlink <name> --archive` (or `--trash`).
 - Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`).
 - Link notes with `[[noteName]]` (no folder, no `.md`; day notes with folder: `[[diary/YYYY-MM-DD]]`, `[[plans/YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
