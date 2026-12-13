@@ -31,6 +31,7 @@ NEGATIVE = [
     "know the nothing node", "hayırlı olsun", "do the next step", "yanlışlıkla sildim, geri al",
     "her zamanki gibi devam", "<task-notification>no, I said</task-notification>", "No, I said " + "x" * 600,
     "Stop hook feedback: never", None, 5, ["no,"],
+    "No, go ahead", "No. Proceed with step 2.", "Hayır, devam et.", "no, that's fine", "Nope, thanks",  # review 5/20
 ]
 
 
@@ -88,6 +89,7 @@ class TestFlags(unittest.TestCase):
         self.assertIn("sessionA", line)
         self.assertIn("1 likely user corrections", line)
         self.assertLess(len(line), 260)
+        self.assertIn("no rules file changed since", line)  # review 5/22: project rules count too
         self.assertEqual(self.flags(), [])
         self.assertEqual(corrections.pending("claude", {"session_id": "sessionC3"}), "")
 

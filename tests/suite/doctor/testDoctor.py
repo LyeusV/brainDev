@@ -287,6 +287,11 @@ class TestDoctorRedesign(Base):
         self.write("inbox/done.md", "---\ntype: capture\nstatus: processed\n---\n")
         for name in ("kept.md", "done.md", "filed.md"):
             self.write(f"inbox/.raw/{name}", "raw")
+        # review 5/16 (9.4): a raw file stays while a usedIn note is open; done or archived notes free it
+        self.write("inbox/.raw/used.md", '---\ntype: raw\nusedIn: ["[[thesis]]"]\n---\nraw')
+        self.write("projects/thesis/thesis.md", "---\nstatus: active\n---\n# thesis\n")
+        self.write("inbox/.raw/usedDone.md", "---\ntype: raw\nusedIn: [[[oldProject]], [[gone]]]\n---\nraw")
+        self.write("archive/oldProject.md", "# oldProject\n")
         self.write("knowledge/index.md", "# Knowledge\n- [[listed]]: x\n")
         self.write("knowledge/listed.md", "x")
         old = self.write("knowledge/sub/unlisted.md", "x")
@@ -294,8 +299,9 @@ class TestDoctorRedesign(Base):
         self.write("resources/big.md", "x" * (doctor.LONG_NOTE_CHARS + 1))
         found = self.levels()
         self.assertTrue(self.has(found, "remind", "inbox: 2 waiting"))
-        self.assertTrue(self.has(found, "remind", "inbox/.raw: 2 raw captures whose card was processed or filed: "
-                                                "inbox/.raw/done.md, inbox/.raw/filed.md"))
+        self.assertTrue(self.has(found, "remind", "inbox/.raw: 3 raw captures whose card was processed or filed and "
+                                                "no usedIn note is still open: inbox/.raw/done.md, inbox/.raw/filed.md, "
+                                                "inbox/.raw/usedDone.md"))
         self.assertTrue(self.has(found, "warn", "knowledge/index.md misses 1 notes: knowledge/sub/unlisted.md"))
         self.assertTrue(self.has(found, "info", "knowledge: 1 notes untouched"))
         self.assertTrue(self.has(found, "info", "1 notes over 20000 chars"))

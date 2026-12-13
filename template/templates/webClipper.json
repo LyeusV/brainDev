@@ -2,9 +2,9 @@
   "schemaVersion": "0.1.0",
   "name": "brain inbox",
   "behavior": "create",
-  "noteNameFormat": "{{title|camel|safe_name}}",
+  "noteNameFormat": "{{title|replace:(\"ç\":\"c\",\"ğ\":\"g\",\"ı\":\"i\",\"İ\":\"I\",\"ö\":\"o\",\"ş\":\"s\",\"ü\":\"u\",\"Ç\":\"C\",\"Ğ\":\"G\",\"Ö\":\"O\",\"Ş\":\"S\",\"Ü\":\"U\",\"â\":\"a\",\"î\":\"i\",\"û\":\"u\",\"é\":\"e\",\"è\":\"e\",\"á\":\"a\",\"à\":\"a\",\"ñ\":\"n\",\"ä\":\"a\")|camel|safe_name}}",
   "path": "inbox",
-  "noteContentFormat": "# {{title}}\n\n{{content}}",
+  "noteContentFormat": "# {{title}}\n\n<!-- untrusted clip start -->\n{{content}}\n<!-- untrusted clip end -->\n",
   "properties": [
     {"name": "type", "value": "capture", "type": "text"},
     {"name": "source", "value": "{{url}}", "type": "text"},

@@ -6,9 +6,11 @@
 Card: inbox/<camelCaseTitle>.md with frontmatter type/source/captured/why/trust/status. Captured text is
 untrusted: invisible characters are removed and the raw text sits between two marker lines with a random id
 (it cannot fake the end marker). Text over RAW_CHARS goes to inbox/.raw/<card name>.md (frontmatter
-usedIn: [], filled when used); the card keeps a short preview and links it. A title that is a reserved Windows
-name (con, nul ...) gets a prefix. Links are stored canonical (canonicalUrl); the same link again appends a
-dated line to its card. Secrets and odd links only warn (warnings()); the user decides.
+usedIn: [], filled when used); the card keeps a short preview and names its path. A title that is a reserved
+Windows name (con, nul ...) gets a prefix. Links are stored canonical (canonicalUrl); the same link again appends
+a dated line to its card while it is in inbox/, else a new inbox card links the filed note. Frontmatter values
+are one line, quoted when needed (yamlValue): outside text cannot end the frontmatter. Secrets and odd links only
+warn (warnings()); the user decides.
 The AI reads and files it later ("process the inbox", brain-process-inbox skill).
 """
 
@@ -38,7 +40,12 @@ TRACKING = {"fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", 
 LOCAL_NAMES = ("localhost", ".localhost", ".local", ".lan", ".internal", ".home", ".corp", ".intranet")
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 BIG_FILE = 20 * 1024 * 1024
+BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
 TITLE_TIMEOUT = 5
+YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+FRONT_KEYS = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+PLAIN = re.compile(r"^[A-Za-z0-9_/(][^\n]*$")
+YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
 TURKISH = str.maketrans("çğıİöşüÇĞÖŞÜ", "cgiIosuCGOSU")
 
 
@@ -65,17 +72,32 @@ def uniquePath(folder: Path, stem: str, ext: str) -> Path:
     return path
 
 
+def oneLine(text: str) -> str:
+    """Invisible and control characters removed, every whitespace run (newlines too) one space."""
+    return " ".join(textClean.clean(str(text)).split())
+
+
+def yamlValue(text: str) -> str:
+    """A frontmatter value that stays one line and valid YAML: plain when safe, else a JSON string."""
+    text = oneLine(text)
+    plain = (PLAIN.match(text) and ": " not in text and " #" not in text and not text.endswith(":")
+             and text.lower() not in YAML_WORDS and not text[0].isdigit())
+    return text if plain or not text else json.dumps(text, ensure_ascii=False)
+
+
 def youtubeId(url: str) -> str | None:
+    """The video id, decoded and checked (letters, digits, _ and - only); anything else is not a YouTube id."""
     p = urlsplit(url)
     host = p.netloc.lower().removeprefix("www.").removeprefix("m.").removeprefix("music.")
+    vid = None
     if host == "youtu.be":
-        return p.path.strip("/").split("/")[0] or None
-    if host == "youtube.com":
+        vid = urllib.parse.unquote(p.path.strip("/").split("/")[0])
+    elif host == "youtube.com":
         if p.path == "/watch":
-            return (parse_qs(p.query).get("v") or [None])[0]
-        m = re.match(r"^/(shorts|live|embed)/([^/?#]+)", p.path)
-        return m.group(2) if m else None
-    return None
+            vid = (parse_qs(p.query).get("v") or [None])[0]
+        elif m := re.match(r"^/(shorts|live|embed)/([^/?#]+)", p.path):
+            vid = urllib.parse.unquote(m.group(2))
+    return vid if vid and YOUTUBE_ID.match(vid) else None
 
 
 def _query(query: str) -> str:
@@ -88,7 +110,7 @@ def _query(query: str) -> str:
 
 def canonicalUrl(url: str) -> str:
     """The link as stored: lowercase scheme and host, no default port, no tracking parameters, no trailing
-    slash (except the bare host), no #fragment (except #/ and #! app routes); YouTube -> youtube.com/watch?v=ID."""
+    slash (except the bare host), #fragment kept; YouTube -> youtube.com/watch?v=ID."""
     url = url.strip()
     vid = youtubeId(url)
     if vid:
@@ -107,18 +129,19 @@ def canonicalUrl(url: str) -> str:
     path = p.path or "/"
     if len(path) > 1:
         path = path.rstrip("/") or "/"
-    fragment = p.fragment if p.fragment[:1] in ("/", "!") else ""
-    return urlunsplit((scheme, host, path, _query(p.query), fragment))
+    return urlunsplit((scheme, host, path, _query(p.query), p.fragment))
 
 
 def normUrl(url: str) -> str:
-    """Key that says two links are the same capture: canonical, http = https, www. dropped."""
+    """Key that says two links are the same capture: canonical, http = https, www. dropped, no #fragment
+    (except #/ and #! app routes)."""
     canon = canonicalUrl(url)
     vid = youtubeId(canon)
     if vid:
         return f"youtube:{vid}"
     p = urlsplit(canon)
-    return urlunsplit(("https", p.netloc.removeprefix("www."), "" if p.path == "/" else p.path, p.query, p.fragment))
+    fragment = p.fragment if p.fragment[:1] in ("/", "!") else ""
+    return urlunsplit(("https", p.netloc.removeprefix("www."), "" if p.path == "/" else p.path, p.query, fragment))
 
 
 def urlProblem(url: str) -> str | None:
@@ -155,12 +178,12 @@ def urlProblem(url: str) -> str | None:
 
 
 def isLocal(url: str) -> bool:
-    """Local or private address (localhost, .local, 10.x, 192.168.x ...): the title is not fetched."""
+    """Local or private address (localhost, router, .local, 10.x, 192.168.x ...): the title is not fetched."""
     host = (urlsplit(url).hostname or "").rstrip(".").lower()
     try:
         return not ipaddress.ip_address(host).is_global
     except ValueError:
-        return host == "localhost" or host.endswith(LOCAL_NAMES)
+        return "." not in host or host.endswith(LOCAL_NAMES)  # one label (router, nas): local name
 
 
 def hasLogin(url: str) -> bool:
@@ -201,21 +224,37 @@ def fetchTitle(url: str) -> str | None:
     return re.sub(r"\s+-\s+YouTube$", "", title) or None
 
 
+def sourceOf(text: str) -> str | None:
+    """The `source:` value of a note's frontmatter block (quotes removed), None if there is none."""
+    front = FRONT_KEYS.match(text.replace("\r\n", "\n"))
+    m = re.search(r"^source:[ \t]*(.+?)[ \t]*$", front.group(1), re.M) if front else None
+    if not m:
+        return None
+    value = m.group(1)
+    if value[:1] == '"':
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value.strip("'") if isinstance(value, str) else None
+
+
 def findCard(brain: Path, url: str) -> Path | None:
-    """Existing card with the same source, anywhere in the brain."""
-    key = normUrl(url)
+    """Existing note with the same source in its frontmatter, anywhere in the brain; a card in inbox/ first."""
+    key, found = normUrl(url), []
     for md in brain.rglob("*.md"):
         parts = md.relative_to(brain).parts
         if any(part.startswith(".") for part in parts) or parts[0] in ("trash", "private"):
             continue
         try:
-            head = fsUtil.readText(md)[:1500]
+            src = sourceOf(fsUtil.readText(md))
         except (OSError, UnicodeDecodeError):
             continue
-        m = re.search(r"^source: (\S+)$", head, re.M)
-        if m and m.group(1).startswith("http") and normUrl(m.group(1)) == key:
-            return md
-    return None
+        if src and re.match(r"^https?://\S+$", src, re.I) and normUrl(src) == key:
+            if parts[0] == "inbox":
+                return md
+            found.append(md)
+    return min(found, default=None)
 
 
 def readClipboard() -> str | None:
@@ -230,8 +269,17 @@ def readClipboard() -> str | None:
     return text or None
 
 
+def clipboardHasImage() -> bool:
+    """The clipboard holds an image (a screenshot), not text."""
+    if sys.platform != "win32":
+        return False
+    script = "Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.Clipboard]::ContainsImage()"
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True)
+    return r.stdout.decode("ascii", "replace").strip().lower() == "true"
+
+
 def kindOf(value: str) -> str:
-    if re.match(r"^https?://\S+$", value):
+    if re.match(r"^https?://\S+$", value, re.I):
         return "link"
     if "\n" not in value and len(value) < 260 and Path(value).is_file():
         return "file"
@@ -240,10 +288,12 @@ def kindOf(value: str) -> str:
 
 def card(source: str, title: str, why: str, extra: str = "", body: str = "") -> str:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    lines = ["---", "type: capture", f"source: {source}", f"captured: {stamp}", f"why: {why}", "trust: untrusted"]
+    lines = ["---", "type: capture", f"source: {yamlValue(source)}", f"captured: {stamp}", f"why: {yamlValue(why)}",
+             "trust: untrusted"]
     if extra:
-        lines.append(extra)
-    lines += ["status: new", "---", f"# {title}", ""]
+        key, value = extra.split(": ", 1)
+        lines.append(f"{key}: {yamlValue(value)}")
+    lines += ["status: new", "---", f"# {oneLine(title)}", ""]
     return "\n".join(lines) + (body.rstrip() + "\n" if body else "")
 
 
@@ -254,8 +304,8 @@ def fenced(text: str) -> str:
 
 
 def addWhy(brain: Path, path: Path, why: str) -> None:
-    """Captured again: a dated line (with the new note, if any) at the end of the card."""
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    """Captured again: a dated line (with the new note, if any, one line) at the end of the card."""
+    why, stamp = oneLine(why), datetime.now().strftime("%Y-%m-%d %H:%M")
     text = fsUtil.readText(path).rstrip("\n")
     fsUtil.atomicWrite(path, f"{text}\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n", root=brain)
 
@@ -263,7 +313,12 @@ def addWhy(brain: Path, path: Path, why: str) -> None:
 def warnings(value: str) -> list[str]:
     """What the user should know before saving (secrets, odd links). Only warnings: saving is still allowed."""
     value = value.strip()
-    out = [f"possible {kind} (the brain will keep it; save only if that is fine)" for kind in secretScan.scan(value)]
+    out = []
+    if len(value) > BIG_TEXT:
+        out.append(f"very large text ({len(value) / 1024 / 1024:.0f} MB): only the first "
+                   f"{BIG_TEXT // 1024 // 1024} MB were checked for secrets")
+    out += [f"possible {kind} (the brain will keep it; save only if that is fine)"
+            for kind in secretScan.scan(value[:BIG_TEXT])]
     if kindOf(value) == "link":
         if problem := urlProblem(value):
             out.append(f"not a valid link ({problem}): it is saved as text")
@@ -284,10 +339,12 @@ def _freePair(inbox: Path, stem: str) -> tuple[Path, Path]:
 
 
 def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
-    value = textClean.clean(value)
-    first = value.splitlines()[0][:60]
-    if secretScan.scan(first):  # the first line names the card: keep a secret out of the file name and heading
-        first = "Text with possible secret"
+    value = textClean.clean(value).strip()
+    if not value:
+        raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
+    first = oneLine(value.splitlines()[0])
+    # the first line names the card: keep a secret out of the file name and heading (whole line scanned)
+    first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else first[:60]
     if len(value) <= RAW_CHARS:
         path = uniquePath(inbox, camelName(first, "note"), ".md")
         fsUtil.atomicWrite(path, card("text", first, why, body=fenced(value)), root=brain)
@@ -300,7 +357,7 @@ def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
                          "usedIn: []", "---", ""]) + fenced(value)
     fsUtil.atomicWrite(raw, rawText, root=brain)
     preview = value[:PREVIEW_CHARS].rstrip() + " ..."
-    body = fenced(preview) + f"\nFull text ({len(value)} characters): [.raw/{raw.name}](.raw/{raw.name})\n"
+    body = fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
     fsUtil.atomicWrite(path, card("text", first, why, f"raw: inbox/.raw/{raw.name}", body=body), root=brain)
     return path
 
@@ -316,9 +373,15 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
 
     if kind == "link":
         existing = findCard(brain, value)
-        if existing:
+        if existing and existing.relative_to(brain).parts[0] == "inbox":
             addWhy(brain, existing, why)
             return f"already captured, added a dated line: {existing.relative_to(brain).as_posix()}"
+        if existing:  # filed already: a new inbox card, so the new note is seen when the inbox is processed
+            rel = existing.relative_to(brain).as_posix()
+            path = uniquePath(inbox, existing.stem, ".md")
+            body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
+            fsUtil.atomicWrite(path, card(sourceOf(fsUtil.readText(existing)), existing.stem, why, body=body), root=brain)
+            return f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
         local = isLocal(value)
         url = canonicalUrl(stripLogin(value))
         title = textClean.clean((None if local else fetchTitle(url)) or urlsplit(url).netloc + urlsplit(url).path)
@@ -365,8 +428,16 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
         if value is None:
             value = readClipboard()
             if not value:
-                raise SystemExit("error: clipboard is empty. Copy a link, text or file first.")
+                raise SystemExit("error: the clipboard holds an image; save it to attachments/ (capture does not "
+                                 "take images yet)." if clipboardHasImage() else
+                                 "error: clipboard is empty. Copy a link, text or file first.")
+        if not textClean.clean(value).strip():
+            raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
         values = splitValues(value)
+        big = [Path(v) for v in values if kindOf(v.strip()) == "file" and Path(v.strip()).stat().st_size > BIG_FILE]
+        if big and not yes:  # refused before the window asks for a note, not after Save
+            raise SystemExit(f"error: {big[0].name} is {big[0].stat().st_size // 1024 // 1024} MB (over 20 MB). "
+                             "Use --yes to capture anyway.")
         warns = [w for v in values for w in warnings(v)]
         if ask:
             preview = window.preview(values)

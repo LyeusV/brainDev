@@ -489,8 +489,21 @@ def checkNoteFields(d: Doctor) -> None:
         d.add("remind", f"review due (reviewAt reached) for {len(reviews)} notes: {short(sorted(reviews))}")
 
 
+def rawInUse(d: Doctor, raw: Note) -> bool:
+    """A raw capture is still in use while a note in its `usedIn:` exists outside archive/ and is not done
+    (status done or cancelled), 9.4."""
+    names = re.findall(r"\[\[([^\]|#]+)", frontmatter(raw.text or "").get("usedin", ""))
+    for name in names:
+        stem = name.strip().rsplit("/", 1)[-1].removesuffix(".md")
+        for n in d.readable():
+            if n.path.stem == stem and n.parts[0] != "archive" and n.parts[:2] != ["inbox", ".raw"] \
+                    and frontmatter(n.text).get("status", "").lower() not in ("done", "cancelled"):
+                return True
+    return False
+
+
 def checkInbox(d: Doctor) -> None:
-    """Waiting cards (oldest), and inbox/.raw files whose card was processed or already filed."""
+    """Waiting cards (oldest), and inbox/.raw files whose card was processed or filed and that nothing uses."""
     cardsByName, waiting = {}, []
     for n in d.readable():
         if n.parts[0] == "inbox" and n.parts[1:2] != [".raw"]:
@@ -504,10 +517,11 @@ def checkInbox(d: Doctor) -> None:
         d.add(level, f"inbox: {len(waiting)} waiting, oldest from {oldest} (say 'process my inbox')")
     done = [n.rel for n in d.notes() if n.parts[:2] == ["inbox", ".raw"] and len(n.parts) == 3
             and n.path.name != ".gitkeep"
-            and (n.path.name not in cardsByName or cardsByName[n.path.name].get("status") == "processed")]
+            and (n.path.name not in cardsByName or cardsByName[n.path.name].get("status") == "processed")
+            and not rawInUse(d, n)]
     if done:
-        d.add("remind", f"inbox/.raw: {len(done)} raw captures whose card was processed or filed: {short(done)} "
-                      "(not needed anymore: brain trash them)")
+        d.add("remind", f"inbox/.raw: {len(done)} raw captures whose card was processed or filed and no usedIn note "
+                      f"is still open: {short(done)} (not needed anymore: brain trash them)")
 
 
 def checkKnowledge(d: Doctor) -> None:

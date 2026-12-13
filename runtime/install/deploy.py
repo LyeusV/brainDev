@@ -37,7 +37,7 @@ IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are ke
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
 ATTR_FILE = ".gitattributes"  # git sync: notes stay LF on every PC; user lines are kept
 ATTR_LINES = ["* text=auto eol=lf", "*.cmd text eol=crlf", "*.bat text eol=crlf", "*.ps1 text eol=crlf"]
-MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files: deploy only appends missing lines
+MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files: deploy only adds missing lines
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
 SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
@@ -165,22 +165,56 @@ def skeleton(target: Path) -> dict[str, bytes]:
     return out
 
 
-def missingLines(target: Path, name: str = IGNORE_FILE) -> list[str]:
-    """Lines of MERGED[name] the brain's file lacks (whole lines, spaces at the ends ignored)."""
+def _lines(target: Path, name: str) -> list[str]:
     f = target / name
-    have = {line.strip() for line in fsUtil.readText(f).splitlines()} if f.is_file() else set()
-    return [line for line in MERGED[name] if line not in have]
+    return [line.strip() for line in fsUtil.readText(f).splitlines()] if f.is_file() else []
 
 
-def ensureMerged(target: Path) -> None:
-    """Append the missing lines of each MERGED file; the user's own lines stay as they are."""
+def attrConflicts(target: Path, name: str = ATTR_FILE) -> list[tuple[str, str]]:
+    """(our line, the user's line) where the user's .gitattributes sets the same pattern otherwise: ours is skipped."""
+    if name != ATTR_FILE:
+        return []
+    have = _lines(target, name)
+    out = []
+    for ours in MERGED[name]:
+        if ours in have:
+            continue
+        pattern = ours.split()[0]
+        if user := next((line for line in have if line.split()[:1] == [pattern]), None):
+            out.append((ours, user))
+    return out
+
+
+def missingLines(target: Path, name: str = IGNORE_FILE) -> list[str]:
+    """Lines of MERGED[name] the brain's file lacks (whole lines, spaces at the ends ignored), without the
+    .gitattributes lines whose pattern the user already set (attrConflicts)."""
+    have, skip = set(_lines(target, name)), {ours for ours, _ in attrConflicts(target, name)}
+    return [line for line in MERGED[name] if line not in have and line not in skip]
+
+
+def ensureMerged(target: Path) -> list[str]:
+    """Add the missing lines of each MERGED file; the user's own lines stay as they are. .ignore: appended.
+    .gitattributes (a later line wins): inserted right after the last of our lines already there, else before
+    the user's lines (after leading comments), so every user line below keeps winning. Returns notes on skipped
+    .gitattributes lines."""
     for name in MERGED:
         if not (missing := missingLines(target, name)):
             continue
         f = target / name
         text = fsUtil.readText(f) if f.is_file() else ""
-        fsUtil.atomicWrite(f, text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n",
-                           root=target, keepNewlines=True)
+        if name == ATTR_FILE and text.strip():
+            lines = text.splitlines(keepends=True)
+            ours = [i for i, line in enumerate(lines) if line.strip() in MERGED[name]]
+            at = ours[-1] + 1 if ours else next((i for i, line in enumerate(lines)
+                                                  if line.strip() and not line.lstrip().startswith("#")), len(lines))
+            if at and not lines[at - 1].endswith("\n"):
+                lines[at - 1] += "\n"
+            text = "".join(lines[:at] + [line + "\n" for line in missing] + lines[at:])
+        else:
+            text = text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n"
+        fsUtil.atomicWrite(f, text, root=target, keepNewlines=True)
+    return [f"note: {ATTR_FILE}: '{ours}' not added, your line '{user}' sets the same pattern (yours is kept)"
+            for ours, user in attrConflicts(target)]
 
 
 def brokenBlock(target: Path) -> bool:
@@ -198,6 +232,8 @@ def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"{'update' if (target / n).is_file() else 'add'} {n} (+ {' '.join(m) if n == IGNORE_FILE else '; '.join(m)})"
            for n in MERGED if (m := missingLines(target, n))]
+    out += [f"skip {ATTR_FILE} line '{ours}' (your line '{user}' sets the same pattern)"
+            for ours, user in attrConflicts(target)]
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
     out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
     files = wanted(target)
@@ -267,7 +303,8 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
             dst.unlink()
         elif not dst.is_file() or dst.read_bytes() != content:
             fsUtil.atomicWrite(dst, content, root=target)
-    ensureMerged(target)
+    for note in ensureMerged(target):
+        print(note)
     obsidian.apply(target)
     for rel, content in skeleton(target).items():
         fsUtil.atomicWrite(target / rel, content, root=target)

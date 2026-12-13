@@ -11,7 +11,7 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 | Yol | İçerik | Ad |
 |---|---|---|
 | `inbox/` | yakalama kartları (`type: capture`) | `<camelCaseTitle>.md` |
-| `inbox/.raw/` | yakalanan uzun ham metin (2000 karakterden fazla); `.ignore`'da, yalnız kart işlenirken açılır; ön bilgi `type: raw`, `card: "[[<kart>]]"`, `captured`, `trust: untrusted`, `usedIn: []`; kartta `raw: inbox/.raw/<ad>.md` + ilk 300 karakter + link (5.1) | `<kart adı>.md` |
+| `inbox/.raw/` | yakalanan uzun ham metin (2000 karakterden fazla); `.ignore`'da, yalnız kart işlenirken açılır; ön bilgi `type: raw`, `card: "[[<kart>]]"`, `captured`, `trust: untrusted`, `usedIn: []`; kartta `raw: inbox/.raw/<ad>.md` + ilk 300 karakter + aynı yol düz metin (link değil); `usedIn` notlarından biri açıkken kalır, sonra doctor hatırlatır, `trash`'e gider, kartta `raw: trashed YYYY-MM-DD` (5.1, 5.4fix) | `<kart adı>.md` |
 | `plans/` | yapılacaklar, gelecek | `YYYY-MM-DD.md` |
 | `diary/` | yaşanan gün, arşivlenen oturum kartları | `YYYY-MM-DD.md` |
 | `projects/<p>/` | proje notu `<p>.md` (README.md değil), isteğe bağlı `rules.md` | `<p>` camelCase |
@@ -27,7 +27,7 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 | `skillsLocal/` | kullanıcının beceri ekleri: `<beceri adı>.md` | |
 | `.brain/` | deploy'un kodu, `version.txt`, `manifest.json` | |
 | `.ignore` | arama dışı: `private/`, `trash/`, `inbox/.raw/`, `.bt*.tmp` (+ kullanıcı satırları) | |
-| `.gitattributes` | git eşitlemesinde satır sonu: `* text=auto eol=lf`, `*.cmd`/`*.bat`/`*.ps1` CRLF (+ kullanıcı satırları; deploy yalnız eksik satırı ekler) | |
+| `.gitattributes` | git eşitlemesinde satır sonu: `* text=auto eol=lf`, `*.cmd`/`*.bat`/`*.ps1` CRLF (+ kullanıcı satırları; deploy yalnız eksik satırı ekler, kullanıcı satırlarının önüne; aynı desen kullanıcıda varsa eklemez) | |
 
 ## Hafıza dosyaları (`memory/`)
 - `profile.md`: `# Profile`, kısa maddeler (`- `). Kullanıcı kim, tercihleri. Kırpılmaz; bağlamda yalnız en son çare olarak, başka her şey kırpıldıktan sonra sondan madde madde (soru 3.9fix/1).
@@ -54,7 +54,7 @@ Dosya sonunda `## User rules` başlığı, tek satır açıklama ("they win over
 `knowledge/index.md`: `# Knowledge`, her kavram notu bir satır `- [[noteName]]: one line`. Kavram notu ön bilgisi `type: knowledge`, `source:` (kaynak bağlantısı), `tags:`.
 
 ## Ön bilgi (frontmatter)
-Dosya başında `---` satırları arasında `key: value`. Anahtarlar camelCase; tarih değerleri `YYYY-MM-DD` (yakalama zamanı `YYYY-MM-DD HH:mm`).
+Dosya başında `---` satırları arasında `key: value`; değer tek satır, YAML'ı bozacaksa JSON tırnaklı (`why: "a: b"`). Anahtarlar camelCase; tarih değerleri `YYYY-MM-DD` (yakalama zamanı `YYYY-MM-DD HH:mm`).
 
 | Anahtar | Değer | Nerede |
 |---|---|---|
@@ -67,7 +67,7 @@ Dosya başında `---` satırları arasında `key: value`. Anahtarlar camelCase; 
 | `source`, `captured`, `why` | kaynak (link kanonik biçimde, README "Yakalama"), yakalama zamanı (Web Clipper: yalnız `YYYY-MM-DD`), neden kaydedildi | yakalama |
 | `raw` | ham metin dosyası `inbox/.raw/<ad>.md` | uzun metin yakalama kartı |
 | `card` | ham metnin kartı `"[[<kart>]]"` | `inbox/.raw/` |
-| `usedIn` | `[[project]]` ya da araştırma bağlantıları; yakalamada `[]` | `inbox/.raw/` |
+| `usedIn` | `[[project]]` ya da araştırma bağlantıları; yakalamada `[]`; process-inbox doldurur | `inbox/.raw/` |
 | `owner`, `due`, `doneWhen` | sahip, son tarih, bitti ölçütü | görev |
 | `aliases`, `org`, `role`, `relation`, `lastContact` | kişi bilgisi | kişi |
 | `started` | başlangıç | proje |

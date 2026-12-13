@@ -1,7 +1,7 @@
 """Small capture window for `brain capture --ask` (the hotkey): what will be captured, warnings, a one-line
 note ("why I saved this", so the AI knows later), Save / Cancel.
 
-Keys: Enter or Ctrl+Enter = Save; Esc = Cancel; Ctrl+X = Cancel only when no text is selected in the note
+Keys: Enter or Ctrl+Enter = Save (Enter on a focused button presses that button); Esc = Cancel; Ctrl+X = Cancel only when no text is selected in the note
 field (with a selection it cuts, as usual). The key logic (keyAction) and the preview have no tkinter in them,
 so they are tested without a window. No tkinter or no display: ask() raises Unavailable and the caller asks in
 the console instead.
@@ -9,7 +9,7 @@ the console instead.
 
 from pathlib import Path
 
-SAVE, CANCEL = "save", "cancel"
+SAVE, CANCEL, INVOKE = "save", "cancel", "invoke"
 PREVIEW_CHARS = 600
 HINT = "Enter: save    Esc or Ctrl+X: cancel"
 
@@ -18,13 +18,13 @@ class Unavailable(Exception):
     """No tkinter or no display."""
 
 
-def keyAction(keysym: str, ctrl: bool, hasSelection: bool) -> str | None:
-    """SAVE, CANCEL or None (the key does its usual job)."""
+def keyAction(keysym: str, ctrl: bool, hasSelection: bool, onButton: bool = False) -> str | None:
+    """SAVE, CANCEL, INVOKE (press the focused button) or None (the key does its usual job)."""
     key = keysym.lower()
     if key == "escape":
         return CANCEL
     if key in ("return", "kp_enter"):
-        return SAVE
+        return INVOKE if onButton else SAVE
     if ctrl and key == "x" and not hasSelection:
         return CANCEL
     return None
@@ -78,7 +78,10 @@ def ask(previewText: str, warns: list[str], inbox: Path) -> str | None:
         if event.widget is note and event.keysym.lower() == "x" and ctrl and not getattr(event, "noteLevel", False):
             return None  # the note field's own binding decided already (cut or cancel)
         selected = event.widget is note and note.selection_present()
-        action = keyAction(event.keysym, ctrl, selected)
+        action = keyAction(event.keysym, ctrl, selected, isinstance(event.widget, tk.Button))
+        if action == INVOKE:
+            event.widget.invoke()  # Enter on Cancel cancels, on Save saves
+            return "break"
         if action:
             finish(action)
             return "break"

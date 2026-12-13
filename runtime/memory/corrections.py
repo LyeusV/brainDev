@@ -9,6 +9,8 @@ prompt text. The hook prints nothing (no token cost per message).
 At the next session start (context/build.py) flags of other sessions are read: one whose rule files (memory/rules.md,
 projects/*/rules.md) changed after its last cue was saved and is dropped; the rest give ONE context line and are
 cleared. Flags older than MAX_AGE_DAYS are dropped unseen. STATE_DIR is disposable (K6).
+Parallel sessions (known limit, no parallel-session check, 9.8): a session started while another is still open
+shows and clears that one's flag too; a rule the open session saves later no longer cancels the line.
 Narrow on purpose (reference measured: a broad word list flagged 142 of 702 sessions, a narrow one 25).
 """
 
@@ -29,7 +31,9 @@ STATE_DIR = paths.DATA_DIR / "corrections"
 MAX_PROMPT = 500     # a correction is a short typed line; long prompts (pastes, specs) are not checked
 MAX_AGE_DAYS = 14    # older flags are dropped without a line
 CUES = re.compile(
-    r"^\s*(?:no|nope|hayir)\b\s*[,.!]"                              # "No, ..." / "Hayir, ..." at the start
+    r"^\s*(?:no|nope|hayir)\b\s*[,.!]"                              # "No, ..." / "Hayir, ..." at the start,
+    r"(?!\s*(?:go ahead|go on|proceed|continue|carry on|keep going|(?:that|it)'?s? (?:is )?fine|all good|thanks"
+    r"|thank you|devam|sorun yok|gerek yok|tesekkur|sagol)\b)"         # not a plain answer ("No, go ahead")
     r"|\bi (?:already )?(?:said|told you)\b"
     r"|\bthat'?s (?:wrong|not what i)|\bthat is (?:wrong|not what i)|\bnot what i (?:asked|meant|said|wanted)\b"
     r"|\b(?:don'?t|do not|never) do that\b|\bstop doing\b|\bfrom now on\b|\bi prefer\b|\bi (?:don'?t|do not) want you to\b"
@@ -120,7 +124,7 @@ def pending(agent: str, data: dict, clear: bool = True, brain: Path | None = Non
     when = datetime.fromtimestamp(last["time"]).strftime("%Y-%m-%d %H:%M")
     where = f"{len(hits)} earlier sessions" if len(hits) > 1 else "the last session"
     return (f"correction: {where} ({when}{', ' + s8 if s8 else ''}) had {max(count, 1)} likely user corrections; "
-            "memory/rules.md did not change since. If one should hold for good (see its card), ask the user once "
+            "no rules file changed since. If one should hold for good (see its card), ask the user once "
             "whether to save it as a rule.")
 
 

@@ -114,6 +114,21 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         self.assertEqual(attrs.read_bytes(), before)
 
+    def testGitattributesUserLinesKeepPrecedence(self):  # review 5/23: a later line wins in .gitattributes
+        attrs = self.brain / ".gitattributes"
+        attrs.write_bytes(b"# mine\n*.md -text\n*.csv -text\n")
+        self.cli("deploy", str(self.brain))
+        self.assertEqual(attrs.read_text().splitlines(), ["# mine", "* text=auto eol=lf", "*.cmd text eol=crlf",
+                                                          "*.bat text eol=crlf", "*.ps1 text eol=crlf",
+                                                          "*.md -text", "*.csv -text"])
+        attrs.write_bytes(b"* -text\n*.ps1 binary\n")
+        check = self.cli("deploy", str(self.brain), "--check").stdout
+        self.assertIn("skip .gitattributes line '* text=auto eol=lf' (your line '* -text'", check)
+        out = self.cli("deploy", str(self.brain)).stdout
+        self.assertIn("'*.ps1 text eol=crlf' not added", out)
+        self.assertEqual(attrs.read_text().splitlines(), ["*.cmd text eol=crlf", "*.bat text eol=crlf",
+                                                          "* -text", "*.ps1 binary"])
+
     def testDeployMergesObsidianKeysOnly(self):
         self.cli("deploy", str(self.brain))
         self.assertFalse((self.brain / ".obsidian").exists())  # not created when Obsidian is not used
