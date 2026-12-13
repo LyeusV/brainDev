@@ -88,7 +88,7 @@ brainDev/
 ├── runtime/          beynin .brain/ klasörüne kurulan kodun tamamı
 │   ├── brain.py      CLI (yalnız komutları okur, özelliklere dağıtır), brain.cmd
 │   ├── hooks/        hook giriş noktaları: sessionStart.py, stop.py, preToolUse.py (yolları hiç değişmez)
-│   ├── core/         ortak yardımcılar (paths.py: beyin kökü, %LOCALAPPDATA%\brain)
+│   ├── core/         ortak yardımcılar (paths.py: beyin kökü, %LOCALAPPDATA%\brain; fsUtil.py: güvenli yazma)
 │   ├── context/      oturum başı bağlamı
 │   ├── memory/       oturum kartları, kart hatırlatıcısı
 │   ├── safety/       gizli bilgi taraması
@@ -183,6 +183,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 - **Obsidian:** Beyin klasörünü Obsidian'da vault olarak aç ("Open folder as vault"). Beyinde `.obsidian/` varsa `deploy` sadece şu ayarları yazar, diğer ayarlarına dokunmaz: günlük notlar `daily/` klasörü, `YYYY-MM-DD` adı, `templates/daily.md` şablonu; şablon klasörü `templates/`; linkler `[[wikilink]]`. Deploy sırasında Obsidian kapalı olsun (açıkken ayarları geri yazabilir). AI da notları `[[noteName]]` ile bağlar; graph görünümünde görünür.
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
 - **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar. 5'ten fazla kart olunca oturum başında en eskiler kaybolmaz, kendi günlerinin `daily/YYYY-MM-DD.md` notuna `## Sessions` altına taşınır (`runtime/memory/cards.py`). Unutursa `Stop` hook'u (`.brain/hooks/stop.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
+- **Güvenli yazma** (`runtime/core/fsUtil.py`): brain'in yazdığı her dosya önce aynı klasörde geçici dosyaya yazılır, sonra tek adımda yerine konur (yarım dosya kalmaz; Windows'ta dosya başka programda açıksa kısa süre tekrar dener). Notlar BOM'lu da olsa okunur (PowerShell 5.1 BOM yazar). Beyne yazarken: beynin dışına (sembolik bağlantı veya junction üzerinden de) yazmaz; Windows'ta sorun çıkaran adları reddeder (`CON`, `NUL`, `PRN`, `AUX`, `COM1-9`, `LPT1-9`, uzantılı da; `<>:"|?*`, kontrol karakteri, sonda nokta veya boşluk). Yazılan metnin satır sonu değişmez (LF kalır).
 - **Tanışma:** `profile.md`'de 3'ten az madde (`- ` ile başlayan satır) varsa bağlama tanışma talimatı eklenir; AI ilk cevabında soru sorar. Sonra kendiliğinden kapanır. İstediğin zaman "beni tanı" diyerek tekrar başlatabilirsin.
 - **Bağlı projeler (`link`):** Proje klasöründe sadece `.claude/settings.local.json`'a yazar: `SessionStart`, `Stop` ve `PreToolUse` (gizli bilgi taraması) hook'ları ve beyin klasörüne yazma izni (`additionalDirectories`). Proje git reposuysa ve bu dosya zaten yok sayılmıyorsa `.git/info/exclude`'a işaretli bir satır ekler (sadece senin bilgisayarında geçerli, repoya girmez). Projeye başka hiçbir şey yazılmaz. Bağlamda: hafıza + `projects/<isim>/rules.md` ve `README.md` + kısa talimat ("kaydederken beynin AGENTS.md'sini oku").
   Codex ve Antigravity için de yazar (aşağıda). Tek araç seçmek için: `brain link --agents claude` (virgülle birden fazla).
@@ -238,6 +239,7 @@ Bilinmesi gerekenler:
 | `runtime/brain.py`, `runtime/brain.cmd` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `trash`, `restore`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey`. Yalnız komutları okur; iş özellik klasörlerinde. `brain.cmd`: kısa `brain` komutu (PATH) |
 | `runtime/hooks/` | Hook giriş noktaları (ince: yol ayarı + bir fonksiyon çağrısı): `sessionStart.py` → `context/`, `stop.py` → `memory/cardReminder.py`, `preToolUse.py` → `safety/` |
 | `runtime/core/paths.py` | Ortak yollar: runtime klasörü, beyin kökü, `%LOCALAPPDATA%\brain` |
+| `runtime/core/fsUtil.py` | Güvenli yazma: atomik yazma, BOM'lu dosya okuma, beyin sınırı, dosya adı kapısı (bkz. "Nasıl çalışır") |
 | `runtime/context/build.py` | Oturum başı bağlamı (`SessionStart`) |
 | `runtime/memory/cards.py`, `cardReminder.py` | Eski kartları `daily/`'ye taşıma; oturum kartı hatırlatıcısı (`Stop`) |
 | `runtime/safety/secretScan.py` | Gizli bilgi taraması (`PreToolUse` hook'u, doctor, capture) |

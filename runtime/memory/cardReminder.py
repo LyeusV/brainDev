@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import paths
+from core import fsUtil, paths
 
 BRAIN = paths.ROOT
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
@@ -97,7 +97,7 @@ def markStart(agent: str, data: dict) -> None:
     for old in STATE_DIR.glob("*.json"):
         if now - old.stat().st_mtime > STATE_MAX_AGE:
             old.unlink(missing_ok=True)
-    path.write_text(json.dumps({"start": now, "reminded": False}), encoding="utf-8")
+    fsUtil.atomicWrite(path, json.dumps({"start": now, "reminded": False}))
 
 
 def brainChangedSince(brain: Path, start: float) -> bool:
@@ -117,7 +117,7 @@ def shouldRemindState(agent: str, data: dict) -> bool:
     path = statePath(agent, data)
     if path is None or not path.is_file():
         return False
-    state = json.loads(path.read_text(encoding="utf-8"))
+    state = json.loads(fsUtil.readText(path))
     if state.get("reminded"):
         return False
     start = state["start"]
@@ -125,7 +125,7 @@ def shouldRemindState(agent: str, data: dict) -> bool:
         return False
     if not brainChangedSince(BRAIN, start):
         return False
-    path.write_text(json.dumps({**state, "reminded": True}), encoding="utf-8")
+    fsUtil.atomicWrite(path, json.dumps({**state, "reminded": True}))
     return True
 
 

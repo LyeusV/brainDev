@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from clients import agents
+from core import fsUtil
 from install import update
 from install.deploy import MANAGED_FILES, RUNTIME_DIR, SKILL_PREFIX, SKILLS_TARGETS
 
@@ -27,7 +28,7 @@ def rollback(brain: Path, name: str | None, listOnly: bool, whole: bool = False)
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
         for p in src.iterdir():
             if p.name != ".git":
-                shutil.copytree(p, brain / p.name) if p.is_dir() else shutil.copy2(p, brain / p.name)
+                shutil.copytree(p, brain / p.name) if p.is_dir() else fsUtil.copyFile(p, brain / p.name, root=brain)
         print(f"rolled back the whole brain to {src.name} (version {update.installed(brain).get('version', '?')}). "
               f"State before the rollback: {before}")
         return
@@ -39,6 +40,6 @@ def rollback(brain: Path, name: str | None, listOnly: bool, whole: bool = False)
         for p in src.glob(pattern):
             dst = brain / p.relative_to(src)
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(p, dst) if p.is_dir() else shutil.copy2(p, dst)
+            shutil.copytree(p, dst) if p.is_dir() else fsUtil.copyFile(p, dst, root=brain)
     print(f"rolled back system files to {src.name} (version {update.installed(brain).get('version', '?')}); "
           f"notes untouched. Full copy of that time: {src}")

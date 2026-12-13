@@ -10,7 +10,6 @@ The AI reads and files it later ("process the inbox", brain-process-inbox skill)
 import html
 import json
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -21,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+from core import fsUtil
 from safety import secretScan
 
 MAX_NAME = 40
@@ -109,7 +109,7 @@ def findCard(brain: Path, url: str) -> Path | None:
         if any(part.startswith(".") for part in md.relative_to(brain).parts):
             continue
         try:
-            head = md.read_text(encoding="utf-8")[:1500]
+            head = fsUtil.readText(md)[:1500]
         except (OSError, UnicodeDecodeError):
             continue
         m = re.search(r"^source: (\S+)$", head, re.M)
@@ -147,10 +147,10 @@ def card(source: str, title: str, why: str, extra: str = "", body: str = "") -> 
     return "\n".join(lines) + (body.rstrip() + "\n" if body else "")
 
 
-def addWhy(path: Path, why: str) -> None:
+def addWhy(brain: Path, path: Path, why: str) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    text = path.read_text(encoding="utf-8").rstrip("\n")
-    path.write_text(f"{text}\n\n- captured again {stamp}: {why}\n", encoding="utf-8")
+    text = fsUtil.readText(path).rstrip("\n")
+    fsUtil.atomicWrite(path, f"{text}\n\n- captured again {stamp}: {why}\n", root=brain)
 
 
 def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
@@ -164,12 +164,12 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
         existing = findCard(brain, value)
         if existing:
             if why:
-                addWhy(existing, why)
+                addWhy(brain, existing, why)
                 return f"already captured, added why: {existing.relative_to(brain).as_posix()}"
             return f"already captured: {existing.relative_to(brain).as_posix()}"
         title = fetchTitle(value) or urlsplit(value).netloc + urlsplit(value).path
         path = uniquePath(inbox, camelName(title), ".md")
-        path.write_text(card(value, title, why), encoding="utf-8")
+        fsUtil.atomicWrite(path, card(value, title, why), root=brain)
 
     elif kind == "file":
         src = Path(value)
@@ -178,9 +178,9 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
             return f"error: {src.name} is {size // 1024 // 1024} MB (over 20 MB). Use --yes to capture anyway."
         stem = camelName(src.stem, "file")
         copy = uniquePath(inbox, stem, src.suffix.lower())
-        shutil.copy2(src, copy)
+        fsUtil.copyFile(src, copy, root=brain)
         path = uniquePath(inbox, copy.stem, ".md")
-        path.write_text(card(str(src), src.name, why, f"file: {copy.name}"), encoding="utf-8")
+        fsUtil.atomicWrite(path, card(str(src), src.name, why, f"file: {copy.name}"), root=brain)
 
     else:
         kinds = secretScan.scan(value)
@@ -188,7 +188,7 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
             return f"error: this looks like a secret ({', '.join(kinds)}); not captured. Use --yes to capture anyway."
         first = value.splitlines()[0][:60]
         path = uniquePath(inbox, camelName(first, "note"), ".md")
-        path.write_text(card("text", first, why, body=value), encoding="utf-8")
+        fsUtil.atomicWrite(path, card("text", first, why, body=value), root=brain)
 
     return f"captured {kind}: {path.relative_to(brain).as_posix()}"
 
@@ -206,7 +206,10 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
             print(f"capture to {brain / 'inbox'}:\n  {preview}\n")
             why = input("why? (Enter to skip): ").strip()
         for v in values:
-            print(capture(brain, v, why, yes))
+            try:
+                print(capture(brain, v, why, yes))
+            except fsUtil.WriteRefused as e:
+                raise SystemExit(f"error: not captured, {e}")
         if ask:
             time.sleep(2)
     except SystemExit as e:

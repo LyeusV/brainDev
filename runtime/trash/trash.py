@@ -8,6 +8,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from core import fsUtil
+
 TRASH = "trash"
 
 
@@ -24,9 +26,18 @@ def move(brain: Path, paths: list[str]) -> None:
         if not src.exists():
             sys.exit(f"error: {rel.as_posix()} does not exist.")
         dst = brain / TRASH / stamp / rel
+        refused(brain, dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
         print(f"trashed {rel.as_posix()} -> {dst.relative_to(brain).as_posix()}")
+
+
+def refused(brain: Path, dst: Path) -> None:
+    """Stop if dst is outside the brain (also through a link) or has a bad name."""
+    try:
+        fsUtil.check(dst, brain)
+    except fsUtil.WriteRefused as e:
+        sys.exit(f"error: {e}")
 
 
 def items(brain: Path) -> list[tuple[str, str]]:
@@ -58,6 +69,7 @@ def restore(brain: Path, path: str | None) -> None:
         if dst.exists():
             print(f"skipped {rel}: a file is already there; not overwritten")
             continue
+        refused(brain, dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(brain / TRASH / s / rel), str(dst))
         print(f"restored {rel}")

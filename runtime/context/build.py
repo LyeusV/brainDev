@@ -16,7 +16,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from core import paths
+from core import fsUtil, paths
 from install import update
 from memory import cardReminder, cards
 
@@ -45,7 +45,7 @@ def needsOnboarding(brain: Path) -> bool:
     profile = brain / "memory" / "profile.md"
     if not profile.is_file():
         return True
-    lines = profile.read_text(encoding="utf-8").splitlines()
+    lines = fsUtil.readText(profile).splitlines()
     return sum(1 for line in lines if line.lstrip().startswith("- ")) < ONBOARD_MIN_FACTS
 
 
@@ -67,7 +67,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         file = brain / rel
         if not file.is_file():
             continue
-        text = file.read_text(encoding="utf-8").strip()
+        text = fsUtil.readText(file).strip()
         if not text or "private" in Path(rel).parts:
             continue
         if len(text) > FILE_BUDGET:

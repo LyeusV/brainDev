@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clients import agents
-from core import paths
+from core import fsUtil, paths
 
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
@@ -51,13 +51,12 @@ def isOurs(command: str, brain: Path) -> bool:
 def readJson(path: Path) -> dict:
     if not path.is_file():
         return {}
-    text = path.read_text(encoding="utf-8").strip()
+    text = fsUtil.readText(path).strip()
     return json.loads(text) if text else {}
 
 
 def writeJson(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    fsUtil.atomicWrite(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def saveOrDelete(path: Path, data: dict) -> None:
@@ -160,13 +159,13 @@ def linkCodex(project: Path, brain: Path, name: str) -> str | None:
     addEvents(hooks, agents.codexHooks(brain, name))
     writeJson(path, data)
     config = project / CODEX_CONFIG
-    text = withoutTomlBlock(config.read_text(encoding="utf-8")) if config.exists() else ""
+    text = withoutTomlBlock(fsUtil.readText(config)) if config.exists() else ""
     if "[sandbox_workspace_write]" in text:
         return (f"note: {CODEX_CONFIG.as_posix()} already has [sandbox_workspace_write]; add "
                 f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
     if text and not text.endswith("\n"):
         text += "\n"
-    config.write_text(text + ("\n" if text else "") + tomlBlock(brain), encoding="utf-8")
+    fsUtil.atomicWrite(config, text + ("\n" if text else "") + tomlBlock(brain))
     return None
 
 
@@ -181,9 +180,9 @@ def unlinkCodex(project: Path, brain: Path) -> None:
         saveOrDelete(path, data)
     config = project / CODEX_CONFIG
     if config.is_file():
-        text = withoutTomlBlock(config.read_text(encoding="utf-8")).rstrip("\n")
+        text = withoutTomlBlock(fsUtil.readText(config)).rstrip("\n")
         if text.strip():
-            config.write_text(text + "\n", encoding="utf-8")
+            fsUtil.atomicWrite(config, text + "\n")
         else:
             config.unlink()
             removeEmptyDir(config.parent)
@@ -230,11 +229,10 @@ def addExclude(project: Path, rel: Path = SETTINGS) -> bool:
     if not isGitRepo(project) or gitIgnored(project, rel):
         return False
     exclude = project / ".git" / "info" / "exclude"
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+    text = fsUtil.readText(exclude) if exclude.exists() else ""
     if text and not text.endswith("\n"):
         text += "\n"
-    exclude.write_text(f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n", encoding="utf-8")
+    fsUtil.atomicWrite(exclude, f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n")
     return True
 
 
@@ -244,7 +242,7 @@ def removeExclude(project: Path) -> None:
     if not exclude.is_file():
         return
     out, skipNext = [], False
-    for line in exclude.read_text(encoding="utf-8").splitlines(keepends=True):
+    for line in fsUtil.readText(exclude).splitlines(keepends=True):
         if skipNext:
             skipNext = False
             continue
@@ -252,7 +250,7 @@ def removeExclude(project: Path) -> None:
             skipNext = True
             continue
         out.append(line)
-    exclude.write_text("".join(out), encoding="utf-8")
+    fsUtil.atomicWrite(exclude, "".join(out))
 
 
 # ---- links list ----

@@ -13,6 +13,7 @@ from urllib.parse import unquote
 from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
+from core import fsUtil
 from install import update
 from memory import cards
 from safety import secretScan
@@ -70,7 +71,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         file = brain / "memory" / f"{stem}.md"
         if not file.is_file():
             repair(f"missing memory/{stem}.md", lambda f=file, t=title: (
-                f.parent.mkdir(parents=True, exist_ok=True), f.write_text(f"# {t}\n", encoding="utf-8")))
+                fsUtil.atomicWrite(f, f"# {t}\n", root=brain)))
 
     # system files (deploy-owned)
     for rel in SYSTEM:
@@ -78,9 +79,9 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
             found.append(("error", f"missing {rel}: run brain update --force (or deploy from brainDev)"))
     for rel, content in agents.brainFiles(brain).items():
         file = brain / rel
-        if not file.is_file() or file.read_text(encoding="utf-8") != content:
+        if not file.is_file() or fsUtil.readText(file) != content:
             repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
-                f.parent.mkdir(parents=True, exist_ok=True), f.write_text(c, encoding="utf-8")))
+                fsUtil.atomicWrite(f, c, root=brain)))
     version = update.installed(brain).get("version")
     found.append(("info", f"version {version}") if version else ("warn", "no version in .brain/version.txt"))
 
@@ -112,7 +113,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     total = 0
     for rel in context.FILES:
         file = brain / rel
-        size = len(file.read_text(encoding="utf-8").strip()) if file.is_file() else 0
+        size = len(fsUtil.readText(file).strip()) if file.is_file() else 0
         total += size
         if size > context.FILE_BUDGET:
             found.append(("warn", f"{rel} is {size} chars; only {context.FILE_BUDGET} reach the session. Shorten it."))
@@ -120,7 +121,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         found.append(("warn", f"memory files total {total} chars, over the {context.TOTAL_BUDGET} session budget"))
     cardFile = brain / "memory" / "lastSession.md"
     if cardFile.is_file():
-        n = sum(1 for l in cardFile.read_text(encoding="utf-8").splitlines() if l.startswith("## "))
+        n = sum(1 for l in fsUtil.readText(cardFile).splitlines() if l.startswith("## "))
         if n > MAX_CARDS:
             repair(f"memory/lastSession.md has {n} cards: move the oldest to daily/ ## Sessions",
                    lambda: cards.archive(brain))
@@ -131,7 +132,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
     inbox, private = [], 0
     for f in files:
         rel = f.relative_to(brain).as_posix()
-        text = f.read_text(encoding="utf-8", errors="replace") if f.suffix == ".md" else ""
+        text = f.read_text(encoding="utf-8-sig", errors="replace") if f.suffix == ".md" else ""
         head = frontmatter(text)
         kinds = secretScan.scan(text)
         # private/: count only; names and content never reach the agent, secrets are allowed there
@@ -160,7 +161,7 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         found += brokenLinks(f, text, rel, stems)
     for f in [brain / "AGENTS.md", *(brain / ".claude" / "skills").glob("*/SKILL.md")]:
         if f.is_file():
-            found += brokenLinks(f, f.read_text(encoding="utf-8"), f.relative_to(brain).as_posix(), stems)
+            found += brokenLinks(f, fsUtil.readText(f), f.relative_to(brain).as_posix(), stems)
     if private:
         found.append(("info", f"{private} private files (skipped)"))
     if inbox:

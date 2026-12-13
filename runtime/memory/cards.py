@@ -8,6 +8,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from core import fsUtil
+
 KEEP = 5
 CARD = re.compile(r"^## (\d{4}-\d{2}-\d{2})?(.*)$")
 
@@ -23,7 +25,7 @@ def archive(brain: Path, now: datetime | None = None) -> int:
     file = brain / "memory" / "lastSession.md"
     if not file.is_file():
         return 0
-    head, cards = split(file.read_text(encoding="utf-8"))
+    head, cards = split(fsUtil.readText(file))
     old = cards[KEEP:]
     if not old:
         return 0
@@ -33,7 +35,7 @@ def archive(brain: Path, now: datetime | None = None) -> int:
         day, title = CARD.match(first).groups()
         daily = brain / "daily" / f"{day or today}.md"
         entry = f"### {title.strip()}\n{rest.rstrip()}\n" if day else f"### {first[3:].strip()}\n{rest.rstrip()}\n"
-        text = daily.read_text(encoding="utf-8") if daily.is_file() else f"# {day or today}\n"
+        text = fsUtil.readText(daily) if daily.is_file() else f"# {day or today}\n"
         if "\n## Sessions" not in text:
             text = text.rstrip() + "\n\n## Sessions\n"
         start = text.index("\n## Sessions") + 1
@@ -41,7 +43,6 @@ def archive(brain: Path, now: datetime | None = None) -> int:
         end = len(text) if nxt == -1 else nxt + 1
         section = text[start:end].rstrip() + "\n" + entry
         text = text[:start] + section + ("\n" + text[end:] if end < len(text) else "")
-        daily.parent.mkdir(parents=True, exist_ok=True)
-        daily.write_text(text, encoding="utf-8")
-    file.write_text(head + "".join(cards[:KEEP]).rstrip() + "\n", encoding="utf-8")
+        fsUtil.atomicWrite(daily, text, root=brain)
+    fsUtil.atomicWrite(file, head + "".join(cards[:KEEP]).rstrip() + "\n", root=brain)
     return len(old)

@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from core import paths
+from core import fsUtil, paths
 
 DATA_DIR = paths.DATA_DIR
 BACKUPS = DATA_DIR / "backups"
@@ -35,7 +35,7 @@ def installed(brain: Path) -> dict:
     file = brain / ".brain" / VERSION_FILE
     if not file.is_file():
         return {}
-    pairs = (line.split(":", 1) for line in file.read_text(encoding="utf-8").splitlines() if ":" in line)
+    pairs = (line.split(":", 1) for line in fsUtil.readText(file).splitlines() if ":" in line)
     return {k.strip(): v.strip() for k, v in pairs}
 
 
@@ -45,7 +45,7 @@ def sourceVersion(source: str, timeout: float = 5) -> str:
         with urllib.request.urlopen(source, timeout=timeout) as r:
             text = r.read(100).decode("utf-8")
     else:
-        text = (Path(source) / "VERSION").read_text(encoding="utf-8")
+        text = fsUtil.readText(Path(source) / "VERSION")
     if not parse(text):
         raise ValueError(f"bad version text: {text.strip()[:20]!r}")
     return text.strip()
@@ -68,14 +68,13 @@ def compare(brain: Path, source: str | None = None, timeout: float = 5) -> tuple
 
 def loadState() -> dict:
     try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        return json.loads(fsUtil.readText(STATE_FILE))
     except (OSError, ValueError):
         return {}
 
 
 def saveState(state: dict) -> None:
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    fsUtil.atomicWrite(STATE_FILE, json.dumps(state, indent=2))
 
 
 def setNotice(on: bool) -> None:

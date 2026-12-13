@@ -7,6 +7,8 @@ when the brain has no .obsidian/ folder (Obsidian not used there).
 import json
 from pathlib import Path
 
+from core import fsUtil
+
 FOLDER = ".obsidian"
 SETTINGS = {
     "daily-notes.json": {"folder": "daily", "format": "YYYY-MM-DD", "template": "templates/daily"},
@@ -20,7 +22,7 @@ def load(f: Path) -> dict | None:
     if not f.is_file():
         return {}
     try:
-        data = json.loads(f.read_text(encoding="utf-8") or "{}")
+        data = json.loads(fsUtil.readText(f) or "{}")
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
@@ -43,6 +45,6 @@ def apply(brain: Path) -> list[str]:
     """Write the merged files; returns their names."""
     done = []
     for name, data in pending(brain).items():
-        (brain / FOLDER / name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        fsUtil.atomicWrite(brain / FOLDER / name, json.dumps(data, indent=2) + "\n", root=brain)
         done.append(name)
     return done

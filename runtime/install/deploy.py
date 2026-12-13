@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clients import agents
-from core import paths
+from core import fsUtil, paths
 from doctor import doctor
 from install import obsidian, update
 
@@ -107,7 +107,7 @@ def skeleton(target: Path) -> dict[str, bytes]:
 
 def missingIgnore(target: Path) -> list[str]:
     f = target / IGNORE_FILE
-    have = f.read_text(encoding="utf-8").split() if f.is_file() else []
+    have = fsUtil.readText(f).split() if f.is_file() else []
     return [line for line in IGNORE_LINES if line not in have]
 
 
@@ -115,8 +115,8 @@ def ensureIgnore(target: Path) -> None:
     if not (missing := missingIgnore(target)):
         return
     f = target / IGNORE_FILE
-    text = f.read_text(encoding="utf-8") if f.is_file() else ""
-    f.write_text(text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n", encoding="utf-8")
+    text = fsUtil.readText(f) if f.is_file() else ""
+    fsUtil.atomicWrite(f, text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n", root=target)
 
 
 def changes(target: Path) -> list[str]:
@@ -154,13 +154,11 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
         if content is None:
             dst.unlink()
         elif not dst.is_file() or dst.read_bytes() != content:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(content)
+            fsUtil.atomicWrite(dst, content, root=target)
     ensureIgnore(target)
     obsidian.apply(target)
     for rel, content in skeleton(target).items():
-        (target / rel).parent.mkdir(parents=True, exist_ok=True)
-        (target / rel).write_bytes(content)
+        fsUtil.atomicWrite(target / rel, content, root=target)
     for cache in sorted((target / RUNTIME_DIR).rglob("__pycache__")):  # caches of removed modules
         if not any(cache.parent.glob("*.py")):
             shutil.rmtree(cache, ignore_errors=True)
@@ -169,8 +167,8 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
             if d.is_dir() and not any(d.iterdir()):
                 d.rmdir()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    (target / RUNTIME_DIR / update.VERSION_FILE).write_text(
-        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", encoding="utf-8")
+    fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,
+                       f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", root=target)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
 
 
@@ -186,7 +184,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
             sys.exit(f"error: {folder} exists and is not a trial copy; give another folder.")
         shutil.rmtree(folder)
     shutil.copytree(target, folder, ignore=shutil.ignore_patterns("__pycache__"))
-    (folder / TRIAL_MARK).write_text(f"trial copy of {target}\n", encoding="utf-8")
+    fsUtil.atomicWrite(folder / TRIAL_MARK, f"trial copy of {target}\n", root=folder)
     print(f"trial copy: {folder}")
     templated = set(skeleton(folder))  # template files deploy may add or refresh
     deploy(folder, makeBackup=False)
