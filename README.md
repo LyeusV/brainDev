@@ -96,7 +96,7 @@ brainDev/
 │   ├── trash/        çöp kutusu
 │   ├── doctor/       brain doctor
 │   ├── clients/      Claude/Codex/Antigravity hook tanımları, link
-│   └── install/      init, deploy, rollback, update, pathSetup, obsidian
+│   └── install/      init, deploy, manifest, rollback, update, pathSetup, obsidian
 ├── adapters/  skills/  template/  tests/  tools/  docs/
 ```
 
@@ -203,6 +203,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 - Sürüm: brainDev'deki `VERSION` (şimdi `0.x`; ilk kullanıma hazır sürüm `1.0`). Beyindeki sürüm `.brain/version.txt`'de (`version`, `deployed`, `commit`, `source`).
 - Her deploy'dan önce beynin **tamamı** `%LOCALAPPDATA%\brain\backups\<beyin>-<kod>\YYYY-MM-DD-HHmm\`'a kopyalanır; son 3 yedek tutulur. Notları da eski hâline döndürmek gerekirse oradan elle kopyalanır.
 - Deploy notlara dokunmaz. İstisnalar: eksik iskelet klasörlerini (`private/`, `areas/people/` ...) ve eksik şablonları ekler; bir şablonu sadece daha önce gönderilmiş bir sürümle birebir aynıysa (sen değiştirmediysen) yeniler. `.ignore` ve `.obsidian/` için yukarıya bak.
+- `.brain/manifest.json`: beynin veri biçimi (`format`) ve deploy'un sahip olduğu her dosyanın sha256'sı ([docs/brainFormat.md](docs/brainFormat.md)). Yönetilen bir dosyayı (`AGENTS.md`, beceriler, `.brain/` kodu ...) beyinde değiştirdiysen deploy onu değiştirmeden önce `trash/YYYY-MM-DD-HHmm/<yol>`'a kopyalar ve uyarır; `deploy --check` bunu `keep <yol>` olarak gösterir. Manifest yoksa (eski beyin) ilk deploy yazar; o deploy'da yedek yalnız tam beyin yedeğidir.
 - Güvenli sıra: `deploy --trial` (kopyada dene) → `deploy --check` (ne değişecek) → `deploy` (yedekli) → sorun varsa `brain rollback`.
 - **Hook yolları (2026-12-13 dosya yapısı):** hook'lar artık `.brain/hooks/sessionStart.py`, `stop.py`, `preToolUse.py`; bu yollar ve `.brain/brain.py` bir daha değişmez. Eski düz yapıyla (`.brain/context.py`, `cardReminder.py`, `secretScan.py`) bağlanmış proje klasörleri çalışmaya devam eder: bu üç yolda yeni giriş noktalarını çağıran küçük geçiş dosyaları durur (yoksa hook exit 2 verir ve Claude'un her yazmasını engellerdi). `brain doctor` yine de bunları `fixable` olarak bildirir, `brain doctor --fix` (veya o klasörde tekrar `brain link`) yeni yolları yazar. Eski yapıdaki bir beyin bir kez brainDev'den güncellenir: `python <brainDev>\runtime\brain.py deploy <beyin>` (eski `brain update` `src/brain.py`'yi arar).
 - **Skill'e kendi ekin:** `brain-*` skill'leri her güncellemede yeniden yazılır. Kendi kuralını `skillsLocal/<skill adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); her skill bu dosyayı okur ve uyar, güncelleme ona dokunmaz.
@@ -227,11 +228,11 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → `brain capture --ask`) | `brain hotkey on` / `off` |
 
 Bilinmesi gerekenler:
-- Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar. Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
+- Beynin `AGENTS.md`'sini elle düzenleme; bir sonraki `deploy` üzerine yazar (senin hâlin `trash/`'e kopyalanır). Kalıcı kişisel kurallar `memory/rules.md`'ye yazılır. Talimat değişecekse `template/AGENTS.md` değiştirilir ve deploy edilir.
 - Beynin `.claude/settings.json`'unu da elle düzenleme (deploy yazar). Kendi Claude ayarların için aynı klasörde `.claude/settings.local.json` kullan.
 - Beyindeki `.claude/skills/brain-*` klasörleri deploy'a aittir (her deploy'da yeniden yazılır). Kendi skill'lerini `brain-` ile başlamayan bir isimle ekle; deploy onlara dokunmaz. Skill'i değiştirmek için brainDev'de `skills/` düzenlenir ve deploy edilir.
 - `.brain/` sadece deploy edilen koddur, içine elle bir şey koyma; her deploy'da silinip yeniden yazılır.
-- `.brain/version.txt`: sürüm, son deploy zamanı, brainDev commit'i ve kaynak klasör.
+- `.brain/version.txt`: sürüm, son deploy zamanı, brainDev commit'i ve kaynak klasör. `.brain/manifest.json`: veri biçimi ve yönetilen dosyaların hash'leri.
 - Hedef klasör brainDev'in içinde olamaz (güvenlik).
 - Test notu: `%TEMP%` altındaki (güvenilmemiş) klasörlerde Claude Code `CLAUDE.md`'yi yüklemiyor; hook'lar çalışıyor. Talimat testleri güvenilen bir klasörde yapılmalı.
 
@@ -253,7 +254,7 @@ Bilinmesi gerekenler:
 | `runtime/trash/trash.py` | Çöp kutusu |
 | `runtime/doctor/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
 | `runtime/clients/agents.py`, `link.py` | Codex ve Antigravity hook dosyalarını üretir (deploy ve link kullanır); proje bağlama |
-| `runtime/install/` | `deploy.py` (deploy, `--trial`), `init.py`, `rollback.py`, `update.py` (sürüm, yedekler, `brain update`, bildirim), `pathSetup.py` (PATH), `obsidian.py` |
+| `runtime/install/` | `deploy.py` (deploy, `--trial`), `manifest.py` (`.brain/manifest.json`: format, hash'ler, beyinde değişen yönetilen dosya), `init.py`, `rollback.py`, `update.py` (sürüm, yedekler, `brain update`, bildirim), `pathSetup.py` (PATH), `obsidian.py` |
 | `VERSION` | brain sürümü |
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
 | `skills/` | `brain-*` skill'leri (her biri `SKILL.md`); deploy beyindeki `.claude/skills/` ve `.agents/skills/`'e kopyalar. Doğrulama: `claude plugin validate skills` |
@@ -267,6 +268,7 @@ Bilinmesi gerekenler:
 | Dosya | İçerik |
 |---|---|
 | [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), isimlendirme, yol haritası, aday ve reddedilen özellikler, açık sorular |
+| [docs/brainFormat.md](docs/brainFormat.md) | **Beyin veri sözleşmesi** (format 1): klasörler, dosya adları, başlık ve ön bilgi biçimleri, `manifest.json` |
 | [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | Dosya yapısı: brainDev ve beynin hedef yapısı, 2.0'a hazırlık |
 | [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) | Uygulama planı: adımlar ve durumları |
 | [docs/plans/implementationQuestions.md](docs/plans/implementationQuestions.md) | Uygulama sırasında çıkan, kullanıcı kararı bekleyen sorular |

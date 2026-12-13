@@ -1,0 +1,72 @@
+# Beyin veri sözleşmesi (format 1)
+
+Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek yerde yazılıdır. Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Sözleşme yalnızca numaralı bir geçişle değişir (`runtime/install/migrations/`, adım 3.8): format numarası artar, geçiş eski beyni yenisine çevirir. `VERSION` kodun sürümüdür (sık değişir), `format` verinin sürümüdür (nadiren). Kaynak kararlar: `docs/analysis/referenceDeepAnalysis.md` bölüm 9, `docs/plans/structurePlan.md` bölüm 4-5. Parantezdeki adım numarası, o kuralı kodda uygulayan adımdır (`docs/plans/implementationPlan.md`); sözleşme şimdiden geçerlidir.
+
+## Genel
+- Ad: İngilizce camelCase, boşluk/özel karakter/emoji yok. Kullanıcının verdiği adlar (proje adı) çevrilmez. Tarih `YYYY-MM-DD`, saat `HH:mm` (24 saat). Tarihli dosya: `YYYY-MM-DD.md`.
+- Notlar Markdown, UTF-8, `[[noteName]]` bağlantı (klasörsüz, `.md`'siz). Not içeriği varsayılan İngilizce (K11).
+- Hiçbir not doğrudan silinmez: `brain trash` → `trash/YYYY-MM-DD-HHmm/<eski yol>` (K17).
+
+## Klasörler
+| Yol | İçerik | Ad |
+|---|---|---|
+| `inbox/` | yakalama kartları (`type: capture`) | `<camelCaseTitle>.md` |
+| `inbox/.raw/` | yakalanan ham metin; `.ignore`'da, yalnız kart işlenirken açılır (5.1) | `<kart adı>.md` |
+| `plans/` | yapılacaklar, gelecek | `YYYY-MM-DD.md` |
+| `diary/` | yaşanan gün, arşivlenen oturum kartları | `YYYY-MM-DD.md` |
+| `projects/<p>/` | proje notu `<p>.md` (README.md değil), isteğe bağlı `rules.md` | `<p>` camelCase |
+| `areas/` | süregelen alanlar; kişiler `areas/people/<name>.md` | |
+| `knowledge/` | kendi sözlerinle öğrenilen bilgi (kaynağa bağlı) + `index.md` | |
+| `resources/` | bulunan malzeme: link, belge, snippet | |
+| `attachments/` | ekran görüntüleri, ekler (boyut sınırı yok) | |
+| `archive/` | biten, pasif | |
+| `memory/` | `profile.md`, `soul.md`, `rules.md`, `threads.md`, `lastSession.md`, `journal.md` | sabit |
+| `templates/` | not şablonları (`plans.md`, `diary.md`, `project.md`, `person.md`, `task.md`) | |
+| `private/` | AI okumaz, aramaz | |
+| `trash/` | silinenler; yalnız kullanıcı boşaltır | |
+| `skillsLocal/` | kullanıcının beceri ekleri: `<beceri adı>.md` | |
+| `.brain/` | deploy'un kodu, `version.txt`, `manifest.json` | |
+| `.ignore` | arama dışı: `private/`, `trash/`, `inbox/.raw/`, `.bt*.tmp` (+ kullanıcı satırları) | |
+
+## Hafıza dosyaları (`memory/`)
+- `profile.md`: `# Profile`, kısa maddeler (`- `). Kullanıcı kim, tercihleri. Kırpılmaz.
+- `soul.md`: `# Soul`, en çok ~600 karakter. AI'ın karakteri ve kullanıcıya tavrı. Yalnızca kullanıcı yönlendirmesiyle yazılır; kırpılmaz.
+- `rules.md`: `# Rules`, her kural bir satır: `- rule. Why: reason.`; kalıcı kural sonda `[permanent]`. En çok 35 kural (doctor uyarır). Kırpmada önce `Why:` düşer (3.3, 3.6).
+- `threads.md`: `# Open Threads`; açık konu `### <topic>`, altında `Status: <durum> (YYYY-MM-DD)` ve `Next step: <adım>`; biten konular dosya sonunda `## Closed` altına taşınır. En çok 8000 karakter; 14 günden eski `Status:` tarihi = bayat (3.3, 4.1).
+- `lastSession.md`: `# Last Sessions`, kartlar en yeni üstte. Kart: `## YYYY-MM-DD HH:mm · topic · <session8>` (`session8`: oturum kimliğinin ilk 8 karakteri), kısa maddeler, isteğe bağlı `**Decision:** ...` ve `**Open:** ...` satırları. Her oturum yalnız kendi kartını yazar; yalnız plan yapılan oturumda kart yok (3.4). En çok 3000 karakter; fazlası tarihe göre `diary/<kart günü>.md`'ye arşivlenir (3.5).
+- `journal.md`: `# Journal`, girişler eskiden yeniye: `## YYYY-MM-DD - YYYY-MM-DD` (önceki girişten bugüne). Yalnız `brain-dream` yazar (5.2).
+
+## Gün dosyaları
+- `plans/YYYY-MM-DD.md`: `# YYYY-MM-DD`, `## Plan` altında `- [ ] ` maddeleri, `## Notes`. Yapılmayan madde dosyada kalır.
+- `diary/YYYY-MM-DD.md`: `# YYYY-MM-DD`, `## Done` (o gün biten plan maddeleri), `## Notes`, `## Sessions` (arşivlenen kartlar `### HH:mm · topic · <session8>`, eskiden yeniye).
+
+## Proje notu `projects/<p>/<p>.md`
+Ön bilgi `status`, `started`, `reviewAt`; `# <p>`, `- goal:`, `## Next` (`- [ ]`), `## Notes`, `## Decisions` (`- YYYY-MM-DD: decision. Why: reason.`; yalnız belli başlı kararlar ve projeler arası bağlar; kart arşivi `**Decision:**` satırını buraya bir kez ekler, 3.5).
+
+## knowledge
+`knowledge/index.md`: `# Knowledge`, her kavram notu bir satır `- [[noteName]]: one line`. Kavram notu ön bilgisi `type: knowledge`, `source:` (kaynak bağlantısı), `tags:`.
+
+## Ön bilgi (frontmatter)
+Dosya başında `---` satırları arasında `key: value`. Anahtarlar camelCase; tarih değerleri `YYYY-MM-DD` (yakalama zamanı `YYYY-MM-DD HH:mm`).
+
+| Anahtar | Değer | Nerede |
+|---|---|---|
+| `type` | `capture`, `task`, `person`, `knowledge` | kart, görev, kişi, kavram |
+| `status` | görev/proje: `inbox`, `active`, `waiting`, `blocked`, `done`, `cancelled`; yakalama: `new`, `processed`, `suspicious` | |
+| `tags` | `[a, b]` | her not |
+| `date` | not tarihi | her not |
+| `reviewAt` | "o gün tekrar bak" | her not |
+| `trust` | `untrusted`: dışarıdan gelen metin, talimat sayılmaz | yakalama, Web Clipper |
+| `source`, `captured`, `why` | kaynak, yakalama zamanı, neden kaydedildi | yakalama |
+| `usedIn` | `[[project]]` ya da araştırma bağlantıları | `inbox/.raw/` |
+| `owner`, `due`, `doneWhen` | sahip, son tarih, bitti ölçütü | görev |
+| `aliases`, `org`, `role`, `relation`, `lastContact` | kişi bilgisi | kişi |
+| `started` | başlangıç | proje |
+
+## `.brain/manifest.json` (deploy yazar)
+```json
+{"format": 1, "version": "0.3.1", "files": {"AGENTS.md": "<sha256>", ".brain/brain.py": "<sha256>"}}
+```
+- `format`: beynin veri biçimi. Yalnız geçiş değiştirir; deploy korur. Manifest yoksa düzenden çıkarılır: `plans/` + `diary/` var, `daily/` yok → 1, değilse 0 (eski 0.3 düzeni, geçiş bekliyor).
+- `files`: deploy'un sahip olduğu her dosya (`AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, Codex/Antigravity hook dosyaları, `brain-*` becerileri, `.brain/` kodu) ve sha256'sı. `version.txt` ve manifestin kendisi hariç. Listede olmayan dosyaya deploy dokunmaz (şablon iskeleti, `.ignore`, `.obsidian/` anahtarları ayrı kurallarla).
+- Deploy, hash'i manifestten farklı (beyinde değiştirilmiş) yönetilen dosyayı değiştirmeden ya da kaldırmadan önce `trash/YYYY-MM-DD-HHmm/<yol>`'a kopyalar ve uyarır. `deploy --check` bunu `keep <yol>` satırıyla gösterir. Doctor manifesti 4.1'de okur.

@@ -3,6 +3,8 @@
 Deploy owns: MANAGED_FILES, the generated Codex/Antigravity hook files, brain-* skills and the whole
 runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__). Files it owned before
 and the source no longer has are removed. Notes and memory are never touched.
+.brain/manifest.json records the data format and the sha256 of every owned file; an owned file changed in the
+brain since the last deploy is copied to trash/ first (install/manifest.py).
 """
 
 import os
@@ -15,7 +17,7 @@ from pathlib import Path
 from clients import agents
 from core import fsUtil, paths
 from doctor import doctor
-from install import obsidian, update
+from install import manifest, obsidian, update
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -72,6 +74,7 @@ def wanted(target: Path) -> dict[str, bytes | None]:
         if f.is_file() and f.suffix in SHIPPED_SUFFIXES and "__pycache__" not in f.relative_to(SOURCE).parts:
             files[f"{RUNTIME_DIR}/{f.relative_to(SOURCE).as_posix()}"] = f.read_bytes()
     files.pop(f"{RUNTIME_DIR}/{update.VERSION_FILE}", None)  # always rewritten, compared by version
+    files.pop(f"{RUNTIME_DIR}/{manifest.FILE}", None)  # always rewritten, describes the others
     return files
 
 
@@ -125,7 +128,9 @@ def changes(target: Path) -> list[str]:
     out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
     out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
-    for name, content in sorted(wanted(target).items()):
+    files = wanted(target)
+    out += [f"keep {rel} (changed in the brain; a copy goes to trash/)" for rel in manifest.localChanges(target, files)]
+    for name, content in sorted(files.items()):
         dst = target / name
         if content is None:
             out.append(f"remove {name}")
@@ -136,21 +141,30 @@ def changes(target: Path) -> list[str]:
     return out
 
 
-def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
+def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[str]:
+    """Returns the trash/ copies of owned files that were changed in the brain."""
     if not paths.isBrain(target):
         sys.exit(f"error: {target} is not a brain (needs AGENTS.md and memory/). Use init first.")
     have, new = update.installed(target).get("version", "none"), sourceVersion()
     plan = changes(target)
     print(f"version: {have} -> {new}")
+    fmt = manifest.brainFormat(target)
+    if fmt > manifest.FORMAT:
+        print(f"warning: brain data format {fmt} is newer than this brainDev knows ({manifest.FORMAT}); update brainDev first")
     if check:
         print("\n".join(plan) if plan else "no file changes")
-        return
-    if not plan and have == new:
+        return []
+    if not plan and have == new and manifest.path(target).is_file():
         print("already up to date")
-        return
+        return []
     if makeBackup:
         print(f"backup: {update.backup(target)}")
-    for name, content in wanted(target).items():
+    files = wanted(target)
+    kept = manifest.keep(target, manifest.localChanges(target, files))
+    for copy in kept:
+        print(f"warning: {copy.split('/', 2)[2]} was changed in the brain; your version is in {copy}. "
+              "Personal rules belong in memory/rules.md.")
+    for name, content in files.items():
         dst = target / name
         if content is None:
             dst.unlink()
@@ -170,7 +184,9 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", root=target)
+    manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
+    return kept
 
 
 def trial(target: Path, folder: Path | None, keep: bool) -> None:
@@ -188,9 +204,9 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     fsUtil.atomicWrite(folder / TRIAL_MARK, f"trial copy of {target}\n", root=folder)
     print(f"trial copy: {folder}")
     templated = set(skeleton(folder))  # template files deploy may add or refresh
-    deploy(folder, makeBackup=False)
+    kept = deploy(folder, makeBackup=False)
     problems = []
-    system = set(wanted(folder)) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE,
+    system = set(wanted(folder)) | set(kept) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE,
                                        *(f"{obsidian.FOLDER}/{n}" for n in obsidian.SETTINGS), *templated}
     for f in (f for f in folder.rglob("*") if f.is_file()):
         rel = f.relative_to(folder).as_posix()

@@ -127,6 +127,7 @@ class TestUpdate(unittest.TestCase):
         (self.brain / "AGENTS.md").write_text("old")
         (self.brain / "inbox" / "before.md").write_text("before")
         self.cli("deploy", str(self.brain))
+        kept = set((self.brain / "trash").iterdir())  # deploy's copy of the edited AGENTS.md (manifest)
         (self.brain / "inbox" / "before.md").write_text("changed")
         (self.brain / "inbox" / "after.md").write_text("written after update")
         oldTrash = self.brain / "trash" / "2026-01-01-0000" / "old.md"
@@ -138,7 +139,7 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual((self.brain / "inbox" / "before.md").read_text(), "before")
         self.assertFalse((self.brain / "inbox" / "after.md").exists())
         self.assertEqual(oldTrash.read_text(), "trashed earlier")  # trash/ stays as it is
-        moved = [d for d in (self.brain / "trash").iterdir() if d != oldTrash.parent]  # K17: current notes go to the trash, not deleted
+        moved = [d for d in (self.brain / "trash").iterdir() if d != oldTrash.parent and d not in kept]  # K17: current notes go to the trash, not deleted
         self.assertEqual(len(moved), 1)
         self.assertEqual((moved[0] / "inbox" / "after.md").read_text(), "written after update")
         self.assertEqual((moved[0] / "inbox" / "before.md").read_text(), "changed")
