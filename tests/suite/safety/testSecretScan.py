@@ -1,6 +1,8 @@
 """Secret scan: patterns, Claude PreToolUse hook, doctor and capture."""
 
 import json
+import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,24 @@ from doctor import doctor  # noqa: E402
 from safety import secretScan  # noqa: E402
 
 FAKE_GH = "ghp_" + "a1B2c3D4e5" * 4  # built at runtime: no real-looking token in the source
+GOLDEN = Path(__file__).with_name("secretGolden.txt")
+ALPHABETS = {"R": "abcdefghijkmnopqrstuvwyzABCDEFGHJKLMNPQRSTUVWYZ23456789", "U": "ABCDEFGHJKLMNPQRSTUVWYZ234567",
+             "H": "0123456789abcdef"}
+
+
+def goldenCases():
+    """(expected kind or None, text) from secretGolden.txt, {R:n}/{U:n}/{H:n} filled with fixed random characters."""
+    rng = random.Random(7)
+
+    def fill(m):
+        while True:
+            value = "".join(rng.choice(ALPHABETS[m.group(1)]) for _ in range(int(m.group(2))))
+            if any(c.isdigit() for c in value):
+                return value
+    for line in GOLDEN.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            kind, text = (part.strip() for part in line.split("|", 1))
+            yield (None if kind == "-" else kind), re.sub(r"\{([RUH]):(\d+)\}", fill, text).replace("\\n", "\n")
 
 
 class TestSecretScan(unittest.TestCase):
@@ -31,7 +51,7 @@ class TestSecretScan(unittest.TestCase):
             "şifre = abc12345XY": "password or key",
             "api_key=9f8e7d6c5b4a": "password or key",
             FAKE_GH: "GitHub token",
-            "sk-ant-" + "x1" * 15: "API key (sk-)",
+            "sk-ant-" + "x1" * 15: "Anthropic key",
             "AKIA" + "ABCDEFGHIJKLMNOP": "AWS key",
             "-----BEGIN OPENSSH PRIVATE KEY-----": "private key",
         }
@@ -41,6 +61,29 @@ class TestSecretScan(unittest.TestCase):
                      "password: short1", "secret: true", "the password is in Bitwarden",
                      "reviewAt: 2026-12-10", "sk-learn is a library"]:
             self.assertEqual(secretScan.scan(text), [], text)
+
+    def testGolden(self):
+        cases = list(goldenCases())
+        self.assertGreater(len(cases), 40)
+        for kind, text in cases:
+            found = secretScan.scan(text)
+            if kind is None:
+                self.assertEqual(found, [], f"false positive: {text}")
+            else:
+                self.assertIn(kind, found, f"missed: {text}")
+
+    def testEveryKindHasAGoldenCase(self):
+        kinds = {kind for kind, _ in goldenCases()}
+        self.assertEqual({name for name, _ in secretScan.PATTERNS} - kinds, set())
+
+    def testHookIgnoresWrongShapes(self):
+        note = str(self.brain / "inbox" / "x.md")
+        for data in [[], 5, "x", None, {"tool_name": "Write", "tool_input": 7},
+                     {"tool_name": "Write", "tool_input": {"file_path": 5, "content": FAKE_GH}},
+                     {"tool_name": "Write", "cwd": 5, "tool_input": {"file_path": "x.md", "content": FAKE_GH}},
+                     {"tool_name": "MultiEdit", "tool_input": {"file_path": note, "edits": 5}},
+                     {"tool_name": "MultiEdit", "tool_input": {"file_path": note, "edits": [5, {"new_string": 7}]}}]:
+            self.assertIsNone(secretScan.hook(data, self.brain.resolve()), data)
 
     def hookRun(self, data):
         return subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")],
