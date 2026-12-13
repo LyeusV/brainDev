@@ -5,9 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-import capture  # noqa: E402
-import hotkey  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
+from capture import capture, hotkey  # noqa: E402
 
 
 class TestNames(unittest.TestCase):

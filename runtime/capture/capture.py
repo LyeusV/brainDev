@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
-import secretScan
+from safety import secretScan
 
 MAX_NAME = 40
 BIG_FILE = 20 * 1024 * 1024

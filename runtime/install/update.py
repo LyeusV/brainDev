@@ -1,4 +1,4 @@
-"""Versions, backups and the update notice (used by brain.py and context.py).
+"""brain update; versions, backups and the update notice (used by install/, context/ and doctor/).
 
 Data that can be lost without harm lives in DATA_DIR (K6):
   backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain
@@ -7,13 +7,16 @@ Data that can be lost without harm lives in DATA_DIR (K6):
 
 import hashlib
 import json
-import os
 import shutil
+import subprocess
+import sys
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "brain"
+from core import paths
+
+DATA_DIR = paths.DATA_DIR
 BACKUPS = DATA_DIR / "backups"
 STATE_FILE = DATA_DIR / "update.json"
 KEEP_BACKUPS = 3
@@ -124,3 +127,26 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
         if old != protect:
             shutil.rmtree(old)
     return dst
+
+
+# ---- brain update ----
+
+def run(brain: Path, source: str | None, check: bool, force: bool, notice: str | None) -> None:
+    """brain update: check the source version and deploy it with the source's own brain.py."""
+    if notice:
+        setNotice(notice == "on")
+        print(f"update notice {notice}")
+        return
+    state, have, new = compare(brain, source)
+    source = source or installed(brain).get("source")
+    if state.startswith("error:"):
+        sys.exit(f"could not check for updates ({state[6:]}); this does not mean you are up to date.")
+    print(f"installed {have}, source {new}: " + ("new version available" if state == "new" else "up to date"), flush=True)
+    if source.startswith(("http://", "https://")):
+        if state == "new":
+            print("get the new brainDev (git pull), then: brain update --source <brainDev folder>")
+        return
+    if state != "new" and not force:
+        return
+    cmd = [sys.executable, str(Path(source) / "runtime" / "brain.py"), "deploy", str(brain)] + (["--check"] if check else [])
+    sys.exit(subprocess.run(cmd).returncode)

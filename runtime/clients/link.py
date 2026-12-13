@@ -12,12 +12,12 @@ unlink removes exactly what link added, and empty files and folders it leaves.
 """
 
 import json
-import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
 
-import agents
+from clients import agents
+from core import paths
 
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
@@ -26,16 +26,16 @@ AGY_HOOKS = Path(".agents") / "hooks.json"
 FILES = {"claude": [SETTINGS], "codex": [CODEX_HOOKS, CODEX_CONFIG], "antigravity": [AGY_HOOKS]}
 EXCLUDE_MARK = "# added by brain link"
 TOML_START, TOML_END = "# added by brain link", "# end brain link"
-LINKS_FILE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "brain" / "links.json"
+LINKS_FILE = paths.DATA_DIR / "links.json"
 
 
 def hookCommands(brain: Path, name: str) -> dict:
     """Claude hook commands for a linked project."""
     runtime = (brain / ".brain").as_posix()
     return {
-        "SessionStart": f'python "{runtime}/context.py" --project "{name}"',
-        "Stop": f'python "{runtime}/cardReminder.py"',
-        "PreToolUse": f'python "{runtime}/secretScan.py"',
+        "SessionStart": f'python "{runtime}/hooks/sessionStart.py" --project "{name}"',
+        "Stop": f'python "{runtime}/hooks/stop.py"',
+        "PreToolUse": f'python "{runtime}/hooks/preToolUse.py"',
     }
 
 
@@ -265,6 +265,42 @@ def saveLinks(update) -> None:
     elif LINKS_FILE.exists():
         LINKS_FILE.unlink()
         removeEmptyDir(LINKS_FILE.parent)  # folder may hold other data
+
+
+# ---- old hook paths (doctor) ----
+
+def staleHooks(project: Path, brain: Path) -> list[str]:
+    """Brain scripts the project's hook files run that the brain no longer has (e.g. .brain/context.py of
+    the flat layout, before the hooks moved to .brain/hooks/). Paths relative to .brain/."""
+    runtime = f"{(brain / '.brain').as_posix()}/"
+    out = []
+    for rel in (SETTINGS, CODEX_HOOKS, AGY_HOOKS):
+        try:
+            data = readJson(project / rel)
+        except (OSError, ValueError):
+            continue
+        events = data.get(agents.AGY_KEY, {}) if rel == AGY_HOOKS else data.get("hooks", {})
+        for groups in events.values() if isinstance(events, dict) else []:
+            for group in groups:
+                for h in [group] if rel == AGY_HOOKS else group.get("hooks", []):
+                    cmd = h.get("command", "")
+                    script = cmd.split(runtime, 1)[1].split('"', 1)[0] if isOurs(cmd, brain) else ""
+                    if script and not (brain / ".brain" / script).is_file() and script not in out:
+                        out.append(script)
+    return out
+
+
+def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str]) -> None:
+    """Write the current hook commands again (what link writes); files tracked by git are skipped."""
+    for agent in agentList:
+        if any(gitTracked(project, rel) for rel in FILES.get(agent, [])):
+            continue
+        if agent == "claude":
+            linkClaude(project, brain, name)
+        elif agent == "codex":
+            linkCodex(project, brain, name)
+        elif agent == "antigravity":
+            linkAgy(project, brain, name)
 
 
 # ---- commands ----

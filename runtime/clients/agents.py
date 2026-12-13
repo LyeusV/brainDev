@@ -2,7 +2,7 @@
 
 Verified on Windows (2026-12-07): Codex .codex/hooks.json (SessionStart plain stdout, Stop
 {"decision":"block"}), Antigravity .agents/hooks.json (SessionStart {"injectSteps": ...},
-Stop {"decision":"continue"}; its continuationActive flag stays false, so cardReminder keeps its own state).
+Stop {"decision":"continue"}; its continuationActive flag stays false, so memory/cardReminder.py keeps its own state).
 Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
 """
 
@@ -29,8 +29,8 @@ def codexHandler(cmd: str, context: bool = False) -> dict:
 def codexHooks(brain: Path, project: str | None = None) -> dict:
     """Value of the "hooks" key in .codex/hooks.json."""
     return {
-        "SessionStart": [{"hooks": [codexHandler(command(brain, "context.py", "codex", project), True)]}],
-        "Stop": [{"hooks": [codexHandler(command(brain, "cardReminder.py", "codex"))]}],
+        "SessionStart": [{"hooks": [codexHandler(command(brain, "hooks/sessionStart.py", "codex", project), True)]}],
+        "Stop": [{"hooks": [codexHandler(command(brain, "hooks/stop.py", "codex"))]}],
     }
 
 
@@ -39,8 +39,8 @@ def agyHooks(brain: Path, project: str | None = None) -> dict:
     def h(cmd: str) -> dict:
         return {"type": "command", "command": cmd, "timeout": TIMEOUT}
     return {
-        "SessionStart": [h(command(brain, "context.py", "antigravity", project))],
-        "Stop": [h(command(brain, "cardReminder.py", "antigravity"))],
+        "SessionStart": [h(command(brain, "hooks/sessionStart.py", "antigravity", project))],
+        "Stop": [h(command(brain, "hooks/stop.py", "antigravity"))],
     }
 
 

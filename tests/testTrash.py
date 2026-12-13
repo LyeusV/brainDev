@@ -9,7 +9,7 @@ from pathlib import Path
 from testBrain import BRAIN, run
 
 sys.path.insert(0, str(BRAIN.parent))
-import cards  # noqa: E402
+from memory import cards  # noqa: E402
 
 
 class TestTrash(unittest.TestCase):

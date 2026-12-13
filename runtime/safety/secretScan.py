@@ -1,6 +1,6 @@
 """Find secrets (passwords, keys, tokens) before they land in notes.
 
-  python .brain/secretScan.py     Claude PreToolUse hook (Write|Edit|MultiEdit): blocks writes into the
+  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit): blocks writes into the
                                   brain that contain a secret; reads hook JSON from stdin, exit 2 = block
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
 """
@@ -10,7 +10,9 @@ import re
 import sys
 from pathlib import Path
 
-BRAIN = Path(__file__).resolve().parent.parent
+from core import paths
+
+BRAIN = paths.ROOT
 PATTERNS = [
     ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     ("AWS key", r"\bAKIA[0-9A-Z]{16}\b"),
@@ -57,7 +59,7 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
             "Tell the user; put it there or save a placeholder like <secret in private/> instead.")
 
 
-if __name__ == "__main__":
+def main() -> None:
     try:
         reason = hook(json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}"))
     except Exception:  # a broken check must not block the agent

@@ -10,7 +10,7 @@ from pathlib import Path
 from testBrain import BRAIN, run
 
 sys.path.insert(0, str(BRAIN.parent))
-import doctor  # noqa: E402
+from doctor import doctor  # noqa: E402
 
 
 class TestDoctor(unittest.TestCase):
@@ -48,8 +48,8 @@ class TestDoctor(unittest.TestCase):
         self.assertNotIn("fixable", [lv for lv, _ in self.levels()])
 
     def testMissingSystemFileIsError(self):
-        (self.brain / ".brain" / "context.py").unlink()
-        self.assertTrue(self.has(self.levels(), "error", ".brain/context.py"))
+        (self.brain / ".brain" / "hooks" / "sessionStart.py").unlink()
+        self.assertTrue(self.has(self.levels(), "error", ".brain/hooks/sessionStart.py"))
         r = run("doctor", "--brain", str(self.brain))
         self.assertNotEqual(r.returncode, 0)
 
@@ -99,6 +99,22 @@ class TestDoctor(unittest.TestCase):
         self.assertTrue(self.has(self.levels(), "fixable", gone))
         self.levels(fix=True)
         self.assertEqual(set(json.loads(doctor.LINKS_FILE.read_text())), {kept, "other"})
+
+    def testOldHookPathsInLinkedFolder(self):
+        project = self.root / "proj"
+        old = f'python "{(self.brain / ".brain").as_posix()}/context.py" --project "proj"'
+        settings = project / ".claude" / "settings.local.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": old}]}]},
+                                        "permissions": {"additionalDirectories": [self.brain.as_posix()]}}))
+        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj",
+                                                                "agents": ["claude"]}}))
+        self.assertTrue(self.has(self.levels(), "fixable", "old brain hook paths (context.py)"))
+        self.levels(fix=True)
+        text = settings.read_text(encoding="utf-8")
+        self.assertIn("/.brain/hooks/sessionStart.py", text)
+        self.assertNotIn("context.py", text)
+        self.assertFalse(self.has(self.levels(), "fixable", "old brain hook paths"))
 
 
 if __name__ == "__main__":

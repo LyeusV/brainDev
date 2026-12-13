@@ -4,8 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-import pathSetup  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
+from install import pathSetup  # noqa: E402
 
 ENTRY = r"C:\LyeusV\brain\.brain"
 BASE = r"C:\a;%USERPROFILE%\bin;;C:\b\\"  # empty entry and trailing backslash must survive

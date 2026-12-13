@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-BRAIN = Path(__file__).resolve().parent.parent / "src" / "brain.py"
+BRAIN = Path(__file__).resolve().parent.parent / "runtime" / "brain.py"
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
 
 
@@ -30,10 +30,10 @@ class TestBrain(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         for path in ["AGENTS.md", "CLAUDE.md", "memory/profile.md", "templates/daily.md", "templates/person.md", "templates/task.md",
                      "private", "areas/people", "skillsLocal",
-                     "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/context.py", ".brain/version.txt",
+                     "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/hooks/sessionStart.py", ".brain/version.txt",
                      ".claude/settings.json", ".claude/skills/brain-check-memory/SKILL.md",
                      ".claude/skills/brain-weekly-review/SKILL.md", ".agents/skills/brain-check-memory/SKILL.md",
-                     ".codex/hooks.json", ".agents/hooks.json", ".brain/agents.py"]:
+                     ".codex/hooks.json", ".agents/hooks.json", ".brain/clients/agents.py"]:
             self.assertTrue((self.target / path).exists(), path)
 
     def testInitRefusesNonEmpty(self):

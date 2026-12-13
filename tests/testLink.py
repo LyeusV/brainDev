@@ -9,9 +9,9 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-import context  # noqa: E402
-import link  # noqa: E402
+sys.path.insert(0, str(ROOT / "runtime"))
+from clients import link  # noqa: E402
+from context import build as context  # noqa: E402
 
 
 class TestLink(unittest.TestCase):
@@ -39,7 +39,7 @@ class TestLink(unittest.TestCase):
         self.assertIn(self.brain.as_posix(), data["permissions"]["additionalDirectories"])
         cmds = self.commands()
         self.assertEqual(len(cmds), 3)  # SessionStart, Stop, PreToolUse
-        self.assertTrue(any('context.py" --project "myApp"' in c for c in cmds))
+        self.assertTrue(any('hooks/sessionStart.py" --project "myApp"' in c for c in cmds))
         self.assertEqual(data["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit")
         self.assertIn(str(self.project), json.loads(link.LINKS_FILE.read_text()))
 
@@ -147,7 +147,7 @@ class TestLink(unittest.TestCase):
         self.assertNotIn("Linked project", context.build(self.brain, datetime(2026, 12, 6, 12, 0)))
 
     def testCliNeedsBrainFromDev(self):
-        r = subprocess.run([sys.executable, str(ROOT / "src" / "brain.py"), "link", str(self.project)],
+        r = subprocess.run([sys.executable, str(ROOT / "runtime" / "brain.py"), "link", str(self.project)],
                            capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--brain", r.stderr)

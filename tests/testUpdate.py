@@ -10,7 +10,7 @@ from pathlib import Path
 from testBrain import BRAIN, run
 
 sys.path.insert(0, str(BRAIN.parent))
-import update  # noqa: E402
+from install import update  # noqa: E402
 
 DEV = BRAIN.parent.parent
 
@@ -80,7 +80,7 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
         self.assertEqual(note.read_text(), "written after update")
-        self.assertTrue((self.brain / ".brain" / "context.py").is_file())
+        self.assertTrue((self.brain / ".brain" / "hooks" / "sessionStart.py").is_file())
         r = self.cli("rollback", "--list", "--brain", str(self.brain))
         self.assertIn("version", r.stdout)
 

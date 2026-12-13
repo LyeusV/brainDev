@@ -1,7 +1,7 @@
-"""Print brain context for an agent session (SessionStart hook).
+"""Print brain context for an agent session (SessionStart hook, entry point hooks/sessionStart.py).
 
-  python .brain/context.py                    (in the brain)
-  python <brain>/.brain/context.py --project N  (in a linked project folder, see link.py)
+  python .brain/hooks/sessionStart.py                    (in the brain)
+  python <brain>/.brain/hooks/sessionStart.py --project N  (in a linked project folder, see clients/link.py)
   --agent claude|codex|antigravity  output format; codex/antigravity also record the session start
                                      for cardReminder (hook JSON on stdin)
 
@@ -16,11 +16,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import cardReminder
-import cards
-import update
+from core import paths
+from install import update
+from memory import cardReminder, cards
 
-BRAIN = Path(__file__).resolve().parent.parent
+BRAIN = paths.ROOT
 FILES = ["memory/profile.md", "memory/rules.md", "memory/threads.md", "memory/lastSession.md"]
 FILE_BUDGET = 2500   # max characters per file
 TOTAL_BUDGET = 8000  # max characters overall
@@ -97,7 +97,7 @@ def readHookInput() -> dict:
         return {}
 
 
-if __name__ == "__main__":
+def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", help="linked project name")

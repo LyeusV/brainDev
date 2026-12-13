@@ -1,12 +1,12 @@
 """Stop hook: remind the agent once per session to write a session card.
 
-  python .brain/cardReminder.py [--agent claude|codex|antigravity]   (reads hook JSON from stdin)
+  python .brain/hooks/stop.py [--agent claude|codex|antigravity]   (reads hook JSON from stdin)
 
 Claude (default): state comes from the transcript. Blocks only if this session changed files or had
 at least MIN_PROMPTS prompts, memory/lastSession.md was not modified since the session started,
 and the reminder is not in the transcript yet.
 
-Codex / Antigravity: their transcripts are not a stable format, so context.py records the session
+Codex / Antigravity: their transcripts are not a stable format, so the SessionStart hook records the session
 start in STATE_DIR/<sessionId>.json. Reminds once if a brain note changed since then and the card
 did not. STATE_DIR is disposable (K6): losing it costs at most one extra or missing reminder.
 """
@@ -19,11 +19,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-BRAIN = Path(__file__).resolve().parent.parent
+from core import paths
+
+BRAIN = paths.ROOT
 CARD_FILE = BRAIN / "memory" / "lastSession.md"
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 MIN_PROMPTS = 8
-STATE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "brain" / "sessions"
+STATE_DIR = paths.DATA_DIR / "sessions"
 STATE_MAX_AGE = 7 * 86400
 MARK = "brain: this session did meaningful work"
 
@@ -86,7 +88,7 @@ def statePath(agent: str, data: dict) -> Path | None:
 
 
 def markStart(agent: str, data: dict) -> None:
-    """Called by context.py at session start. Keeps the first start time of a session."""
+    """Called by context/build.py at session start. Keeps the first start time of a session."""
     path = statePath(agent, data)
     if path is None or path.exists():
         return
@@ -140,6 +142,3 @@ def main() -> None:
         decision = "continue" if agent == "antigravity" else "block"
         print(json.dumps({"decision": decision, "reason": reason()}))
 
-
-if __name__ == "__main__":
-    main()

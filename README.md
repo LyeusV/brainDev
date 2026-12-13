@@ -50,7 +50,7 @@ Bağlam doluluk ve PreCompact hatırlatıcıları, video motoru, URL çekme / te
 ## Nasıl çalışır (özet)
 
 ```
-oturum açılır  ->  SessionStart hook  ->  .brain/context.py  ->  hafıza bağlamı AI'a
+oturum açılır  ->  SessionStart hook  ->  .brain/hooks/sessionStart.py  ->  hafıza bağlamı AI'a
 konuşma        ->  AI notları doğrudan düzenler (AGENTS.md kurallarıyla)
 yazmadan önce  ->  PreToolUse hook (Claude) -> gizli bilgi taraması
 cevap biter    ->  Stop hook -> kart yazılmadıysa bir kez hatırlatma
@@ -78,10 +78,29 @@ brain/
 ├── trash/                   silinenler (yalnız kullanıcı boşaltır)
 ├── skillsLocal/             kendi beceri eklerin
 ├── .ignore                  AI aramasının atladığı yerler (dosya, içinde liste)
-└── .brain/                  deploy edilen çalışma kodu
+└── .brain/                  deploy edilen çalışma kodu (brainDev runtime/ kopyası, aşağıda)
 ```
 
-brainDev ve 1.0 hedef yapısı (özelliğe göre klasörler, `runtime/`, `plans/` + `diary/`, `knowledge/` ...): **[docs/plans/structurePlan.md](docs/plans/structurePlan.md)**. Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
+brainDev (kod, özelliğe göre klasörler):
+
+```
+brainDev/
+├── runtime/          beynin .brain/ klasörüne kurulan kodun tamamı
+│   ├── brain.py      CLI (yalnız komutları okur, özelliklere dağıtır), brain.cmd
+│   ├── hooks/        hook giriş noktaları: sessionStart.py, stop.py, preToolUse.py (yolları hiç değişmez)
+│   ├── core/         ortak yardımcılar (paths.py: beyin kökü, %LOCALAPPDATA%\brain)
+│   ├── context/      oturum başı bağlamı
+│   ├── memory/       oturum kartları, kart hatırlatıcısı
+│   ├── safety/       gizli bilgi taraması
+│   ├── capture/      yakalama, kısayol
+│   ├── trash/        çöp kutusu
+│   ├── doctor/       brain doctor
+│   ├── clients/      Claude/Codex/Antigravity hook tanımları, link
+│   └── install/      init, deploy, rollback, update, pathSetup, obsidian
+├── adapters/  skills/  template/  tests/  tools/  docs/
+```
+
+1.0 hedef yapısı (`plans/` + `diary/`, `knowledge/` ...): **[docs/plans/structurePlan.md](docs/plans/structurePlan.md)**. Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
 
 ## İlk 5 dakika
 
@@ -128,20 +147,20 @@ Bağlı projelerde (`brain link`) de aynı cümleler çalışır; AI skill dosya
 
 ## Komutlar
 
-Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışır (`python src/brain.py ...`). Diğerleri her terminalde kısa `brain` komutuyla çalışır (PATH'e ekli, bkz. `brain path`). PATH'e eklenmemiş bir bilgisayarda uzun hâli: `python <beyin>\.brain\brain.py ...`.
+Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışır (`python runtime/brain.py ...`). Diğerleri her terminalde kısa `brain` komutuyla çalışır (PATH'e ekli, bkz. `brain path`). PATH'e eklenmemiş bir bilgisayarda uzun hâli: `python <beyin>\.brain\brain.py ...`.
 
 | Komut | Ne yapar |
 |---|---|
-| `python src/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
-| `python src/brain.py deploy <klasör>` | Var olan beyni günceller: önce **tüm beyni yedekler** (bkz. "Güncelleme"), sonra sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` skill'ler, `.brain/`) yazar. Değişiklik yoksa hiçbir şey yapmaz. **Notlara ve `memory/`'ye asla dokunmaz.** |
-| `python src/brain.py deploy <klasör> --check` | Sadece gösterir: eski → yeni sürüm ve değişecek dosyalar (`add` / `update` / `remove`). Hiçbir şey yazmaz. |
-| `python src/brain.py deploy <klasör> --trial [kopya] [--keep]` | Beynin kopyasında dener: beyni kopyalar (varsayılan: beynin yanında `testBrain`), kopyaya deploy eder, notların değişmediğini, sürümü ve bağlamın çalıştığını kontrol eder, kopyayı siler. `--keep`: kopya kalır, içinde elle dene, sonra klasörü sil. Gerçek beyne dokunmaz. |
+| `python runtime/brain.py init <klasör>` | Boş (veya olmayan) klasöre yeni beyin kurar: `template/` kopyalanır, ardından `deploy` çalışır. Klasör boş değilse hiçbir şey yapmaz. |
+| `python runtime/brain.py deploy <klasör>` | Var olan beyni günceller: önce **tüm beyni yedekler** (bkz. "Güncelleme"), sonra sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` skill'ler, `.brain/`) yazar. Değişiklik yoksa hiçbir şey yapmaz. **Notlara ve `memory/`'ye asla dokunmaz.** |
+| `python runtime/brain.py deploy <klasör> --check` | Sadece gösterir: eski → yeni sürüm ve değişecek dosyalar (`add` / `update` / `remove`). Hiçbir şey yazmaz. |
+| `python runtime/brain.py deploy <klasör> --trial [kopya] [--keep]` | Beynin kopyasında dener: beyni kopyalar (varsayılan: beynin yanında `testBrain`), kopyaya deploy eder, notların değişmediğini, sürümü ve bağlamın çalıştığını kontrol eder, kopyayı siler. `--keep`: kopya kalır, içinde elle dene, sonra klasörü sil. Gerçek beyne dokunmaz. |
 | `brain update [--check] [--source <brainDev>] [--force]` | Yeni sürüm var mı bakar (kaynak: son deploy'un yapıldığı brainDev klasörü; `--source` ile başka klasör veya `VERSION` dosyasının URL'si). Varsa deploy eder (yedekli). `--check`: sadece bakar ve değişecek dosyaları listeler. Bakamazsa "güncelsin" demez, hata verir. |
 | `brain update --notice on` / `off` | Oturum başında günde en fazla bir kez "yeni sürüm var" satırı (varsayılan açık). |
 | `brain trash <yol>...` | Notu/klasörü kalıcı silmez, `trash/YYYY-MM-DD-HHmm/<eski yol>`'a taşır (nereden, ne zaman geldiği yoldan belli). `memory/`, `AGENTS.md`, `CLAUDE.md`, nokta klasörleri çöpe gitmez. AI "sil" deyince bunu kullanır. |
 | `brain restore [<yol>]` | Yol yoksa çöpü listeler. Yol verilirse (listedeki `tarih/eski yol` veya sadece eski yol: en yenisi) eski yerine koyar; orada dosya varsa **üzerine yazmaz**, uyarır. |
 | `brain trash empty [--yes]` | Çöpü kalıcı siler; `yes` yazmanı ister. Kendiliğinden hiç boşalmaz; AI çalıştırmaz. |
-| `brain doctor [--fix]` | Beynin sağlığını kontrol eder: eksik klasör/hafıza/sistem dosyası, Codex/Antigravity hook'unun yanlış yolu göstermesi (beyin taşındı mı), kaybolan bağlı klasörler, oturuma sığmayan (kırpılan) hafıza dosyası, 5'ten fazla kart, kırık `[[link]]` ve `[..](..)` linkleri (notlar, `AGENTS.md`, skill'ler), boşluklu/özel karakterli isimler, yanlış adlı daily notu, inbox'ta bekleyenler ve en eskisi, tarihi gelen `reviewAt`, 30 günden fazla dokunulmamış aktif proje. Seviyeler: `error`, `warn`, `fixable`, `info`. `--fix` sadece güvenli olanları onarır: eksik klasör ve hafıza dosyası oluşturur, hook dosyalarını yeniden üretir, kaybolan klasörü bağlantı listesinden çıkarır. Notlara dokunmaz. Hata varsa çıkış kodu 1. |
+| `brain doctor [--fix]` | Beynin sağlığını kontrol eder: eksik klasör/hafıza/sistem dosyası, Codex/Antigravity hook'unun yanlış yolu göstermesi (beyin taşındı mı), kaybolan bağlı klasörler, bağlı klasörde artık olmayan eski hook yolu (`.brain/context.py` gibi), oturuma sığmayan (kırpılan) hafıza dosyası, 5'ten fazla kart, kırık `[[link]]` ve `[..](..)` linkleri (notlar, `AGENTS.md`, skill'ler), boşluklu/özel karakterli isimler, yanlış adlı daily notu, inbox'ta bekleyenler ve en eskisi, tarihi gelen `reviewAt`, 30 günden fazla dokunulmamış aktif proje. Seviyeler: `error`, `warn`, `fixable`, `info`. `--fix` sadece güvenli olanları onarır: eksik klasör ve hafıza dosyası oluşturur, hook dosyalarını yeniden üretir, bağlı klasörlerdeki eski hook yollarını yeniden yazar, kaybolan klasörü bağlantı listesinden çıkarır. Notlara dokunmaz. Hata varsa çıkış kodu 1. |
 | `brain rollback [--list] [--from <isim>] [--all]` | Son (veya seçilen) yedekteki **sistem dosyalarını** geri koyar; notlar ve hafıza şimdiki hâliyle kalır. `--list`: yedekleri ve sürümlerini gösterir. `--all`: notlar dahil **bütün beyni** geri koyar; önce şimdiki hâli yedekler (`.git` dokunulmaz). |
 | `brain link [klasör] [--name isim] [--agents claude,codex,antigravity]` | Bir proje klasörünü beyne bağlar (klasör verilmezse bulunduğun klasör; araç verilmezse üçü de). O klasörde açılan Claude / Codex / Antigravity oturumu hafızanı ve beyindeki `projects/<isim>/` notlarını görür, öğrendiklerini beyne kaydeder. `isim` varsayılan: klasörün adı. Tekrar çalıştırmak güvenli. |
 | `brain unlink [klasör]` | Bağlantıyı kaldırır; sadece `link`'in eklediklerini siler, senin ayarlarına dokunmaz. |
@@ -149,21 +168,21 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 | `brain path on` / `off` / `status` | `brain` komutunu kullanıcı PATH'ine ekler / çıkarır / durumu gösterir. Sadece tek satır ekler veya siler, PATH'in geri kalanına dokunmaz. Yeni açılan terminallerde geçerli olur. İlk kurulumda (PATH yokken): `python C:\LyeusV\brain\.brain\brain.py path on`. |
 | `brain capture [link\|dosya\|"metin"] [--why "..."]` | `inbox/`'a yakalama kartı yazar (değer yoksa panodakini alır). Bkz. "Yakalama". |
 | `brain hotkey on` / `off` / `status` [`--key ctrl+alt+b`] | Panodakini yakalayan klavye kısayolunu açar/kapatır. Tek dosya: Başlat menüsünde `brainCapture.lnk`; arka planda çalışan program yok. |
-| `python .brain/context.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
+| `python .brain/hooks/sessionStart.py` | (Beyin klasöründe) AI'a oturum başında verilen bağlamı ekrana basar: `memory/` dosyaları + bugünün daily notu. Ne gördüğünü kontrol etmek için. |
 | `python -m unittest discover tests` | Testleri çalıştırır (geçici klasörde, gerçek beyne dokunmaz). |
 
-Örnek: `python src/brain.py deploy C:\LyeusV\brain`
+Örnek: `python runtime/brain.py deploy C:\LyeusV\brain`
 
 ## Nasıl çalışır
 
-- Claude Code beyin klasöründe açılınca `.claude/settings.json`'daki `SessionStart` hook'u `python .brain/context.py` çalıştırır; çıktısı AI'ın bağlamına girer.
-- Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `src/context.py`'nin başında.
-- **Gizli bilgi taraması** (`src/secretScan.py`): şifre, API anahtarı, token, özel anahtar gibi görünen metin beyne yazılmadan engellenir (`private/` hariç). Claude'da `PreToolUse` hook'u (beyinde ve bağlı projelerde; sadece beyindeki dosyalara yazarken bakar), `brain capture` metin yakalamada reddeder (`--yes` ile geçilir), `brain doctor` var olan notlarda uyarır (`private/` içi sadece sayılır). Bulunan değeri hiçbir yerde göstermez. Codex ve Antigravity'de yazma öncesi engel yok; doctor ve `AGENTS.md` kuralı geçerli.
+- Claude Code beyin klasöründe açılınca `.claude/settings.json`'daki `SessionStart` hook'u `python .brain/hooks/sessionStart.py` çalıştırır; çıktısı AI'ın bağlamına girer.
+- Bağlam: `memory/profile.md`, `rules.md`, `threads.md`, `lastSession.md` ve `daily/<bugün>.md`. Dosya başına en fazla 2500, toplam 8000 karakter (~2000 token). Sınırlar `runtime/context/build.py`'nin başında.
+- **Gizli bilgi taraması** (`runtime/safety/secretScan.py`): şifre, API anahtarı, token, özel anahtar gibi görünen metin beyne yazılmadan engellenir (`private/` hariç). Claude'da `PreToolUse` hook'u (beyinde ve bağlı projelerde; sadece beyindeki dosyalara yazarken bakar), `brain capture` metin yakalamada reddeder (`--yes` ile geçilir), `brain doctor` var olan notlarda uyarır (`private/` içi sadece sayılır). Bulunan değeri hiçbir yerde göstermez. Codex ve Antigravity'de yazma öncesi engel yok; doctor ve `AGENTS.md` kuralı geçerli.
 - `private/` klasöründekiler bağlama girmez; AI onları okumaz ve aramaz (beyin kökündeki `.ignore`: `private/`, `trash/`; deploy eksik satırları ekler, senin satırlarına dokunmaz). Şifre gibi gizli bilgi sadece burada durur; başka notta görülürse doctor "private/'a taşı" der. Doctor bu klasördekileri sadece sayar.
 - Şablonlar (`templates/`): `daily.md`, `project.md`, `person.md` (kişi başına bir not, `areas/people/`; sağlık, mahrem, siyasi, finans bilgisi yazılmaz), `task.md` (büyük görevler için; `status`: inbox, active, waiting, blocked, done, cancelled). Herhangi bir notta `reviewAt: YYYY-MM-DD` = "o gün tekrar bak"; doctor ve günlük değerlendirme söyler.
 - **Obsidian:** Beyin klasörünü Obsidian'da vault olarak aç ("Open folder as vault"). Beyinde `.obsidian/` varsa `deploy` sadece şu ayarları yazar, diğer ayarlarına dokunmaz: günlük notlar `daily/` klasörü, `YYYY-MM-DD` adı, `templates/daily.md` şablonu; şablon klasörü `templates/`; linkler `[[wikilink]]`. Deploy sırasında Obsidian kapalı olsun (açıkken ayarları geri yazabilir). AI da notları `[[noteName]]` ile bağlar; graph görünümünde görünür.
 - **Otomatik kayıt:** AI sormadan kaydeder ve dosyayı kendisi seçer: kişi bilgisi → `profile.md`, düzeltme/tercih → `rules.md`, bitmemiş konu → `threads.md`, gün planı → `daily/`, fikir → `inbox/`, proje → `projects/`. Kurallar beynin `AGENTS.md`'sinde (`template/AGENTS.md`).
-- **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar. 5'ten fazla kart olunca oturum başında en eskiler kaybolmaz, kendi günlerinin `daily/YYYY-MM-DD.md` notuna `## Sessions` altına taşınır (`src/cards.py`). Unutursa `Stop` hook'u (`.brain/cardReminder.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
+- **Oturum kartı:** Anlamlı işten sonra AI `memory/lastSession.md`'nin en üstüne kısa kart yazar. 5'ten fazla kart olunca oturum başında en eskiler kaybolmaz, kendi günlerinin `daily/YYYY-MM-DD.md` notuna `## Sessions` altına taşınır (`runtime/memory/cards.py`). Unutursa `Stop` hook'u (`.brain/hooks/stop.py`) oturum başına **bir kez** hatırlatır: sadece dosya değiştirildiyse veya en az 8 mesaj olduysa ve kart bu oturumda yazılmadıysa. Daha önce hatırlatıp hatırlatmadığını oturum kaydından anlar; hiçbir yere dosya yazmaz.
 - **Tanışma:** `profile.md`'de 3'ten az madde (`- ` ile başlayan satır) varsa bağlama tanışma talimatı eklenir; AI ilk cevabında soru sorar. Sonra kendiliğinden kapanır. İstediğin zaman "beni tanı" diyerek tekrar başlatabilirsin.
 - **Bağlı projeler (`link`):** Proje klasöründe sadece `.claude/settings.local.json`'a yazar: `SessionStart`, `Stop` ve `PreToolUse` (gizli bilgi taraması) hook'ları ve beyin klasörüne yazma izni (`additionalDirectories`). Proje git reposuysa ve bu dosya zaten yok sayılmıyorsa `.git/info/exclude`'a işaretli bir satır ekler (sadece senin bilgisayarında geçerli, repoya girmez). Projeye başka hiçbir şey yazılmaz. Bağlamda: hafıza + `projects/<isim>/rules.md` ve `README.md` + kısa talimat ("kaydederken beynin AGENTS.md'sini oku").
   Codex ve Antigravity için de yazar (aşağıda). Tek araç seçmek için: `brain link --agents claude` (virgülle birden fazla).
@@ -181,6 +200,7 @@ Sadece Python 3 gerekir, ek paket yok. `init` / `deploy` brainDev'den çalışı
 - Her deploy'dan önce beynin **tamamı** `%LOCALAPPDATA%\brain\backups\<beyin>-<kod>\YYYY-MM-DD-HHmm\`'a kopyalanır; son 3 yedek tutulur. Notları da eski hâline döndürmek gerekirse oradan elle kopyalanır.
 - Deploy notlara dokunmaz. İstisnalar: eksik iskelet klasörlerini (`private/`, `areas/people/` ...) ve eksik şablonları ekler; bir şablonu sadece daha önce gönderilmiş bir sürümle birebir aynıysa (sen değiştirmediysen) yeniler. `.ignore` ve `.obsidian/` için yukarıya bak.
 - Güvenli sıra: `deploy --trial` (kopyada dene) → `deploy --check` (ne değişecek) → `deploy` (yedekli) → sorun varsa `brain rollback`.
+- **Hook yolları (2026-12-13 dosya yapısı):** hook'lar artık `.brain/hooks/sessionStart.py`, `stop.py`, `preToolUse.py`; bu yollar ve `.brain/brain.py` bir daha değişmez. Eski düz yapıyla (`.brain/context.py`, `cardReminder.py`, `secretScan.py`) bağlanmış proje klasörleri deploy'dan sonra çalışmaz: `brain doctor` bunları `fixable` olarak bildirir, `brain doctor --fix` (veya o klasörde tekrar `brain link`) yeni yolları yazar. Eski yapıdaki bir beyin bir kez brainDev'den güncellenir: `python <brainDev>\runtime\brain.py deploy <beyin>` (eski `brain update` `src/brain.py`'yi arar).
 - **Skill'e kendi ekin:** `brain-*` skill'leri her güncellemede yeniden yazılır. Kendi kuralını `skillsLocal/<skill adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); her skill bu dosyayı okur ve uyar, güncelleme ona dokunmaz.
 
 ## Beyin dışına yazılanlar
@@ -195,8 +215,8 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `<proje>\.agents\hooks.json` | Antigravity hook'ları (`"brain"` anahtarı) | `link` / `unlink` |
 | `<proje>\.git\info\exclude` | `# added by brain link` ile işaretli satırlar (yukarıdaki dosyalar için) | `link` / `unlink` |
 | `%LOCALAPPDATA%\brain\backups\` | Deploy öncesi tam beyin yedekleri (beyin başına son 3) | `deploy`, `brain update` |
-| `%LOCALAPPDATA%\brain\update.json` | Yeni sürüm bildirimi açık/kapalı ve son kontrol günü | `context.py`, `brain update --notice` |
-| `%LOCALAPPDATA%\brain\sessions\` | Codex/Antigravity oturum başlangıç saatleri (kart hatırlatıcısı için, silinebilir) | `context.py` / `cardReminder.py` |
+| `%LOCALAPPDATA%\brain\update.json` | Yeni sürüm bildirimi açık/kapalı ve son kontrol günü | `hooks/sessionStart.py`, `brain update --notice` |
+| `%LOCALAPPDATA%\brain\sessions\` | Codex/Antigravity oturum başlangıç saatleri (kart hatırlatıcısı için, silinebilir) | `hooks/sessionStart.py` / `hooks/stop.py` |
 | `~\.codex\config.toml` | Codex klasöre güvenince kendisi `[projects.'...'] trust_level` ekler (brain yazmaz; kaldırmak için o bloğu sil) | Codex |
 | Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → `brain capture --ask`) | `brain hotkey on` / `off` |
@@ -214,19 +234,20 @@ Bilinmesi gerekenler:
 
 | Klasör | İçerik |
 |---|---|
-| `src/brain.py` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `trash`, `restore`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey` |
-| `src/trash.py`, `src/cards.py` | Çöp kutusu; eski kartları `daily/`'ye taşıma |
-| `src/secretScan.py` | Gizli bilgi taraması (`PreToolUse` hook'u, doctor, capture) |
-| `src/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
-| `src/update.py` | Sürüm karşılaştırma, yedekler, günlük güncelleme bildirimi |
+| `runtime/` | Beynin `.brain/` klasörüne olduğu gibi kopyalanan kod (`__pycache__` hariç). Klasörler `__init__.py`'siz (namespace package); giriş noktaları `runtime/`'ı `sys.path`'e ekler, içe aktarma `from memory import cards` biçiminde. |
+| `runtime/brain.py`, `runtime/brain.cmd` | CLI: `init`, `deploy`, `update`, `rollback`, `doctor`, `trash`, `restore`, `link`, `unlink`, `links`, `path`, `capture`, `hotkey`. Yalnız komutları okur; iş özellik klasörlerinde. `brain.cmd`: kısa `brain` komutu (PATH) |
+| `runtime/hooks/` | Hook giriş noktaları (ince: yol ayarı + bir fonksiyon çağrısı): `sessionStart.py` → `context/`, `stop.py` → `memory/cardReminder.py`, `preToolUse.py` → `safety/` |
+| `runtime/core/paths.py` | Ortak yollar: runtime klasörü, beyin kökü, `%LOCALAPPDATA%\brain` |
+| `runtime/context/build.py` | Oturum başı bağlamı (`SessionStart`) |
+| `runtime/memory/cards.py`, `cardReminder.py` | Eski kartları `daily/`'ye taşıma; oturum kartı hatırlatıcısı (`Stop`) |
+| `runtime/safety/secretScan.py` | Gizli bilgi taraması (`PreToolUse` hook'u, doctor, capture) |
+| `runtime/capture/capture.py`, `hotkey.py` | Yakalama ve klavye kısayolu |
+| `runtime/trash/trash.py` | Çöp kutusu |
+| `runtime/doctor/doctor.py` | `brain doctor` kontrolleri ve güvenli onarımlar |
+| `runtime/clients/agents.py`, `link.py` | Codex ve Antigravity hook dosyalarını üretir (deploy ve link kullanır); proje bağlama |
+| `runtime/install/` | `deploy.py` (deploy, `--trial`), `init.py`, `rollback.py`, `update.py` (sürüm, yedekler, `brain update`, bildirim), `pathSetup.py` (PATH), `obsidian.py` |
 | `VERSION` | brain sürümü |
-| `src/brain.cmd`, `src/pathSetup.py` | Kısa `brain` komutu (PATH) |
-| `src/capture.py`, `src/hotkey.py` | Yakalama ve klavye kısayolu |
-| `src/link.py` | Proje bağlama |
-| `src/context.py` | Oturum başı bağlamı (`SessionStart` hook) |
-| `src/cardReminder.py` | Oturum kartı hatırlatıcısı (`Stop` hook) |
 | `adapters/claude/` | Beyne kopyalanan Claude Code ayarı (hook) |
-| `src/agents.py` | Codex ve Antigravity hook dosyalarını üretir (deploy ve link kullanır) |
 | `skills/` | `brain-*` skill'leri (her biri `SKILL.md`); deploy beyindeki `.claude/skills/` ve `.agents/skills/`'e kopyalar. Doğrulama: `claude plugin validate skills` |
 | `template/` | Yeni beynin iskeleti: klasörler, `memory/` dosyaları, not şablonları, beyin için `AGENTS.md` |
 | `tests/` | Testler |

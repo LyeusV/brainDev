@@ -1,7 +1,8 @@
 """brain doctor: check a brain's health; with fix=True repair what is safe.
 
 Safe repairs: create missing folders and memory files, move cards past 5 to daily/, regenerate the Codex/Antigravity hook files
-(deploy-owned), drop links.json entries whose project folder is gone. Everything else is reported.
+(deploy-owned), drop links.json entries whose project folder is gone,
+rewrite hook commands of linked folders that still point to old script paths. Everything else is reported.
 """
 
 import re
@@ -9,16 +10,16 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-import agents
-import cards
-import context
-import secretScan
-import update
-from link import LINKS_FILE, readJson, writeJson
+from clients import agents, link as linkTool
+from clients.link import LINKS_FILE, readJson, writeJson
+from context import build as context
+from install import update
+from memory import cards
+from safety import secretScan
 
 FOLDERS = ["inbox", "daily", "projects", "areas", "resources", "archive", "templates", "memory", "skillsLocal"]
 MEMORY = {"profile": "Profile", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions"}
-SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/context.py", ".brain/cardReminder.py"]
+SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
 MAX_CARDS = 5
 INBOX_OLD_DAYS = 14
@@ -94,6 +95,11 @@ def check(brain: Path, fix: bool = False, today: date | None = None) -> list[tup
         if p not in gone and not (Path(p) / ".claude" / "settings.local.json").is_file() \
                 and not (Path(p) / ".codex" / "hooks.json").is_file():
             found.append(("warn", f"linked folder has no brain settings: {p} (run brain link there again)"))
+    for p, info in ours.items():  # hook paths of an older version (brain link there also fixes it)
+        if p not in gone and (stale := linkTool.staleHooks(Path(p), brain)):
+            repair(f"linked folder runs old brain hook paths ({', '.join(stale)}): {p}",
+                   lambda p=p, i=info: linkTool.rewriteHooks(Path(p), brain, i.get("name") or Path(p).name,
+                                                          i.get("agents", ["claude"])))
 
     # session context budget
     total = 0

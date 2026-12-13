@@ -4,8 +4,8 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-import context  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
+from context import build as context  # noqa: E402
 
 NOW = datetime(2026, 12, 6, 21, 40)
 

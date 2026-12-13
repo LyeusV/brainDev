@@ -10,8 +10,8 @@ from pathlib import Path
 from testBrain import BRAIN, run
 
 sys.path.insert(0, str(BRAIN.parent))
-import doctor  # noqa: E402
-import secretScan  # noqa: E402
+from doctor import doctor  # noqa: E402
+from safety import secretScan  # noqa: E402
 
 FAKE_GH = "ghp_" + "a1B2c3D4e5" * 4  # built at runtime: no real-looking token in the source
 
@@ -44,7 +44,7 @@ class TestSecretScan(unittest.TestCase):
             self.assertEqual(secretScan.scan(text), [], text)
 
     def hookRun(self, data):
-        return subprocess.run([sys.executable, str(self.brain / ".brain" / "secretScan.py")],
+        return subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")],
                               input=json.dumps(data).encode(), capture_output=True)
 
     def testHookBlocksOnlyBrainWrites(self):
@@ -64,7 +64,7 @@ class TestSecretScan(unittest.TestCase):
         r = self.hookRun({"tool_name": "MultiEdit", "tool_input": {
             "file_path": note, "edits": [{"old_string": "a", "new_string": "password: Hunter2xyz"}]}})
         self.assertEqual(r.returncode, 2)
-        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "secretScan.py")],
+        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")],
                            input=b"not json", capture_output=True)
         self.assertEqual(r.returncode, 0)
 

@@ -6,8 +6,8 @@ import time
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-import cardReminder  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
+from memory import cardReminder  # noqa: E402
 
 
 def entry(kind, content, ts="2026-01-01T00:00:00.000Z"):
