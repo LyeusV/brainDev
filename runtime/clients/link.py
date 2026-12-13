@@ -435,11 +435,11 @@ def saveLinks(update) -> None:
 
 # ---- old hook paths (doctor) ----
 
-LEGACY_SCRIPTS = {"context.py", "cardReminder.py", "secretScan.py"}  # flat layout; shims keep them working
+LEGACY_SCRIPTS = {"context.py", "cardReminder.py", "secretScan.py"}  # flat layout (0.3); no longer shipped
 
 
 def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
-    """(agent, script) pairs: brain scripts the project's hook files run that are gone or only legacy shims
+    """(agent, script) pairs: brain scripts the project's hook files run that are gone or legacy paths
     (e.g. .brain/context.py of the flat layout, before the hooks moved to .brain/hooks/). Script relative to .brain/."""
     runtime = f"{(brain / '.brain').as_posix()}/"
     out = []
@@ -465,7 +465,7 @@ def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
 
 
 def staleHooks(project: Path, brain: Path) -> list[str]:
-    """Scripts (relative to .brain/) the project's hooks run that are gone or legacy shims."""
+    """Scripts (relative to .brain/) the project's hooks run that are gone or legacy paths."""
     return list(dict.fromkeys(script for _, script in staleFound(project, brain)))
 
 

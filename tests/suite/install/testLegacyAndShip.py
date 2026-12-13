@@ -1,4 +1,4 @@
-"""Legacy hook shims, what deploy ships, trial hook checks, doctor fix of old hook paths."""
+"""Legacy hook paths, what deploy ships, trial hook checks, doctor fix of old hook paths."""
 
 import json
 import subprocess
@@ -25,15 +25,11 @@ class TestLegacyAndShip(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def testLegacyShimsRunAndAreDeployed(self):
+    def testLegacyShimsGone(self):
         for old in ("context.py", "cardReminder.py", "secretScan.py"):
-            self.assertTrue((self.brain / ".brain" / old).is_file(), old)
-            r = subprocess.run([sys.executable, str(self.brain / ".brain" / old)], input="{}", cwd=self.brain,
-                               capture_output=True, text=True, encoding="utf-8")
-            self.assertEqual(r.returncode, 0, r.stderr)
-        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "context.py")], cwd=self.brain, input="",
-                           capture_output=True, text=True, encoding="utf-8")
-        self.assertIn("# brain context", r.stdout)
+            self.assertFalse((self.brain / ".brain" / old).exists(), old)
+        for pkg in ("context", "core", "memory", "hooks"):
+            self.assertTrue((self.brain / ".brain" / pkg / "__init__.py").is_file(), pkg)
 
     def testDeployShipsOnlyPyAndCmd(self):
         src = self.root / "runtimeCopy"

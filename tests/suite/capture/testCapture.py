@@ -97,16 +97,12 @@ class TestNames(unittest.TestCase):
 
 class TestWindowLogic(unittest.TestCase):
     def testKeys(self):
-        self.assertEqual(window.keyAction("Escape", False, False), window.CANCEL)
-        self.assertEqual(window.keyAction("Escape", False, True), window.CANCEL)
-        self.assertEqual(window.keyAction("Return", False, False), window.SAVE)
-        self.assertEqual(window.keyAction("Return", True, False), window.SAVE)  # Ctrl+Enter
-        self.assertEqual(window.keyAction("KP_Enter", False, False), window.SAVE)
-        self.assertEqual(window.keyAction("x", True, False), window.CANCEL)  # Ctrl+X, nothing selected
-        self.assertEqual(window.keyAction("X", True, False), window.CANCEL)  # caps lock
-        self.assertIsNone(window.keyAction("x", True, True))  # Ctrl+X with a selection: cut, as usual
-        self.assertIsNone(window.keyAction("x", False, False))  # plain x: typing
-        self.assertIsNone(window.keyAction("c", True, False))
+        self.assertEqual(window.keyAction("Escape"), window.CANCEL)
+        self.assertEqual(window.keyAction("Return"), window.SAVE)
+        self.assertEqual(window.keyAction("KP_Enter"), window.SAVE)
+        self.assertEqual(window.keyAction("Return", onButton=True), window.INVOKE)
+        self.assertIsNone(window.keyAction("x"))  # Ctrl+X cuts, as usual
+        self.assertIsNone(window.keyAction("c"))
 
     def testPreview(self):
         self.assertEqual(window.preview(["https://example.com"]), "https://example.com")
@@ -420,10 +416,10 @@ class TestReview5(unittest.TestCase):
         self.assertIn("attachments/", out.getvalue())
 
     def testEnterOnButtonInvokesIt(self):
-        self.assertEqual(window.keyAction("Return", False, False, onButton=True), window.INVOKE)
-        self.assertEqual(window.keyAction("KP_Enter", False, False, onButton=True), window.INVOKE)
-        self.assertEqual(window.keyAction("Escape", False, False, onButton=True), window.CANCEL)
-        self.assertEqual(window.keyAction("Return", False, False), window.SAVE)
+        self.assertEqual(window.keyAction("Return", onButton=True), window.INVOKE)
+        self.assertEqual(window.keyAction("KP_Enter", onButton=True), window.INVOKE)
+        self.assertEqual(window.keyAction("Escape", onButton=True), window.CANCEL)
+        self.assertEqual(window.keyAction("Return"), window.SAVE)
 
 
 class TestWebClipperTemplate(unittest.TestCase):

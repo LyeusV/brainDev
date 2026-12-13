@@ -1,8 +1,8 @@
 """Small capture window for `brain capture --ask` (the hotkey): what will be captured, warnings, a one-line
 note ("why I saved this", so the AI knows later), Save / Cancel.
 
-Keys: Enter or Ctrl+Enter = Save (Enter on a focused button presses that button); Esc = Cancel; Ctrl+X = Cancel only when no text is selected in the note
-field (with a selection it cuts, as usual). The key logic (keyAction) and the preview have no tkinter in them,
+Keys: Enter or Ctrl+Enter = Save (Enter on a focused button presses that button); Esc = Cancel. Other keys (Ctrl+X ...)
+do their usual job. The key logic (keyAction) and the preview have no tkinter in them,
 so they are tested without a window. No tkinter or no display: ask() raises Unavailable and the caller asks in
 the console instead.
 """
@@ -11,22 +11,20 @@ from pathlib import Path
 
 SAVE, CANCEL, INVOKE = "save", "cancel", "invoke"
 PREVIEW_CHARS = 600
-HINT = "Enter: save    Esc or Ctrl+X: cancel"
+HINT = "Enter: save    Esc: cancel"
 
 
 class Unavailable(Exception):
     """No tkinter or no display."""
 
 
-def keyAction(keysym: str, ctrl: bool, hasSelection: bool, onButton: bool = False) -> str | None:
+def keyAction(keysym: str, onButton: bool = False) -> str | None:
     """SAVE, CANCEL, INVOKE (press the focused button) or None (the key does its usual job)."""
     key = keysym.lower()
     if key == "escape":
         return CANCEL
     if key in ("return", "kp_enter"):
         return INVOKE if onButton else SAVE
-    if ctrl and key == "x" and not hasSelection:
-        return CANCEL
     return None
 
 
@@ -74,11 +72,7 @@ def ask(previewText: str, warns: list[str], inbox: Path) -> str | None:
         root.destroy()
 
     def onKey(event):
-        ctrl = bool(event.state & 0x4)
-        if event.widget is note and event.keysym.lower() == "x" and ctrl and not getattr(event, "noteLevel", False):
-            return None  # the note field's own binding decided already (cut or cancel)
-        selected = event.widget is note and note.selection_present()
-        action = keyAction(event.keysym, ctrl, selected, isinstance(event.widget, tk.Button))
+        action = keyAction(event.keysym, isinstance(event.widget, tk.Button))
         if action == INVOKE:
             event.widget.invoke()  # Enter on Cancel cancels, on Save saves
             return "break"
@@ -87,16 +81,10 @@ def ask(previewText: str, warns: list[str], inbox: Path) -> str | None:
             return "break"
         return None
 
-    def onNoteCtrlX(event):
-        event.noteLevel = True  # runs before the Entry's own cut
-        return onKey(event)
-
     tk.Button(buttons, text="Cancel", width=10, command=lambda: finish(CANCEL)).pack(side="right")
     tk.Button(buttons, text="Save", width=10, command=lambda: finish(SAVE)).pack(side="right", padx=6)
-    for seq in ("<Escape>", "<Return>", "<KP_Enter>", "<Control-Return>", "<Control-x>", "<Control-X>"):
+    for seq in ("<Escape>", "<Return>", "<KP_Enter>", "<Control-Return>"):
         root.bind(seq, onKey)  # root's tag is in every widget's bindtags, after the widget class
-    for seq in ("<Control-x>", "<Control-X>"):
-        note.bind(seq, onNoteCtrlX)
     root.protocol("WM_DELETE_WINDOW", lambda: finish(CANCEL))
     root.lift()
     root.after(50, lambda: (root.focus_force(), note.focus_set()))
