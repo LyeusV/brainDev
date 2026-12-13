@@ -41,7 +41,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
 - After meaningful work: card on top of `memory/lastSession.md`: `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any, `**Project:** <p>` for a project decision. A session that only made a plan gets none. Rewrite only your own card (same Session). Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
-- What the user says: save right away. Your own inference: mark `(guess)` or ask.
+- What the user says: save right away. Your own inference: mark `(guess)` or ask; for `rules.md` and `profile.md` propose first, write after the user's yes.
 - Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory short.
 - Other sessions may write too: re-read a file right before editing it.
 

@@ -1,11 +1,11 @@
 ---
 name: brain-check-memory
-description: Audit what the brain believes - memory files and project rules/notes - for outdated, duplicate, contradicting, misplaced or unverifiable entries; propose fixes and apply only with approval. Use when the user asks to check, clean up or review their memory.
+description: Audit memory files and project rules/notes for outdated, duplicate, contradicting, misplaced or unverifiable entries; apply fixes only with approval. Use when asked to check or clean up memory.
 ---
 
 # brain-check-memory
 
-1. Read `memory/profile.md`, `soul.md`, `rules.md`, `threads.md`, `lastSession.md`, and every `projects/<p>/rules.md` and project note `projects/<p>/<p>.md` (skip private ones).
+1. Run `python .brain/brain.py doctor` first and use its output (do not contradict it; list its warnings under Fix or Your call). Then read `memory/profile.md`, `soul.md`, `rules.md`, `threads.md`, `lastSession.md`, and every `projects/<p>/rules.md` and project note `projects/<p>/<p>.md` (skip private ones).
 2. Find problems:
    - outdated facts (contradicted by newer notes or cards; dates in the past)
    - duplicates and near-duplicates, also across files
@@ -15,7 +15,7 @@ description: Audit what the brain believes - memory files and project rules/note
 3. Verify claims like "waiting", "todo", "not done", "next": compare with the newer cards, `plans/`, `diary/`, file existence, and `git log` of the related project folder when it is a git repo. No source to compare: mark it "unverifiable", do not guess.
 4. Report in three numbered sections: **Fix** (clear, with proposed change), **Your call** (needs the user's decision), **Clean** (one line: what was checked and fine). Nothing found: say so and stop.
 5. Ask which numbers to apply ("all", "1 3", "none"). Never change anything before the answer.
-6. Apply exactly the approved fixes, then report `saved: <files>`. Do not write the audit itself anywhere. Never delete notes; use `python .brain/brain.py trash <path>`.
+6. Apply exactly the approved fixes, then report `saved: <files>`. Do not write the audit itself anywhere. Rule or profile changes: you propose, the user approves, then you write (never `soul.md`). Never delete notes; use `python .brain/brain.py trash <path>`.
 
 Stale topics and recaps: see `brain-recap`.
 

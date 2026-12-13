@@ -1,6 +1,6 @@
 ---
 name: brain-doctor
-description: Check the brain's health - missing files, broken hooks and links, memory too big for the session, too many threads or rules, sync conflicts, waiting inbox, notes due for review - and repair what is safe. Use when the user says "check my brain", "beynimi kontrol et", or something in the brain seems broken.
+description: Check the brain's health (missing files, broken hooks and links, oversized memory, sync conflicts, waiting inbox, notes due for review) and repair what is safe. Use when the user says "check my brain", "beynimi kontrol et", or something in the brain seems broken.
 ---
 
 # brain-doctor

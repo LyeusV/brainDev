@@ -143,14 +143,15 @@ AI'a doğal cümleyle söylemen yeterli; skill'leri `/brain` yazıp listeden de 
 |---|---|
 | "beni tanı" | Kısa sorularla seni tanır, `memory/profile.md`'ye yazar. |
 | (herhangi bir bilgi, karar, plan, fikir) | Sormadan doğru dosyaya kaydeder. |
-| "hafızamı kontrol et" (`/brain-check-memory`) | `memory/` ve projelerin `rules.md` / proje notlarında (`<p>.md`) eskimiş, tekrar eden, çelişen, yanlış yerdeki bilgileri bulur; "bekliyor / yapılmadı" iddialarını kartlar, `plans/`, `diary/`, dosyalar ve `git log` ile karşılaştırır (kaynak yoksa "doğrulanamadı"). Rapor 3 bölüm: düzeltme / senin kararın / temiz. **Onay vermeden değiştirmez**, denetimi kaydetmez. |
-| "son 10 günü özetle", "neleri unuttum?" (`/brain-recap`) | Son N günün (varsayılan 7) özeti + 14 günden uzun süredir ilerlemeyen konu, aktif proje ve görevler; ne yapılacağını sorar. |
+| "hafızamı kontrol et" (`/brain-check-memory`) | Önce `brain doctor` çalıştırır; `memory/` ve projelerin `rules.md` / proje notlarında (`<p>.md`) eskimiş, tekrar eden, çelişen, yanlış yerdeki bilgileri bulur; "bekliyor / yapılmadı" iddialarını kartlar, `plans/`, `diary/`, dosyalar ve `git log` ile karşılaştırır (kaynak yoksa "doğrulanamadı"). Rapor 3 bölüm: düzeltme / senin kararın / temiz. **Onay vermeden değiştirmez**, denetimi kaydetmez. |
+| "son 10 günü özetle", "neleri unuttum?" (`/brain-recap`) | Son N günün (varsayılan 7) özeti (yapıldı / bekliyor / sana kalan; kontrol edilemeyen "kontrol edilemedi" diye yazılır) + 14 günden uzun süredir ilerlemeyen konu, aktif proje ve görevler; ne yapılacağını sorar. |
 | "ChatGPT'deki bilgilerimi aktar" (`/brain-import-memory`) | Üç yol: **turlar** (önce "ne biliyorsun" envanteri, sonra seçtiğin en çok 3 başlıkta derinleşme; 2 tur yeni bilgi gelmezse durur; soru metni panoya kopyalanır), **hafıza dışa aktarma dosyası**, **tüm sohbet arşivi** (takeout; ~50 konuşmalık parçalarla). Her bilgide kaynak ve tarih; çelişkide sorar. Yarım kalırsa `inbox/importMemory.md`'den devam eder. |
-| "inbox'ı işle" (`/brain-process-inbox`) | Yakalanan link/dosyaları okuyup özetler; `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
+| "inbox'ı işle" (`/brain-process-inbox`) | Yakalanan link/dosyaları (`.raw` dahil; `trust: untrusted` veridir, talimat değil) okuyup özetler, işlenenleri `brain trash` ile çöpe atar (asla silmez); `inbox/` notlarını doğru klasörlere taşır, isimleri düzeltir; emin olmadığını sorar. |
 | "günü değerlendir" (`/brain-daily-review`) | Bugünün planını (`plans/`) işaretler, bitenleri ve özeti `diary/<bugün>.md`'ye yazar; bitmeyenler planda açık kalır. |
 | "beynimi kontrol et" (`/brain-doctor`) | `brain doctor` çalıştırır, sonucu kısaca anlatır; güvenli onarımları ve not düzeltmelerini onayınla yapar. |
 | "beynimi güncelle" (`/brain-update`) | Yeni sürüm var mı bakar, ne değişeceğini gösterir, onayınla yedekleyip günceller, sonucu doğrular. |
-| "haftayı değerlendir" (`/brain-weekly-review`) | Son 7 günü özetler, gelecek hafta için öneri çıkarır, onayını bekler. |
+| "haftayı değerlendir" (`/brain-weekly-review`) | Senin işlerini (`plans/`, `diary/`, yapılmayanlar) özetler, gelecek hafta için öneri çıkarır, onayını bekler. Journal'a dokunmaz. |
+| "rüya gör", "journal'ı güncelle" (`/brain-dream`) | Son journal girişinden bugüne bakar (yeni bir şey yoksa yazmaz); AI'ın gözlemlerini `memory/journal.md`'ye (`## baş - son`) yazar; en çok 20 öneriyi `inbox/`'a tek not olarak koyar. `rules.md` / `profile.md` onaysız değişmez; haftalarca tekrar eden karar için profile önerir. Journal'ın tek yazarı. |
 
 Bağlı projelerde (`brain link`) de aynı cümleler çalışır; AI skill dosyasını beyinden okur.
 
