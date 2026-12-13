@@ -4,6 +4,8 @@ Verified on Windows (2026-12-07): Codex .codex/hooks.json (SessionStart plain st
 {"decision":"block"}), Antigravity .agents/hooks.json (SessionStart {"injectSteps": ...},
 Stop {"decision":"continue"}; its continuationActive flag stays false, so memory/cardReminder.py keeps its own state).
 Antigravity "nothing to say" is `{}` on every path (no reminder, BRAIN_SKIP, crash); not yet checked with agy -p.
+UserPromptSubmit (correction hint, memory/corrections.py): Codex only. Both binaries name the event (2026-12-13), but
+Antigravity's handler config and input fields are unverified, so it gets none yet (not run with codex exec either).
 Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
 """
 
@@ -31,6 +33,7 @@ def codexHooks(brain: Path, project: str | None = None) -> dict:
     """Value of the "hooks" key in .codex/hooks.json."""
     return {
         "SessionStart": [{"hooks": [codexHandler(command(brain, "hooks/sessionStart.py", "codex", project), True)]}],
+        "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "hooks/userPrompt.py", "codex"))]}],
         "Stop": [{"hooks": [codexHandler(command(brain, "hooks/stop.py", "codex"))]}],
     }
 

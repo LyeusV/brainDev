@@ -1,8 +1,9 @@
 """brain link / unlink / links: use the brain from other project folders.
 
 Per agent, link writes only (paths in the project):
-- claude:      .claude/settings.local.json  SessionStart, Stop, PreToolUse (secret check) hooks, brain in additionalDirectories
-- codex:       .codex/hooks.json            SessionStart + Stop hooks
+- claude:      .claude/settings.local.json  SessionStart, UserPromptSubmit, Stop, PreToolUse (secret check) hooks, brain in
+                                            additionalDirectories
+- codex:       .codex/hooks.json            SessionStart, UserPromptSubmit, Stop hooks
                .codex/config.toml           marked block: brain in sandbox_workspace_write.writable_roots
 - antigravity: .agents/hooks.json           SessionStart + Stop hooks under the "brain" key
 plus .git/info/exclude (marked lines) for those files when the project is a git repo,
@@ -21,7 +22,8 @@ Guards (link, unlink, doctor --fix through rewriteHooks):
   overwritten each time; added to .git/info/exclude with the file). Files holding only our entries get none.
 - link refuses the root of a drive, the home folder, the brain, a folder inside it and a folder holding it.
 doctor --fix (rewriteHooks) only rewrites the command of our handlers that are still there: it never adds back
-what the user removed (a hook, the brain in additionalDirectories, the config.toml block).
+what the user removed (a hook, the brain in additionalDirectories, the config.toml block). The one addition:
+a hook event that link began writing after the link was made (HOOK_SET, addNewHooks), once.
 """
 
 import copy
@@ -45,6 +47,11 @@ TOML_START, TOML_END = "# added by brain link", "# end brain link"
 # the user's config already sets this table: [sandbox_workspace_write], a dotted key or an inline table
 SANDBOX_TABLE = re.compile(r"^\s*(?:\[\s*)?[\"']?sandbox_workspace_write\b", re.M)
 LINKS_FILE = paths.DATA_DIR / "links.json"
+# Bump HOOK_SET when link starts writing a new hook event (NEW_EVENTS: set -> agent -> events). links.json keeps the
+# set of each link (none: 1); doctor --fix adds the newer events once (addNewHooks), so a hook the user removes later
+# is never added back.
+HOOK_SET = 2
+NEW_EVENTS = {2: {"claude": ["UserPromptSubmit"], "codex": ["UserPromptSubmit"]}}
 
 
 def hookCommands(brain: Path, name: str) -> dict:
@@ -52,6 +59,7 @@ def hookCommands(brain: Path, name: str) -> dict:
     runtime = (brain / ".brain").as_posix()
     return {
         "SessionStart": f'python -I "{runtime}/hooks/sessionStart.py" --project "{name}"',
+        "UserPromptSubmit": f'python -I "{runtime}/hooks/userPrompt.py"',
         "Stop": f'python -I "{runtime}/hooks/stop.py"',
         "PreToolUse": f'python -I "{runtime}/hooks/preToolUse.py"',
     }
@@ -544,6 +552,61 @@ def rewriteHooks(project: Path, brain: Path, name: str, agentList: list[str], dr
     return done
 
 
+def newEvents(info: dict, agent: str) -> list[str]:
+    """Hook events link writes today for agent that a link of an older HOOK_SET (links.json entry) lacks."""
+    have = info.get("hookSet")
+    have = have if isinstance(have, int) and not isinstance(have, bool) else 1
+    return [e for v, per in sorted(NEW_EVENTS.items()) if v > have for e in per.get(agent, [])]
+
+
+def addEvents(data: dict, brain: Path, name: str, agent: str, events: list[str]) -> bool:
+    """Add our handler for each event that has none of ours, only to a file that still runs our other hooks (the
+    agent is still linked). Claude/Codex layout, checked by checkFile. True if anything was added."""
+    if agent not in ("claude", "codex") or not any(True for _ in ourHandlers(data, agent, brain)):
+        return False
+    groups = claudeGroups(brain, name) if agent == "claude" else agents.codexHooks(brain, name)
+    hooks, changed = data.setdefault("hooks", {}), False
+    for event in events:
+        if event in groups and not any(ourHandler(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
+            hooks.setdefault(event, []).extend(copy.deepcopy(groups[event]))
+            changed = True
+    return changed
+
+
+def addNewHooks(project: Path, brain: Path, name: str, pending: dict, dry: bool = False) -> tuple[list[str], list[str]]:
+    """doctor --fix for links older than HOOK_SET: add the new events (pending: agent -> events) with link's guards
+    and backup. Returns (agents changed or, dry, that would change; agents that cannot be changed safely)."""
+    done, blocked = [], []
+    for agent, events in pending.items():
+        if agent not in FILES:
+            continue
+        if any(gitTracked(project, rel) for rel in FILES[agent]):
+            blocked.append(agent)
+            continue
+        rel = FILES[agent][0]
+        try:
+            data, _ = loadJson(project, rel)
+            checkFile(data, agent, brain)
+        except (OSError, Skip):
+            blocked.append(agent)
+            continue
+        if not addEvents(data, brain, name, agent, events):
+            continue
+        if not dry:
+            def change(d, agent=agent, events=events):
+                checkFile(d, agent, brain)
+                addEvents(d, brain, name, agent, events)
+                return d
+            try:
+                editJson(project, rel, change, lambda d, agent=agent: STRIP[agent](d, brain))
+            except Skip:
+                blocked.append(agent)
+                continue
+            excludeFiles(project, agent)
+        done.append(agent)
+    return done, blocked
+
+
 # ---- commands ----
 
 def refused(project: Path, brain: Path, home: Path | None = None) -> str | None:
@@ -607,7 +670,7 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
         return
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     saveLinks(lambda links: links.update(
-        {str(project): {"brain": str(brain), "name": name, "agents": done, "linked": stamp}}))
+        {str(project): {"brain": str(brain), "name": name, "agents": done, "linked": stamp, "hookSet": HOOK_SET}}))
     print(f"linked {project} -> {brain} (project name: {name}; agents: {', '.join(done)})")
     print("open a new session in the project. Codex: trust the hooks once with /hooks.")
 

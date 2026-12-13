@@ -18,7 +18,7 @@ from clients import agents, link as linkTool  # noqa: E402
 from core import hookSafe  # noqa: E402
 from doctor import doctor  # noqa: E402
 
-HOOKS = ["sessionStart.py", "stop.py", "preToolUse.py"]
+HOOKS = ["sessionStart.py", "stop.py", "preToolUse.py", "userPrompt.py"]
 
 
 class TestHookProcess(unittest.TestCase):
@@ -228,7 +228,7 @@ class TestIsolatedCommands(unittest.TestCase):
             commands += [h["command"] for g in groups for h in g["hooks"]]
         for handlers in json.loads(files[".agents/hooks.json"])["brain"].values():
             commands += [h["command"] for h in handlers]
-        self.assertEqual(len(commands), 10)
+        self.assertEqual(len(commands), 13)  # Claude 4 + link 4 + Codex 3 (UserPromptSubmit) + Antigravity 2
         for c in commands:
             self.assertTrue(c.startswith("python -I "), c)
 

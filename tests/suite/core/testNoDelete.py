@@ -20,6 +20,7 @@ ALLOW = {
     "install/update.py": (1, "old backups in %LOCALAPPDATA%"),
     "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
+    "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
     "capture/hotkey.py": (1, "the hotkey shortcut file"),
 }

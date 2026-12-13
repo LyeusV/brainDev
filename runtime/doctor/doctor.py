@@ -10,7 +10,8 @@ private, at any depth) are only counted, never named. A fix is offered (fixable)
 Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone (not when its drive or share is missing),
 rewrite the commands of brain's own hook handlers in linked folders that still point to old script paths or lack
-`python -I` (never adds back what the user removed), remove brain's own temp files
+`python -I` (never adds back what the user removed), add once a hook event that brain link began writing after the
+folder was linked (links.json hookSet), remove brain's own temp files
 left by interrupted writes. Everything else is reported.
 """
 
@@ -37,7 +38,7 @@ FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resourc
 MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "lastSession": "Last Sessions",
           "journal": "Journal"}
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
-          ".brain/hooks/preToolUse.py", ".brain/brain.py"]
+          ".brain/hooks/preToolUse.py", ".brain/hooks/userPrompt.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
 NEED = ("error", "warn", "fixable")  # levels that need the user; "N items need you" counts these
 ORDER = ["error", "warn", "fixable", "fixed", "remind", "info"]  # remind: shown without --all, not counted
@@ -329,6 +330,7 @@ def checkLinks(d: Doctor) -> None:
             d.add("warn", f"linked folder has no brain settings: {p} (run brain link there again)")
         problems = hookProblems(project, brain)
         reportHooks(d, problems, f"linked folder {p}")
+        newHooks(d, p, info)
         stale = linkTool.staleHooks(project, brain)
         old = [f"old brain hook paths ({', '.join(stale)})"] if stale else []
         old += ["hook commands without python -I"] if problems["noIsolate"] else []
@@ -342,6 +344,32 @@ def checkLinks(d: Doctor) -> None:
         else:
             d.add("warn", f"{msg}; --fix cannot rewrite it (file tracked by git, not valid JSON, .claude/settings.json "
                           "or an event brain link does not write), change it by hand or run brain link there again")
+
+
+def markHookSet(path: str) -> None:
+    """links.json: this link now has every hook event of link.HOOK_SET; everything else stays as it is."""
+    links = readJson(LINKS_FILE)
+    if isinstance(links, dict) and isinstance(links.get(path), dict):
+        links[path]["hookSet"] = linkTool.HOOK_SET
+        writeJson(LINKS_FILE, links)
+
+
+def newHooks(d: Doctor, p: str, info: dict) -> None:
+    """A link made before link wrote some hook event (links.json hookSet): --fix adds it once (link.addNewHooks)."""
+    agentList = info.get("agents") if isinstance(info.get("agents"), list) else ["claude"]
+    pending = {a: e for a in agentList if isinstance(a, str) and (e := linkTool.newEvents(info, a))}
+    if not pending:
+        return
+    name = info["name"] if isinstance(info.get("name"), str) and info["name"] else Path(p).name
+    done, blocked = linkTool.addNewHooks(Path(p), d.brain, name, pending, dry=not d.fix)
+    events = ", ".join(dict.fromkeys(e for a in done for e in pending[a]))
+    if done:
+        d.add("fixed" if d.fix else "fixable", f"linked folder lacks new brain hooks ({events}): {p}")
+    if blocked:
+        d.add("warn", f"linked folder lacks new brain hooks for {', '.join(blocked)} and --fix cannot add them (file "
+                      f"tracked by git or not valid JSON): {p}; run brain link there again")
+    elif d.fix:
+        markHookSet(p)  # done, or nothing to add (the user removed our hooks): never added again
 
 
 def checkContext(d: Doctor) -> None:

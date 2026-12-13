@@ -100,6 +100,20 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", "inbox/.raw/", ".bt*.tmp"])
 
+    def testDeployMergesGitattributes(self):  # test fix 8: notes stay LF across a git sync
+        attrs = self.brain / ".gitattributes"
+        attrs.unlink(missing_ok=True)
+        self.assertIn("add .gitattributes (+ * text=auto eol=lf; *.cmd text eol=crlf",
+                      self.cli("deploy", str(self.brain), "--check").stdout)
+        attrs.write_bytes(b"*.psd binary\r\n* text=auto eol=lf  \r\n")  # the user's own file, CRLF
+        self.cli("deploy", str(self.brain))
+        self.assertEqual(attrs.read_bytes(), b"*.psd binary\r\n* text=auto eol=lf  \r\n*.cmd text eol=crlf\r\n"
+                                             b"*.bat text eol=crlf\r\n*.ps1 text eol=crlf\r\n")
+        before = attrs.read_bytes()
+        self.assertNotIn(".gitattributes", self.cli("deploy", str(self.brain), "--check").stdout)
+        self.cli("deploy", str(self.brain))
+        self.assertEqual(attrs.read_bytes(), before)
+
     def testDeployMergesObsidianKeysOnly(self):
         self.cli("deploy", str(self.brain))
         self.assertFalse((self.brain / ".obsidian").exists())  # not created when Obsidian is not used

@@ -35,6 +35,9 @@ SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (edi
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
+ATTR_FILE = ".gitattributes"  # git sync: notes stay LF on every PC; user lines are kept
+ATTR_LINES = ["* text=auto eol=lf", "*.cmd text eol=crlf", "*.bat text eol=crlf", "*.ps1 text eol=crlf"]
+MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files: deploy only appends missing lines
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
 SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
@@ -162,18 +165,22 @@ def skeleton(target: Path) -> dict[str, bytes]:
     return out
 
 
-def missingIgnore(target: Path) -> list[str]:
-    f = target / IGNORE_FILE
-    have = fsUtil.readText(f).split() if f.is_file() else []
-    return [line for line in IGNORE_LINES if line not in have]
+def missingLines(target: Path, name: str = IGNORE_FILE) -> list[str]:
+    """Lines of MERGED[name] the brain's file lacks (whole lines, spaces at the ends ignored)."""
+    f = target / name
+    have = {line.strip() for line in fsUtil.readText(f).splitlines()} if f.is_file() else set()
+    return [line for line in MERGED[name] if line not in have]
 
 
-def ensureIgnore(target: Path) -> None:
-    if not (missing := missingIgnore(target)):
-        return
-    f = target / IGNORE_FILE
-    text = fsUtil.readText(f) if f.is_file() else ""
-    fsUtil.atomicWrite(f, text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n", root=target)
+def ensureMerged(target: Path) -> None:
+    """Append the missing lines of each MERGED file; the user's own lines stay as they are."""
+    for name in MERGED:
+        if not (missing := missingLines(target, name)):
+            continue
+        f = target / name
+        text = fsUtil.readText(f) if f.is_file() else ""
+        fsUtil.atomicWrite(f, text + ("\n" if text and not text.endswith("\n") else "") + "\n".join(missing) + "\n",
+                           root=target, keepNewlines=True)
 
 
 def brokenBlock(target: Path) -> bool:
@@ -189,7 +196,8 @@ def toKeep(target: Path, files: dict[str, bytes | None]) -> list[str]:
 
 def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
-    out = [f"update {IGNORE_FILE} (+ {' '.join(m)})"] if (m := missingIgnore(target)) else []
+    out = [f"{'update' if (target / n).is_file() else 'add'} {n} (+ {' '.join(m) if n == IGNORE_FILE else '; '.join(m)})"
+           for n in MERGED if (m := missingLines(target, n))]
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
     out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
     files = wanted(target)
@@ -259,7 +267,7 @@ def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[s
             dst.unlink()
         elif not dst.is_file() or dst.read_bytes() != content:
             fsUtil.atomicWrite(dst, content, root=target)
-    ensureIgnore(target)
+    ensureMerged(target)
     obsidian.apply(target)
     for rel, content in skeleton(target).items():
         fsUtil.atomicWrite(target / rel, content, root=target)
@@ -302,7 +310,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     templated = set(skeleton(folder))  # template files deploy may add or refresh
     kept = deploy(folder, makeBackup=False)
     problems = []
-    system = set(wanted(folder)) | set(kept) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, IGNORE_FILE,
+    system = set(wanted(folder)) | set(kept) | {f"{RUNTIME_DIR}/{update.VERSION_FILE}", TRIAL_MARK, *MERGED,
                                        *(f"{obsidian.FOLDER}/{n}" for n in obsidian.SETTINGS), *templated}
     for f in (f for f in folder.rglob("*") if f.is_file()):
         rel = f.relative_to(folder).as_posix()
@@ -319,7 +327,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
                          input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
     if ctx.returncode != 0 or "# brain context" not in ctx.stdout:
         problems.append(f"hooks/sessionStart.py failed: {ctx.stderr.strip()[-300:]}")
-    for hook in ("stop.py", "preToolUse.py"):  # their own import chains; must exit 0 with empty input
+    for hook in ("stop.py", "preToolUse.py", "userPrompt.py"):  # their own import chains; must exit 0 with empty input
         r = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / hook)], cwd=folder, input="{}",
                            capture_output=True, text=True, encoding="utf-8", env=env)
         if r.returncode != 0:

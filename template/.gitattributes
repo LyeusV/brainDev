@@ -1,0 +1,5 @@
+# Notes stay LF on every PC when the brain is synced with git (Edit tools mix CRLF in otherwise).
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf

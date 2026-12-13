@@ -27,6 +27,7 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 | `skillsLocal/` | kullanıcının beceri ekleri: `<beceri adı>.md` | |
 | `.brain/` | deploy'un kodu, `version.txt`, `manifest.json` | |
 | `.ignore` | arama dışı: `private/`, `trash/`, `inbox/.raw/`, `.bt*.tmp` (+ kullanıcı satırları) | |
+| `.gitattributes` | git eşitlemesinde satır sonu: `* text=auto eol=lf`, `*.cmd`/`*.bat`/`*.ps1` CRLF (+ kullanıcı satırları; deploy yalnız eksik satırı ekler) | |
 
 ## Hafıza dosyaları (`memory/`)
 - `profile.md`: `# Profile`, kısa maddeler (`- `). Kullanıcı kim, tercihleri. Kırpılmaz; bağlamda yalnız en son çare olarak, başka her şey kırpıldıktan sonra sondan madde madde (soru 3.9fix/1).

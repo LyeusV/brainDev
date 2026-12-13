@@ -7,7 +7,8 @@
   --show                             only print (no card archive, no session start record): to look at it by hand
 
 Prints `Session: <session8>` (first 8 characters of the hook input's session id, `--------` if none) for the
-card heading, one-line notices (inbox count, journal reminder, new version), then memory and notes.
+card heading, one-line notices (inbox count, journal reminder, correction hint of an earlier session, new version),
+then memory and notes.
 The user's own instructions (profile, soul, rules) come first; DATA_MARK then frames the notes after it as data:
 project note (linked mode), today's plan, unfinished `- [ ]` items of earlier plans (OPEN_PLAN_DAYS), threads
 (open ones only: heading, Status, Next step), session cards. memory/journal.md is never loaded.
@@ -28,7 +29,7 @@ from pathlib import Path
 
 from core import fsUtil, paths
 from install import update
-from memory import cardReminder, cards
+from memory import cardReminder, cards, corrections
 from safety import textClean
 
 BRAIN = paths.ROOT
@@ -320,7 +321,8 @@ def readPart(brain: Path, rel: str) -> str:
 
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
-          checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None) -> str:
+          checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None,
+          correction: str = "") -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
          the end of the project note (PROJECT_BUDGET);
@@ -341,7 +343,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     if checkUpdate and (line := update.notice(brain, now)):
         head.append(line)
     cardText = readPart(brain, "memory/lastSession.md")
-    head += [line for line in (inboxLine(brain, today), journalLine(brain, today, cardText)) if line]
+    head += [line for line in (inboxLine(brain, today), journalLine(brain, today, cardText), correction) if line]
 
     def part(rel, note=True, title="", dropHelp=False):
         text = readPart(brain, rel)
@@ -459,7 +461,12 @@ def main() -> None:
         if args.agent != "claude":
             cardReminder.markStart(args.agent, data)
     session = cardReminder.session8(args.agent, data)
-    out = output(build(project=args.project, checkUpdate=True, session=session, agent=args.agent), args.agent)
+    try:  # a correction flag of an earlier session (memory/corrections.py); cleared once shown, kept by --show
+        correction = corrections.pending(args.agent, data, clear=not args.show)
+    except (OSError, ValueError):
+        correction = ""
+    out = output(build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
+                       correction=correction), args.agent)
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

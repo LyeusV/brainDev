@@ -12,6 +12,7 @@ from unittest import mock
 from tests.helpers import run
 
 
+from clients import link as linkTool  # noqa: E402
 from doctor import doctor  # noqa: E402
 
 
@@ -397,7 +398,7 @@ class TestReview4(Base):
         user = {"type": "command", "command": "echo mine"}
         settings = self.write(".claude/settings.local.json", json.dumps({"hooks": {
             "SessionStart": [{"hooks": [user, {"type": "command", "command": old}]}]}}), project)
-        self.link(project)
+        self.link(project, {"brain": str(self.brain), "name": "proj", "hookSet": linkTool.HOOK_SET})
         self.items(fix=True)
         data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual(list(data["hooks"]), ["SessionStart"])  # no Stop, no PreToolUse added back
@@ -406,6 +407,37 @@ class TestReview4(Base):
         self.assertEqual(handlers[0], user)
         self.assertIn("/.brain/hooks/sessionStart.py", handlers[1]["command"])
         self.assertTrue(settings.with_name("settings.local.json.bak").is_file())  # held a user entry
+
+    def testOldLinkGetsNewHookOnce(self):  # 5.3: UserPromptSubmit for folders linked before it
+        project = self.root / "proj"
+        runtime = (self.brain / ".brain").as_posix()
+        user = {"type": "command", "command": "echo mine"}
+        settings = self.write(".claude/settings.local.json", json.dumps({"hooks": {
+            "SessionStart": [{"hooks": [{"type": "command", "command": f'python -I "{runtime}/hooks/sessionStart.py" --project "proj"'}]}],
+            "Stop": [{"hooks": [user, {"type": "command", "command": f'python -I "{runtime}/hooks/stop.py"'}]}]}}), project)
+        self.link(project, {"brain": str(self.brain), "name": "proj", "agents": ["claude"]})  # no hookSet: before 5.3
+        found = self.items()
+        self.assertTrue([i for i in found if i["level"] == "fixable" and "lacks new brain hooks (UserPromptSubmit)" in i["message"]], found)
+        self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))  # without --fix nothing changes
+        self.items(fix=True)
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(list(data["hooks"]), ["SessionStart", "Stop", "UserPromptSubmit"])
+        self.assertIn("/.brain/hooks/userPrompt.py", data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+        self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0], user)
+        self.assertEqual(json.loads(doctor.LINKS_FILE.read_text())[str(project)]["hookSet"], linkTool.HOOK_SET)
+        del data["hooks"]["UserPromptSubmit"]  # the user removes it: never added back
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        found = self.items(fix=True)
+        self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))
+        self.assertFalse([i for i in found if "new brain hooks" in i["message"]])
+
+    def testUnlinkedAgentGetsNoNewHook(self):  # our other hooks gone: the agent is not linked any more
+        project = self.root / "proj"
+        settings = self.write(".claude/settings.local.json", json.dumps({"hooks": {
+            "Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}), project)
+        self.link(project, {"brain": str(self.brain), "name": "proj", "agents": ["claude"]})
+        self.items(fix=True)
+        self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))
 
     def testUnreachableDriveIsKept(self):  # nit 13
         letter = next((c for c in "QRSTUVWXYZ" if not Path(f"{c}:/").exists()), None)

@@ -63,7 +63,7 @@ class TestLegacyAndShip(unittest.TestCase):
                 deploy.trial(self.brain, Path(t) / "trialCopy", False)
         names = {Path(c[-1]).name for c in calls if len(c) > 1 and "hooks" in c[-1]}
         self.assertTrue(all("-I" in c for c in calls if "hooks" in c[-1]))
-        self.assertEqual(names, {"sessionStart.py", "stop.py", "preToolUse.py"})
+        self.assertEqual(names, {"sessionStart.py", "stop.py", "preToolUse.py", "userPrompt.py"})
 
     def linkOld(self, project):
         project.mkdir()

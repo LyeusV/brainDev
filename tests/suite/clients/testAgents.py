@@ -21,6 +21,8 @@ class TestAgentFiles(unittest.TestCase):
         start = codex["hooks"]["SessionStart"][0]["hooks"][0]
         self.assertEqual(start["command"], 'python -I "C:/b/brain/.brain/hooks/sessionStart.py" --agent codex')
         self.assertEqual(start["commandWindows"], start["command"])
+        self.assertEqual(codex["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+                         'python -I "C:/b/brain/.brain/hooks/userPrompt.py" --agent codex')
         agy = json.loads(files[".agents/hooks.json"])
         self.assertEqual(agy["brain"]["Stop"][0]["command"],
                          'python -I "C:/b/brain/.brain/hooks/stop.py" --agent antigravity')
