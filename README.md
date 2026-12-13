@@ -14,22 +14,24 @@ Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
 
 ## Durum
 
-**Sürüm 0.3.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
+**Sürüm 0.4.0** (2026-12-13). Gerçek beyin 1.0 hazır olunca sıfırdan kurulacak; 1.0'dan sonra beyin hiç silinmez, yalnızca güncellenir (K19).
 
-- **Bitti:** hafıza ve otomatik kayıt, oturum kartı (eskiler `diary/`'ye taşınır), format 1 beyin düzeni (`plans/`, `diary/`, `knowledge/`, `soul.md` ...), proje bağlama (`brain link`), 8 beceri, yakalama (kısayol + `inbox/`), Codex / Antigravity desteği, güvenli güncelleme (yedek, `--trial`, `rollback`, `update`), `doctor`, çöp kutusu, gizli bilgi taraması, `private/` + `.ignore`, Obsidian ayarları; reference kodunun tam incelemesi ve kararları.
-- **Sıradaki (yol haritası 26-28):** dosya yapısının yeniden düzenlenmesi ([docs/plans/structurePlan.md](docs/plans/structurePlan.md)), reference kararlarının uygulanması (testlerde bulunan 4 hata dahil), `--web` arayüzü. Ayrıca senkron (git + rclone).
+- **Bitti (0.4.0):** `runtime/` özellik klasörleri, format 1 beyin düzeni ve `brain migrate`, katmanlı hafıza (`soul`, `journal`, `plans`, `diary`, `knowledge`), akıllı kırpma, kart arşivi, güvenli yazma ve hook koruması, `doctor` (+ `--tokenReport`), yakalama penceresi, 9 beceri (`brain-dream` dahil), düzeltme ipucu, gerçek ajan senaryo testleri ve bağımsız incelemeler (bkz. [docs/plans/runs/](docs/plans/runs/)).
+- **Henüz yok:** `--web` arayüzü (yol haritası 28) ve senkron (git + rclone, adım 7). Kullanıcı kararı bekleyen sorular: [docs/plans/implementationQuestions.md](docs/plans/implementationQuestions.md).
 - Ayrıntı: [docs/design.md](docs/design.md) "Yol haritası".
 
 ## Kapsam ve sınırlar
 
-### Yapabildikleri (0.3.0)
+### Yapabildikleri (0.4.0)
 - Oturum başında hafızayı (profil, soul, kurallar, açık konular, son kartlar, bugünün planı) bütçeli olarak AI'a verir (en çok 8000 karakter, ~2000 token).
 - AI bilgi, karar, plan ve fikirleri sormadan doğru dosyaya kaydeder; anlamlı işten sonra oturum kartı yazar, unutursa bir kez hatırlatılır.
 - Başka proje klasörlerinde de çalışır (`brain link`), yalnızca o klasöre yerel ayar yazarak.
 - Link, metin, dosya ve panodakini tek tuşla `inbox/`'a yakalar; AI sonra okur, özetler ve yerine taşır.
 - Hiçbir notu kalıcı silmez: silme = `trash/`'e taşıma, tek komutla geri alınır.
 - Şifre ve anahtar gibi gizli bilgiyi beyne yazılmadan yakalar (Claude), `private/` klasörünü AI'dan saklar.
-- Kendi sağlığını kontrol eder (`brain doctor`), güncellemeden önce tam yedek alır, geri alınabilir.
+- Kendi sağlığını kontrol eder (`brain doctor`), kendi token maliyetini ölçer (`doctor --tokenReport`), güncellemeden önce tam yedek alır, geri alınabilir.
+- Eski (0.3) bir beyni yeni veri biçimine taşır (`brain migrate`, önce yedek, hiçbir şey silinmez).
+- Üç ajanda çalışır: Claude Code (tam), Codex ve Antigravity (bağlam, kart hatırlatıcısı, beceriler; yazma öncesi gizli bilgi engeli yok).
 
 ### Yapmadıkları (bilinçli sınırlar)
 - **Arama motoru yok:** SQLite, indeks, her mesajda otomatik bağlam ekleme yok; AI gerektiğinde dosyalarda kendisi arar.
@@ -38,11 +40,8 @@ Yollar örnektir; hiçbir yol bu bilgisayara sabit değildir (K12).
 - **Kalıcı silme yok:** AI ve kod notları yalnızca `trash/`'e taşır; çöpü yalnızca kullanıcı boşaltır (K17).
 - Codex ve Antigravity'de yazmadan önce gizli bilgi engeli yok (yalnızca `doctor` ve kural).
 - YouTube konuşma metni yok (yalnızca başlık ve açıklama); giriş gerektiren sayfalar okunamayabilir.
-- Henüz yok: senkron (git + rclone), `--web` arayüzü.
+- Henüz yok: senkron (git + rclone), `--web` arayüzü (sırada).
 - Tek kullanıcı, Windows öncelikli; başka işletim sistemleri yalnızca değerse.
-
-### Kararlaştırılan, henüz uygulanmayan (1.0'a kadar)
-Klasörler ve dosyalar kuruldu (format 1, aşağıda); davranışları sırada: `soul.md` kırpılmaz, `journal.md`'yi yalnızca `brain-dream` yazar, reference'tan daha akıllı kırpma, yakalama penceresi (açıklama + iptal), `--web`. Ayrıntı: [docs/analysis/referenceDeepAnalysis.md](docs/analysis/referenceDeepAnalysis.md) bölüm 9.
 
 ### 1.0'dan sonra (belki)
 Bağlam doluluk ve PreCompact hatırlatıcıları, video motoru, URL çekme / telefon yakalama sunucusu, global hook. Reddedilenler ve nedenleri: [docs/design.md](docs/design.md) "Reddedildi".
@@ -53,12 +52,25 @@ Bağlam doluluk ve PreCompact hatırlatıcıları, video motoru, URL çekme / te
 oturum açılır  ->  SessionStart hook  ->  .brain/hooks/sessionStart.py  ->  hafıza bağlamı AI'a
 konuşma        ->  AI notları doğrudan düzenler (AGENTS.md kurallarıyla)
 her mesaj      ->  UserPromptSubmit hook (Claude, Codex) -> düzeltme gibi görünürse yalnız işaret (metin yok, çıktı yok)
-yazmadan önce  ->  PreToolUse hook (Claude) -> gizli bilgi taraması
+yazmadan önce  ->  PreToolUse hook (Claude) -> gizli bilgi taraması (Write/Edit ve Bash/PowerShell ile beyne yazım)
 cevap biter    ->  Stop hook -> kart yazılmadıysa bir kez hatırlatma
 yakalama       ->  Ctrl+Alt+B -> inbox/ kartı -> "inbox'ı işle" -> doğru klasör
 ```
 
 Tek doğruluk kaynağı Markdown dosyalarıdır; yanında ikinci bir veritabanı yoktur. Hook'lar model çağırmaz, düz Python standart kütüphanesiyle çalışır. Ayrıntılar aşağıda "Nasıl çalışır" bölümünde.
+
+### Hook'lar ve token maliyeti
+
+Beynin oturuma kattığı token'ları `brain doctor --tokenReport` gösterir (yalnız istenince çalışır; tahmin = karakter / 4). Ölçüm (test beyni, [docs/plans/runs/4.3.md](docs/plans/runs/4.3.md)): oturum başı toplamı ~1878 token; Claude'un ilk çağrı girdisinin ~%5-6'sı.
+
+| Hook | Ne zaman, ne yapar | Maliyet |
+|---|---|---|
+| `sessionStart.py` (SessionStart) | Hafıza bağlamını verir; vakti gelen kartları arşivler | bağlam ~234 token (en çok ~2000: 8000 karakter), hook çıktısı ~1008 karakter. Ayrıca her oturumda: `AGENTS.md` ~1122 token (en büyük kalem), beceri listesi ~520 token (9 beceri açıklaması), `CLAUDE.md` ~3 |
+| `userPrompt.py` (UserPromptSubmit; Claude, Codex) | Düzeltme gibi görünen mesajı sayar (metin saklanmaz) | oturumda 0 token; sonraki oturumda en çok tek satır |
+| `preToolUse.py` (PreToolUse; Claude) | Yazmadan önce gizli bilgi taraması: `Write`/`Edit`, ve beyin klasöründe `Bash`/`PowerShell` komutları (yazma hedefi beyindeyse) | 0 token; gizli bilgi bulunursa kısa engel mesajı |
+| `stop.py` (Stop) | Kart yazılmadıysa oturum başına bir kez hatırlatır (300 karakterden kısa) | çoğu oturumda 0; hatırlatırsa en çok ~75 token |
+
+Beceri gövdeleri (`SKILL.md`) yalnız kullanılınca yüklenir. Hook'lar model çağırmaz.
 
 ## Dosya yapısı
 
@@ -81,9 +93,11 @@ brain/
 ├── private/                 AI okumaz
 ├── trash/                   silinenler (yalnız kullanıcı boşaltır)
 ├── skillsLocal/             kendi beceri eklerin
+├── .claude/ .codex/ .agents/  hook ayarları ve beceri kopyaları (deploy yazar; Codex/Antigravity dosyaları beynin tam yolunu içerir)
+├── .obsidian/               yalnız Obsidian açtıysa; deploy sadece birkaç ayarını birleştirir
 ├── .ignore                  AI aramasının atladığı yerler (dosya, içinde liste)
 ├── .gitattributes           beyin git ile eşitlenirse notlar her PC'de LF kalır (deploy eksik satırı ekler)
-└── .brain/                  deploy edilen çalışma kodu (brainDev runtime/ kopyası, aşağıda)
+└── .brain/                  deploy edilen çalışma kodu (brainDev runtime/ kopyası), version.txt, manifest.json (format + dosya hash'leri)
 ```
 
 brainDev (kod, özelliğe göre klasörler):
@@ -102,7 +116,14 @@ brainDev/
 │   ├── doctor/       brain doctor
 │   ├── clients/      Claude/Codex/Antigravity hook tanımları, link
 │   └── install/      init, deploy, manifest, migrate (+ migrations/), rollback, update, pathSetup, obsidian
-├── adapters/  skills/  template/  tests/  tools/  docs/
+│   └ context.py, cardReminder.py, secretScan.py: eski hook yollarını yeni giriş noktalarına yönlendiren geçiş dosyaları (aşağıda "Güncelleme")
+├── adapters/         Claude hook ayarı şablonu
+├── skills/           9 brain-* becerisi (her biri SKILL.md)
+├── template/         yeni beynin iskeleti
+├── tests/            helpers.py + suite/<özellik>/ (runtime'ı yansıtır)
+├── tools/            snapshot.ps1, agentScenario.py
+├── docs/             belgeler (aşağıda)
+└── VERSION           0.4.0
 ```
 
 Yapının gerekçesi: **[docs/plans/structurePlan.md](docs/plans/structurePlan.md)**. Eski düzendeki (0.3, `daily/`) beyin: deploy yeni klasörleri ekler, eski notlara dokunmaz; bağlam `plans/<bugün>.md` yoksa `daily/<bugün>.md`'yi, `<p>.md` yoksa `README.md`'yi okur; doctor "old brain layout" der; deploy bekleyen geçişin planını gösterir ama notlara dokunmaz. Taşımayı sen başlatırsın: `brain migrate --preview`, sonra `brain migrate` (aşağıda "Geçiş"). Bugünkü dosyaların tek tek görevi aşağıda "Klasörler" bölümünde.
@@ -242,7 +263,7 @@ Kural (K6): kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e, değerli o
 | `%LOCALAPPDATA%\brain\update.json` | Yeni sürüm bildirimi açık/kapalı ve son kontrol günü | `hooks/sessionStart.py`, `brain update --notice` |
 | `%LOCALAPPDATA%\brain\hookError.json` | Son 10 hook hatası: zaman, hook adı, hata sınıfı, beyin yolunun kısa hash'i (metin yok). `brain doctor` son 7 günü bildirir; silinebilir | `hooks/*.py` |
 | `%LOCALAPPDATA%\brain\corrections\` | Düzeltme ipucu işaretleri: zaman, sayı, `session8` (mesaj metni yok). Sonraki oturum başında okunup silinir; silinebilir | `hooks/userPrompt.py` / `hooks/sessionStart.py` |
-| `%LOCALAPPDATA%\brain\sessions\` | Oturum başlangıç saatleri (kart hatırlatıcısı için; Claude'da yalnız `Bash` ile yazma yedeği; silinebilir) | `hooks/sessionStart.py` / `hooks/stop.py` |
+| `%LOCALAPPDATA%\brain\sessions\` | Oturum başlangıç saatleri ve kart arşivinin yazdığı dosyalar (`archiveWrites.json`) (kart hatırlatıcısı için; silinebilir) | `hooks/sessionStart.py` / `hooks/stop.py` |
 | `~\.codex\config.toml` | Codex klasöre güvenince kendisi `[projects.'...'] trust_level` ekler (brain yazmaz; kaldırmak için o bloğu sil) | Codex |
 | Kullanıcı ortam değişkeni `Path` (kayıt defteri `HKCU\Environment`) | Tek satır: `C:\LyeusV\brain\.brain` | `brain path on` / `off` |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\brainCapture.lnk` | Kısayol dosyası (`Ctrl+Alt+B` → `brain capture --ask`) | `brain hotkey on` / `off` |

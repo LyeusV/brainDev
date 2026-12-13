@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-11 · Durum: UYGULAMA, sürüm 0.3.0 (adım 1-3, 5, 6, 8, 9, 11-23 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma. K13'e rağmen kullanıcı 2026-12-11'de gerçek beyne deploy'u onayladı)*
+*Son güncelleme: 2026-12-13 · Durum: UYGULAMA, sürüm 0.4.0 (adım 1-6, 8, 9, 11-27 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma, 28 `--web`. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 
@@ -59,31 +59,38 @@ C:\LyeusV\
 
 ### brain (deploy sonrası)
 
-Not (2026-12-12): aşağıdaki yapı adım 27'de değişecek: `daily/` yerine `plans/` + `diary/`, yeni `knowledge/`, `memory/soul.md`, `memory/journal.md`, `inbox/.raw/`, `attachments/`, proje notu `projects/<proje>/<proje>.md` (README değil). Kesin yapı adım 26'da.
+Format 1 (2026-12-13; sözleşme: `docs/brainFormat.md`).
 
 ```
 brain/
-├── AGENTS.md              her ajan için talimatlar (kısa)
+├── AGENTS.md              her ajan için talimatlar (kısa; sonunda kullanıcı kuralları bloğu)
 ├── CLAUDE.md              @AGENTS.md
-├── inbox/                 hızlı not; sonra işlenir
-├── daily/                 YYYY-MM-DD.md
-├── projects/<project>/    bitişi olan aktif işler (README.md, isteğe bağlı rules.md)
-├── areas/                 süregelen alanlar: school/, career/, health/, finance/ ...
-├── resources/             referanslar, öğrenme notları, snippet'ler
+├── inbox/                 hızlı yakalama; sonra işlenir
+│   └── .raw/              yakalanan uzun ham metin (.ignore'da)
+├── plans/                 YYYY-MM-DD.md: yapılacaklar (gelecek)
+├── diary/                 YYYY-MM-DD.md: yaşanan gün, arşivlenen oturum kartları
+├── projects/<project>/    <project>.md (+ isteğe bağlı rules.md)
+├── areas/                 süregelen alanlar: people/, school/ ...
+├── knowledge/             öğrenilen bilgi, kendi sözlerinle (+ index.md)
+├── resources/             bulunan malzeme: link, belge, snippet
+├── attachments/           ekran görüntüleri, ekler
 ├── archive/               biten / pasif
-├── memory/                AI'ın kullanıcı hakkında bildikleri
+├── memory/                AI'ın bildikleri
 │   ├── profile.md         kim olduğu, tercihleri
-│   ├── rules.md           düzeltmeler → kalıcı kurallar
+│   ├── soul.md            AI'ın karakteri (kırpılmaz)
+│   ├── rules.md           düzeltmeler → kalıcı kurallar (- rule. Why: reason.)
+│   ├── threads.md         açık konular (### topic / Status / Next step)
 │   ├── lastSession.md     son oturum kartları
-│   └── threads.md         açık konular
-├── templates/             daily, project, person, task
+│   └── journal.md         haftalık gözlemler (yalnız brain-dream yazar)
+├── templates/             plans, diary, project, person, task, webClipper.json
 ├── private/               AI okumaz, bağlama girmez
 ├── trash/                 silinen notlar (YYYY-MM-DD-HHmm/<eski yol>), sadece kullanıcı boşaltır
-├── skillsLocal/           kullanıcının skill ekleri (deploy dokunmaz)
-├── .brain/                brainDev'den deploy edilen çalışma kodu (betikler, ayarlar)
-├── .claude/settings.json  hook'lar → .brain
+├── skillsLocal/           kullanıcının beceri ekleri (deploy dokunmaz)
+├── .ignore, .gitattributes
+├── .brain/                brainDev'den deploy edilen çalışma kodu, version.txt, manifest.json
+├── .claude/settings.json  hook'lar → .brain (+ .claude/skills/brain-*)
 ├── .codex/hooks.json
-└── .agents/hooks.json     Antigravity
+└── .agents/hooks.json     Antigravity (+ .agents/skills/)
 ```
 
 ### brainDev
@@ -92,27 +99,30 @@ brain/
 brainDev/
 ├── README.md
 ├── AGENTS.md / CLAUDE.md  geliştirme kuralları
-├── docs/
+├── VERSION
+├── docs/                  design.md, brainFormat.md, sessionLog.md, plans/ (+ runs/), analysis/, logs/, references/
+├── skills/                brain-* becerileri (9)
 ├── runtime/               Python, beynin .brain/'ine kurulur: brain.py (CLI), hooks/ (giriş noktaları),
 │                          core/, context/, memory/, safety/, capture/, trash/, doctor/, clients/, install/
 ├── template/              boş beyin iskeleti
-├── adapters/              claude, codex, antigravity hook/ayar şablonları
+├── adapters/              claude hook/ayar şablonu (Codex ve Antigravity dosyaları kodla üretilir)
 ├── tests/                 suite/<özellik>/ (runtime'ı yansıtır), helpers.py
-└── tools/
+└── tools/                 snapshot.ps1, agentScenario.py
 ```
 
 ## Özellikler ve yaklaşım
 
 | Özellik | Nasıl | reference'tan farkı |
 |---|---|---|
-| Otomatik bağlam | `SessionStart` hook → `memory/` dosyaları + bugünün daily notu, karakter bütçesiyle. İstemci sınırları (2026-12-13): Claude 10000 UTF-16 birimi (aşarsa model yalnız ~2000 karakter önizleme görür), Codex 10000 bayt; çıktı 9500 birim / 9000 bayta sığdırılır. Akıllı kırpma (3.6): önce eski kartlar ve threads, kurallar son çare (`Why:` önce), soul/profile/planlar korunur; kesim madde sınırından, `[truncated: read <yol>]` | Tek, okunabilir betik; düz komut (base64 yok) |
+| Otomatik bağlam | `SessionStart` hook → `memory/` dosyaları + bugünün `plans/` notu, karakter bütçesiyle. İstemci sınırları (2026-12-13): Claude 10000 UTF-16 birimi (aşarsa model yalnız ~2000 karakter önizleme görür), Codex 10000 bayt; çıktı 9500 birim / 9000 bayta sığdırılır. Akıllı kırpma (3.6): önce eski kartlar ve threads, kurallar son çare (`Why:` önce), soul/profile/planlar korunur; kesim madde sınırından, `[truncated: read <yol>]` | Tek, okunabilir betik; düz komut (base64 yok) |
 | Mesaj başı bağlam | **Başta yok**; gerekirse ileride basit arama | Token tasarrufu |
-| Oturum hafızası | AI anlamlı iş sonunda `memory/lastSession.md`'ye kısa kart yazar; `Stop` hook hatırlatır | Aynı fikir, çok daha kısa talimat |
-| Kurallar | Düzeltme → `memory/rules.md`; projeye özel → `projects/<p>/rules.md` | Aynı |
+| Oturum hafızası | AI anlamlı iş sonunda `memory/lastSession.md`'ye kısa kart yazar (`## tarih · konu · <session8>`); `Stop` hook hatırlatır; eski kartlar tarihe göre `diary/`'ye, `Open:` → `threads.md`, `Decision:` → proje notuna taşınır | Aynı fikir, çok daha kısa talimat |
+| Kurallar | Düzeltme → `memory/rules.md` (`- rule. Why: reason.`); projeye özel → `projects/<p>/rules.md`; düzeltme ipucu (`UserPromptSubmit`) | Aynı + `Why:` ve ipucu |
 | Diğer dizinler | Proje klasöründe `brain link` → o klasöre beyin bağlamını yükleyen küçük yerel ayar; `brain unlink` kaldırır | reference: global ve ağır (`kapi`/bridge); bizde isteğe bağlı, yerel, geri alınabilir |
 | Yedek / sync | Bağımsız modüller: GitHub (git), ev sunucusu (Obsidian), Google Drive (rclone) | Basit, seçilebilir |
-| Gizlilik | Sadece `private/` klasörü (2026-12-11): AI okumaz, bağlama girmez, `.ignore` ile aramaya çıkmaz; gizli bilgi sadece orada | Varsayılan güvenli |
-| Doktor | `brain doctor`: hook'lar, sync durumu, kırık linkler | Aynı fikir, sade |
+| Gizlilik | `private/` klasörü: AI okumaz, bağlama girmez, `.ignore` ile aramaya çıkmaz; gizli bilgi sadece orada. Claude'da yazmadan önce gizli bilgi taraması (`Write`/`Edit` ve beyne yazan `Bash`/`PowerShell`); dışarıdan gelen metin `trust: untrusted` | Varsayılan güvenli |
+| Doktor | `brain doctor [--fix] [--all] [--json] [--tokenReport]`: hook'lar, manifest sapması, hijyen, kırık linkler, çakışma kopyaları; `--tokenReport` token maliyeti. Sync durumu sync adımında | Aynı fikir, sade; ilk satır "All fine" / "N items need you" |
+| Veri biçimi | `format: 1` + `.brain/manifest.json`; `brain migrate` numaralı geçişler (önce yedek, iki kez aynı sonuç) | reference'ta yok |
 
 ## Yol haritası
 
@@ -176,13 +186,15 @@ brainDev/
     - Ö1-Ö8 uygulaması adım 27 ile birlikte.
 25. [x] reference kodunun tam incelemesi (`docs/analysis/referenceDeepAnalysis.md`, 2026-12-11 kullanıcı isteği): her modül satır satır, alınabilecek fonksiyonlar (K14: birebir kopyalama serbest, lisans/atıf yok) + trialBrain'de ve beyinde davranış testleri (K15). Plan: `docs/plans/referenceDeepPlan.md`. trialBrain kaldırma bundan sonra. Bitti (2026-12-12): `docs/analysis/referenceDeepAnalysis.md`; seçenekler ve sorular bölüm 5 ve 8, kullanıcı kararı bekleniyor.
     - Kararlar verildi (2026-12-12): `docs/analysis/referenceDeepAnalysis.md` **bölüm 9** (ilkeler, hafıza katmanları, hook'lar, doctor, yakalama, senkron, beceriler, açık sorular). Yeni ilkeler K16-K19.
-26. [ ] Dosya yapısı (2026-12-12, kullanıcı isteği; tasarım: `docs/plans/structurePlan.md`, onaylandı 2026-12-13; uygulama planı `docs/plans/implementationPlan.md`): hem brainDev hem beyin için "özelliğe göre modüler monolit" yapı. `src/` içinde dağınık dosyalar yerine ilgili özellikler bir klasörde (farazi örnek: `src/diaryAndPlans/`); test aynı klasörde olmak zorunda değil. Neyin nerede olduğu bir bakışta anlaşılmalı. K19 gereği 2.0'a hazır: beyin veri yapısı sabit ve belgeli, sürüm damgası, güncelleme adımı. Önce ayrıntılı tasarım ve kullanıcı onayı, sonra taşıma.
+26. [x] (2026-12-13) Dosya yapısı (2026-12-12, kullanıcı isteği; tasarım: `docs/plans/structurePlan.md`, onaylandı 2026-12-13; uygulama planı `docs/plans/implementationPlan.md`): hem brainDev hem beyin için "özelliğe göre modüler monolit" yapı. `src/` içinde dağınık dosyalar yerine ilgili özellikler bir klasörde (farazi örnek: `src/diaryAndPlans/`); test aynı klasörde olmak zorunda değil. Neyin nerede olduğu bir bakışta anlaşılmalı. K19 gereği 2.0'a hazır: beyin veri yapısı sabit ve belgeli, sürüm damgası, güncelleme adımı. Önce ayrıntılı tasarım ve kullanıcı onayı, sonra taşıma.
     - Veri sözleşmesi `docs/brainFormat.md` (format 1) ve `.brain/manifest.json` (2026-12-13, adım 3.1): beyinde değiştirilmiş yönetilen dosya deploy'da `trash/`'e kopyalanır (K17) ve uyarılır.
-27. [ ] reference kararlarının uygulanması (bölüm 9; adım 26'dan sonra). İçerik:
+    - Yapıldı 2026-12-13: `src/` → `runtime/<özellik>/`, `tests/suite/<özellik>/`, `docs/` alt klasörleri (analysis, plans, logs), beyin format 1. Hook yolları (`.brain/hooks/*.py`) sabit; eski düz yollar için geçiş dosyaları duruyor. `suite/` ara klasörü gerekli: `tests/context/` runtime paketini gölgelerdi.
+27. [x] (2026-12-13) reference kararlarının uygulanması (bölüm 9; adım 26'dan sonra). İçerik:
     - Testlerde bulunan hatalar: proje notu bağlantısı, kırpma (reference'tan akıllı; korunanlar: `profile`, `soul`, bugünün `plans`, kurallar), kart arşivi tarihe göre + deneme modu, kalıcı silme yasağı (K17); diğer 4 test düzeltmesi.
     - Katmanlar: `soul.md`, `journal.md` (haftalık; yalnızca `brain-dream` yazar, kapsam son girişten bugüne, hatırlatma yalnızca yeni iş varsa; analiz 9.2), `## Decisions` + tekrar eden kararlar journal'a, `knowledge/`, `inbox/.raw/` (`.ignore`'a eklenir), `plans/` + `diary/`, `inbox/.raw/`.
     - Alınacaklar listesi (analiz 3.1-3.3, 25 ve 26 hariç), test kalıpları (3.4), `python -I`, `trust: untrusted`, düzeltme ipucu, `brain-dream`, `brain doctor --tokenReport`, AGENTS kullanıcı bloğu, yakalama penceresi (açıklama + `Esc`/`Ctrl+X` iptal, gizli bilgi yalnızca uyarı), Web Clipper şablonu.
     - Ö1-Ö8 (adım 24).
+    - Yapıldı 2026-12-13 (0.4.0; ayrıntı `docs/plans/implementationPlan.md` "İlerleme", raporlar `docs/plans/runs/`): hepsi uygulandı, 369 test, gerçek ajan senaryoları (`runs/agentTests.md`) ve altı bağımsız inceleme. Yapılmayan / kısmen: Antigravity'de düzeltme ipucu (hook biçimi doğrulanmadı); Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok; gerçek kısayol (`Ctrl+Alt+B`) ve Web Clipper içe aktarma elle denenmedi; planlı olarak sonraya: `--web` (adım 28), sync (adım 7). Kullanıcı kararı bekleyen noktalar: `docs/plans/implementationQuestions.md` (tahmin edilmedi). Maliyet: aynı 15 oturum $1.306 (önceki $1.26, +%3.6).
 28. [ ] `--web`: yerel web arayüzü, **1.0'a dahil** (2026-12-12). İşlevler reference'taki `--web` ile aynı; görünüm kullanıcının tarzında (lyeusv.com marka kimliği ve renkleri baz alınır). Hiçbir yerde reference adı geçmez, **LyeusV** yazar. Uygulamadan önce reference web modülü ve lyeusv.com ayrıntılı incelenir; sonra birlikte gözden geçirilip düzeltilir.
 
 ### Aday özellikler (sıralanmadı)
