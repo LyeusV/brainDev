@@ -13,6 +13,7 @@ from tests import helpers  # noqa: F401
 
 from capture import capture, hotkey, window  # noqa: E402
 
+REAL_FETCH = capture.fetchTitle  # TestCapture.setUp replaces it for the whole run
 FAKE_GH = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
 
@@ -136,6 +137,42 @@ class TestWindowLogic(unittest.TestCase):
         long = window.preview(["x" * 5000])
         self.assertTrue(long.endswith("... (5000 characters)"))
         self.assertLess(len(long), 700)
+
+
+class TestTitleFetch(unittest.TestCase):
+    """_get falls back to curl only on a certificate error (incomplete chain); no network."""
+
+    def certError(self, *a, **k):
+        import ssl
+        import urllib.error
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get local issuer certificate"))
+
+    def testCertErrorUsesCurl(self):
+        done = mock.Mock(returncode=0, stdout=b"<title>Evren</title>")
+        with mock.patch("urllib.request.urlopen", self.certError), \
+                mock.patch("shutil.which", return_value="curl"), \
+                mock.patch("subprocess.run", return_value=done) as run:
+            self.assertEqual(REAL_FETCH("https://example.org/"), "Evren")
+        args = run.call_args[0][0]
+        self.assertNotIn("-k", args)
+        self.assertNotIn("--insecure", args)
+        self.assertEqual(args[-2:], ["--url", "https://example.org/"])
+
+    def testCurlMissingOrFailing(self):
+        with mock.patch("urllib.request.urlopen", self.certError), mock.patch("shutil.which", return_value=None):
+            self.assertIsNone(REAL_FETCH("https://example.org/"))
+        with mock.patch("urllib.request.urlopen", self.certError), \
+                mock.patch("shutil.which", return_value="curl"), \
+                mock.patch("subprocess.run", return_value=mock.Mock(returncode=60, stdout=b"")):
+            self.assertIsNone(REAL_FETCH("https://example.org/"))
+
+    def testOtherErrorsDoNotUseCurl(self):
+        import urllib.error
+        def down(*a, **k):
+            raise urllib.error.URLError("timed out")
+        with mock.patch("urllib.request.urlopen", down), mock.patch("subprocess.run") as run:
+            self.assertIsNone(REAL_FETCH("https://example.org/"))
+        run.assert_not_called()
 
 
 class TestCapture(unittest.TestCase):

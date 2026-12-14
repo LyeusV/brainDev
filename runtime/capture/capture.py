@@ -19,9 +19,12 @@ import ipaddress
 import json
 import re
 import secrets
+import shutil
+import ssl
 import subprocess
 import sys
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -196,13 +199,34 @@ def stripLogin(url: str) -> str:
     return urlunsplit(p._replace(netloc=p.netloc.rsplit("@", 1)[-1]))
 
 
+USER_AGENT = "Mozilla/5.0 (brain capture)"
+
+
 def _get(url: str, limit: int = 300_000) -> str | None:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (brain capture)"})
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=TITLE_TIMEOUT) as r:
             return r.read(limit).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    except urllib.error.URLError as e:
+        # A site that sends an incomplete certificate chain: Python's store cannot verify it, curl
+        # (Windows: the system store, which fetches missing intermediates) can. Still verified.
+        return _curl(url, limit) if isinstance(e.reason, ssl.SSLCertVerificationError) else None
     except Exception:
         return None
+
+
+def _curl(url: str, limit: int) -> str | None:
+    """The page through curl, certificate still checked; None when curl is missing or fails."""
+    exe = shutil.which("curl")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "-sSL", "--proto", "=http,https", "--max-time", str(TITLE_TIMEOUT),
+                            "-A", USER_AGENT, "--url", url], capture_output=True, timeout=TITLE_TIMEOUT + 2,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout[:limit].decode("utf-8", "replace") if r.returncode == 0 and r.stdout else None
 
 
 def fetchTitle(url: str) -> str | None:
