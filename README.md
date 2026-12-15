@@ -2,7 +2,7 @@
 
 AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu bir **ikinci beyin**. Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar.
 
-**Sürüm 0.5.0** · Windows · yalnız Python 3 (ek paket yok) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
+**Sürüm 0.6.0** · Windows · yalnız Python 3 (ek paket yok) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
 
 ## Hızlı başlangıç
 
@@ -23,6 +23,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
 - **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
+- **Tarayıcıda gösterir:** `brain web`: görevler, gözden geçirme, arama, oturumlar, hafıza; yalnız bu bilgisayarda. → [Web](docs/guide/web.md)
 - **Obsidian ile açılır.** → [Obsidian](docs/guide/obsidian.md)
 
 <details>
@@ -33,7 +34,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](docs/guide/outsideWrites.md).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
 - Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
-- Henüz yok: senkron (git + rclone) ve web arayüzü ([plan](docs/plans/webPlan.md)).
+- Henüz yok: senkron (git + rclone).
 </details>
 
 ## Kullanım
@@ -75,6 +76,7 @@ En sık kullanılanlar:
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
 | `brain trash <yol>` / `brain restore` | çöpe taşır / geri koyar |
+| `brain web [--readOnly]` / `--stop` | beyni tarayıcıda açar (127.0.0.1) / kapatır |
 
 Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/guide/commands.md).
 
@@ -90,6 +92,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/gui
 | [Güncelleme](docs/guide/update.md) | deploy, yedek, geri alma, geçiş |
 | [Beyin dışına yazılanlar](docs/guide/outsideWrites.md) | bilgisayarda beyin dışında ne var, nasıl silinir |
 | [Obsidian](docs/guide/obsidian.md) | kurulum ve günlük kullanım |
+| [Web](docs/guide/web.md) | `brain web`: paneller, güvenlik |
 | [Beyin veri biçimi](docs/brainFormat.md) | dosya adları, başlıklar, ön bilgi (sözleşme) |
 
 <details>
@@ -99,7 +102,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/gui
 |---|---|
 | [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), yol haritası, aday ve reddedilen özellikler, açık sorular |
 | [docs/sessionLog.md](docs/sessionLog.md) | oturum özetleri (en yeni üstte), açık test izleri |
-| [docs/plans/webPlan.md](docs/plans/webPlan.md) | web arayüzü planı (yol haritası 28) |
+| [docs/plans/webPlan.md](docs/plans/webPlan.md) | web arayüzü planı (yol haritası 28, uygulandı) |
 | [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | dosya yapısının gerekçesi |
 | [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) · [Questions](docs/plans/implementationQuestions.md) · [Report](docs/plans/implementationReport.md) | 0.4 uygulama planı, kararlar, rapor |
 | [docs/plans/runs/](docs/plans/runs/) | adım raporları ve incelemeler |

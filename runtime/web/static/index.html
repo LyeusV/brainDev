@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>LyeusV brain</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="brandMark">LyeusV</span><span class="brandApp" data-t="appName">brain</span></div>
+  <div class="meta" id="meta"></div>
+  <div class="tools">
+    <button type="button" class="ghost" id="langButton"></button>
+    <button type="button" class="ghost" id="themeButton"></button>
+    <button type="button" class="danger" id="stopButton" data-t="stop">Stop</button>
+  </div>
+</header>
+<div class="layout">
+  <nav class="menu" id="menu"></nav>
+  <main id="main"><p class="muted" data-t="loading">Loading...</p></main>
+</div>
+<div class="toast" id="toast" hidden></div>
+</body>
+</html>

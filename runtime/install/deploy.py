@@ -32,6 +32,8 @@ SKILLS_TARGETS = [Path(".claude") / "skills", Path(".agents") / "skills"]  # Cla
 SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = paths.RUNTIME_DIR
 SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (editor backups, .env ...)
+WEB_STATIC = ("web", "static")  # the web page: its .html, .css, .js and .json files are copied too
+WEB_SUFFIXES = {".html", ".css", ".js", ".json"}
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
@@ -79,7 +81,9 @@ def wanted(target: Path) -> dict[str, bytes | None]:
             for rel in SKILLS_TARGETS:
                 files[f"{rel.as_posix()}/{skill.name}/{f.relative_to(skill).as_posix()}"] = f.read_bytes()
     for f in SOURCE.rglob("*"):  # the whole runtime tree, subfolders included
-        if f.is_file() and f.suffix in SHIPPED_SUFFIXES and "__pycache__" not in f.relative_to(SOURCE).parts:
+        rel = f.relative_to(SOURCE).parts
+        web = rel[:2] == WEB_STATIC and f.suffix in WEB_SUFFIXES
+        if f.is_file() and (f.suffix in SHIPPED_SUFFIXES or web) and "__pycache__" not in rel:
             files[f"{RUNTIME_DIR}/{f.relative_to(SOURCE).as_posix()}"] = f.read_bytes()
     files.pop(f"{RUNTIME_DIR}/{update.VERSION_FILE}", None)  # always rewritten, compared by version
     files.pop(f"{RUNTIME_DIR}/{manifest.FILE}", None)  # always rewritten, describes the others

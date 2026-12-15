@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-13 · Durum: UYGULAMA, sürüm 0.5.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-27 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma, 28 `--web`. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
+*Son güncelleme: 2026-12-16 · Durum: UYGULAMA, sürüm 0.6.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 
@@ -196,7 +196,7 @@ brainDev/
     - Ö1-Ö8 (adım 24).
     - Yapıldı 2026-12-13 (0.4.0; ayrıntı `docs/plans/implementationPlan.md` "İlerleme", raporlar `docs/plans/runs/`): hepsi uygulandı, 369 test, gerçek ajan senaryoları (`runs/agentTests.md`) ve altı bağımsız inceleme. Yapılmayan / kısmen: Antigravity'de düzeltme ipucu (hook biçimi doğrulanmadı); Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok; gerçek kısayol (`Ctrl+Alt+B`) ve Web Clipper içe aktarma elle denenmedi; planlı olarak sonraya: `--web` (adım 28), sync (adım 7). Kullanıcı kararı bekleyen noktalar: `docs/plans/implementationQuestions.md` (tahmin edilmedi). Maliyet: aynı 15 oturum $1.306 (önceki $1.26, +%3.6).
     - Kullanıcı kararları uygulandı 2026-12-13 (0.5.0; plan `docs/plans/decisionsPlan.md`, kararlar `docs/plans/implementationQuestions.md` "Kararlar"): `lastSessions/` (session başına kart dosyası, format 2, migration m002), lock (`core/lock.py`), `brain unlink --trash/--archive`, soul ve profile hiç kırpılmaz, kırpma sırası 6.3/1-b, üstü çizili kurallar önce, gün linkleri klasörlü, `[x]` -> diary, `__init__.py`, eski hook yolları kaldırıldı, yakalama penceresinde yalnız `Esc` iptal. 376 test; gerçek paralel `claude -p` testi (iki session, iki ayrı kart dosyası). Gerçek beyin sıfırdan kuruldu.
-28. [ ] `--web`: yerel web arayüzü, **1.0'a dahil** (2026-12-12). Plan (2026-12-15): `docs/plans/webPlan.md` (tüm işlevler, TR/EN, açık/koyu tema; henüz kodlanmadı). İşlevler reference'taki `--web` ile aynı; görünüm kullanıcının tarzında (lyeusv.com marka kimliği ve renkleri baz alınır). Hiçbir yerde reference adı geçmez, **LyeusV** yazar. Uygulamadan önce reference web modülü ve lyeusv.com ayrıntılı incelenir; sonra birlikte gözden geçirilip düzeltilir.
+28. [x] `--web`: yerel web arayüzü, **1.0'a dahil** (2026-12-12). Plan (2026-12-15): `docs/plans/webPlan.md` (tüm işlevler, TR/EN, açık/koyu tema). Uygulandı 2026-12-16 (0.6.0): `brain web`, `runtime/web/`, 8 panel, görev ekle/işaretle, 21 test; belge `docs/guide/web.md`. Sync paneli adım 7 ile gelecek. Görünüm ve metinler kullanıcıyla birlikte düzeltilecek. İşlevler reference'taki `--web` ile aynı; görünüm kullanıcının tarzında (lyeusv.com marka kimliği ve renkleri baz alınır). Hiçbir yerde reference adı geçmez, **LyeusV** yazar. Uygulamadan önce reference web modülü ve lyeusv.com ayrıntılı incelenir; sonra birlikte gözden geçirilip düzeltilir.
 
 ### Aday özellikler (sıralanmadı)
 

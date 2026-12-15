@@ -20,6 +20,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   migrate [--preview]                bring an older brain's notes to the current data format (backup first)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
   restore [<path>]                   list the trash or put a path back (never overwrites)
+  web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop
+                                     local web view (127.0.0.1 only): tasks, review, search, sessions, memory ...
 
 Notes and memory are never touched by deploy.
 """
@@ -37,6 +39,7 @@ from doctor import doctor, tokenReport  # noqa: E402
 from install import deploy, init, migrate, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
+from web import control as web  # noqa: E402
 
 DEPLOYED = paths.DEPLOYED  # running from a brain, not from brainDev
 DEV_ROOT = paths.ROOT
@@ -125,7 +128,17 @@ def main() -> None:
     p.add_argument("action", choices=["on", "off", "status"])
     p.add_argument("--key", default=hotkey.DEFAULT_KEY, help="e.g. ctrl+alt+b")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("web", help="local web view of the brain (this computer only)")
+    p.add_argument("--port", type=int, help="port (default: first free of 7373-7393)")
+    p.add_argument("--readOnly", action="store_true", help="no writes from the page")
+    p.add_argument("--noBrowser", action="store_true", help="do not open the browser; print the one-time link")
+    p.add_argument("--status", action="store_true", help="is it running?")
+    p.add_argument("--stop", action="store_true", help="stop the running server")
+    p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
+
+    if args.command == "web":
+        sys.exit(web.run(resolveBrain(args.brain), args.port, args.readOnly, not args.noBrowser, args.status, args.stop))
 
     if args.command == "trash":
         brain = resolveBrain(args.brain)

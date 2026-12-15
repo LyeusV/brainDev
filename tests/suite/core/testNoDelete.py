@@ -25,6 +25,7 @@ ALLOW = {
     "capture/hotkey.py": (1, "the hotkey shortcut file"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
     "core/lock.py": (2, "its own lock files in %LOCALAPPDATA% (release, stale lock)"),
+    "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 
