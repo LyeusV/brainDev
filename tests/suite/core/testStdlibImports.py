@@ -1,10 +1,14 @@
-"""6.1 runtime/ imports only the standard library and its own packages."""
+"""6.1 runtime/ imports only the standard library and its own packages.
+The one exception (0.7.0): the web v2 server files run in their own venv (runtime/web/requirements.txt)."""
 
 import ast
 import sys
 import unittest
 from pathlib import Path
 from tests.helpers import RUNTIME
+
+VENV_FILES = {"web/app.py", "web/serve.py", "web/access.py"}  # run only with the web venv's Python
+VENV_PACKAGES = {"fastapi", "uvicorn", "jwt", "starlette"}
 
 
 def ownNames() -> set:
@@ -32,6 +36,8 @@ class TestStdlibOnly(unittest.TestCase):
                     continue
                 for m in mods:
                     top = m.split(".")[0]
+                    if f.relative_to(RUNTIME).as_posix() in VENV_FILES and top in VENV_PACKAGES:
+                        continue
                     if top not in sys.stdlib_module_names and top not in own:
                         bad.append(f"{f.relative_to(RUNTIME)}: {m}")
         self.assertEqual(bad, [])

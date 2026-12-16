@@ -2,20 +2,23 @@
 
 import http.client
 import json
+import os
+import re
+import subprocess
 import tempfile
-import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.message import Message
 from pathlib import Path
 
-from tests.helpers import run
+from tests.helpers import DATA, REAL_DATA, RUNTIME, run
 
-from web import control, security  # noqa: E402
+ROOT = RUNTIME.parent
+
+from web import control, security, venv  # noqa: E402
 from web.panels import PANELS, files, memory, overview, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
-from web.server import WebServer  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
 
 NOW = datetime(2026, 12, 16, 10, 30)
@@ -103,12 +106,18 @@ class TestStore(Brain):
         self.write("knowledge/ok.md", "fine")
         rels = [r for r, _ in self.store.notes()]
         self.assertIn("knowledge/ok.md", rels)
-        self.assertFalse([r for r in rels if "private" in r or "trash" in r or ".raw" in r or r.startswith(".")])
-        for bad in ("private/secret.md", "projects/p/private/s.md", "../x.md", "C:/x.md", ".brain/brain.py",
-                    "knowledge/../private/secret.md", "AGENTS", ""):
+        self.assertIn("private/secret.md", rels)  # the web is the user's view: private/ is shown (agents never read it)
+        self.assertFalse([r for r in rels if "trash" in r or ".raw" in r or r.startswith(".")])
+        self.assertEqual(self.store.read("projects/p/private/s.md"), "x")
+        for bad in ("../x.md", "C:/x.md", ".brain/brain.py", "trash/old.md", "inbox/.raw/r.md", "AGENTS", ""):
             with self.assertRaises(NotAllowed, msg=bad):
                 self.store.read(bad)
         self.assertEqual(self.store.read("knowledge/ok.md"), "fine")
+        hidden = Store(self.brain, showPrivate=False)
+        self.assertFalse([r for r, _ in hidden.notes() if "private" in r])
+        for bad in ("private/secret.md", "projects/p/private/s.md", "knowledge/../private/secret.md"):
+            with self.assertRaises(NotAllowed, msg=bad):
+                hidden.read(bad)
 
 
 class TestTasks(Brain):
@@ -176,18 +185,21 @@ class TestReadPanels(Brain):
         self.assertEqual([(i["title"], i["captured"]) for i in d["inbox"]], [("A link", "2026-12-01")])
         self.assertEqual([(t["topic"], t["stale"], t["next"]) for t in d["threads"]],
                          [("web", True, "code"), ("fresh", False, "")])
-        self.assertEqual([n["path"] for n in d["due"]], ["knowledge/due.md"])
+        self.assertEqual([n["path"] for n in d["due"]], ["knowledge/due.md", "private/due.md"])
         self.assertEqual([p["title"] for p in d["stale"]], ["Old"])
 
     def testSearch(self):
         self.write("knowledge/python.md", "# Python\nLists and Dicts in Python.\n")
-        self.write("private/python.md", "python secret")
+        self.write("private/python.md", "python zebrasecret")
+        self.write("trash/python.md", "python dicts old")
         d = search.data(self.store, {"q": "python dicts"})
         self.assertEqual([r["path"] for r in d["results"]], ["knowledge/python.md"])
+        self.assertEqual([r["path"] for r in search.data(self.store, {"q": "python zebrasecret"})["results"]],
+                         ["private/python.md"])
         self.assertEqual(search.data(self.store, {"q": "p"})["results"], [])
         self.assertIn("Lists", search.data(self.store, {"path": "knowledge/python.md"})["text"])
         with self.assertRaises(PanelError):
-            search.data(self.store, {"path": "private/python.md"})
+            search.data(self.store, {"path": "trash/python.md"})
 
     def testSessions(self):
         self.write("lastSessions/2026-12-15-0900-claude-abcd1234.md",
@@ -213,62 +225,99 @@ class TestReadPanels(Brain):
         self.assertNotIn("logDir", u["real"])
 
     def testRegistry(self):
-        self.assertEqual(list(PANELS), ["overview", "tasks", "review", "search", "sessions", "usage", "files", "memory"])
+        self.assertEqual(list(PANELS), ["overview", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
+                                       "files", "memory"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
             self.assertIsInstance(m.ACTIONS, dict)
-        i18n = json.loads((Path(control.__file__).parent / "static" / "i18n.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(i18n["tr"]), set(i18n["en"]))
+        source = ROOT / "web" / "src" / "lib" / "i18n.ts"
+        if not source.is_file():
+            self.skipTest("no frontend source (a deployed copy)")
+        text = source.read_text(encoding="utf-8")
+        blocks = {}
+        for lang in ("en", "tr"):
+            body = re.search(r"^const " + lang + r"\b[^{]*\{(.*?)^\};", text, re.S | re.M).group(1)
+            blocks[lang] = set(re.findall(r'(?:^|[{,])\s*(?:"([\w.]+)"|(\w+)):\s', body, re.M))
+            blocks[lang] = {a or b for a, b in blocks[lang]}
+        self.assertEqual(blocks["tr"], blocks["en"])
         for name in PANELS:
-            self.assertIn(f"panel.{name}", i18n["tr"])
+            self.assertIn(f"panel.{name}", blocks["en"])
+        web = Path(control.__file__).parent
+        codes = set()
+        for f in [web / "app.py", *(web / "panels").glob("*.py")]:
+            codes |= set(re.findall(r'(?:PanelError|fail)\(\d+, "(\w+)"\)', f.read_text(encoding="utf-8")))
+        self.assertTrue(codes)
+        self.assertEqual({c for c in codes if f"error.{c}" not in blocks["en"]}, set())
 
 
+def webPython() -> str | None:
+    """The web venv's Python (FastAPI); None skips the server tests (run `brain web` once to make it)."""
+    if os.environ.get("BRAIN_WEB_PYTHON"):
+        return os.environ["BRAIN_WEB_PYTHON"]
+    if not REAL_DATA:
+        return None
+    exe = venv.python(Path(REAL_DATA) / "brain" / "web" / "venv")
+    return str(exe) if exe.is_file() else None
+
+
+@unittest.skipUnless(webPython(), "no web venv (run brain web once)")
 class TestServer(Brain):
-    """A real server on a free port, in a thread."""
+    """The real app (uvicorn, web venv) in its own process, as `brain web --noBrowser` runs it."""
 
     def setUp(self):
         super().setUp()
-        self.server = WebServer(0, self.store, readOnly=False, version="0.0.0")
-        self.port = self.server.port
-        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        self.thread.start()
+        env = {**os.environ, "LOCALAPPDATA": DATA.name}
+        self.proc = subprocess.Popen([webPython(), "-I", str(RUNTIME / "web" / "serve.py"), "--brain", str(self.brain),
+                                      "--noBrowser"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     encoding="utf-8", env=env)
+        self.launch = None
+        for line in self.proc.stdout:
+            if "?token=" in line:
+                self.launch = line.strip()
+                break
+        self.assertTrue(self.launch, "no launch link printed")
+        self.port = int(self.launch.split(":")[2].split("/")[0])
+        self.running = control.readRunning(control.stateDir(self.brain.resolve()))
 
     def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(10)
+        self.proc.stdout.close()
         super().tearDown()
 
     def call(self, method, path, body=None, **extra):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        h = {"Host": f"127.0.0.1:{self.port}", **extra}
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Host": f"127.0.0.1:{self.port}", **{k.replace("_", "-"): v for k, v in extra.items()}}
         data = None
         if method == "POST":
             data = json.dumps(body or {}).encode()
             h.setdefault("Content-Type", "application/json")
         conn.request(method, path, body=data, headers=h)
         r = conn.getresponse()
-        out = r.status, dict(r.getheaders()), r.read()
+        out = r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
         conn.close()
         return out
 
     def login(self):
-        status, h, _ = self.call("GET", "/?token=" + self.server.gate.launchToken)
+        status, h, _ = self.call("GET", "/?" + self.launch.split("?", 1)[1])
         self.assertEqual(status, 303)
-        cookie = h["Set-Cookie"].split(";")[0]
+        cookie = h["set-cookie"].split(";")[0]
         status, _, body = self.call("GET", "/api/status", Cookie=cookie)
         return cookie, json.loads(body)["csrf"]
 
     def testLockedWithoutSession(self):
         status, h, _ = self.call("GET", "/")
         self.assertEqual(status, 401)
-        self.assertIn("default-src 'none'", h["Content-Security-Policy"])
+        self.assertIn("default-src 'none'", h["content-security-policy"])
         self.assertEqual(self.call("GET", "/api/tasks")[0], 401)
         self.assertEqual(self.call("GET", "/?token=wrong")[0], 401)
         self.assertEqual(self.call("GET", "/api/tasks", Host="evil.com")[0], 403)
+        self.assertEqual(self.call("GET", "/../runtime/brain.py")[0], 404)
 
     def testFlow(self):
         cookie, csrf = self.login()
-        self.assertEqual(self.call("GET", "/?token=" + "x")[0], 401)  # launch token spent
+        self.assertEqual(self.call("GET", "/?token=x")[0], 401)  # launch token spent
         status, _, body = self.call("GET", "/", Cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn(b"LyeusV", body)
@@ -282,29 +331,103 @@ class TestServer(Brain):
         ok = {"Cookie": cookie, "Origin": origin, "X-Brain-CSRF": csrf}
         status, _, body = self.call("POST", "/api/tasks/add", {"text": "from web"}, **ok)
         self.assertEqual(status, 200, body)
-        self.assertIn("from web", (self.brain / "plans" / "2026-12-16.md").read_text(encoding="utf-8"))
+        today = f"{datetime.now():%Y-%m-%d}"
+        self.assertIn("from web", (self.brain / "plans" / f"{today}.md").read_text(encoding="utf-8"))
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X-Brain-CSRF": "bad"})[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, Cookie=cookie, X_Brain_CSRF=csrf)[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Origin": "http://evil.com"})[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.call("POST", "/api/review/nothing", {}, **ok)[0], 404)
-        self.assertEqual(self.call("GET", "/api/search?path=private/x.md", Cookie=cookie)[0], 403)
-        self.server.readOnly = True
-        status, _, body = self.call("POST", "/api/tasks/add", {"text": "x"}, **ok)
-        self.assertEqual((status, json.loads(body)["error"]), (403, "readOnly"))
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "private", "name": "diary"}, **ok)
+        self.assertEqual(status, 200, body)
+        note = json.loads(body)
+        status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "new", "hash": note["hash"]}, **ok)
+        self.assertEqual(status, 200, body)
+        status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "x", "hash": note["hash"]}, **ok)
+        self.assertEqual((status, json.loads(body)["error"]), (409, "changedMeanwhile"))
+        self.assertEqual((self.brain / "private" / "diary.md").read_text(encoding="utf-8"), "new")
 
     def testCliProofLaunchStop(self):
-        running = {"port": self.port, "token": self.server.gate.token}
-        self.assertEqual(control.state(running), "running")
+        self.assertEqual(control.state(self.running), "running")
         self.assertEqual(control.state({"port": self.port, "token": "other"}), "dead")
-        url = control.launchUrl(running)
-        self.assertIn("?token=", url)
-        status, _, _ = self.call("POST", "/api/stop", Authorization="Bearer wrong")
-        self.assertEqual(status, 401)
-        status, _, _ = self.call("POST", "/api/stop", Authorization="Bearer " + self.server.gate.token)
-        self.assertEqual(status, 200)
-        self.thread.join(5)
-        self.assertFalse(self.thread.is_alive())
+        self.assertIn("?token=", control.launchUrl(self.running))
+        self.assertEqual(self.call("POST", "/api/stop", Authorization="Bearer wrong")[0], 401)
+        self.assertEqual(self.call("POST", "/api/stop", Authorization="Bearer " + self.running["token"])[0], 200)
+        self.assertEqual(self.proc.wait(10), 0)
+
+
+class FakeAccess:
+    host = "brain.example.com"
+
+    def identity(self, headers, cookies):
+        return "me@example.com" if headers.get("cf-access-jwt-assertion") == "good" else None
+
+
+def fastapi() -> bool:
+    try:
+        import fastapi  # noqa: F401, PLC0415
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(fastapi(), "needs the web venv: python -m unittest with its Python")
+class TestServerMode(Brain):
+    """brain web --server: Cloudflare Access identity on every request, public Host/Origin, user-bound CSRF."""
+
+    def call(self, method, path, body=None, **h):
+        import asyncio  # noqa: PLC0415
+        from starlette.requests import Request  # noqa: PLC0415
+        from web.app import Web  # noqa: PLC0415
+        self.web = getattr(self, "web", None) or Web(self.store, "0.0.0", access=FakeAccess(), port=7373)
+        data = json.dumps(body or {}).encode() if method == "POST" else b""
+        headers = {"host": "brain.example.com", **({"content-type": "application/json", "content-length": str(len(data))}
+                                                   if method == "POST" else {}),
+                   **{k.lower().replace("_", "-"): v for k, v in h.items()}}
+        scope = {"type": "http", "method": method, "path": path, "raw_path": path.encode(), "query_string": b"",
+                 "headers": [(k.encode(), v.encode()) for k, v in headers.items()], "scheme": "https",
+                 "server": ("brain.example.com", 443)}
+
+        async def receive():
+            return {"type": "http.request", "body": data, "more_body": False}
+        r = asyncio.run(self.web.handle(Request(scope, receive)))
+        return r.status_code, json.loads(r.body) if r.body.startswith(b"{") else r.body
+
+    def testAccessRequired(self):
+        self.assertEqual(self.call("GET", "/api/tasks")[0], 401)
+        self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="bad")[0], 401)
+        self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="good")[0], 200)
+        self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="good", Host="evil.com")[0], 403)
+        status, body = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")
+        self.assertEqual((status, body["mode"], body["user"]), (200, "server", "me@example.com"))
+
+    def testPostNeedsOriginAndUserCsrf(self):
+        csrf = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["csrf"]
+        ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": csrf}
+        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "phone"}, **ok)[0], 200)
+        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Origin": "https://evil.com"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/stop", {}, **ok)[0], 404)  # docker stops the container
+
+    def testRealJwtCheck(self):
+        import jwt  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
+        from web.access import Access  # noqa: PLC0415
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        access = Access("team", "aud1", ["me@example.com"], "brain.example.com")
+        access.keys = type("K", (), {"get_signing_key_from_jwt": lambda self, t: type("S", (), {"key": key.public_key()})()})()
+        now = int(datetime.now().timestamp())
+
+        def token(**claims):
+            base = {"iss": "https://team.cloudflareaccess.com", "aud": "aud1", "email": "me@example.com",
+                    "iat": now, "exp": now + 600}
+            return jwt.encode({**base, **claims}, key, algorithm="RS256")
+        self.assertEqual(access.identity({"cf-access-jwt-assertion": token()}, {}), "me@example.com")
+        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(email="x@y.z")}, {}))
+        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(aud="other")}, {}))
+        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(exp=now - 10)}, {}))
+        self.assertIsNone(access.identity({}, {"CF_Authorization": token(iss="https://evil.cloudflareaccess.com")}))
+        self.assertEqual(access.identity({}, {"CF_Authorization": token()}), "me@example.com")
 
 
 class TestControlFiles(unittest.TestCase):

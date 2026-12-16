@@ -1,8 +1,8 @@
 """Panels of the web view, in menu order. Each module has NAME, data(store, query) -> dict and
 ACTIONS {action: fn(store, body) -> dict}. To add a panel: write its module, list it here, add its texts to
-static/i18n.json and its view to static/app.js; the server needs no change."""
+the frontend's texts (web/src/lib/i18n.ts) and its view (web/src/views/); the server needs no change."""
 
-from web.panels import files, memory, overview, review, search, sessions, tasks, usage
+from web.panels import capture, files, memory, notes, overview, review, search, sessions, sync, tasks, usage
 
-MODULES = (overview, tasks, review, search, sessions, usage, files, memory)
+MODULES = (overview, tasks, notes, capture, review, search, sessions, sync, usage, files, memory)
 PANELS = {m.NAME: m for m in MODULES}

@@ -2,7 +2,7 @@
 
 AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu bir **ikinci beyin**. Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar.
 
-**Sürüm 0.6.0** · Windows · yalnız Python 3 (ek paket yok) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
+**Sürüm 0.7.0** · Windows, Linux (macOS sonra) · yalnız Python 3 (ek paket yok; tek istisna `brain web`) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
 
 ## Hızlı başlangıç
 
@@ -23,19 +23,39 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
 - **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda gösterir:** `brain web`: görevler, gözden geçirme, arama, oturumlar, hafıza; yalnız bu bilgisayarda. → [Web](docs/guide/web.md)
+- **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler, gözden geçirme, arama, eşitleme; telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
+- **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme](docs/guide/sync.md) · [Sunucu](docs/guide/server.md)
 - **Obsidian ile açılır.** → [Obsidian](docs/guide/obsidian.md)
 
 <details>
 <summary>Bilinçli olarak yapmadıkları</summary>
 
 - Arama motoru, veritabanı, her mesajda otomatik bağlam yok; AI gerekince dosyalarda kendisi arar.
-- Arka plan işi yok (gece derleyici, zamanlanmış görev, ikinci ücretli model).
+- Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok). Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](docs/guide/outsideWrites.md).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
 - Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
-- Henüz yok: senkron (git + rclone).
+- Sunucuya kendisi bağlanmaz, sunucu kurmaz: sunucu adımları [komut listesi](docs/guide/server.md) olarak verilir.
 </details>
+
+## İsteğe bağlı özellikler
+
+Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) her zaman açık. Gerisi tek komutla açılır / kapanır; açmazsan hiçbir iz bırakmaz. Sunucusu olmayan biri hepsini atlayabilir.
+
+| Özellik | Aç | Kapat | Varsayılan | Neye yazar |
+|---|---|---|---|---|
+| Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i (Windows) / `~/.local/bin/brain` (Linux) |
+| Yakalama kısayolu `Ctrl+Alt+B` (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | Başlat menüsünde bir kısayol dosyası |
+| Başka proje klasöründe beyin | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
+| Yeni sürüm bildirimi | `brain update --notice on` | `... off` | açık | `%LOCALAPPDATA%\brain\update.json` |
+| Web görünümü (yerel) | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` (paketler dahil) |
+| Git eşitleme | `brain sync init <repo>` / `brain sync on` | `brain sync off` | kapalı | beyinde `.git/` |
+| Eşitleme modu | `brain sync mode auto\|live\|manual` | - | `auto` | `.git/brain/config.json` |
+| Boşta gönderme süresi | `brain sync idle <dk>` | - | 60 dk | aynı |
+| Zamanlanmış kontrol | `brain sync schedule on` | `brain sync schedule off` | kapalı | Görev Zamanlayıcı / systemd kullanıcı zamanlayıcısı |
+| Google Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör (rclone) |
+| Web sunucu biçimi (Docker + Cloudflare Access) | [Sunucu](docs/guide/server.md) | `docker compose down` | - | sunucu |
+| Obsidian | [Obsidian](docs/guide/obsidian.md) | - | - | beyinde `.obsidian/` |
 
 ## Kullanım
 
@@ -77,8 +97,10 @@ En sık kullanılanlar:
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
 | `brain trash <yol>` / `brain restore` | çöpe taşır / geri koyar |
 | `brain web [--readOnly]` / `--stop` | beyni tarayıcıda açar (127.0.0.1) / kapatır |
+| `brain sync [now\|status\|...]` | isteğe bağlı eşitleme: şimdi eşitle, durum, aç/kapat, Drive |
+| `brain setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
 
-Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/guide/commands.md).
+Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](docs/guide/commands.md).
 
 ## Belgeler
 
@@ -92,7 +114,9 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/gui
 | [Güncelleme](docs/guide/update.md) | deploy, yedek, geri alma, geçiş |
 | [Beyin dışına yazılanlar](docs/guide/outsideWrites.md) | bilgisayarda beyin dışında ne var, nasıl silinir |
 | [Obsidian](docs/guide/obsidian.md) | kurulum ve günlük kullanım |
-| [Web](docs/guide/web.md) | `brain web`: paneller, güvenlik |
+| [Web](docs/guide/web.md) | `brain web`: paneller, güvenlik, sayfanın kaynağı |
+| [Eşitleme](docs/guide/sync.md) | git sync: ne zaman çalışır, modlar, çakışmalar, Drive yedeği |
+| [Sunucu](docs/guide/server.md) | sunucu kurulumu: senin çalıştıracağın komutlar (klon, zamanlayıcı, rclone, Docker, Cloudflare Access) |
 | [Beyin veri biçimi](docs/brainFormat.md) | dosya adları, başlıklar, ön bilgi (sözleşme) |
 
 <details>
@@ -100,9 +124,11 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/gui
 
 | Dosya | İçerik |
 |---|---|
-| [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K19), yol haritası, aday ve reddedilen özellikler, açık sorular |
+| [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K20), yol haritası, aday ve reddedilen özellikler, açık sorular |
 | [docs/sessionLog.md](docs/sessionLog.md) | oturum özetleri (en yeni üstte), açık test izleri |
-| [docs/plans/webPlan.md](docs/plans/webPlan.md) | web arayüzü planı (yol haritası 28, uygulandı) |
+| [docs/plans/syncPlan.md](docs/plans/syncPlan.md) | eşitleme + sunucu + web v2 planı (yol haritası 7) |
+| [docs/plans/webV2Plan.md](docs/plans/webV2Plan.md) | web v2 renkleri ve token eşlemesi |
+| [docs/plans/webPlan.md](docs/plans/webPlan.md) | web arayüzü v1 planı (yol haritası 28, uygulandı) |
 | [docs/plans/structurePlan.md](docs/plans/structurePlan.md) | dosya yapısının gerekçesi |
 | [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) · [Questions](docs/plans/implementationQuestions.md) · [Report](docs/plans/implementationReport.md) | 0.4 uygulama planı, kararlar, rapor |
 | [docs/plans/runs/](docs/plans/runs/) | adım raporları ve incelemeler |
@@ -117,7 +143,8 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path ...): [Komutlar](docs/gui
 <summary>Klasörler, araçlar, kurallar</summary>
 
 - **brainDev** (bu depo): kod burada yazılır. **Beyin** (ör. `C:\LyeusV\brain`): yalnız notlar; kodu `brain deploy` ile alır. **trialBrain**: reference denemesi, referans için; 1.0'dan önce kaldırılacak. Yollar örnektir, hiçbiri sabit değil (K12).
-- Testler: `python -m unittest discover tests` (geçici klasörde, gerçek beyne dokunmaz).
+- Testler: `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri web venv'inin Python'uyla tam çalışır; Linux: WSL'de `python3 -m unittest ...`.
+- Web sayfası: `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
 - Araçlar: `tools/snapshot.ps1` (dış iz kontrolü), `tools/agentScenario.py` (gerçek `claude -p` senaryoları).
 - Kurallar ([AGENTS.md](AGENTS.md)): İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik, standart kütüphane; beyin dışına yazılan her şey belgeli ve geri alınabilir; kararlar `docs/design.md`'de; bu README davranış değişince aynı commit'te güncellenir.
 </details>

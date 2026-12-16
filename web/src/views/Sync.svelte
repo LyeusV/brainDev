@@ -1,0 +1,84 @@
+<script lang="ts">
+  import Head from "../components/Head.svelte";
+  import NoteLink from "../components/NoteLink.svelte";
+  import { panel } from "../lib/load.svelte";
+  import { api } from "../lib/api";
+  import { t, errorText, when } from "../lib/i18n";
+  import { show } from "../lib/toast.svelte";
+  const p = panel("sync");
+  let busy = $state(false);
+  let running = $derived(!!p.data && (p.data.driveRunning || p.data.driveTestRunning));
+
+  $effect(() => {  // poll while a Drive job runs
+    if (!running) return;
+    const id = setInterval(() => p.reload(), 3000);
+    return () => clearInterval(id);
+  });
+
+  async function act(action: string) {
+    busy = true;
+    try {
+      const r = await api.act("sync", action);
+      p.data = r;
+      if (action === "now") show(t("sync.done", { pulled: r.result.pulled, pushed: r.result.pushed ? t("sync.pushedYes") : t("sync.pushedNo") }), "ok");
+    } catch (e) { show(errorText(e), "error"); p.reload(); }
+    busy = false;
+  }
+</script>
+
+<Head title={t("panel.sync")} onRefresh={p.reload} />
+{#if p.error}<div class="card">{p.error}</div>
+{:else if p.data}
+  {@const d = p.data}
+  {#if !d.enabled}
+    <div class="card strong"><div class="label">{t("panel.sync")}</div><p>{t("sync.off")}</p><p class="muted small">{t("sync.offHint")}</p></div>
+  {:else}
+    <div class="grid">
+      <div class="card strong">
+        <div class="label">{t("sync.machine")}</div>
+        <div class="big">{d.machine}</div>
+        <div class="muted small">{t("sync.mode")}: {d.mode} · {t("sync.scheduled")}: {d.scheduled ? t("sync.on") : t("sync.offWord")}</div>
+      </div>
+      <div class="card"><div class="label">{t("sync.pending")}</div><div class="big">{d.pending ?? "?"}</div>
+        <div class="muted small">{t("sync.behind")}: {d.behind ?? "?"}</div></div>
+      <div class="card"><div class="label">{t("sync.lastPush")}</div><div class="big small2">{when(d.lastPush)}</div>
+        <div class="muted small">{t("sync.lastFetch")}: {when(d.lastFetch)}</div></div>
+    </div>
+    <section class="card">
+      <div class="row wrap"><h2 class="grow">{t("sync.others")}</h2><button class="btn" disabled={busy} onclick={() => act("now")}>{t("sync.now")}</button></div>
+      {#if d.others?.length}
+        <ul class="list">{#each d.others as o}
+          <li class="row"><strong>{o.machine}</strong><span class="tag {o.active ? 'ok' : ''}">{o.active ? t("sync.active") : t("sync.idle")}</span>
+            <span class="muted small grow">{t("minutesAgo", { n: o.minutesAgo })}</span>{#if o.pending}<span class="tag warn">{t("sync.hasPending")}</span>{/if}</li>
+        {/each}</ul>
+      {:else}<p class="muted">{t("empty")}</p>{/if}
+      <p class="path">{t("sync.remote")}: {d.remote}</p>
+    </section>
+    {#if d.conflicts.length}
+      <section class="card warnCard"><h2>{t("sync.conflicts")}</h2><p class="muted small">{t("sync.conflictsHint")}</p>
+        <ul class="list">{#each d.conflicts as c}<li><NoteLink path={c} /></li>{/each}</ul></section>
+    {/if}
+    {#if d.lastError}
+      <section class="card warnCard"><h2>{t("sync.lastError")}</h2><p class="small">{d.lastError.time}: {d.lastError.message}</p></section>
+    {/if}
+  {/if}
+  <section class="card">
+    <h2>{t("sync.drive")}</h2>
+    {#if !d.drive}<p class="muted">{t("sync.driveOff")}</p>
+    {:else}
+      <p class="path">{d.drive}</p>
+      {#if d.lastDrive}<p class="small">{t("sync.lastDrive")}: {d.lastDrive.time}{#if d.lastDrive.ok} · {t("sync.copied", { copied: d.lastDrive.copied, deleted: d.lastDrive.deleted })}{:else} · <span class="tag error">{t("sync.failed")}</span> {d.lastDrive.message}{/if}</p>{/if}
+      {#if d.lastDriveTest && !d.driveTestRunning}<p class="small">{d.lastDriveTest.time}: {t("sync.testResult", { copy: d.lastDriveTest.wouldChange.copy, delete: d.lastDriveTest.wouldChange.delete })}</p>{/if}
+      {#if d.driveTestError && !d.driveTestRunning}<p class="small"><span class="tag error">{t("sync.failed")}</span> {d.driveTestError}</p>{/if}
+      <div class="row wrap">
+        <button class="btn ghost" disabled={busy || running} onclick={() => act("driveTest")}>{d.driveTestRunning ? t("sync.driveTesting") : t("sync.driveTest")}</button>
+        <button class="btn" disabled={busy || running} onclick={() => act("driveNow")}>{d.driveRunning ? t("sync.driveRunning") : t("sync.driveNow")}</button>
+      </div>
+    {/if}
+  </section>
+{:else}<p class="muted">{t("loading")}</p>{/if}
+
+<style>
+  .small2 { font-size: 1.05rem; }
+  .warnCard { border-color: var(--c-warning); }
+</style>

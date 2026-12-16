@@ -1,0 +1,194 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { api, setCsrf } from "./lib/api";
+  import { t, errorText } from "./lib/i18n";
+  import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
+  import { nav, go, fromHash } from "./lib/nav.svelte";
+  import { toast, show } from "./lib/toast.svelte";
+  import { flush, pending } from "./lib/queue";
+  import Overview from "./views/Overview.svelte";
+  import Tasks from "./views/Tasks.svelte";
+  import Notes from "./views/Notes.svelte";
+  import Capture from "./views/Capture.svelte";
+  import Review from "./views/Review.svelte";
+  import Search from "./views/Search.svelte";
+  import Sessions from "./views/Sessions.svelte";
+  import Sync from "./views/Sync.svelte";
+  import Usage from "./views/Usage.svelte";
+  import Files from "./views/Files.svelte";
+  import Memory from "./views/Memory.svelte";
+
+  const VIEWS: Record<string, any> = { overview: Overview, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
+    search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory };
+  const ICONS: Record<string, string> = { overview: "M3 12l9-8 9 8M5 10v10h14V10", tasks: "M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11",
+    notes: "M6 3h9l4 4v14H6zM14 3v5h5", capture: "M12 5v14M5 12h14", review: "M4 4h16v12H8l-4 4z",
+    search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5", sessions: "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+    sync: "M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M18 4v5h-5M6 20v-5h5", usage: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+    files: "M3 7h6l2 2h10v11H3z", memory: "M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4v4h8v-4c1-1 2-2 2-4a6 6 0 0 0-6-6zM9 21h6" };
+  const MOBILE = ["overview", "tasks", "notes", "capture", "search"];
+
+  let error = $state("");
+  let stopped = $state(false);
+  let moreOpen = $state(false);
+  let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]));
+  let View = $derived(VIEWS[nav.panel] ?? Overview);
+
+  onMount(() => {
+    (async () => {
+      try {
+        const status = await api.get("/api/status");
+        setCsrf(status.csrf);
+        nav.status = status;
+        if (!location.hash) {
+          const last = recall("panel");
+          if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
+        }
+        fromHash();
+        if (pending().length) {
+          const n = await flush();
+          if (n) show(t("capture.sent", { n }), "ok");
+        }
+      } catch (e) {
+        error = errorText(e);
+      }
+    })();
+    const onHash = () => { fromHash(); moreOpen = false; };
+    const onOnline = async () => { const n = await flush(); if (n) show(t("capture.sent", { n }), "ok"); };
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onHash);
+    window.addEventListener("online", onOnline);
+    const ping = window.setInterval(() => {
+      if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onHash);
+      window.removeEventListener("online", onOnline); clearInterval(ping); };
+  });
+
+  $effect(() => { if (nav.status) remember("panel", nav.panel); });
+
+  async function stop() {
+    if (!confirm(t("stop.confirm"))) return;
+    try { await api.post("/api/stop"); } catch { /* it may not answer */ }
+    stopped = true;
+  }
+</script>
+
+<svelte:head><title>{nav.status ? `${t("panel." + nav.panel)} · LyeusV brain` : "LyeusV brain"}</title></svelte:head>
+
+<div class="shell">
+  <header class="top">
+    <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={() => (moreOpen = !moreOpen)}>
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    </button>
+    <a class="brand" href="#overview" onclick={(e) => { e.preventDefault(); go("overview"); }}>
+      <span class="logo" aria-hidden="true"></span><span><b>LyeusV</b> brain</span>
+    </a>
+    <span class="meta muted small">
+      {#if nav.status}{nav.status.brain} · v{nav.status.version}{#if nav.status.readOnly} · {t("readOnly")}{/if}{#if nav.status.mode === "server" && nav.status.user} · {nav.status.user}{/if}{/if}
+    </span>
+    <span class="grow"></span>
+    <button class="iconBtn" onclick={toggleLang} title={t("lang.switch")}>{settings.lang === "tr" ? "EN" : "TR"}</button>
+    <button class="iconBtn" onclick={toggleTheme} title={effectiveTheme() === "dark" ? t("theme.toLight") : t("theme.toDark")} aria-label="theme">
+      {#if settings.theme && effectiveTheme() === "dark"}
+        <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      {:else}
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
+      {/if}
+    </button>
+    {#if nav.status?.mode === "local"}
+      <button class="btn ghost small" onclick={stop}>{t("stop")}</button>
+    {/if}
+  </header>
+
+  <nav class="side" class:open={moreOpen}>
+    {#each panels as p}
+      <a href={"#" + p} class:active={nav.panel === p} onclick={(e) => { e.preventDefault(); go(p); moreOpen = false; }}>
+        <svg viewBox="0 0 24 24" width="19" height="19"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>{t("panel." + p)}</span>
+      </a>
+    {/each}
+    {#if nav.status?.mode === "local" && nav.status.idleMinutes}
+      <p class="muted small idle">{t("idle", { n: nav.status.idleMinutes })}</p>
+    {/if}
+  </nav>
+  {#if moreOpen}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
+
+  <main>
+    {#if stopped}
+      <div class="card"><p>{t("stopped")}</p></div>
+    {:else if error}
+      <div class="card"><p>{error}</p></div>
+    {:else if nav.status}
+      {#key nav.panel}<View />{/key}
+    {:else}
+      <p class="muted">{t("loading")}</p>
+    {/if}
+  </main>
+
+  <nav class="bottom">
+    {#each MOBILE.filter((p) => panels.includes(p)) as p}
+      <a href={"#" + p} class:active={nav.panel === p} onclick={(e) => { e.preventDefault(); go(p); }} aria-label={t("panel." + p)}>
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>{t("panel." + p)}</span>
+      </a>
+    {/each}
+  </nav>
+
+  {#if toast.message}
+    <div class="toast {toast.kind}" role="status">{toast.message}</div>
+  {/if}
+</div>
+
+<style>
+  .shell { min-height: 100%; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .top {
+    grid-column: 1 / -1; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.6rem 1rem; background: color-mix(in srgb, var(--c-bg) 88%, transparent); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--c-divider);
+  }
+  .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--c-text); font-size: 1.02rem; }
+  .brand b { font-weight: 600; }
+  .logo { width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
+  .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
+  .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menuBtn { display: none; }
+  .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: 53px; height: calc(100vh - 53px); overflow-y: auto; }
+  .side a {
+    display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--c-textMuted);
+    font-weight: 500; margin-bottom: 2px; transition: background 0.15s, color 0.15s;
+  }
+  .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
+  .side a.active { background: var(--c-primarySoft); color: var(--c-primary); }
+  .idle { padding: 0.8rem 0.75rem; }
+  main { padding: 1.5rem clamp(1rem, 3vw, 2.4rem) 3rem; min-width: 0; max-width: 1240px; width: 100%; }
+  .bottom { display: none; }
+  .scrim { display: none; }
+  .toast {
+    position: fixed; left: 50%; bottom: 1.4rem; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 560px);
+    background: var(--c-surfaceStrong); color: var(--c-textOnStrong); padding: 0.7rem 1.1rem; border-radius: 12px;
+    box-shadow: 0 8px 28px var(--c-shadow); font-size: 0.92rem;
+  }
+  .toast.error { border-left: 4px solid var(--c-danger); }
+  .toast.ok { border-left: 4px solid var(--c-accent); }
+
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    .menuBtn { display: inline-flex; }
+    .meta { display: none; }
+    .side {
+      position: fixed; top: 53px; left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);
+      transform: translateX(-105%); transition: transform 0.2s; height: auto; box-shadow: 4px 0 24px var(--c-shadow);
+    }
+    .side.open { transform: none; }
+    .scrim { display: block; position: fixed; inset: 53px 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
+    main { padding: 1rem 0.9rem calc(5.5rem + env(safe-area-inset-bottom)); }
+    .bottom {
+      display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;
+      background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
+      border-top: 1px solid var(--c-divider); padding: 0.35rem 0 calc(0.35rem + env(safe-area-inset-bottom));
+    }
+    .bottom a { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.68rem; color: var(--c-textMuted); padding: 0.2rem 0.4rem; }
+    .bottom a.active { color: var(--c-primary); }
+    .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  }
+</style>

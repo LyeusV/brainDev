@@ -20,8 +20,9 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   migrate [--preview]                bring an older brain's notes to the current data format (backup first)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
   restore [<path>]                   list the trash or put a path back (never overwrites)
-  web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop
-                                     local web view (127.0.0.1 only): tasks, review, search, sessions, memory ...
+  web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop | web --server [--host H]
+                                     web view: notes, tasks, capture, search, sync ... (local: this computer only;
+                                     --server: behind Cloudflare Access, docs/guide/server.md)
   setup                              write this machine's agent hook files (after copying or cloning a brain)
   sync [now] | init <remote> | on | off | status [--json] | mode auto|live|manual | idle <min>
        | schedule on|off|status | drive set <remote:folder>|off|test|now|status | tick
@@ -139,6 +140,8 @@ def main() -> None:
     p.add_argument("--noBrowser", action="store_true", help="do not open the browser; print the one-time link")
     p.add_argument("--status", action="store_true", help="is it running?")
     p.add_argument("--stop", action="store_true", help="stop the running server")
+    p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (docs/guide/server.md)")
+    p.add_argument("--host", help="with --server: listen address (container: 0.0.0.0)")
     p.add_argument("--brain", type=Path, help="brain folder")
     sub.add_parser("setup", help="write this machine's agent hook files (after copying or cloning a brain)").add_argument(
         "--brain", type=Path, help="brain folder")
@@ -161,7 +164,8 @@ def main() -> None:
         return
 
     if args.command == "web":
-        sys.exit(web.run(resolveBrain(args.brain), args.port, args.readOnly, not args.noBrowser, args.status, args.stop))
+        sys.exit(web.run(resolveBrain(args.brain), args.port, args.readOnly, not args.noBrowser, args.status, args.stop,
+                         args.server, args.host))
 
     if args.command == "trash":
         brain = resolveBrain(args.brain)

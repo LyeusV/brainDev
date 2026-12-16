@@ -1,0 +1,117 @@
+"""Notes: the folder tree, one note (text + version hash), save with a version check, new note, move to trash.
+
+A save sends the hash of the version the page opened; if the file changed since (an agent, the other machine
+through sync), 409 changedMeanwhile with the current text, and nothing is overwritten. Delete = brain trash (K17).
+"""
+
+import hashlib
+import re
+
+from web.panels.base import PanelError
+from web.store import NotAllowed
+
+NAME = "notes"
+LOCK = "notes"
+MAX_NOTE = 1_000_000  # characters of a note saved from the page
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$")
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def tree(store) -> dict:
+    """{folders: [rel], notes: [{path, folder, name, modified, private}]} of every visible note."""
+    notes, folders = [], set()
+    for rel, path in store.notes():
+        folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        parts = folder.split("/") if folder else []
+        folders.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+        try:
+            modified = path.stat().st_mtime
+        except OSError:
+            modified = 0
+        notes.append({"path": rel, "folder": folder, "name": path.stem, "modified": modified,
+                      "private": store.isPrivate(rel)})
+    return {"folders": sorted(folders), "notes": notes}
+
+
+def note(store, rel: str) -> dict:
+    try:
+        text = store.read(rel)
+        modified = store.path(rel).stat().st_mtime
+    except NotAllowed as e:
+        raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
+    return {"path": rel, "text": text, "hash": digest(text), "modified": modified, "private": store.isPrivate(rel)}
+
+
+def data(store, query: dict) -> dict:
+    return note(store, query["path"]) if query.get("path") else tree(store)
+
+
+def text(body: dict, key: str = "text") -> str:
+    value = body.get(key)
+    if not isinstance(value, str):
+        raise PanelError(400, "badInput")
+    if len(value) > MAX_NOTE:
+        raise PanelError(400, "tooLong")
+    return value.replace("\r\n", "\n")
+
+
+def save(store, body: dict) -> dict:
+    rel, new, base = body.get("path"), text(body), body.get("hash")
+    if not isinstance(rel, str) or not isinstance(base, str):
+        raise PanelError(400, "badInput")
+
+    def change(old: str) -> str:
+        if digest(old) != base:
+            raise PanelError(409, "changedMeanwhile")
+        return new
+    try:
+        store.path(rel)
+        if not store.path(rel).is_file():
+            raise PanelError(404, "notFound")
+        store.update(rel, change, LOCK)
+    except NotAllowed:
+        raise PanelError(403, "notAllowed")
+    return note(store, rel)
+
+
+def create(store, body: dict) -> dict:
+    folder, name = body.get("folder", ""), body.get("name")
+    if not isinstance(folder, str) or not isinstance(name, str) or not NAME_OK.match(name.strip()):
+        raise PanelError(400, "badName")
+    name = name.strip()
+    name = name if name.lower().endswith(".md") else name + ".md"
+    rel = f"{folder.strip('/')}/{name}" if folder.strip("/") else name
+    try:
+        path = store.path(rel)
+    except NotAllowed:
+        raise PanelError(403, "notAllowed")
+    if path.exists():
+        raise PanelError(409, "exists")
+    start = body.get("text") if isinstance(body.get("text"), str) else f"# {path.stem}\n"
+    store.write(rel, start, LOCK)
+    return note(store, rel)
+
+
+def trashNote(store, body: dict) -> dict:
+    rel = body.get("path")
+    if not isinstance(rel, str):
+        raise PanelError(400, "badInput")
+    try:
+        path = store.path(rel)
+    except NotAllowed:
+        raise PanelError(403, "notAllowed")
+    if not path.is_file():
+        raise PanelError(404, "notFound")
+    from trash import trash  # noqa: PLC0415
+    try:
+        trash.move(store.brain, [str(path)])
+    except SystemExit:  # memory/, root files ...: the CLI's refusals
+        raise PanelError(403, "cannotTrash")
+    store.written()
+    return tree(store)
+
+
+ACTIONS = {"save": save, "create": create, "trash": trashNote}

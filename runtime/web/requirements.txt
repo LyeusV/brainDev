@@ -1,0 +1,4 @@
+# brain web v2 (FastAPI). Installed by `brain web` into a venv in the disposable data folder (K6), never globally.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+PyJWT[crypto]>=2.9,<3

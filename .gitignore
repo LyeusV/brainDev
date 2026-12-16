@@ -5,3 +5,4 @@ tools/snapshot*.txt
 __pycache__/
 *.pyc
 .venv/
+node_modules/

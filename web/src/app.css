@@ -1,0 +1,97 @@
+/* Layout and type. Colors come only from CSS variables set by src/lib/colors.ts (--c-*). */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px; line-height: 1.55; background: var(--c-bg); color: var(--c-text);
+  -webkit-font-smoothing: antialiased; transition: background 0.2s, color 0.2s;
+}
+a { color: var(--c-primary); text-decoration: none; }
+a:hover { color: var(--c-primaryHover); }
+h1 { font-size: 1.45rem; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.6rem; }
+h3 { font-size: 0.95rem; font-weight: 600; margin: 0.8rem 0 0.4rem; }
+code, pre, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.86em; }
+button, input, textarea, select { font: inherit; color: inherit; }
+::selection { background: var(--c-primarySoft); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid transparent; border-radius: 10px;
+  padding: 0.45rem 0.95rem; background: var(--c-primary); color: var(--c-onPrimary); cursor: pointer;
+  font-weight: 500; transition: background 0.15s, transform 0.05s; white-space: nowrap;
+}
+.btn:hover { background: var(--c-primaryHover); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.ghost { background: transparent; color: var(--c-text); border-color: var(--c-border); }
+.btn.ghost:hover { background: var(--c-primarySoft); }
+.btn.small { padding: 0.25rem 0.65rem; font-size: 0.85rem; border-radius: 8px; }
+.btn.danger { background: transparent; color: var(--c-danger); border-color: var(--c-danger); }
+.iconBtn { background: none; border: none; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 8px; color: var(--c-textMuted); }
+.iconBtn:hover { background: var(--c-primarySoft); color: var(--c-text); }
+
+input[type="text"], input[type="search"], textarea, select {
+  width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--c-border);
+  background: var(--c-bg); outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--c-primary); box-shadow: 0 0 0 3px var(--c-primarySoft); }
+textarea { resize: vertical; min-height: 7rem; }
+
+.card {
+  background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; padding: 1rem 1.1rem;
+  margin-bottom: 1rem; box-shadow: 0 1px 2px var(--c-shadow);
+}
+.card.strong { background: var(--c-surfaceStrong); color: var(--c-textOnStrong); border-color: transparent; }
+.card.strong .muted { color: var(--c-textOnStrongMuted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.grid .card { margin: 0; }
+.big { font-size: 1.6rem; font-weight: 600; line-height: 1.2; }
+.label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-primary); }
+.card.strong .label { color: var(--c-accent); }
+.muted { color: var(--c-textMuted); }
+.small { font-size: 0.85rem; }
+.row { display: flex; gap: 0.6rem; align-items: center; }
+.row.wrap { flex-wrap: wrap; }
+.row.top { align-items: flex-start; }
+.grow { flex: 1; min-width: 0; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { padding: 0.55rem 0; border-bottom: 1px solid var(--c-divider); }
+.list > li:last-child { border-bottom: none; }
+.tag {
+  display: inline-block; font-size: 0.74rem; padding: 0.08rem 0.55rem; border-radius: 999px; white-space: nowrap;
+  background: var(--c-primarySoft); color: var(--c-primary); font-weight: 500;
+}
+.tag.warn { background: color-mix(in srgb, var(--c-warning) 22%, transparent); color: var(--c-text); }
+.tag.error { background: color-mix(in srgb, var(--c-danger) 18%, transparent); color: var(--c-danger); }
+.tag.ok { background: var(--c-primarySoft); color: var(--c-primary); }
+.path { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--c-textMuted); word-break: break-all; }
+.done { text-decoration: line-through; color: var(--c-textMuted); }
+pre.note { white-space: pre-wrap; word-break: break-word; background: var(--c-bg); border: 1px solid var(--c-divider);
+  border-radius: 10px; padding: 0.8rem; max-height: 26rem; overflow: auto; margin: 0.5rem 0 0; }
+.bar { height: 6px; border-radius: 6px; background: var(--c-primarySoft); overflow: hidden; margin-top: 0.5rem; }
+.bar > span { display: block; height: 100%; background: var(--c-primary); }
+.bar.over > span { background: var(--c-warning); }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--c-divider); }
+th { font-weight: 600; color: var(--c-textMuted); font-size: 0.8rem; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tableWrap { overflow-x: auto; }
+details > summary { cursor: pointer; color: var(--c-primary); }
+
+/* rendered markdown */
+.md { overflow-wrap: anywhere; }
+.md h1 { font-size: 1.4rem; margin: 0 0 0.8rem; }
+.md h2 { font-size: 1.15rem; margin: 1.4rem 0 0.5rem; }
+.md h3 { font-size: 1rem; margin: 1.1rem 0 0.4rem; }
+.md p, .md ul, .md ol { margin: 0.5rem 0; }
+.md ul, .md ol { padding-left: 1.4rem; }
+.md li { margin: 0.15rem 0; }
+.md code { background: var(--c-primarySoft); padding: 0.1rem 0.35rem; border-radius: 5px; }
+.md pre { background: var(--c-bgAlt); border: 1px solid var(--c-divider); padding: 0.8rem; border-radius: 10px; overflow: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 0.6rem 0; padding: 0.2rem 0.9rem; border-left: 3px solid var(--c-accent); color: var(--c-textMuted); }
+.md table { margin: 0.6rem 0; }
+.md hr { border: none; border-top: 1px solid var(--c-divider); margin: 1.2rem 0; }
+.md input[type="checkbox"] { accent-color: var(--c-primary); }
+.md a[data-wiki] { border-bottom: 1px dashed var(--c-accent); }
+input[type="checkbox"] { accent-color: var(--c-primary); width: 1.05rem; height: 1.05rem; }

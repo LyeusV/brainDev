@@ -107,6 +107,14 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
                     drive.now(brain)
                 except (drive.DriveError, lock.Busy, OSError):
                     pass  # recorded in lastDrive
+            elif values and values[0] == "drivetest":
+                try:
+                    drive.test(brain)
+                    sync.updateState(brain, driveTestError=None)
+                except (drive.DriveError, OSError) as e:
+                    sync.updateState(brain, driveTestError=str(e)[:300])
+                finally:
+                    sync.updateState(brain, driveTestRunning=None)
             elif values and values[0] in ("push", "presence", "end"):
                 hooks.runBackground(brain, values[0])
         else:

@@ -1,9 +1,9 @@
-"""`brain web`: start the server and open the browser, --status, --stop.
+"""`brain web`: start the server (web/serve.py in the web venv, web/venv.py) and open the browser, --status, --stop.
 
-State (K6, disposable): %LOCALAPPDATA%\\brain\\web\\<brain key>\\running.json (port, pid, CLI token) and one
-launch file (a local html page that forwards to the one-time link, so the link is never on a command line).
+State (K6, disposable): <data>/web/<brain key>/running.json (port, pid, CLI token) and one launch file (a local
+html page that forwards to the one-time link, so the link is never on a command line); <data>/web/venv.
 The server runs in the terminal that started it; Ctrl+C, `brain web --stop`, the page's Stop button or
-IDLE_SECONDS without use stop it.
+IDLE_SECONDS without use stop it. `brain web --server` is the server mode (Cloudflare Access, web/access.py).
 """
 
 import hashlib
@@ -13,17 +13,14 @@ import http.client
 import json
 import os
 import secrets
+import subprocess
 import sys
-import threading
 import time
 import webbrowser
 from pathlib import Path
 
 from core import fsUtil, paths
 from web import security
-from web.panels import overview
-from web.server import WebServer
-from web.store import Store
 
 PORTS = tuple(range(7373, 7394))
 RUNNING = "running.json"
@@ -52,9 +49,9 @@ def readRunning(state: Path) -> dict | None:
     return data
 
 
-def writeRunning(state: Path, server: WebServer) -> None:
-    data = {"port": server.port, "pid": os.getpid(), "token": server.gate.token, "readOnly": server.readOnly,
-            "brain": str(server.store.brain), "started": time.strftime("%Y-%m-%d %H:%M")}
+def writeRunning(state: Path, port: int, token: str, readOnly: bool, brain: Path) -> None:
+    data = {"port": port, "pid": os.getpid(), "token": token, "readOnly": bool(readOnly),
+            "brain": str(brain), "started": time.strftime("%Y-%m-%d %H:%M")}
     fsUtil.atomicWrite(state / RUNNING, json.dumps(data))
 
 
@@ -130,17 +127,6 @@ def launchUrl(running: dict) -> str:
 
 
 # --- commands ---
-def bind(store: Store, port: int | None, readOnly: bool) -> WebServer:
-    version = overview.version(store)
-    last = None
-    for candidate in ((port,) if port else PORTS + (0,)):
-        try:
-            return WebServer(candidate, store, readOnly, version)
-        except OSError as e:
-            last = e
-    raise WebError(f"port {port} is in use" if port else "no free port") from last
-
-
 def openUrl(stateFolder: Path, url: str, browser: bool) -> None:
     if browser:
         webbrowser.open(writeLaunchFile(stateFolder, url))
@@ -149,7 +135,9 @@ def openUrl(stateFolder: Path, url: str, browser: bool) -> None:
         print(f"Open this one-time link in the browser (do not share it):\n  {url}")
 
 
-def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser: bool = True) -> int:
+def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser: bool = True,
+          server: bool = False, host: str | None = None) -> int:
+    from web import venv  # noqa: PLC0415
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # lines show at once, also when redirected to a file
     folder = stateDir(brain)
@@ -157,46 +145,27 @@ def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser:
     current = state(running)
     if current == "busy":
         raise WebError(f"the web view on port {running['port']} is busy; try again or stop it with Ctrl+C")
-    if current == "running":
+    if current == "running" and not server:
         if readOnly and not running.get("readOnly"):
             raise WebError("a web view with writes is running; stop it first: brain web --stop")
         print(f"brain web is running already: http://127.0.0.1:{running['port']}/")
         openUrl(folder, launchUrl(running), browser)
         return 0
-    for name in SESSION_VARIABLES:  # page writes are the user's, not an agent session's
-        os.environ.pop(name, None)
-    server = bind(Store(brain), port, readOnly)
     try:
-        writeRunning(folder, server)
-        print(f"brain web: http://127.0.0.1:{server.port}/ (this computer only)"
-              + (" read-only" if readOnly else ""))
-        openUrl(folder, f"http://127.0.0.1:{server.port}/?token={server.gate.launchToken}", browser)
-        print(f"Stops after {security.IDLE_SECONDS // 60} minutes without use; stop now: Ctrl+C or brain web --stop")
-    except BaseException:
-        server.server_close()
-        clearRunning(folder, server.gate.token)
-        clearLaunchFiles(folder)
-        raise
-    stopped = threading.Event()
-
-    def watchdog():
-        while not stopped.wait(15):
-            if server.gate.idle():
-                server.shutdown()
-                return
-    threading.Thread(target=watchdog, daemon=True).start()
+        python = venv.ensure()
+    except venv.VenvError as e:
+        raise WebError(str(e)) from e
+    env = {k: v for k, v in os.environ.items() if k not in SESSION_VARIABLES}  # page writes are the user's
+    cmd = [python, "-I", str(Path(__file__).resolve().parent / "serve.py"), "--brain", str(brain)]
+    cmd += ["--port", str(port)] if port else []
+    cmd += ["--readOnly"] if readOnly else []
+    cmd += ["--noBrowser"] if not browser else []
+    cmd += ["--server"] if server else []
+    cmd += ["--host", host] if host else []
     try:
-        server.serve_forever(poll_interval=0.5)
+        return subprocess.run(cmd, env=env).returncode
     except KeyboardInterrupt:
-        pass
-    finally:
-        stopped.set()
-        server.server_close()
-        clearRunning(folder, server.gate.token)
-        clearLaunchFiles(folder)
-        removeEmpty(folder)
-    print("brain web stopped.")
-    return 0
+        return 0
 
 
 def removeEmpty(folder: Path) -> None:
@@ -259,7 +228,8 @@ def stop(brain: Path) -> int:
     return 1
 
 
-def run(brain: Path, port: int | None, readOnly: bool, browser: bool, showStatus: bool, doStop: bool) -> int:
+def run(brain: Path, port: int | None, readOnly: bool, browser: bool, showStatus: bool, doStop: bool,
+        server: bool = False, host: str | None = None) -> int:
     try:
         if showStatus:
             return status(brain)
@@ -267,7 +237,7 @@ def run(brain: Path, port: int | None, readOnly: bool, browser: bool, showStatus
             return stop(brain)
         if port is not None and not 1024 <= port <= 65535:
             raise WebError("--port must be 1024-65535")
-        return serve(brain, port, readOnly, browser)
+        return serve(brain, port, readOnly, browser, server, host)
     except WebError as e:
         print(f"error: {e}")
         return 1

@@ -1,7 +1,9 @@
 """The web server's only way to the brain's notes: what may be shown is decided here, in one place.
 
-Never shown: private/ (any depth), trash/, inbox/.raw/, system folders (.brain, .git, .claude, .codex, .agents,
-.obsidian). Only .md notes. Writes go through fsUtil.atomicWrite (inside the brain only) under a lock.
+Never shown: trash/, inbox/.raw/, system folders (.brain, .git, .claude, .codex, .agents, .obsidian).
+private/ (any depth) is shown to the user (decided 2026-12-16: the web is the user's own view; agents still never
+read it); Store(showPrivate=False) hides it. Only .md notes. Writes go through fsUtil.atomicWrite (inside the brain
+only) under a lock, and mark the brain for the next sync push (sync: pushSoon).
 """
 
 from datetime import date, datetime
@@ -9,8 +11,9 @@ from pathlib import Path
 
 from core import fsUtil, lock
 
-HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "private", ".raw",
+HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw",
                     "__pycache__", "node_modules"})
+PRIVATE = "private"
 MAX_READ = 2_000_000  # bytes: a bigger file is not a note
 
 
@@ -19,9 +22,10 @@ class NotAllowed(ValueError):
 
 
 class Store:
-    def __init__(self, brain: Path, clock=datetime.now):
+    def __init__(self, brain: Path, clock=datetime.now, showPrivate: bool = True):
         self.brain = Path(brain).resolve()
         self.clock = clock
+        self.hidden = HIDDEN if showPrivate else HIDDEN | {PRIVATE}
 
     def now(self) -> datetime:
         return self.clock()
@@ -40,13 +44,15 @@ class Store:
             return
         if not root.is_dir():
             return
-        for path in fsUtil.walkFiles(root, HIDDEN):
+        for path in fsUtil.walkFiles(root, self.hidden):
             if path.suffix.lower() == ".md":
                 yield self.rel(path), path
 
-    @staticmethod
-    def hiddenRel(rel: str) -> bool:
-        return any(part in HIDDEN for part in Path(rel).parts)
+    def hiddenRel(self, rel: str) -> bool:
+        return any(part in self.hidden for part in Path(rel).parts)
+
+    def isPrivate(self, rel: str) -> bool:
+        return PRIVATE in Path(rel).parts
 
     def path(self, rel: str) -> Path:
         """The note at rel, or NotAllowed."""
@@ -78,10 +84,21 @@ class Store:
             return ""
 
     # --- writing ---
+    def written(self) -> None:
+        """A page write: brain sync (when on) pushes it at the next tick, so the other machine gets it soon."""
+        try:
+            from sync import sync  # noqa: PLC0415
+            if sync.enabled(self.brain):
+                sync.updateState(self.brain, pushSoon=True)
+        except Exception:
+            pass
+
     def write(self, rel: str, text: str, lockName: str) -> None:
         path = self.path(rel)
         with lock.held(self.brain, lockName):
+            path.parent.mkdir(parents=True, exist_ok=True)
             fsUtil.atomicWrite(path, text, root=self.brain)
+        self.written()
 
     def update(self, rel: str, change, lockName: str, start: str = "") -> str:
         """Read the note (start if missing), apply change(text) -> text, write it back, all under one lock."""
@@ -90,8 +107,11 @@ class Store:
             old = path.read_bytes().decode("utf-8-sig") if path.is_file() else start
             new = change(old)
             if new != old:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 fsUtil.atomicWrite(path, new, root=self.brain)
-            return new
+        if new != old:
+            self.written()
+        return new
 
     def fromTemplate(self, name: str, day: str) -> str:
         """templates/<name>.md with its date tags filled, or a plain `# day` heading."""

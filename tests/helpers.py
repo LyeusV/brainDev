@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "runtime"
 BRAIN = RUNTIME / "brain.py"
+REAL_DATA = os.environ.get("LOCALAPPDATA", "")  # before the override: the web venv lives there
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
 os.environ["LOCALAPPDATA"] = DATA.name  # also for runtime modules imported in-process (core/paths.py)
 os.environ.pop("BRAIN_SKIP", None)  # a nested run must still test the hooks
