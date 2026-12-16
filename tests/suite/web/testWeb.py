@@ -401,6 +401,13 @@ class TestServerMode(Brain):
         status, body = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")
         self.assertEqual((status, body["mode"], body["user"]), (200, "server", "me@example.com"))
 
+    def testLoginRedirectLoadsPage(self):
+        nav = {"Cf_Access_Jwt_Assertion": "good", "Sec_Fetch_Site": "cross-site", "Sec_Fetch_Mode": "navigate"}
+        self.assertEqual(self.call("GET", "/", **nav)[0], 200)  # back from the Access login page
+        fetch = {**nav, "Sec_Fetch_Mode": "cors"}
+        self.assertEqual(self.call("GET", "/api/tasks", **fetch)[0], 403)  # another site's script
+        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **nav)[0], 403)  # cross-site form post
+
     def testPostNeedsOriginAndUserCsrf(self):
         csrf = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["csrf"]
         ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": csrf}

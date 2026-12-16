@@ -97,7 +97,7 @@ class Web:
         return self.send(200, (STATIC_DIR / PAGE).read_bytes(), "text/html; charset=utf-8")
 
     # --- who ---
-    def serverRefuse(self, h: Headers) -> str | None:
+    def serverRefuse(self, h: Headers, method: str) -> str | None:
         hosts = h.get_all("host")
         local = {f"127.0.0.1:{self.gate.port}", f"localhost:{self.gate.port}"}
         if len(hosts) != 1 or hosts[0].strip().lower() not in {self.access.host} | local:
@@ -105,7 +105,9 @@ class Web:
         origin = h.get("origin")
         if origin is not None and origin.strip().lower() != f"https://{self.access.host}":
             return "otherSite"
-        if self.gate.crossSite(h):
+        # A top-level page load may come from elsewhere (the Access login redirect, a bookmark page): it only reads.
+        navigation = method in ("GET", "HEAD") and (h.get("sec-fetch-mode") or "").strip().lower() == "navigate"
+        if self.gate.crossSite(h) and not navigation:
             return "otherSite"
         return None
 
@@ -130,7 +132,7 @@ class Web:
         who = None  # server mode: the email; local: the session cookie
         bearer = self.gate.bearerOk(h) and h.get("origin") is None
         if server:
-            why = self.serverRefuse(h)
+            why = self.serverRefuse(h, request.method)
             if why:
                 return self.fail(403, why)
             who = None if bearer else self.access.identity(h, request.cookies)
