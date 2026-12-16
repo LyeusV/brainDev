@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-16 · Durum: UYGULAMA, sürüm 0.6.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; kalan: 7 sync (araçlar seçildi), 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
+*Son güncelleme: 2026-12-16 · Durum: UYGULAMA, sürüm 0.6.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; kalan: 7 sync (tasarım 2026-12-16, `docs/plans/syncPlan.md`), 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 
@@ -25,7 +25,7 @@
 | K6 | Beyin (yedeklenen) ile `%LOCALAPPDATA%\brain\` (yedeklenmeyen) kesin ayrılır. Test: "Silinse bir şey kaybeder miyiz?" Evet → beyin. Hayır (yeniden üretilebilir veya bu bilgisayara özel: indeks, cache, log, link listesi) → `%LOCALAPPDATA%\brain\`. Beyin oranın varlığına asla muhtaç değildir. Her alt klasör README'de belgelenir. (`brain/.cache/` reddedildi: yedekleme araçlarında ayrı hariç tutma ayarı gerektirir.) |
 | K7 | `CLAUDE.md` sadece `@AGENTS.md` içerir. Tüm talimatlar `AGENTS.md`'de (tekrar yok). |
 | K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
-| K9 | Sync hedefleri, basit ve bağımsız: (a) GitHub private repo (git), (b) ev sunucusu (rclone), (c) Google Drive (rclone). Araçlar 2026-12-11'de seçildi; `private/` sync'e girer. rclone bu bilgisayarda kurulu (winget, v1.76). |
+| K9 | Sync (2026-12-16 güncellendi, `docs/plans/syncPlan.md`): GitHub private repo merkez (git); PC ve sunucu yalnız GitHub'la eşitlenir; sunucuda tam beyin (Claude Code + Remote Control, `brain web` `brain.example.com`, Cloudflare Tunnel + Access); Google Drive'a sunucu rclone ile şifresiz kopyalar. `private/` sync'e girer, şifresiz. Sunucu işlemlerini kullanıcı yapar, Claude sunucuya bağlanmaz. |
 | K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
 | K11 | Not ve hafıza içeriği varsayılan **İngilizce**. Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
 | K12 | **Sabit, bu bilgisayara özel hiçbir şey yok** (kullanıcı özellikle istemedikçe). Yollar parametre veya ortamdan gelir (`%LOCALAPPDATA%`, beynin kendi konumu, çalışılan klasör); varsayılanlar bunlardan türetilir ve her zaman değiştirilebilir. Bilgisayar değişse ya da proje başkasına verilse de çalışmalı. Belgelerdeki `C:\LyeusV\...` yolları sadece örnek. (2026-12-08) |
@@ -119,7 +119,7 @@ brainDev/
 | Oturum hafızası | AI anlamlı iş sonunda `memory/lastSession.md`'ye kısa kart yazar (`## tarih · konu · <session8>`); `Stop` hook hatırlatır; eski kartlar tarihe göre `diary/`'ye, `Open:` → `threads.md`, `Decision:` → proje notuna taşınır | Aynı fikir, çok daha kısa talimat |
 | Kurallar | Düzeltme → `memory/rules.md` (`- rule. Why: reason.`); projeye özel → `projects/<p>/rules.md`; düzeltme ipucu (`UserPromptSubmit`) | Aynı + `Why:` ve ipucu |
 | Diğer dizinler | Proje klasöründe `brain link` → o klasöre beyin bağlamını yükleyen küçük yerel ayar; `brain unlink` kaldırır | reference: global ve ağır (`kapi`/bridge); bizde isteğe bağlı, yerel, geri alınabilir |
-| Yedek / sync | Bağımsız modüller: GitHub (git), ev sunucusu (Obsidian), Google Drive (rclone) | Basit, seçilebilir |
+| Yedek / sync | GitHub merkez (git, `auto`/`live`/`manual` mod, varlık işareti, union merge, çakışma kopyası), sunucu kopyası, Google Drive (rclone) | Hook'larla, token harcamaz |
 | Gizlilik | `private/` klasörü: AI okumaz, bağlama girmez, `.ignore` ile aramaya çıkmaz; gizli bilgi sadece orada. Claude'da yazmadan önce gizli bilgi taraması (`Write`/`Edit` ve beyne yazan `Bash`/`PowerShell`); dışarıdan gelen metin `trust: untrusted` | Varsayılan güvenli |
 | Doktor | `brain doctor [--fix] [--all] [--json] [--tokenReport]`: hook'lar, manifest sapması, hijyen, kırık linkler, çakışma kopyaları; `--tokenReport` token maliyeti. Sync durumu sync adımında | Aynı fikir, sade; ilk satır "All fine" / "N items need you" |
 | Veri biçimi | `format: 1` + `.brain/manifest.json`; `brain migrate` numaralı geçişler (önce yedek, iki kez aynı sonuç) | reference'ta yok |
@@ -132,7 +132,7 @@ brainDev/
 4. [x] `SessionStart` bağlam hook'u: Claude (`adapters/claude/settings.json`), Codex (`.codex/hooks.json`) ve Antigravity (`.agents/hooks.json`, `injectSteps` JSON) (2026-12-07). Codex/Antigravity hook dosyaları mutlak yolla deploy/link sırasında üretilir (`runtime/clients/agents.py`); proje klasörü değişkeni yok. Skill'ler `.agents/skills/`'e de kopyalanır. Codex/Antigravity'de kart hatırlatıcısı oturum kaydını okumaz (biçim sabit değil): başlangıç saati `%LOCALAPPDATA%\brain\sessions\` (K6: kaybolabilir), "beyinde not değişti, kart değişmedi" ise bir kez. Antigravity'nin `continuationActive` alanı Windows'ta hep `false` geliyor, bu yüzden "bir kez" durumu dosyada tutulur.
 5. [x] Oturum kartı akışı (`lastSession.md`) + `Stop` hatırlatıcısı (`runtime/memory/cardReminder.py`; oturum başına bir kez; durumu oturum kaydından okur, hiçbir şey yazmaz)
 6. [x] `brain link` / `brain unlink` / `brain links` (Claude; `runtime/clients/link.py`; proje `.claude/settings.local.json`, liste `%LOCALAPPDATA%\brain\links.json`). Codex/Antigravity (2026-12-07): proje `.codex/hooks.json`, `.codex/config.toml` işaretli `writable_roots` bloğu (beyne yazma izni; test edildi), `.agents/hooks.json` `"brain"` anahtarı; git'te takip edilen dosya varsa o araç atlanır; `--agents` ile seçilir. Kısa `brain` komutu: `brain path on` (kullanıcı PATH'ine tek satır, onaylı 2026-12-07).
-7. [ ] Sync modülleri: GitHub, ev sunucusu, Google Drive (araçlar seçildi 2026-12-11: GitHub = git, ev sunucusu ve Drive = rclone; uygulama sonra. Sync dışı: `.obsidian/workspace*.json`)
+7. [ ] Sync + sunucu + web v2 (tasarım 2026-12-16: `docs/plans/syncPlan.md`; kodlanmadı). Web v2: FastAPI + SvelteKit (yalnız web için stdlib istisnası). Sync dışı: `.obsidian/workspace*.json`
 8. [x] `brain doctor` (uygulandı 2026-12-10 gece: `runtime/doctor/doctor.py`, `brain doctor [--fix]`, `brain-doctor` skill'i; `deploy --trial` da doctor'ı çalıştırır; ayrıca isim kuralı, daily adı, 30+ gün aktif proje, 5+ kart. Sync durumu kontrolü sync adımında eklenecek. Rapor her zaman; onarım sadece `--fix` ile): eksik dosya, bozuk hook/link bağlantısı, kırık not linki, çürümüş not; rapor eder, güvenli olanları onarır (2026-12-08: kapsam genişletildi). Ek (2026-12-09): `brain-doctor` skill'i; ajana "beynimi kontrol et" demek yeter. Ek kontroller: talimat/skill dosyalarında kırık link, bağlama sığmayan (kırpılan) hafıza dosyası, inbox'ta bekleyen kart sayısı ve en eskisinin yaşı, tarihi gelen `reviewAt` notları.
 9. [x] Obsidian entegrasyonu (2026-12-11: kullanıcı winget ile kurdu, beyni vault olarak açtı; `runtime/install/obsidian.py`: deploy `.obsidian/` varsa sadece beyin ayarlarını birleştirir: daily klasörü `daily`, biçim `YYYY-MM-DD`, şablon `templates/daily`, şablon klasörü `templates`, wikilink; diğer ayarlar korunur, bozuk JSON'a dokunulmaz. `templates/daily.md` başlığı `{{date:YYYY-MM-DD}}`, AI tarihle değiştirir (`claude -p` ile doğrulandı). AGENTS: `[[noteName]]` ile bağla. Sync adımında: `.obsidian/workspace*.json` sync dışı. Web Clipper sonra). Ek (2026-12-08): wikilink `[[not]]` (ilgili notları bağlar, graph görünümü) ve frontmatter (şablonlarda `status`, `tags`, `date`).
 10. [ ] trialBrain'i iz bırakmadan kaldır (bkz. trialBrainInstallLog.md). Sıra (2026-12-11): referans repo + reference incelemesinden hemen sonra; kullanılmıyor. Kaldırınca `docs/logs/trialBrainInstallLog.md` ve `tools/snapshotBeforeTrialBrain.txt` de silinir.
@@ -229,12 +229,11 @@ brain ileride sadece ikinci beyin değil, bir "süper uygulama" olabilir: beyin 
 
 - Sync notu (2026-12-11, Ö5): beyin doğrudan Drive/OneDrive klasöründe tutulmaz (kilit/atomik yazma çakışmaları, reference ve reference issue'ları); rclone ile kopyalanır. `.gitattributes` ile satır sonu sabitlenir.
 
-- Sync tetikleyicisi: oturum sonu hook'u mu, zamanlanmış görev mi, elle mi?
-- Ev sunucusu (2026-12-11, konuşulacak): rclone sync mi, sunucuda Obsidian mı? Obsidian olursa notlar telefondan da görülür, web'e bir port/subdomain ile açılır (ör. `note.example.com`). Google Drive: rclone (kullanıcı zaten kullanıyor).
+- Sync: kalan küçük sorular `docs/plans/syncPlan.md` "Open for the user".
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil); önce ilerlenecek (2026-12-09).
 
 Kapanan sorular (2026-12-09):
 - Belgelerin dili: brainDev `docs/` Türkçe kalır (kullanıcı okuyor); beyindeki notlar K11'e göre İngilizce.
 - Okul notları: ayrı yapı yok; AI otomatik sınıflandırır (`areas/school/`, dönemlik iş `projects/`).
 - Gizli notlar: ~~ikisi birlikte~~ → sadece `private/` klasörü (2026-12-11). Sync'e girer (sunucu, Drive, GitHub korunuyor; asıl konu AI'ın okuması).
-- Obsidian kurulumu: yapıldı (2026-12-11, adım 9). Sync ve ev sunucusu: yukarıdaki açık soru.
+- Obsidian kurulumu: yapıldı (2026-12-11, adım 9). Sync ve ev sunucusu: karar 2026-12-16 (K9, `syncPlan.md`); sunucuda Obsidian yok.
