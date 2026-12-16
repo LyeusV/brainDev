@@ -36,7 +36,7 @@ from safety import secretScan
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
            "memory", "skillsLocal", "lastSessions"]
 MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "journal": "Journal"}
-SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py",
+SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py", ".brain/hooks/sessionEnd.py",
           ".brain/hooks/preToolUse.py", ".brain/hooks/userPrompt.py", ".brain/brain.py"]
 SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", "__pycache__"}
 NEED = ("error", "warn", "fixable")  # levels that need the user; "N items need you" counts these
@@ -63,7 +63,7 @@ TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DAY_FOLDERS = ("plans", "diary", "daily")  # daily/: old layout (format 0)
-CONFLICT_NAME = re.compile(r"conflicted copy|\(conflict|\.sync-conflict-|\[conflict\]", re.I)
+CONFLICT_NAME = re.compile(r"conflicted copy|\(conflict|\.sync-conflict-|\[conflict\]|\.conflict-[A-Za-z0-9]+-\d{4}-", re.I)
 COPY_NAME = re.compile(r"^(.+?) \(\d+\)$")  # Drive/OneDrive/Windows: "name (1).md"
 NUM_COPY = re.compile(r"^(.+?) \d+$")         # iCloud/macOS: "name 2.md"; also a normal title ("python 3"), so the
 COPY_SIMILAR = 0.8                            # content must match too (line similarity at least this)

@@ -22,23 +22,25 @@ from clients import agents
 from core import fsUtil, lock, paths
 from doctor import doctor
 from install import manifest, migrate, obsidian, update, userBlock
+from sync import sync as syncCore
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
 SOURCE = paths.RUNTIME  # brainDev/runtime/, copied to <brain>/.brain/
-ADAPTERS = DEV_ROOT / "adapters"
 SKILLS = DEV_ROOT / "skills"
 SKILLS_TARGETS = [Path(".claude") / "skills", Path(".agents") / "skills"]  # Claude; Codex + Antigravity
 SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = paths.RUNTIME_DIR
 SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (editor backups, .env ...)
+SHIPPED_NAMES = {"brain"}  # the Linux/macOS launcher (no suffix)
 WEB_STATIC = ("web", "static")  # the web page: its .html, .css, .js and .json files are copied too
 WEB_SUFFIXES = {".html", ".css", ".js", ".json"}
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
 ATTR_FILE = ".gitattributes"  # git sync: notes stay LF on every PC; user lines are kept
-ATTR_LINES = ["* text=auto eol=lf", "*.cmd text eol=crlf", "*.bat text eol=crlf", "*.ps1 text eol=crlf"]
+ATTR_LINES = ["* text=auto eol=lf", "*.cmd text eol=crlf", "*.bat text eol=crlf", "*.ps1 text eol=crlf",
+              ".brain/brain text eol=lf", *syncCore.UNION_LINES]  # union: brain sync keeps both sides' lines
 MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files: deploy only adds missing lines
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
@@ -46,7 +48,6 @@ SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brain
 MANAGED_FILES = {
     "AGENTS.md": TEMPLATE / "AGENTS.md",
     "CLAUDE.md": TEMPLATE / "CLAUDE.md",
-    ".claude/settings.json": ADAPTERS / "claude" / "settings.json",
 }
 
 
@@ -83,7 +84,7 @@ def wanted(target: Path) -> dict[str, bytes | None]:
     for f in SOURCE.rglob("*"):  # the whole runtime tree, subfolders included
         rel = f.relative_to(SOURCE).parts
         web = rel[:2] == WEB_STATIC and f.suffix in WEB_SUFFIXES
-        if f.is_file() and (f.suffix in SHIPPED_SUFFIXES or web) and "__pycache__" not in rel:
+        if f.is_file() and (f.suffix in SHIPPED_SUFFIXES or f.name in SHIPPED_NAMES or web) and "__pycache__" not in rel:
             files[f"{RUNTIME_DIR}/{f.relative_to(SOURCE).as_posix()}"] = f.read_bytes()
     files.pop(f"{RUNTIME_DIR}/{update.VERSION_FILE}", None)  # always rewritten, compared by version
     files.pop(f"{RUNTIME_DIR}/{manifest.FILE}", None)  # always rewritten, describes the others

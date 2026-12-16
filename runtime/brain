@@ -1,0 +1,3 @@
+#!/bin/sh
+# brain command on Linux and macOS (Windows: brain.cmd). brain path on links it into ~/.local/bin.
+exec python3 "$(dirname "$(readlink -f "$0")")/brain.py" "$@"

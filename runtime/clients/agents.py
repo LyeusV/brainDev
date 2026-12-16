@@ -7,10 +7,16 @@ Antigravity "nothing to say" is `{}` on every path (no reminder, BRAIN_SKIP, cra
 UserPromptSubmit (correction hint, memory/corrections.py): Codex only. Both binaries name the event (2026-12-13), but
 Antigravity's handler config and input fields are unverified, so it gets none yet (not run with codex exec either).
 Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
+SessionEnd (sync push, sync/hooks.py): Claude (seen 2026-12-16 with claude -p) and Codex (the binary names it and clamps
+its timeout to 3 s; firing to confirm with the user's hook trust). Antigravity: not registered until verified.
+All three files are machine-local (brain sync ignores them): the python command and paths differ per machine
+(host.PYTHON); deploy, doctor --fix and `brain setup` write them for this machine.
 """
 
 import json
 from pathlib import Path
+
+import host
 
 AGENTS = ["claude", "codex", "antigravity"]
 TIMEOUT = 20
@@ -18,7 +24,7 @@ AGY_KEY = "brain"  # top-level key in .agents/hooks.json
 
 
 def command(brain: Path, script: str, agent: str, project: str | None = None) -> str:
-    cmd = f'python -I "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
+    cmd = f'{host.PYTHON} -I "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
     return cmd + (f' --project "{project}"' if project else "")
 
 
@@ -35,6 +41,7 @@ def codexHooks(brain: Path, project: str | None = None) -> dict:
         "SessionStart": [{"hooks": [codexHandler(command(brain, "hooks/sessionStart.py", "codex", project), True)]}],
         "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "hooks/userPrompt.py", "codex"))]}],
         "Stop": [{"hooks": [codexHandler(command(brain, "hooks/stop.py", "codex"))]}],
+        "SessionEnd": [{"hooks": [codexHandler(command(brain, "hooks/sessionEnd.py", "codex"))]}],
     }
 
 
@@ -48,10 +55,21 @@ def agyHooks(brain: Path, project: str | None = None) -> dict:
     }
 
 
+def claudeSettings() -> dict:
+    """The brain's .claude/settings.json: hooks through $CLAUDE_PROJECT_DIR (no absolute path), python per OS."""
+    def group(script: str, matcher: str | None = None) -> list:
+        g = {"hooks": [{"type": "command", "command": f'{host.PYTHON} -I "$CLAUDE_PROJECT_DIR/.brain/hooks/{script}"'}]}
+        return [{"matcher": matcher, **g} if matcher else g]
+    return {"hooks": {"SessionStart": group("sessionStart.py"), "UserPromptSubmit": group("userPrompt.py"),
+                      "Stop": group("stop.py"), "SessionEnd": group("sessionEnd.py"),
+                      "PreToolUse": group("preToolUse.py", "Write|Edit|MultiEdit|Bash|PowerShell")}}
+
+
 def brainFiles(brain: Path) -> dict[str, str]:
-    """Generated hook files inside the brain (path relative to the brain: content)."""
+    """Generated (machine-local) hook files inside the brain (path relative to the brain: content)."""
     dump = lambda d: json.dumps(d, indent=2) + "\n"  # noqa: E731
     return {
+        ".claude/settings.json": dump(claudeSettings()),
         ".codex/hooks.json": dump({"hooks": codexHooks(brain)}),
         ".agents/hooks.json": dump({AGY_KEY: agyHooks(brain)}),
     }

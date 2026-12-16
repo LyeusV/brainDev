@@ -108,7 +108,8 @@ class TestUpdate(unittest.TestCase):
         attrs.write_bytes(b"*.psd binary\r\n* text=auto eol=lf  \r\n")  # the user's own file, CRLF
         self.cli("deploy", str(self.brain))
         self.assertEqual(attrs.read_bytes(), b"*.psd binary\r\n* text=auto eol=lf  \r\n*.cmd text eol=crlf\r\n"
-                                             b"*.bat text eol=crlf\r\n*.ps1 text eol=crlf\r\n")
+                                             b"*.bat text eol=crlf\r\n*.ps1 text eol=crlf\r\n.brain/brain text eol=lf\r\n"
+                                             b"diary/** merge=union\r\nplans/** merge=union\r\n")
         before = attrs.read_bytes()
         self.assertNotIn(".gitattributes", self.cli("deploy", str(self.brain), "--check").stdout)
         self.cli("deploy", str(self.brain))
@@ -120,14 +121,16 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         self.assertEqual(attrs.read_text().splitlines(), ["# mine", "* text=auto eol=lf", "*.cmd text eol=crlf",
                                                           "*.bat text eol=crlf", "*.ps1 text eol=crlf",
-                                                          "*.md -text", "*.csv -text"])
+                                                          ".brain/brain text eol=lf", "diary/** merge=union",
+                                                          "plans/** merge=union", "*.md -text", "*.csv -text"])
         attrs.write_bytes(b"* -text\n*.ps1 binary\n")
         check = self.cli("deploy", str(self.brain), "--check").stdout
         self.assertIn("skip .gitattributes line '* text=auto eol=lf' (your line '* -text'", check)
         out = self.cli("deploy", str(self.brain)).stdout
         self.assertIn("'*.ps1 text eol=crlf' not added", out)
         self.assertEqual(attrs.read_text().splitlines(), ["*.cmd text eol=crlf", "*.bat text eol=crlf",
-                                                          "* -text", "*.ps1 binary"])
+                                                          ".brain/brain text eol=lf", "diary/** merge=union",
+                                                          "plans/** merge=union", "* -text", "*.ps1 binary"])
 
     def testDeployMergesObsidianKeysOnly(self):
         self.cli("deploy", str(self.brain))

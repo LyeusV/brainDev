@@ -24,7 +24,11 @@ ALLOW = {
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
     "capture/hotkey.py": (1, "the hotkey shortcut file"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
-    "core/lock.py": (2, "its own lock files in %LOCALAPPDATA% (release, stale lock)"),
+    "core/lock.py": (3, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
+    "sync/sync.py": (1, "its own temp file of a failed state write in .git/brain/"),
+    "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
+    "host/linux.py": (1, "the systemd unit files of brain sync schedule off"),
+    "install/pathSetup.py": (1, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")

@@ -1,9 +1,11 @@
-"""brain path on|off|status: put <brain>/.brain on the user PATH so `brain` works everywhere (Windows).
+"""brain path on|off|status: make the `brain` command work everywhere.
+Windows: <brain>/.brain on the user PATH. Linux/macOS: symlink ~/.local/bin/brain (runPosix).
 
 Changes one entry in HKCU\\Environment\\Path; every other entry and the value type are kept.
 New terminals see the change; already open ones do not.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -45,9 +47,31 @@ def _broadcast() -> None:
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 5000, ctypes.byref(result))
 
 
+def runPosix(action: str, runtime: Path) -> None:
+    """Linux/macOS: a symlink ~/.local/bin/brain -> <brain>/.brain/brain (that folder is on PATH in most setups)."""
+    link = Path.home() / ".local" / "bin" / "brain"
+    target = runtime / "brain"
+    ours = link.is_symlink() and Path(os.readlink(link)) == target
+    if action == "status":
+        print(f"{link} {'points to ' + str(target) if ours else 'is not set by this brain'}")
+    elif action == "on":
+        if link.exists() or link.is_symlink():
+            sys.exit(f"nothing to do: {link} exists already" if ours else f"error: {link} exists and is not ours")
+        link.parent.mkdir(parents=True, exist_ok=True)
+        target.chmod(target.stat().st_mode | 0o111)
+        link.symlink_to(target)
+        print(f"linked {link} -> {target}. If `brain` is not found, add ~/.local/bin to PATH.")
+    elif ours:
+        link.unlink()
+        print(f"removed {link}")
+    else:
+        print(f"nothing to do: {link} is not ours")
+
+
 def run(action: str, runtime: Path) -> None:
     if sys.platform != "win32":
-        sys.exit("error: brain path only supports Windows for now.")
+        runPosix(action, runtime)
+        return
     winreg, key = _registry()
     with key:
         try:

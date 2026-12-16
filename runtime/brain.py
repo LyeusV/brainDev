@@ -22,6 +22,10 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   restore [<path>]                   list the trash or put a path back (never overwrites)
   web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop
                                      local web view (127.0.0.1 only): tasks, review, search, sessions, memory ...
+  setup                              write this machine's agent hook files (after copying or cloning a brain)
+  sync [now] | init <remote> | on | off | status [--json] | mode auto|live|manual | idle <min>
+       | schedule on|off|status | drive set <remote:folder>|off|test|now|status | tick
+                                     optional git sync with a private repo (+ Drive copy); off by default
 
 Notes and memory are never touched by deploy.
 """
@@ -39,6 +43,7 @@ from doctor import doctor, tokenReport  # noqa: E402
 from install import deploy, init, migrate, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
+from sync import cli as syncCli  # noqa: E402
 from web import control as web  # noqa: E402
 
 DEPLOYED = paths.DEPLOYED  # running from a brain, not from brainDev
@@ -135,7 +140,25 @@ def main() -> None:
     p.add_argument("--status", action="store_true", help="is it running?")
     p.add_argument("--stop", action="store_true", help="stop the running server")
     p.add_argument("--brain", type=Path, help="brain folder")
+    sub.add_parser("setup", help="write this machine's agent hook files (after copying or cloning a brain)").add_argument(
+        "--brain", type=Path, help="brain folder")
+    p = sub.add_parser("sync", help="optional git sync with a private repo, and a Drive copy (off by default)")
+    p.add_argument("action", nargs="?", default="now", choices=syncCli.ACTIONS)
+    p.add_argument("values", nargs="*", help="remote url, mode, minutes, on|off|status, drive action ...")
+    p.add_argument("--json", dest="asJson", action="store_true", help="with status / drive test: JSON")
+    p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
+
+    if args.command == "sync":
+        sys.exit(syncCli.run(resolveBrain(args.brain), args.action, args.values, args.asJson))
+    if args.command == "setup":
+        brain = resolveBrain(args.brain)
+        written = [rel for rel, text in agents.brainFiles(brain).items()
+                   if not (brain / rel).is_file() or fsUtil.readText(brain / rel) != text]
+        for rel in written:
+            fsUtil.atomicWrite(brain / rel, agents.brainFiles(brain)[rel], root=brain)
+        print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
+        return
 
     if args.command == "web":
         sys.exit(web.run(resolveBrain(args.brain), args.port, args.readOnly, not args.noBrowser, args.status, args.stop))

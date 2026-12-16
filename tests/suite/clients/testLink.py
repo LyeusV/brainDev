@@ -39,7 +39,7 @@ class TestLink(unittest.TestCase):
         data = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertIn(self.brain.as_posix(), data["permissions"]["additionalDirectories"])
         cmds = self.commands()
-        self.assertEqual(len(cmds), 4)  # SessionStart, UserPromptSubmit, Stop, PreToolUse
+        self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
         self.assertTrue(any('hooks/sessionStart.py" --project "myApp"' in c for c in cmds))
         self.assertEqual(data["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit")
         self.assertIn(str(self.project), json.loads(link.LINKS_FILE.read_text()))
@@ -50,7 +50,7 @@ class TestLink(unittest.TestCase):
         link.link(self.project, self.brain, None)
         link.link(self.project, self.brain, "other")
         cmds = self.commands()
-        self.assertEqual(len(cmds), 4)  # SessionStart, UserPromptSubmit, Stop, PreToolUse
+        self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
         self.assertTrue(any('--project "other"' in c for c in cmds))
 
     def testUnlinkMovesProjectOnlyWhenAsked(self):  # decision 2026-12-13

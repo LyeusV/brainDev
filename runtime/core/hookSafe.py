@@ -76,14 +76,14 @@ def utf8() -> None:
             pass
 
 
-def run(hook: str, module: str, block: bool = False) -> None:
-    """Run module.main() as hook; always exits (0, or 2 for a deliberate block)."""
+def run(hook: str, module: str, block: bool = False, func: str = "main") -> None:
+    """Run module.func() as hook; always exits (0, or 2 for a deliberate block)."""
     utf8()
     if enabled("BRAIN_SKIP") and not block:
         sys.stdout.write(emptyAnswer())
         sys.exit(0)
     try:
-        importlib.import_module(module).main()
+        getattr(importlib.import_module(module), func)()
         failed = None
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)

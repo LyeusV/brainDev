@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 from tests.helpers import ROOT, run
 
+import host  # noqa: E402
 from clients import agents, link as linkTool  # noqa: E402
 from core import hookSafe  # noqa: E402
 from doctor import doctor  # noqa: E402
@@ -219,18 +220,17 @@ class TestHookSafeInProcess(unittest.TestCase):
 class TestIsolatedCommands(unittest.TestCase):
     def testEveryHookCommandUsesDashI(self):
         brain = Path("C:/b/brain")
-        commands = [h["command"] for groups in json.loads(
-            (ROOT / "adapters" / "claude" / "settings.json").read_text(encoding="utf-8"))["hooks"].values()
-            for g in groups for h in g["hooks"]]
+        commands = [h["command"] for groups in agents.claudeSettings()["hooks"].values()
+                    for g in groups for h in g["hooks"]]
         commands += list(linkTool.hookCommands(brain, "proj").values())
         files = agents.brainFiles(brain)
         for groups in json.loads(files[".codex/hooks.json"])["hooks"].values():
             commands += [h["command"] for g in groups for h in g["hooks"]]
         for handlers in json.loads(files[".agents/hooks.json"])["brain"].values():
             commands += [h["command"] for h in handlers]
-        self.assertEqual(len(commands), 13)  # Claude 4 + link 4 + Codex 3 (UserPromptSubmit) + Antigravity 2
+        self.assertEqual(len(commands), 16)  # Claude 5 + link 5 + Codex 4 (UserPromptSubmit, SessionEnd) + Antigravity 2
         for c in commands:
-            self.assertTrue(c.startswith("python -I "), c)
+            self.assertTrue(c.startswith(f"{host.PYTHON} -I "), c)
 
 
 if __name__ == "__main__":

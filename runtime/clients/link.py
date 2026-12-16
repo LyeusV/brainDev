@@ -1,9 +1,9 @@
 """brain link / unlink / links: use the brain from other project folders.
 
 Per agent, link writes only (paths in the project):
-- claude:      .claude/settings.local.json  SessionStart, UserPromptSubmit, Stop, PreToolUse (secret check) hooks, brain in
+- claude:      .claude/settings.local.json  SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse (secret check) hooks, brain in
                                             additionalDirectories
-- codex:       .codex/hooks.json            SessionStart, UserPromptSubmit, Stop hooks
+- codex:       .codex/hooks.json            SessionStart, UserPromptSubmit, Stop, SessionEnd hooks
                .codex/config.toml           marked block: brain in sandbox_workspace_write.writable_roots
 - antigravity: .agents/hooks.json           SessionStart + Stop hooks under the "brain" key
 plus .git/info/exclude (marked lines) for those files when the project is a git repo,
@@ -35,6 +35,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import host
 from clients import agents
 from core import lock, fsUtil, paths
 
@@ -51,18 +52,20 @@ LINKS_FILE = paths.DATA_DIR / "links.json"
 # Bump HOOK_SET when link starts writing a new hook event (NEW_EVENTS: set -> agent -> events). links.json keeps the
 # set of each link (none: 1); doctor --fix adds the newer events once (addNewHooks), so a hook the user removes later
 # is never added back.
-HOOK_SET = 2
-NEW_EVENTS = {2: {"claude": ["UserPromptSubmit"], "codex": ["UserPromptSubmit"]}}
+HOOK_SET = 3
+NEW_EVENTS = {2: {"claude": ["UserPromptSubmit"], "codex": ["UserPromptSubmit"]},
+              3: {"claude": ["SessionEnd"], "codex": ["SessionEnd"]}}  # brain sync push at session end
 
 
 def hookCommands(brain: Path, name: str) -> dict:
     """Claude hook commands for a linked project."""
-    runtime = (brain / ".brain").as_posix()
+    runtime, py = (brain / ".brain").as_posix(), host.PYTHON
     return {
-        "SessionStart": f'python -I "{runtime}/hooks/sessionStart.py" --project "{name}"',
-        "UserPromptSubmit": f'python -I "{runtime}/hooks/userPrompt.py"',
-        "Stop": f'python -I "{runtime}/hooks/stop.py"',
-        "PreToolUse": f'python -I "{runtime}/hooks/preToolUse.py"',
+        "SessionStart": f'{py} -I "{runtime}/hooks/sessionStart.py" --project "{name}"',
+        "UserPromptSubmit": f'{py} -I "{runtime}/hooks/userPrompt.py"',
+        "Stop": f'{py} -I "{runtime}/hooks/stop.py"',
+        "SessionEnd": f'{py} -I "{runtime}/hooks/sessionEnd.py"',
+        "PreToolUse": f'{py} -I "{runtime}/hooks/preToolUse.py"',
     }
 
 

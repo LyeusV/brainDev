@@ -392,6 +392,11 @@ def main() -> None:
     except (ValueError, UnicodeDecodeError, RecursionError):
         data = None
     data = data if isinstance(data, dict) else None  # a list, number or string is no hook input
+    try:  # brain sync (optional): commit this answer's changes locally; live: push in the background
+        from sync import hooks as syncHooks  # noqa: PLC0415
+        syncHooks.turnEnd(BRAIN)
+    except Exception:  # never break the turn
+        pass
     remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if remind:
         decision = "continue" if agent == "antigravity" else "block"

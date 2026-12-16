@@ -480,7 +480,13 @@ def main() -> None:
     parser.add_argument("--show", action="store_true", help="only print the context: move no cards, record nothing")
     args = parser.parse_args()
     data = readHookInput()
+    syncLines: list[str] = []
     if not args.show:
+        try:  # brain sync (optional): pull before the agent writes anything
+            from sync import hooks as syncHooks  # noqa: PLC0415
+            syncLines = syncHooks.start(BRAIN)
+        except Exception:  # never break session start
+            pass
         written: list = []
         try:  # due cards move to diary/ (memory/cards.py); not on compact (the same session goes on)
             if data.get("source") != "compact":
@@ -503,8 +509,9 @@ def main() -> None:
         correction = corrections.pending(args.agent, data, clear=not args.show)
     except (OSError, ValueError):
         correction = ""
-    out = output(build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
-                       correction=correction, card=card), args.agent)
+    text = build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
+                 correction=correction, card=card)
+    out = output(text + ("\n" + "\n".join(syncLines) if syncLines else ""), args.agent)
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

@@ -29,7 +29,7 @@ def lockPath(brain: Path, name: str) -> Path:
     return paths.DATA_DIR / "locks" / f"{key}-{name}.lock"
 
 
-def acquire(path: Path, wait: float = WAIT) -> None:
+def acquire(path: Path, wait: float = WAIT, stale: float = STALE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     end = time.monotonic() + wait
     while True:
@@ -40,7 +40,7 @@ def acquire(path: Path, wait: float = WAIT) -> None:
             return
         except FileExistsError:
             try:
-                if time.time() - path.stat().st_mtime > STALE:
+                if time.time() - path.stat().st_mtime > stale:
                     path.unlink()  # a killed process left it
                     continue
             except FileNotFoundError:
@@ -65,3 +65,16 @@ def held(brain: Path, name: str, wait: float = WAIT):
             path.unlink()
         except OSError:
             pass  # gone already or locked by a reader: STALE breaks it later
+
+
+@contextmanager
+def heldPath(path: Path, wait: float = WAIT, stale: float = STALE):
+    """The same lock at a given path (sync keeps its lock in the clone's .git/brain/, shared with a web container)."""
+    acquire(path, wait, stale)
+    try:
+        yield
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
