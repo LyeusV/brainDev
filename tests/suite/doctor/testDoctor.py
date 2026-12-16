@@ -265,7 +265,7 @@ class TestDoctorRedesign(Base):
         doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj"}}))
         self.assertTrue(self.has(self.levels(), "fixable", "hook commands without python -I"))
         self.levels(fix=True)
-        self.assertIn("python -I", settings.read_text(encoding="utf-8"))
+        self.assertIn(" -I ", settings.read_text(encoding="utf-8"))
         found = self.levels()
         self.assertFalse(self.has(found, "fixable", "python -I"))
         self.write(".claude/settings.json", json.dumps({"hooks": json.loads(settings.read_text())["hooks"]}), project)
@@ -466,6 +466,7 @@ class TestReview4(Base):
         self.items(fix=True)
         self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: drive letters and junctions")
     def testUnreachableDriveIsKept(self):  # nit 13
         letter = next((c for c in "QRSTUVWXYZ" if not Path(f"{c}:/").exists()), None)
         if letter is None:
@@ -517,6 +518,7 @@ class TestReview4(Base):
         self.assertTrue(any(l.startswith("remind") and "review due" in l for l in lines), lines)
         self.assertTrue(any(l.startswith("remind") and "inbox/.raw" in l for l in lines), lines)
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: drive letters and junctions")
     def testJunctionAndGitNotWalked(self):  # risk 9
         self.write(".git/objects/aa/note.md", "[[gitGone/x]]")
         outside = self.root / "outside"

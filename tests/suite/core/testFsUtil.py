@@ -79,6 +79,7 @@ class TestFsUtil(unittest.TestCase):
         self.assertEqual(list(self.outside.iterdir()), [])
         fsUtil.atomicWrite(self.outside / "x.json", "{}")  # no root: data outside the brain is allowed
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: junctions")
     def testRefusesThroughJunction(self):
         link = self.brain / "projects"
         if not junction(link, self.outside):
@@ -92,6 +93,7 @@ class TestFsUtil(unittest.TestCase):
         finally:
             os.rmdir(link)  # removes the junction only
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: junctions")
     def testCaptureRefusesInboxLinkedOutside(self):
         from capture import capture
         if not junction(self.brain / "inbox", self.outside):
@@ -118,6 +120,7 @@ class TestFsUtil(unittest.TestCase):
         for bad in ("CONIN$", "conout$.txt", "COM¹", "lpt³.md"):
             self.assertIsNotNone(fsUtil.badName(bad), bad)
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: junctions")
     def testGateChecksFoldersWhenRootIsALink(self):
         alias = self.root / "alias"
         if not junction(alias, self.brain):

@@ -647,12 +647,36 @@ def checkPrivate(d: Doctor) -> None:
         d.add("info", f"{n} private files (skipped)")
 
 
+def checkSync(d: Doctor) -> None:
+    """brain sync (optional): last error, unpushed work, the scheduled tick, the last Drive backup. Silent when off."""
+    from sync import sync as syncCore  # noqa: PLC0415
+    from sync import cli as syncCli  # noqa: PLC0415
+    import host  # noqa: PLC0415
+    if not syncCore.enabled(d.brain):
+        return
+    st, cfg = syncCore.state(d.brain), syncCore.config(d.brain)
+    if err := st.get("lastError"):
+        d.add("warn", f"brain sync: last error {err.get('time')}: {err.get('message')} (brain sync status)")
+    try:
+        pending = syncCore.ahead(d.brain)
+    except Exception:
+        pending = 0
+    lastPush = st.get("lastPush") or 0
+    if pending and datetime.now().timestamp() - lastPush > 2 * 86400:
+        d.add("warn", "brain sync: local work not pushed for over 2 days (brain sync now)")
+    if cfg["mode"] != "manual" and not host.scheduled(syncCli.taskName(d.brain)):
+        d.add("info", "brain sync: no scheduled tick, so idle pushes wait for the next session (brain sync schedule on)")
+    last = st.get("lastDrive") or {}
+    if cfg.get("drive") and last and not last.get("ok", True):
+        d.add("warn", f"Drive backup failed {last.get('time')}: {last.get('message')} (brain sync drive test)")
+
+
 CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable", checkUnreadable),
           ("hooks", checkHooks), ("manifest", checkManifest), ("temps", checkTemps), ("links", checkLinks),
           ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
           ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),
           ("noteFields", checkNoteFields), ("inbox", checkInbox), ("knowledge", checkKnowledge),
-          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("private", checkPrivate)]
+          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("private", checkPrivate), ("sync", checkSync)]
 
 
 def collect(brain: Path, fix: bool = False, today: date | None = None) -> list[dict]:

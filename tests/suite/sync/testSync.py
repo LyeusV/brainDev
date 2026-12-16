@@ -264,3 +264,53 @@ class TestDriveAndCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealHooks(unittest.TestCase):
+    """Deployed brains, hooks run as the agents run them (subprocess, stdin JSON); the end push is really detached."""
+
+    def testStartPullsStopCommitsEndPushes(self):
+        import os
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote, a, b = root / "remote.git", root / "pc", root / "server"
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+            self.assertEqual(helpers.run("init", str(a)).returncode, 0)
+            out = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "init", str(remote)],
+                                 capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            subprocess.run(["git", "clone", "-q", str(remote), str(b)], check=True)
+            self.assertFalse((b / ".claude/settings.json").exists())  # machine-local: not in the repo
+            out = subprocess.run([sys.executable, str(b / ".brain/brain.py"), "setup"], capture_output=True, text=True)
+            self.assertIn(".claude/settings.json", out.stdout)
+            subprocess.run([sys.executable, str(b / ".brain/brain.py"), "sync", "on"], check=True, capture_output=True)
+            cfg = sync.config(b)
+            cfg["machine"] = "server"
+            sync.saveConfig(b, cfg)
+            write(a, "projects/fromPc.md", "# from pc\n")
+            subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync"], check=True, capture_output=True)
+            env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}
+
+            def hook(script, *args):
+                return subprocess.run([sys.executable, "-I", str(b / ".brain/hooks" / script), *args],
+                                      input='{"session_id": "s1", "source": "startup"}', capture_output=True,
+                                      text=True, encoding="utf-8", env=env)
+            start = hook("sessionStart.py")
+            self.assertEqual(start.returncode, 0, start.stderr)
+            self.assertTrue((b / "projects/fromPc.md").is_file())
+            self.assertIn("brain sync: took 1 newer", start.stdout)
+            write(b, "inbox/fromServer.md", "# from server\n")
+            self.assertEqual(hook("stop.py").returncode, 0)
+            self.assertEqual(sync.ahead(b), 1)  # committed locally, not pushed (auto, no one else active)
+            self.assertEqual(hook("sessionEnd.py").returncode, 0)
+            for _ in range(100):  # the push runs detached
+                if "inbox/fromServer.md" in git(remote, "ls-tree", "-r", "--name-only", "main"):
+                    break
+                time.sleep(0.3)
+            self.assertIn("inbox/fromServer.md", git(remote, "ls-tree", "-r", "--name-only", "main"))
+            for _ in range(50):  # let the detached process finish before the folder goes
+                if not (b / ".git/brain/sync.lock").exists():
+                    break
+                time.sleep(0.2)
+            time.sleep(1)

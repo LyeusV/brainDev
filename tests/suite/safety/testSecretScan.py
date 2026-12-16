@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import os
 import unittest
 from pathlib import Path
 from tests.helpers import run
@@ -130,6 +131,7 @@ class TestSecretScan(unittest.TestCase):
                      {"tool_name": "Bash", "cwd": 5, "tool_input": {"command": f"echo {FAKE_GH} > x"}}]:
             self.assertIsNone(secretScan.hook(data, self.brain.resolve()), data)
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: Git Bash path forms")
     def testShellWriteTargets(self):  # review 6 risks 7, 8, nits 9, 10: decided by the write target, not by words
         brain, other = str(self.brain), str(Path(self.tmp.name) / "app")
         bash = "/" + brain[0].lower() + brain[2:].replace("\\", "/")  # C:\x\brain as Git Bash /c/x/brain

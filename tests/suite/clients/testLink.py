@@ -244,6 +244,7 @@ class TestLink(unittest.TestCase):
         self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")),
                          {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}})
 
+    @unittest.skipUnless(os.name == "nt", "Windows only: paths without case")
     def testOursFoundWithOtherCaseAndSlashes(self):
         old = link.hookCommands(self.brain, "myApp")["Stop"]
         variant = old.replace("/", "\\").upper().replace("PYTHON -I", "python -I")

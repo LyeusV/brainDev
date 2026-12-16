@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from tests import helpers  # noqa: F401
 
+import host  # noqa: E402
 from clients import agents  # noqa: E402
 from context import build as context  # noqa: E402
 from memory import cardReminder  # noqa: E402
@@ -19,13 +20,13 @@ class TestAgentFiles(unittest.TestCase):
         files = agents.brainFiles(Path("C:/b/brain"))
         codex = json.loads(files[".codex/hooks.json"])
         start = codex["hooks"]["SessionStart"][0]["hooks"][0]
-        self.assertEqual(start["command"], 'python -I "C:/b/brain/.brain/hooks/sessionStart.py" --agent codex')
+        self.assertEqual(start["command"], f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/sessionStart.py" --agent codex')
         self.assertEqual(start["commandWindows"], start["command"])
         self.assertEqual(codex["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
-                         'python -I "C:/b/brain/.brain/hooks/userPrompt.py" --agent codex')
+                         f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/userPrompt.py" --agent codex')
         agy = json.loads(files[".agents/hooks.json"])
         self.assertEqual(agy["brain"]["Stop"][0]["command"],
-                         'python -I "C:/b/brain/.brain/hooks/stop.py" --agent antigravity')
+                         f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/stop.py" --agent antigravity')
 
     def testAntigravityOutputIsInjectSteps(self):
         out = json.loads(context.output("hello ç", "antigravity"))
