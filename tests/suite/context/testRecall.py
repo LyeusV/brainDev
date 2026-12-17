@@ -87,10 +87,12 @@ class TestRecall(unittest.TestCase):
         calls = []
         real = host.detach
         host.detach = calls.append
+        os.environ.pop("BRAIN_NO_BACKGROUND", None)
         try:
             self.assertEqual(self.ask("PgBouncer transaction pooling Postgres"), "")
         finally:
             host.detach = real
+            os.environ["BRAIN_NO_BACKGROUND"] = "1"
         self.assertEqual(len(calls), 1)
         self.assertIn("--reindex", calls[0])
 

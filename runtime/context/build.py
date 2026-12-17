@@ -23,6 +23,7 @@ Once a day it adds one line if a new brain version exists (update.notice; off wi
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -510,14 +511,13 @@ def main() -> None:
             cardReminder.markStart(args.agent, data)
         except OSError:
             pass
-        try:  # recall needs the search index from the first message: build it in the background when missing
+        try:  # recall needs the search index from the first message
             from search import index  # noqa: PLC0415
-            if not index.indexFile(BRAIN).is_file() and index.available():
-                import host  # noqa: PLC0415
-                host.detach(["-I", str(BRAIN / ".brain" / "brain.py"), "search", "--reindex", "--brain", str(BRAIN)])
+            index.buildLater(BRAIN)
         except Exception:
             pass
-        if args.agent != "claude" and (BRAIN / ".git").exists() and data.get("source") not in ("compact", "resume"):
+        if (args.agent != "claude" and (BRAIN / ".git").exists() and data.get("source") not in ("compact", "resume")
+                and not os.environ.get("BRAIN_NO_BACKGROUND")):
             try:  # brain undo for Codex/Antigravity (no PreToolUse): a git snapshot, in the background
                 import host  # noqa: PLC0415
                 host.detach(["-I", str(BRAIN / ".brain" / "brain.py"), "undo", "--snapshot", args.agent,

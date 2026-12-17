@@ -21,7 +21,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from core import paths
+from core import fsUtil, paths
 
 HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw",
                     "__pycache__", "node_modules"})
@@ -86,11 +86,22 @@ def parts(rel: str, text: str) -> tuple[str, str]:
     return title, body
 
 
+def buildLater(brain: Path) -> bool:
+    """No index yet: build it in a background process (hooks never wait for it). True if one was started.
+    BRAIN_NO_BACKGROUND=1 (deploy --trial, tests) starts nothing: a background process would keep the folder in use."""
+    if os.environ.get("BRAIN_NO_BACKGROUND") or not available() or indexFile(brain).is_file():
+        return False
+    import host  # here only: it costs ~25 ms of imports (xml, urllib)
+    host.detach(["-I", str(Path(__file__).resolve().parent.parent / "brain.py"), "search", "--reindex",
+                 "--brain", str(brain)])
+    return True
+
+
 def visible(brain: Path):
     """(rel, path, stat) of every indexable note (rel by string slicing: Path.relative_to costs 0.1 ms a file)."""
     root = str(brain).rstrip("\\/")
     for top, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in HIDDEN and not os.path.islink(os.path.join(top, d))]
+        dirs[:] = [d for d in dirs if d not in HIDDEN and not fsUtil.isLink(os.path.join(top, d))]  # no junctions
         for name in files:
             if name.lower().endswith(".md"):
                 path = os.path.join(top, name)

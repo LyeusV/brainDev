@@ -30,6 +30,9 @@ ALLOW = {
     "host/linux.py": (1, "the systemd unit files of brain sync schedule off"),
     "install/pathSetup.py": (1, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
+    "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
+    "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),
+    "undo/journal.py": (3, "old undo journals in %LOCALAPPDATA%, its own temporary git index files"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 

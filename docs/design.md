@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-17 · Durum: UYGULAMA, sürüm 0.8.0 geliştiriliyor (K22; 0.7.0 bitti, commit 14a0223. Önceki: kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; 7 sync + web v2 kodlandı (2026-12-16), kullanıcıyla yapılacak kurulum adımları kaldı; kalan: 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
+*Son güncelleme: 2026-12-17 · Durum: UYGULAMA, sürüm 0.8.0 bitti (K22, adım 29; 492 test OK, gerçek ajan testi yapıldı). Önceki: kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-29 bitti; 4 Claude için bitti; 7 sync + web v2 kodlandı (2026-12-16), kullanıcıyla yapılacak kurulum adımları kaldı; kalan: 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 

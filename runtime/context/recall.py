@@ -144,8 +144,7 @@ def answer(agent: str, data: dict, brain: Path | None = None) -> str:
     if not index.available():
         return ""
     if not index.indexFile(brain).is_file():  # first use: build in the background, never wait here
-        import host  # here only: it costs ~25 ms of imports (xml, urllib)
-        host.detach([str(paths.RUNTIME / "brain.py"), "search", "--reindex", "--brain", str(brain)])
+        index.buildLater(brain)
         return ""
     sid = cardReminder.sessionId(agent, data)
     state = statePath(agent, sid)

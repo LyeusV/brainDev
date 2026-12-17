@@ -374,7 +374,8 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
             problems.append(f"note changed: {rel}")
     if update.installed(folder).get("version") != sourceVersion():
         problems.append("version.txt does not show the new version")
-    env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}  # hooks hide crashes from the agent, not from the trial
+    # hooks hide crashes from the agent, not from the trial; no background jobs: the trial copy is deleted next
+    env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1"}
     env.pop("BRAIN_SKIP", None)
     ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
                          input="{}", capture_output=True, text=True, encoding="utf-8", env=env)

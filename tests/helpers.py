@@ -13,6 +13,7 @@ REAL_DATA = os.environ.get("LOCALAPPDATA", "")  # before the override: the web v
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
 os.environ["LOCALAPPDATA"] = DATA.name  # also for runtime modules imported in-process (core/paths.py)
 os.environ.pop("BRAIN_SKIP", None)  # a nested run must still test the hooks
+os.environ["BRAIN_NO_BACKGROUND"] = "1"  # no background index build that keeps temp brains in use (tests clear it)
 
 if str(RUNTIME) not in sys.path:
     sys.path.insert(0, str(RUNTIME))

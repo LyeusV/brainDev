@@ -57,7 +57,7 @@ def which(name: str) -> str | None:
 
 
 def runTool(args: list[str], timeout: int = TIMEOUT) -> str:
-    r = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=NOWINDOW)
+    r = subprocess.run([*args], capture_output=True, timeout=timeout, creationflags=NOWINDOW)
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace").strip().splitlines()
         raise RuntimeError((err[-1] if err else f"exit {r.returncode}")[:300])
