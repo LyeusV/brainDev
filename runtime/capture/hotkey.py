@@ -1,29 +1,47 @@
-"""brain hotkey on|off|status: a Start Menu shortcut with a key (default Ctrl+Alt+B) that runs
-`brain capture --ask --console` on the clipboard (Windows) in a small Windows Terminal window (decision 5.1/7,
-2026-12-13: fastest terminal start, ~200 ms). No Windows Terminal: cmd.exe and the capture window (window.py).
+"""brain hotkey on|off|status|run: the capture key (default Ctrl+Alt+B, Windows).
 
-Writes one file: %APPDATA%/Microsoft/Windows/Start Menu/Programs/brainCapture.lnk. No background process.
+on: writes a Startup shortcut that starts the listener (listener.py, pythonw, no console) at every sign-in, and
+starts it now. off: stops it and removes the shortcut. Decision 2026-12-17: a background listener for speed
+(the window shows at once; before, each press started Windows Terminal + Python, ~200 ms).
+
+Writes outside the brain (docs/guide/outsideWrites.md): %APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup/
+brainCapture.lnk, and losable status files in the data folder. The old Start Menu shortcut (Programs/
+brainCapture.lnk, the hotkey before 2026-12-17) is removed by on and off.
 """
 
+import json
 import os
-import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-LNK = (Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-       / "brainCapture.lnk")
+from core import paths
+
+PROGRAMS = Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+STARTUP = PROGRAMS / "Startup" / "brainCapture.lnk"
+OLD_LNK = PROGRAMS / "brainCapture.lnk"
 DEFAULT_KEY = "ctrl+alt+b"
-TERMINAL_SIZE = "72,12"  # columns,rows of the Windows Terminal window: compact
+SETTINGS = "captureListener.json"  # brain and key of the running listener (deploy restarts it)
 
 
-def hotkeyString(key: str) -> str:
-    """'ctrl+alt+b' -> 'Ctrl+Alt+B' (WScript.Shell format)."""
-    parts = [p.strip() for p in key.split("+") if p.strip()]
-    mods = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift"}
-    if len(parts) < 2 or any(p.lower() not in mods for p in parts[:-1]) or len(parts[-1]) != 1:
-        raise ValueError(f"bad key {key!r}; use something like ctrl+alt+b")
-    return "+".join([mods[p.lower()] for p in parts[:-1]] + [parts[-1].upper()])
+def keyText(spec: str) -> str:
+    """'ctrl+alt+b' -> 'Ctrl+Alt+B' (checked)."""
+    from capture import listener
+    listener.keyCode(spec)
+    return "+".join(p.strip().capitalize() if len(p.strip()) > 1 else p.strip().upper()
+                    for p in spec.split("+") if p.strip())
+
+
+def command(brain: Path, spec: str) -> tuple[str, list[str]]:
+    """(program, arguments): pythonw (no console) running the brain's own runtime."""
+    python = Path(sys.executable)
+    pythonw = python.with_name("pythonw.exe")
+    program = pythonw if pythonw.is_file() else python
+    script = brain / paths.RUNTIME_DIR / "brain.py"
+    if not script.is_file():
+        script = paths.RUNTIME / "brain.py"
+    return str(program), [str(script), "hotkey", "run", "--key", spec, "--brain", str(brain)]
 
 
 def _powershell(script: str, env: dict) -> str:
@@ -34,52 +52,112 @@ def _powershell(script: str, env: dict) -> str:
     return r.stdout.decode("utf-8", "replace").strip()
 
 
-def target(brain: Path) -> tuple[str, str]:
-    """(program, arguments) of the shortcut: Windows Terminal running python directly (no shell, no profile),
-    else cmd.exe with the capture window."""
-    runtime = brain / ".brain"
-    wt = shutil.which("wt")
-    python = Path(sys.executable)
-    python = python.with_name("python.exe") if python.name.lower() == "pythonw.exe" else python
-    if wt:
-        return wt, f'-w new --size {TERMINAL_SIZE} "{python}" "{runtime / "brain.py"}" capture --ask --console'
-    return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"), \
-        f'/c ""{runtime / "brain.cmd"}" capture --ask"'
+def writeShortcut(path: Path, program: str, args: str, workdir: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:BRAIN_LNK);"
+                "$s.TargetPath=$env:BRAIN_PROGRAM;$s.Arguments=$env:BRAIN_ARGS;$s.WorkingDirectory=$env:BRAIN_DIR;"
+                "$s.WindowStyle=7;$s.Description='brain capture key listener';$s.Save()",
+                {"BRAIN_LNK": str(path), "BRAIN_PROGRAM": program, "BRAIN_ARGS": args, "BRAIN_DIR": str(workdir)})
+
+
+def start(brain: Path, spec: str, wait: float = 6.0) -> str:
+    """Start the listener detached; its status line ('ready ...' or 'error: ...')."""
+    from capture import listener
+    program, args = command(brain, spec)
+    try:
+        (paths.DATA_DIR / listener.STATUS).unlink()
+    except OSError:
+        pass
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP
+    for extra in (0x01000000, 0):  # CREATE_BREAKAWAY_FROM_JOB when the job allows it
+        try:
+            subprocess.Popen([program, *args], cwd=str(brain), creationflags=flags | extra,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            break
+        except OSError:
+            if not extra:
+                raise
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        status = listener.readStatus()
+        if status.startswith(("ready", "error")):
+            return status
+        time.sleep(0.1)
+    return "error: the listener did not answer in time; see " + str(paths.DATA_DIR / listener.LOG)
+
+
+def remember(brain: Path, spec: str) -> None:
+    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (paths.DATA_DIR / SETTINGS).write_text(json.dumps({"brain": str(brain), "key": spec}), encoding="utf-8")
+
+
+def restartIfRunning(brain: Path) -> str | None:
+    """After a deploy: a running listener for this brain restarts, so it runs the new code."""
+    if sys.platform != "win32":
+        return None
+    from capture import listener
+    try:
+        saved = json.loads((paths.DATA_DIR / SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not listener.running() or Path(saved.get("brain", "")).resolve() != Path(brain).resolve():
+        return None
+    if not listener.stop():
+        return "capture key: the old listener did not stop; run brain hotkey on"
+    status = start(Path(saved["brain"]), saved.get("key", DEFAULT_KEY))
+    return "capture key restarted" if status.startswith("ready") else f"capture key: {status}"
 
 
 def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
     if sys.platform != "win32":
         sys.exit("error: brain hotkey only supports Windows for now.")
+    from capture import listener
+    if action == "run":
+        try:
+            sys.exit(listener.run(brain, key))
+        except ValueError as e:
+            listener.writeStatus(f"error: {e}")
+            sys.exit(1)
     if action == "status":
-        if not LNK.exists():
-            print("hotkey is off")
-            return
-        current = _powershell("(New-Object -ComObject WScript.Shell).CreateShortcut($env:BRAIN_LNK).Hotkey",
-                              {"BRAIN_LNK": str(LNK)})
-        print(f"hotkey is on: {current} ({LNK})")
+        on = STARTUP.exists()
+        state = "running" if listener.running() else "not running"
+        print(f"hotkey is {'on' if on else 'off'}; listener {state}" + (f" ({listener.readStatus()})"
+                                                                        if listener.running() else ""))
+        if on:
+            print(f"start at sign-in: {STARTUP}")
         return
     if action == "off":
-        if LNK.exists():
-            LNK.unlink()
-            print(f"removed {LNK}")
-        else:
-            print("hotkey is already off")
+        stopped = listener.stop()
+        for lnk in (STARTUP, OLD_LNK):
+            if lnk.exists():
+                lnk.unlink()
+                print(f"removed {lnk}")
+        try:
+            (paths.DATA_DIR / SETTINGS).unlink()
+        except OSError:
+            pass
+        print("hotkey off" if stopped else "hotkey off, but the listener did not stop; sign out and in once")
         return
     try:
-        keyText = hotkeyString(key)
+        text = keyText(key)
     except ValueError as e:
         sys.exit(f"error: {e}")
-    program, args = target(brain)
-    script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:BRAIN_LNK);"
-              "$s.TargetPath=$env:BRAIN_PROGRAM;"
-              "$s.Arguments=$env:BRAIN_ARGS;$s.WorkingDirectory=$env:BRAIN_DIR;"
-              "$s.Hotkey=$env:BRAIN_KEY;$s.Description='brain capture (clipboard)';$s.Save()")
-    _powershell(script, {
-        "BRAIN_LNK": str(LNK),
-        "BRAIN_PROGRAM": program,
-        "BRAIN_ARGS": args,
-        "BRAIN_DIR": str(brain),
-        "BRAIN_KEY": keyText,
-    })
-    print(f"hotkey on: {keyText} -> brain capture in {'Windows Terminal' if 'wt' in Path(program).stem.lower() else 'cmd'} (shortcut: {LNK})")
-    print("copy a link, text or file, then press the key. If it does not react, sign out and in once.")
+    try:
+        import tkinter  # noqa: F401  the window needs it
+    except ImportError:
+        sys.exit("error: this Python has no tkinter; install Python from python.org (tkinter included).")
+    if not listener.stop():
+        sys.exit("error: the running listener did not stop; sign out and in, then try again.")
+    if OLD_LNK.exists():
+        OLD_LNK.unlink()
+        print(f"removed the old shortcut {OLD_LNK}")
+    program, args = command(brain, key)
+    quoted = subprocess.list2cmdline  # Windows quoting of the argv list for the shortcut's Arguments
+    writeShortcut(STARTUP, program, quoted(args), brain)
+    remember(brain, key)
+    status = start(brain, key)
+    if not status.startswith("ready"):
+        print(f"start at sign-in: {STARTUP}")
+        sys.exit(status)
+    print(f"hotkey on: {text} opens the capture window (listener running; starts at sign-in: {STARTUP})")
+    print("copy something (or just press it), choose sources with Alt+key, Enter saves. Ctrl+F: recall.")

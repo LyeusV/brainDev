@@ -9,7 +9,7 @@ AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu bir **iki
 ```
 python runtime/brain.py init C:\LyeusV\brain     # yeni beyin kur
 python C:\LyeusV\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağlı)
-brain hotkey on                                  # Ctrl+Alt+B ile yakalama (isteğe bağlı)
+brain hotkey on                                  # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı)
 ```
 
 Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 dakika](#ilk-5-dakika).
@@ -18,7 +18,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 
 - **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı) en çok ~2000 token. → [Nasıl çalışır](docs/guide/howItWorks.md)
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
-- **Yakalar:** link, metin, dosya → `Ctrl+Alt+B` → `inbox/`; AI sonra okuyup yerine koyar. → [Yakalama](docs/guide/capture.md)
+- **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara. AI sonra okuyup yerine koyar. → [Yakalama](docs/guide/capture.md)
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
@@ -45,7 +45,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 | Özellik | Aç | Kapat | Varsayılan | Neye yazar |
 |---|---|---|---|---|
 | Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i (Windows) / `~/.local/bin/brain` (Linux) |
-| Yakalama kısayolu `Ctrl+Alt+B` (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | Başlat menüsünde bir kısayol dosyası |
+| Yakalama kısayolu `Ctrl+Alt+B` (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | Arka planda küçük bir dinleyici (pythonw, ~30 MB bellek, boşta işlemci kullanmaz) ve Başlangıç klasöründe bir kısayol |
 | Başka proje klasöründe beyin | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
 | Yeni sürüm bildirimi | `brain update --notice on` | `... off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Web görünümü (yerel) | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` (paketler dahil) |

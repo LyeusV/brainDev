@@ -22,7 +22,7 @@ ALLOW = {
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
-    "capture/hotkey.py": (1, "the hotkey shortcut file"),
+    "capture/hotkey.py": (4, "the hotkey shortcut files (Startup, old Start Menu) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
     "core/lock.py": (3, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
     "sync/sync.py": (1, "its own temp file of a failed state write in .git/brain/"),

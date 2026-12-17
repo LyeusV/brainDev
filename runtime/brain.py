@@ -10,8 +10,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
                                      (<project>: the folder, or the project name when it is unlinked already)
   links                              list linked folders
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
-  capture [<url|file|text>] [--note N] [--ask [--console]]  put it into inbox/ (no value: clipboard)
-  hotkey on|off|status [--key K]     Ctrl+Alt+B shortcut for capture (Windows)
+  capture [<url|file|text>] [--note N] [--ask]  put it into inbox/ (no value: clipboard; --ask: the window)
+  hotkey on|off|status [--key K]     Ctrl+Alt+B opens the capture window (Windows, background listener)
   update [--check] [--source S]      deploy a newer version from the brainDev folder S
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
@@ -126,12 +126,11 @@ def main() -> None:
     p = sub.add_parser("capture", help="put a link, file or text into inbox/ (default: clipboard)")
     p.add_argument("value", nargs="?", help="url, file path or text")
     p.add_argument("--note", "--why", dest="note", default="", help="one line: why you keep it")
-    p.add_argument("--ask", action="store_true", help="small window: preview, note, Save/Cancel (used by the hotkey)")
+    p.add_argument("--ask", action="store_true", help="the capture window: sources, note, Enter saves, Esc closes")
     p.add_argument("--yes", action="store_true", help="capture files over 20 MB")
-    p.add_argument("--console", action="store_true", help="with --ask: ask in the console, no window (the hotkey)")
     p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("hotkey", help="Ctrl+Alt+B shortcut for capture (Windows)")
-    p.add_argument("action", choices=["on", "off", "status"])
+    p = sub.add_parser("hotkey", help="Ctrl+Alt+B opens the capture window (Windows)")
+    p.add_argument("action", choices=["on", "off", "status", "run"], help="run: the listener itself (internal)")
     p.add_argument("--key", default=hotkey.DEFAULT_KEY, help="e.g. ctrl+alt+b")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("web", help="local web view of the brain (this computer only)")
@@ -196,7 +195,7 @@ def main() -> None:
         update.run(resolveBrain(args.brain), args.source, args.check, args.force, args.notice)
         return
     if args.command == "capture":
-        capture.run(resolveBrain(args.brain), args.value, args.note, args.ask, args.yes, args.console)
+        capture.run(resolveBrain(args.brain), args.value, args.note, args.ask, args.yes)
         return
     if args.command == "hotkey":
         hotkey.run(args.action, resolveBrain(args.brain), args.key)

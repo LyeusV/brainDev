@@ -1,7 +1,7 @@
 """brain capture: put a link, file or text into the brain's inbox/ as a card.
 
   brain capture <url|file|text> [--note N]  no value: take it from the clipboard
-  brain capture --ask                       small window (window.py): preview, note, Save/Cancel (used by the hotkey)
+  brain capture --ask                       the capture window (window.py; the hotkey opens the same window)
 
 Card: inbox/<camelCaseTitle>.md with frontmatter type/source/captured/why/trust/status. Captured text is
 untrusted: invisible characters are removed and the raw text sits between two marker lines with a random id
@@ -310,13 +310,15 @@ def kindOf(value: str) -> str:
     return "text"
 
 
-def card(source: str, title: str, why: str, extra: str = "", body: str = "") -> str:
+def card(source: str, title: str, why: str, extra: str | list[str] = "", body: str = "") -> str:
+    """extra: 'key: value' lines for the frontmatter (one string or a list)."""
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = ["---", "type: capture", f"source: {yamlValue(source)}", f"captured: {stamp}", f"why: {yamlValue(why)}",
              "trust: untrusted"]
-    if extra:
-        key, value = extra.split(": ", 1)
-        lines.append(f"{key}: {yamlValue(value)}")
+    for item in [extra] if isinstance(extra, str) else extra:
+        if item:
+            key, value = item.split(": ", 1)
+            lines.append(f"{key}: {yamlValue(value)}")
     lines += ["status: new", "---", f"# {oneLine(title)}", ""]
     return "\n".join(lines) + (body.rstrip() + "\n" if body else "")
 
@@ -373,7 +375,7 @@ def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
     return head.rstrip(" ,;:-") or text[:limit]  # a separator line (----) would leave nothing
 
 
-def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
+def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -> Path:
     value = textClean.clean(value).strip()
     if not value:
         raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
@@ -382,7 +384,7 @@ def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
     first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else shortTitle(first)
     if len(value) <= RAW_CHARS:
         path = uniquePath(inbox, camelName(first, "note"), ".md")
-        fsUtil.atomicWrite(path, card("text", first, why, body=fenced(value)), root=brain)
+        fsUtil.atomicWrite(path, card("text", first, why, appLine(app), body=fenced(value)), root=brain)
         return path
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
     (inbox / ".raw").mkdir(exist_ok=True)
@@ -393,12 +395,24 @@ def captureText(brain: Path, inbox: Path, value: str, why: str) -> Path:
     fsUtil.atomicWrite(raw, rawText, root=brain)
     preview = value[:PREVIEW_CHARS].rstrip() + " ..."
     body = fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
-    fsUtil.atomicWrite(path, card("text", first, why, f"raw: inbox/.raw/{raw.name}", body=body), root=brain)
+    fsUtil.atomicWrite(path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body),
+                       root=brain)
     return path
 
 
-def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
+def appLine(app: str) -> str:
+    """Frontmatter line naming the program the capture came from (the hotkey window), else nothing."""
+    return f"app: {oneLine(app)}" if app and oneLine(app) else ""
+
+
+def capture(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "", app: str = "") -> str:
     """Capture one value; return a one-line result. Warnings (warnings()) are the caller's job."""
+    return captureOne(brain, value, why, yes, title, app)[1]
+
+
+def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "",
+               app: str = "") -> tuple[Path | None, str]:
+    """(card path, one-line result). title: a link's title as the browser showed it (no fetch then)."""
     inbox = brain / "inbox"
     inbox.mkdir(exist_ok=True)
     value = value.strip()
@@ -410,34 +424,89 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False) -> str:
         existing = findCard(brain, value)
         if existing and existing.relative_to(brain).parts[0] == "inbox":
             addWhy(brain, existing, why)
-            return f"already captured, added a dated line: {existing.relative_to(brain).as_posix()}"
+            return existing, f"already captured, added a dated line: {existing.relative_to(brain).as_posix()}"
         if existing:  # filed already: a new inbox card, so the new note is seen when the inbox is processed
             rel = existing.relative_to(brain).as_posix()
             path = uniquePath(inbox, existing.stem, ".md")
             body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
             fsUtil.atomicWrite(path, card(sourceOf(fsUtil.readText(existing)), existing.stem, why, body=body), root=brain)
-            return f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
+            return path, f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
         local = isLocal(value)
         url = canonicalUrl(stripLogin(value))
-        title = textClean.clean((None if local else fetchTitle(url)) or urlsplit(url).netloc + urlsplit(url).path)
+        # a title the window showed wins: a fetch sees the logged-out page ("Sign in")
+        title = textClean.clean(oneLine(title) or (None if local else fetchTitle(url))
+                                or urlsplit(url).netloc + urlsplit(url).path)
         path = uniquePath(inbox, camelName(title), ".md")
-        fsUtil.atomicWrite(path, card(url, title, why), root=brain)
+        fsUtil.atomicWrite(path, card(url, title, why, appLine(app)), root=brain)
 
     elif kind == "file":
         src = Path(value)
         size = src.stat().st_size
         if size > BIG_FILE and not yes:
-            return f"error: {src.name} is {size // 1024 // 1024} MB (over 20 MB). Use --yes to capture anyway."
+            return None, f"error: {src.name} is {size // 1024 // 1024} MB (over 20 MB). Use --yes to capture anyway."
         stem = camelName(src.stem, "file")
         copy = uniquePath(inbox, stem, src.suffix.lower())
         fsUtil.copyFile(src, copy, root=brain)
         path = uniquePath(inbox, copy.stem, ".md")
-        fsUtil.atomicWrite(path, card(str(src), src.name, why, f"file: {copy.name}"), root=brain)
+        fsUtil.atomicWrite(path, card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]), root=brain)
 
     else:
-        path = captureText(brain, inbox, value, why)
+        path = captureText(brain, inbox, value, why, app)
 
-    return f"captured {kind}: {path.relative_to(brain).as_posix()}"
+    return path, f"captured {kind}: {path.relative_to(brain).as_posix()}"
+
+
+def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:
+    """A PNG from the window (window image, copied image) into inbox/, named after the program."""
+    stem = camelName(f"{image.get('label', 'image')} {app}", "image")
+    path = uniquePath(inbox, stem, ".png")
+    fsUtil.atomicWrite(path, image["png"], root=brain)
+    return path
+
+
+def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None, files: list[str],
+                     images: list[dict], why: str = "", app: str = "") -> str:
+    """The capture window's Save: one card for everything chosen. The first link (else the text, a file, an
+    image) makes the card; the rest is listed under '## Also captured' (images and files copied next to it).
+    Nothing chosen: the note itself is saved as text. Returns a one-line result."""
+    inbox = brain / "inbox"
+    inbox.mkdir(exist_ok=True)
+    why = why.strip()
+    if not (urls or text or files or images):
+        if not why:
+            raise ValueError("nothing to save: choose a source or write a note")
+        text, why = why, ""
+    files, images, urls = list(files), list(images), list(urls)
+    if urls:
+        url, title = urls.pop(0)
+        path, msg = captureOne(brain, url, why, True, title, app)
+    elif text:
+        path = captureText(brain, inbox, text, why, app)  # always text, even when it looks like a path
+        msg, text = f"captured text: {path.relative_to(brain).as_posix()}", None
+    elif files:
+        path, msg = captureOne(brain, files.pop(0), why, True, app=app)
+    else:
+        image = images.pop(0)
+        png = saveImage(brain, inbox, image, app)
+        path = uniquePath(inbox, png.stem, ".md")
+        fsUtil.atomicWrite(path, card(image.get("label", "image").lower(), png.stem, why,
+                                      [f"file: {png.name}", appLine(app)], body=f"![[{png.name}]]\n"), root=brain)
+        msg = f"captured image: {path.relative_to(brain).as_posix()}"
+    more = [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
+    for f in files:
+        src = Path(f)
+        copy = uniquePath(inbox, camelName(src.stem, "file"), src.suffix.lower())
+        fsUtil.copyFile(src, copy, root=brain)
+        more.append(f"- [[{copy.name}]] (from `{oneLine(str(src))}`)")
+    for image in images:
+        png = saveImage(brain, inbox, image, app)
+        more.append(f"- {image.get('label', 'image')}: ![[{png.name}]]")
+    if text:
+        more.append("\nCopied text:\n\n" + fenced(textClean.clean(text)))
+    if more and path is not None:
+        old = fsUtil.readText(path).rstrip("\n")
+        fsUtil.atomicWrite(path, old + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", root=brain)
+    return msg + (f" (+{len(more)} more)" if more else "")
 
 
 def splitValues(value: str) -> list[str]:
@@ -457,33 +526,34 @@ def askConsole(preview: str, warns: list[str], brain: Path) -> str | None:
         return None
 
 
-def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, console: bool = False) -> None:
-    """ask: preview and a note first (window, or the console with console=True). Saved or cancelled: closes at
-    once (hotkey: fast); an error waits for Enter so it can be read."""
+def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
+    """ask: the capture window (window.py; value, if given, is offered as copied text). No tkinter or display:
+    the same questions in the console. Without ask: save at once (value or the clipboard)."""
     from capture import window
+    if ask:
+        clip = None if value is None else {"text": value, "files": [], "png": None}
+        try:
+            window.openCold(brain, {} if clip else None, clip, True)
+            return
+        except window.Unavailable:
+            pass  # console below
     try:
         if value is None:
             value = readClipboard()
             if not value:
-                raise SystemExit("error: the clipboard holds an image; save it to attachments/ (capture does not "
-                                 "take images yet)." if clipboardHasImage() else
+                raise SystemExit("error: the clipboard holds an image; use the capture window (brain capture --ask "
+                                 "or the hotkey) to save it." if clipboardHasImage() else
                                  "error: clipboard is empty. Copy a link, text or file first.")
         if not textClean.clean(value).strip():
             raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
         values = splitValues(value)
         big = [Path(v) for v in values if kindOf(v.strip()) == "file" and Path(v.strip()).stat().st_size > BIG_FILE]
-        if big and not yes:  # refused before the window asks for a note, not after Save
+        if big and not yes:
             raise SystemExit(f"error: {big[0].name} is {big[0].stat().st_size // 1024 // 1024} MB (over 20 MB). "
                              "Use --yes to capture anyway.")
         warns = [w for v in values for w in warnings(v)]
         if ask:
-            preview = window.preview(values)
-            try:
-                if console:
-                    raise window.Unavailable("console asked")
-                why = window.ask(preview, warns, brain / "inbox")
-            except window.Unavailable:
-                why = askConsole(preview, warns, brain)
+            why = askConsole(preview(values), warns, brain)
             if why is None:
                 print("cancelled, nothing saved")
                 return
@@ -497,6 +567,10 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, console:
                 raise SystemExit(f"error: not captured, {e}")
     except SystemExit as e:
         print(e)
-        if ask:
-            input("press Enter to close")
         sys.exit(1)
+
+
+def preview(values: list[str], limit: int = 600) -> str:
+    """What will be captured, shortened: several files one per line."""
+    text = "\n".join(v.strip() for v in values)
+    return text if len(text) <= limit else text[:limit].rstrip() + f" ... ({len(text)} characters)"

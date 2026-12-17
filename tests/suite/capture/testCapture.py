@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 from tests import helpers  # noqa: F401
 
-from capture import capture, hotkey, window  # noqa: E402
+from capture import capture, hotkey, listener, sources, winApi, window  # noqa: E402
 
 REAL_FETCH = capture.fetchTitle  # TestCapture.setUp replaces it for the whole run
 FAKE_GH = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
@@ -89,54 +89,203 @@ class TestNames(unittest.TestCase):
         self.assertEqual(capture.kindOf(__file__), "file")
 
     def testHotkeyString(self):
-        self.assertEqual(hotkey.hotkeyString("ctrl+alt+b"), "Ctrl+Alt+B")
-        self.assertEqual(hotkey.hotkeyString("Ctrl + Shift + n"), "Ctrl+Shift+N")
-        for bad in ["b", "ctrl+bb", "win+b", ""]:
+        self.assertEqual(hotkey.keyText("ctrl+alt+b"), "Ctrl+Alt+B")
+        self.assertEqual(hotkey.keyText("Ctrl + Shift + n"), "Ctrl+Shift+N")
+        self.assertEqual(listener.keyCode("ctrl+alt+b"), (0x4000 | 0x2 | 0x1, ord("B")))
+        self.assertEqual(listener.keyCode("shift+f5")[1], 0x74)
+        for bad in ["b", "ctrl+bb", "win+b", "", "ctrl+\u015f", "alt+f25"]:
             with self.assertRaises(ValueError):
-                hotkey.hotkeyString(bad)
+                hotkey.keyText(bad)
 
 
-class TestHotkeyTarget(unittest.TestCase):  # decision 5.1/7: Windows Terminal + python
-    def testWindowsTerminal(self):
-        brain = Path("C:/b")
-        with mock.patch.object(hotkey.shutil, "which", return_value="C:/wt.exe"):
-            program, args = hotkey.target(brain)
-        self.assertEqual(program, "C:/wt.exe")
-        self.assertIn("capture --ask --console", args)
-        self.assertIn(f"--size {hotkey.TERMINAL_SIZE}", args)
-        self.assertNotIn("pythonw", args.lower())
+class TestHotkeyCommand(unittest.TestCase):  # decision 2026-12-17: background listener (pythonw)
+    def testListenerCommand(self):
+        with tempfile.TemporaryDirectory() as t:
+            brain = Path(t)
+            (brain / ".brain").mkdir()
+            (brain / ".brain" / "brain.py").write_text("", encoding="utf-8")
+            program, args = hotkey.command(brain, "ctrl+alt+n")
+        self.assertEqual(args, [str(brain / ".brain" / "brain.py"), "hotkey", "run", "--key", "ctrl+alt+n",
+                                "--brain", str(brain)])
+        if sys.platform == "win32":
+            self.assertTrue(program.lower().endswith("pythonw.exe"))
 
-    def testNoTerminal(self):
-        with mock.patch.object(hotkey.shutil, "which", return_value=None):
-            program, args = hotkey.target(Path("C:/b"))
-        self.assertTrue(program.lower().endswith("cmd.exe"))
-        self.assertIn("capture --ask", args)
-
-    def testConsoleSkipsWindow(self):
+    def testAskWithoutWindowUsesConsole(self):
         with tempfile.TemporaryDirectory() as t:
             brain = Path(t)
             (brain / "inbox").mkdir()
-            with mock.patch.object(window, "ask", side_effect=AssertionError("window")), \
+            with mock.patch.object(window, "openCold", side_effect=window.Unavailable("no display")), \
                     mock.patch.object(capture, "askConsole", return_value=None), redirect_stdout(io.StringIO()) as out:
-                capture.run(brain, "https://example.com/x", "", ask=True, yes=False, console=True)
+                capture.run(brain, "https://example.com/x", "", ask=True, yes=False)
             self.assertIn("cancelled", out.getvalue())
+
+    def testAskOpensWindowWithValue(self):
+        seen = []
+        with mock.patch.object(window, "openCold", lambda brain, ctx, clip, fresh: seen.append((ctx, clip, fresh))):
+            capture.run(Path("."), "some text", "", ask=True, yes=False)
+        self.assertEqual(seen, [({}, {"text": "some text", "files": [], "png": None}, True)])
 
 
 class TestWindowLogic(unittest.TestCase):
-    def testKeys(self):
-        self.assertEqual(window.keyAction("Escape"), window.CANCEL)
-        self.assertEqual(window.keyAction("Return"), window.SAVE)
-        self.assertEqual(window.keyAction("KP_Enter"), window.SAVE)
-        self.assertEqual(window.keyAction("Return", onButton=True), window.INVOKE)
-        self.assertIsNone(window.keyAction("x"))  # Ctrl+X cuts, as usual
-        self.assertIsNone(window.keyAction("c"))
+    def testRowLayout(self):
+        self.assertEqual(window.rowLayout(3, 520), (58, 8))
+        height, gap = window.rowLayout(12, 520)
+        self.assertLess(height, 50)  # one-line cards
+        self.assertLessEqual(12 * (height + gap), 560)
+
+    def testAltKeys(self):
+        self.assertEqual(window.keyOf(87, "w") if sys.platform == "win32" else window.keyOf(0, "w"), "w")
+        self.assertEqual(window.keyOf(0, "\u0131"), "i")  # Turkish dotless i
+        self.assertEqual(window.keyOf(0, "1"), "1")
+
+    def testRoundRows(self):
+        rows = window.roundRows(20, 10, 4, "#ffffff", "#000000", 1, "#ff0000")
+        self.assertEqual((len(rows), len(rows[0])), (10, 20))
+        self.assertEqual(rows[0][0], "#ff0000")  # the corner is background
+        self.assertEqual(rows[5][10], "#ffffff")  # the middle is fill
 
     def testPreview(self):
-        self.assertEqual(window.preview(["https://example.com"]), "https://example.com")
-        self.assertEqual(window.preview(["a.txt", "b.txt"]), "a.txt\nb.txt")
-        long = window.preview(["x" * 5000])
+        self.assertEqual(capture.preview(["https://example.com"]), "https://example.com")
+        self.assertEqual(capture.preview(["a.txt", "b.txt"]), "a.txt\nb.txt")
+        long = capture.preview(["x" * 5000])
         self.assertTrue(long.endswith("... (5000 characters)"))
         self.assertLess(len(long), 700)
+
+
+def png(width=3, height=2) -> bytes:
+    """A real PNG made through the clipboard bitmap path (32-bit top-down DIB)."""
+    import struct
+    pixels = bytes([10, 20, 30, 0]) * width * height
+    header = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, len(pixels), 0, 0, 0, 0)
+    return winApi.dibToPng(header + pixels)[0]
+
+
+class TestWinApiPure(unittest.TestCase):
+    def testDibToPng(self):
+        data = png(3, 2)
+        self.assertEqual(winApi.pngInfo(data)[:2], (3, 2))
+        self.assertIsNone(winApi.pngInfo(data[:-3]))  # cut: no IEND
+        self.assertIsNone(winApi.pngInfo(b"not a png"))
+        self.assertIsNone(winApi.dibToPng(b"\0" * 10))
+
+    def testTabUrl(self):
+        self.assertEqual(winApi.tabUrl("https://a.com/x"), "https://a.com/x")
+        self.assertEqual(winApi.tabUrl("youtube.com/watch?v=abc"), "https://youtube.com/watch?v=abc")
+        self.assertEqual(winApi.tabUrl("127.0.0.1:7373/#graph"), "http://127.0.0.1:7373/#graph")
+        self.assertEqual(winApi.tabUrl("localhost:8000"), "http://localhost:8000")
+        for bad in ["", "how to cook rice", "chrome://settings", "edge://newtab", "about:blank", "file:///c:/x",
+                    "word", "C:\\x"]:
+            self.assertIsNone(winApi.tabUrl(bad), bad)
+
+    def testPageTitle(self):
+        title = "Graph \u00b7 LyeusV brain and 23 more pages - Personal - Microsoft\u200b Edge"
+        self.assertEqual(winApi.pageTitle(title, "msedge", ["Personal"]), "Graph \u00b7 LyeusV brain")
+        self.assertEqual(winApi.pageTitle("Video - YouTube - Microsoft Edge", "msedge", ["Personal"]), "Video - YouTube")
+        self.assertEqual(winApi.pageTitle("Docs - Google Chrome", "chrome"), "Docs")
+        self.assertEqual(winApi.pageTitle("Notes - Notepad", "notepad"), "Notes - Notepad")
+
+
+class TestSources(unittest.TestCase):
+    def testFreshClipboardStartsOn(self):
+        got = sources.build({"app": "notepad"}, {"text": "hello world", "files": [], "png": png()}, fresh=True,
+                            window=True)
+        self.assertEqual([(s["key"], s["on"], s["pending"]) for s in got],
+                         [("t", True, False), ("i", True, False), ("w", False, True)])
+
+    def testOldClipboardStartsOff(self):
+        got = sources.build({}, {"text": "https://example.com/a", "files": [], "png": None}, fresh=False)
+        self.assertEqual([(s["kind"], s["key"], s["on"]) for s in got], [("url", "l", False)])
+
+    def testTabAndSameCopiedLinkAreOne(self):
+        got = sources.build({"pageTitle": "A page"}, {"text": "https://www.example.com/a", "files": [], "png": None},
+                            fresh=True, browser=True)
+        sources.resolve(got, "s", "https://example.com/a", "A page")
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0]["clipboard"] and got[0]["on"] and not got[0]["pending"])
+        self.assertEqual(sources.chosen(got)["urls"], [("https://example.com/a", "A page")])
+
+    def testFailedReadDropsSource(self):
+        got = sources.build({}, None, fresh=False, browser=True, window=True)
+        sources.resolve(got, "s", None)
+        sources.resolve(got, "w", image=None)
+        self.assertEqual(got, [])
+
+    def testToggleAndChosen(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "a.txt"
+            f.write_text("x", encoding="utf-8")
+            got = sources.build({}, {"text": "", "files": [str(f)], "png": None}, fresh=False, window=True)
+            sources.resolve(got, "w", image={"png": png(), "width": 3, "height": 2, "method": "WGC"})
+            self.assertTrue(sources.toggle(got, "1") and sources.toggle(got, "w"))
+            self.assertFalse(sources.toggle(got, "z"))
+            chosen = sources.chosen(got)
+        self.assertEqual(chosen["files"], [str(f)])
+        self.assertEqual(chosen["images"][0]["label"], "Window image")
+        self.assertTrue(sources.usesClipboard(got))
+
+    def testPendingIsNotSaved(self):
+        got = sources.build({}, None, fresh=False, browser=True)
+        self.assertEqual(sources.chosen(got)["urls"], [])
+
+    def testSecretWarning(self):
+        got = sources.build({}, {"text": f"key {FAKE_GH}", "files": [], "png": None}, fresh=True)
+        self.assertTrue(any("GitHub" in w for w in sources.warnings(got)))
+        sources.toggle(got, "t")
+        self.assertEqual(sources.warnings(got), [])
+
+    def testRememberClipboard(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIsNone(sources.lastClipboard(Path(t)))
+            sources.rememberClipboard(Path(t), 42)
+            self.assertEqual(sources.lastClipboard(Path(t)), 42)
+
+
+class TestSelection(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name) / "brain"
+        (self.brain / "inbox").mkdir(parents=True)
+        self.fetch = capture.fetchTitle
+        capture.fetchTitle = lambda url: None
+
+    def tearDown(self):
+        capture.fetchTitle = self.fetch
+        self.tmp.cleanup()
+
+    def testLinkWithImageAndText(self):
+        image = {"png": png(), "width": 3, "height": 2, "method": "WGC", "label": "Window image"}
+        msg = capture.captureSelection(self.brain, [("https://example.com/a", "Window Title"), ("https://b.org/", "")],
+                                       "copied words", [], [image], "for the thesis", "msedge")
+        self.assertIn("inbox/windowTitle.md", msg)
+        self.assertIn("(+3 more)", msg)
+        text = (self.brain / "inbox" / "windowTitle.md").read_text(encoding="utf-8")
+        self.assertIn("why: for the thesis", text)
+        self.assertIn("app: msedge", text)
+        self.assertIn("## Also captured", text)
+        self.assertIn("- https://b.org/", text)
+        self.assertIn("![[windowImageMsedge.png]]", text)
+        self.assertRegex(text, r"<!-- untrusted \w+ start -->\ncopied words")
+        self.assertEqual(winApi.pngInfo((self.brain / "inbox" / "windowImageMsedge.png").read_bytes())[:2], (3, 2))
+
+    def testNoteOnlyIsText(self):
+        msg = capture.captureSelection(self.brain, [], None, [], [], "remember to call Ali")
+        self.assertIn("inbox/rememberToCallAli.md", msg)
+        text = (self.brain / "inbox" / "rememberToCallAli.md").read_text(encoding="utf-8")
+        self.assertIn("why: \n", text)
+        with self.assertRaises(ValueError):
+            capture.captureSelection(self.brain, [], None, [], [], "  ")
+
+    def testImageOnly(self):
+        image = {"png": png(), "width": 3, "height": 2, "method": "clipboard", "label": "Copied image"}
+        msg = capture.captureSelection(self.brain, [], None, [], [image], "", "")
+        self.assertIn("captured image: inbox/copiedImage.md", msg)
+        text = (self.brain / "inbox" / "copiedImage.md").read_text(encoding="utf-8")
+        self.assertIn("file: copiedImage.png", text)
+        self.assertIn("![[copiedImage.png]]", text)
+
+    def testTextThatLooksLikePathStaysText(self):
+        msg = capture.captureSelection(self.brain, [], __file__, [], [], "")
+        self.assertIn("captured text", msg)
 
 
 class TestTitleFetch(unittest.TestCase):
@@ -323,26 +472,24 @@ class TestCapture(unittest.TestCase):
         first = f"{FAKE_GH} is my key"
         self.assertIn("inbox/textWithPossibleSecret.md", capture.capture(self.brain, first))
 
-    def runAsk(self, answer, value="https://example.com/x", unavailable=False):
-        def fake(previewText, warns, inbox):
-            if unavailable:
-                raise window.Unavailable("no display")
-            self.seen = (previewText, warns)
-            return answer
+    def runAsk(self, answer, value="https://example.com/x", unavailable=True):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(window, "ask", fake), \
+        with mock.patch.object(window, "openCold", side_effect=window.Unavailable("no display")), \
                 redirect_stdout(out), redirect_stderr(err):
             capture.run(self.brain, value, "", ask=True, yes=False)
         return out.getvalue()
 
-    def testWindowCancelWritesNothing(self):
-        out = self.runAsk(None)
+    def testConsoleCancelWritesNothing(self):
+        with mock.patch.object(capture, "askConsole", return_value=None):
+            out = self.runAsk(None)
         self.assertIn("cancelled, nothing saved", out)
         self.assertEqual(list((self.brain / "inbox").iterdir()), [])
 
-    def testWindowSaveUsesNote(self):
-        self.runAsk("for the thesis", f"my token {FAKE_GH}")
-        self.assertIn("possible GitHub token", " ".join(self.seen[1]))  # the window shows the warning
+    def testConsoleShowsWarning(self):
+        seen = []
+        with mock.patch.object(capture, "askConsole", lambda p, w, b: seen.append(w) or "for the thesis"):
+            self.runAsk(None, f"my token {FAKE_GH}")
+        self.assertIn("possible GitHub token", " ".join(seen[0]))
         text = (self.brain / "inbox" / "textWithPossibleSecret.md").read_text(encoding="utf-8")
         self.assertIn("why: for the thesis", text)
 
@@ -464,8 +611,9 @@ class TestReview5(unittest.TestCase):
             f.truncate(capture.BIG_FILE + 1)
         asked = []
         out = io.StringIO()
-        with mock.patch.object(window, "ask", lambda *a: asked.append(1) or ""), \
-                mock.patch("builtins.input", lambda prompt="": ""), redirect_stdout(out), self.assertRaises(SystemExit):
+        with mock.patch.object(window, "openCold", side_effect=window.Unavailable("no display")), \
+                mock.patch.object(capture, "askConsole", lambda *a: asked.append(1) or ""), \
+                redirect_stdout(out), self.assertRaises(SystemExit):
             capture.run(self.brain, str(src), "", ask=True, yes=False)
         self.assertEqual(asked, [])
         self.assertIn("over 20 MB", out.getvalue())
@@ -476,14 +624,7 @@ class TestReview5(unittest.TestCase):
                 mock.patch.object(capture, "clipboardHasImage", lambda: True), \
                 redirect_stdout(out), self.assertRaises(SystemExit):
             capture.run(self.brain, None, "", ask=False, yes=False)
-        self.assertIn("attachments/", out.getvalue())
-
-    def testEnterOnButtonInvokesIt(self):
-        self.assertEqual(window.keyAction("Return", onButton=True), window.INVOKE)
-        self.assertEqual(window.keyAction("KP_Enter", onButton=True), window.INVOKE)
-        self.assertEqual(window.keyAction("Escape", onButton=True), window.CANCEL)
-        self.assertEqual(window.keyAction("Return"), window.SAVE)
-
+        self.assertIn("capture window", out.getvalue())
 
 class TestWebClipperTemplate(unittest.TestCase):
     def testTemplate(self):

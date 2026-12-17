@@ -333,6 +333,9 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,  # crash between them leaves "not up to date"
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\nsource: {DEV_ROOT}\n", root=target)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
+    from capture import hotkey  # noqa: PLC0415  a running capture listener keeps old code until restarted
+    if note := hotkey.restartIfRunning(target):
+        print(note)
     pendingMigration(target)
     return kept
 
