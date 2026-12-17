@@ -98,7 +98,14 @@ def turnEnd(brain: Path) -> None:
 
 
 def end(brain: Path) -> None:
+    """Session end: the links pass (links/auto.py), then push. With sync on, the sync job runs the pass first (so
+    its edits go out in the same push); else the pass gets its own background process."""
     if not active(brain):
+        try:
+            script = Path(brain) / ".brain" / "brain.py"
+            host.detach(["-I", str(script), "related", "--after", "--brain", str(brain)])
+        except OSError:
+            pass
         return
     try:
         background(brain, "end")
@@ -124,6 +131,12 @@ def runBackground(brain: Path, what: str) -> None:
     cfg = sync.config(brain)
     try:
         with sync.held(brain, 30):
+            if what == "end":
+                try:
+                    from links import auto  # noqa: PLC0415
+                    auto.afterSession(brain)
+                except Exception:  # never let the links pass stop the push
+                    pass
             if what in ("push", "end"):
                 sync.commitLocal(brain, cfg)
                 sync.fetch(brain, cfg)

@@ -6,60 +6,10 @@ name = the file name anywhere; on a tie the shortest path), then relative to the
 Links in code are examples, not links. Read only: no actions.
 """
 
-import posixpath
-import re
-from urllib.parse import unquote
-
-from doctor.doctor import CODE, MDLINK, WIKILINK
+from links.parse import links, resolver  # noqa: F401  (resolver, links: also used by tests)
 
 NAME = "graph"
 GHOST = "?"  # id prefix of a note that does not exist yet
-
-
-def resolver(rels: list[str]):
-    lower = {r.lower(): r for r in rels}
-    byName: dict[str, list[str]] = {}
-    for r in sorted(lower, key=lambda x: (x.count("/"), len(x), x)):
-        byName.setdefault(r.rsplit("/", 1)[-1], []).append(r)
-
-    def resolve(target: str, source: str) -> str | None:
-        t = target.replace("\\", "/").strip().lstrip("/").lower()
-        if not t:
-            return None
-        for cand in (t, t + ".md"):
-            if cand in lower:
-                return lower[cand]
-            for r in byName.get(cand.rsplit("/", 1)[-1], []):
-                if r == cand or r.endswith("/" + cand):
-                    return lower[r]
-            near = posixpath.normpath(posixpath.join(posixpath.dirname(source.lower()), cand))
-            if near in lower:
-                return lower[near]
-        return None
-    return resolve
-
-
-def links(text: str, source: str, resolve) -> list[tuple[str, str]]:
-    """(kind, target) of each link: kind "note" with the target's rel, or "ghost" with the name as written."""
-    out = []
-    text = CODE.sub("", text)
-    for inner in WIKILINK.findall(text):
-        target = inner.split("|", 1)[0].split("#", 1)[0].strip().rstrip("\\").strip()  # [[a\|b]] in a table
-        if not target:
-            continue  # [[#heading]]: the same note
-        rel = resolve(target, source)
-        if rel:
-            out.append(("note", rel))
-        elif posixpath.splitext(target)[1].lower() in ("", ".md"):  # [[image.png]] is not a note
-            out.append(("ghost", target[:-3] if target.lower().endswith(".md") else target))
-    for target in MDLINK.findall(text):
-        target = target[1:-1] if target.startswith("<") else target
-        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
-            continue  # web links, same-note headings
-        path = unquote(target.split("#", 1)[0]).strip()
-        if path.lower().endswith(".md") and (rel := resolve(path, source)):
-            out.append(("note", rel))
-    return out
 
 
 def data(store, query: dict) -> dict:

@@ -23,6 +23,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
+- **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents` (içindekiler). Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır). Günlük not o günün planına bağlanır. Obsidian Graph'ta notlar artık birbirine bağlı görünür.
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
 - **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler, gözden geçirme, arama, eşitleme, Obsidian'daki gibi bağlantı grafiği (Graph); telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
@@ -94,6 +95,7 @@ En sık kullanılanlar:
 
 | Komut | Ne yapar |
 |---|---|
+| `brain related [--all] [--preview]` / `brain moc <klasör>` | ilgili notlara link bloğu / klasörün içindekiler listesi |
 | `brain search <kelimeler>` | notlarda sıralı arama (`"ifade"`, `--folder`, `--private`, `--json`) |
 | `brain doctor [--fix]` | beynin sağlığı; güvenli onarımlar yalnız `--fix` ile |
 | `brain capture [<link\|dosya\|"metin">]` | `inbox/`'a yakalar (argümansız: pano) |

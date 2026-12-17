@@ -100,13 +100,19 @@ def same(decision: str) -> str:
 
 
 def diaryStart(brain: Path, day: str) -> str:
+    """A new diary note: the template, plus `Plan: [[plans/<day>]]` under the heading when that day has a plan
+    (the day's two notes link in the graph)."""
     template = brain / "templates" / "diary.md"
     if template.is_file():
         text = fsUtil.readText(template)
         for tag in ("{{date:YYYY-MM-DD}}", "{{date}}", "{{title}}"):
             text = text.replace(tag, day)
-        return text
-    return f"# {day}\n"
+    else:
+        text = f"# {day}\n"
+    if (brain / "plans" / f"{day}.md").is_file() and f"[[plans/{day}]]" not in text:
+        head, sep, rest = text.partition("\n")
+        text = f"{head}\n\nPlan: [[plans/{day}]]\n" + (("\n" + rest.lstrip("\n")) if rest.strip() else "")
+    return text
 
 
 def findProject(brain: Path, name: str) -> Path | None:

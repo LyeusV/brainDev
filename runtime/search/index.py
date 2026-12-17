@@ -27,12 +27,13 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_BYTES = 2_000_000  # a bigger .md file is no note
-SCHEMA = 2  # bump to rebuild every index after a change of columns or tokenizer
+SCHEMA = 3  # bump to rebuild every index after a change of columns or tokenizer
 WEIGHTS = (5.0, 1.0)  # bm25 weights: title, body
 WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$", re.M)
+OUR_BLOCK = re.compile(r"<!-- brain:(\w+) start[^\n]*-->.*?<!-- brain:\1 end -->", re.S)  # links/auto.py: not indexed
 STOP = frozenset("""a about above after again against all also am an and any are as at be because been before being
 below between both but by can could did do does doing done down during each few for from further had has have having
 he her here hers him his how i if in into is it its just like make made me more most my no nor not now of off on once
@@ -67,7 +68,8 @@ def splitName(name: str) -> str:
 
 
 def parts(rel: str, text: str) -> tuple[str, str]:
-    """(title, body) of a note."""
+    """(title, body) of a note; the link blocks brain writes (links/auto.py) are left out: they are no content."""
+    text = OUR_BLOCK.sub("", text)
     body, front = text, ""
     m = FRONT.match(text)
     if m:

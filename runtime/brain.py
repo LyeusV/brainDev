@@ -16,6 +16,9 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   search <words> [--limit N] [--folder F] [--private] [--json]
                                      ranked search of the notes (BM25, English stemming; private/ only with --private)
+  related [<note>...] [--all] [--preview] [--remove]
+                                     ## Related block: links to notes about the same things (also after each session)
+  moc <folder> [--preview]           ## Contents block in the folder's hub note (<folder>/<name>.md)
   recall on|off|status               each message: up to 3 fitting notes for the agent (this machine; default on)
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
@@ -48,6 +51,7 @@ from install import deploy, init, migrate, pathSetup, rollback, update  # noqa: 
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 from search import cli as searchCli  # noqa: E402
+from links import cli as linksCli  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from web import control as web  # noqa: E402
 
@@ -96,6 +100,18 @@ def main() -> None:
     p.add_argument("--folder", help="only these top folders, comma list (e.g. projects,knowledge)")
     p.add_argument("--private", action="store_true", help="also private/ (for the user; agents never)")
     p.add_argument("--json", dest="asJson", action="store_true", help="hits as JSON")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("related", help="## Related block: links to notes about the same things")
+    p.add_argument("notes", nargs="*", help="note files (default with --all: every note)")
+    p.add_argument("--all", dest="everything", action="store_true", help="every note in projects, knowledge, "
+                   "resources, areas, plans, diary")
+    p.add_argument("--preview", action="store_true", help="only show what would change")
+    p.add_argument("--remove", action="store_true", help="take every block brain wrote out of the notes")
+    p.add_argument("--after", action="store_true", help=argparse.SUPPRESS)  # the pass after a session (internal)
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("moc", help="## Contents block (list of the folder's notes) in the folder's hub note")
+    p.add_argument("folder", help="folder, e.g. projects/shop")
+    p.add_argument("--preview", action="store_true", help="only show what would change")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("recall", help="each message: up to 3 fitting notes for the agent (default on)")
     p.add_argument("action", choices=["on", "off", "status"])
@@ -177,6 +193,11 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         return
 
+    if args.command == "related":
+        sys.exit(linksCli.related(resolveBrain(args.brain), args.notes, args.everything, args.preview, args.remove,
+                                  args.after))
+    if args.command == "moc":
+        sys.exit(linksCli.moc(resolveBrain(args.brain), args.folder, args.preview))
     if args.command == "recall":
         sys.exit(searchCli.recallCommand(args.action))
     if args.command == "search" and args.reindex:

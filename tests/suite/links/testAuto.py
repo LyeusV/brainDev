@@ -1,0 +1,140 @@
+"""links/auto.py: Related and Contents blocks, only our block changes, orphans, session pass, removal."""
+
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from tests.helpers import run
+
+from links import auto  # noqa: E402
+from search import index  # noqa: E402
+
+TOPICS = {
+    "pg": "PgBouncer pooling Postgres replication vacuum indexes WAL checkpoint",
+    "garden": "tomato seedlings compost mulch watering trellis pruning blight",
+    "guitar": "guitar chords fingerpicking capo tuning fretboard arpeggio strumming",
+}
+
+
+def write(brain: Path, rel: str, text: str) -> Path:
+    path = brain / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def body(topic: str, i: int) -> str:
+    words = TOPICS[topic].split()
+    picked = " ".join(words[(i + k) % len(words)] for k in range(6))
+    return f"# {topic.title()} note {i}\n\nAbout {picked}. More on {words[i % len(words)]} and {words[(i + 3) % len(words)]}.\n"
+
+
+@unittest.skipUnless(index.available(), "no FTS5 in this SQLite")
+class TestAuto(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name) / "brain"
+        run("init", str(self.brain))
+        for topic, folder in (("pg", "knowledge"), ("garden", "areas/garden"), ("guitar", "resources")):
+            for i in range(4):
+                write(self.brain, f"{folder}/{topic}{i}.md", body(topic, i))
+        write(self.brain, "projects/shop/shop.md", "# Shop\n\nShop uses PgBouncer pooling with Postgres replication "
+              "and a vacuum plan.\n")
+        write(self.brain, "projects/shop/deploy.md", "# Deploy\n\nSteps.\n")
+        write(self.brain, "private/pgSecret.md", "# PgBouncer Postgres pooling replication vacuum secret\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def text(self, rel):
+        return (self.brain / rel).read_text(encoding="utf-8")
+
+    def testRelatedStaysOnTopic(self):
+        auto.run(self.brain)
+        shop = self.text("projects/shop/shop.md")
+        self.assertIn("## Related", shop)
+        block = shop[shop.index(auto.BLOCKS["related"][0]):]
+        self.assertIn("[[pg", block)
+        self.assertNotIn("garden", block)
+        self.assertNotIn("guitar", block)
+        self.assertNotIn("pgSecret", block)
+        self.assertTrue(shop.startswith("# Shop\n\nShop uses PgBouncer"))
+        g = self.text("resources/guitar1.md")
+        self.assertIn("[[guitar", g)
+        self.assertNotIn("[[pg", g)
+
+    def testIdempotentAndOnlyOurBlock(self):
+        auto.run(self.brain)
+        before = self.text("projects/shop/shop.md")
+        self.assertEqual([line for line in auto.run(self.brain) if "related" in line], [])
+        edited = before.replace("a vacuum plan.", "a vacuum plan. Edited by hand.")
+        write(self.brain, "projects/shop/shop.md", edited)
+        auto.run(self.brain)
+        after = self.text("projects/shop/shop.md")
+        self.assertIn("Edited by hand.", after)
+        self.assertEqual(after.count(auto.BLOCKS["related"][0]), 1)
+
+    def testAlreadyLinkedNotRepeated(self):
+        write(self.brain, "projects/shop/shop.md", self.text("projects/shop/shop.md") + "See [[pg0]].\n")
+        auto.run(self.brain)
+        block = self.text("projects/shop/shop.md").split(auto.BLOCKS["related"][0])[1]
+        self.assertNotIn("[[pg0]]", block)
+
+    def testContents(self):
+        auto.run(self.brain)
+        shop = self.text("projects/shop/shop.md")
+        self.assertIn("## Contents", shop)
+        self.assertIn("- [[deploy]]", shop)
+        out = auto.moc(self.brain, "resources")
+        self.assertTrue(out and out[0].startswith("contents: resources/resources.md"))
+        self.assertIn("- [[guitar0]]", self.text("resources/resources.md"))
+        self.assertEqual(auto.moc(self.brain, "private"), ["moc: private: not a note folder"])
+
+    def testChangedMeanwhileIsSkipped(self):
+        path = self.brain / "projects/shop/shop.md"
+        text = path.read_text(encoding="utf-8")
+        self.assertFalse(auto.write(self.brain, "projects/shop/shop.md", text, text + "x", path.stat().st_mtime_ns - 1))
+
+    def testOrphansAndRemove(self):
+        orphans = auto.orphans(self.brain)
+        self.assertIn("resources/guitar0.md", orphans)
+        auto.run(self.brain)
+        self.assertNotIn("resources/guitar0.md", auto.orphans(self.brain))
+        changed = auto.remove(self.brain)
+        self.assertIn("projects/shop/shop.md", changed)
+        self.assertNotIn("brain:", self.text("projects/shop/shop.md"))
+        self.assertTrue(self.text("projects/shop/shop.md").endswith("vacuum plan.\n"))
+
+    def testAfterSessionOnlyChanged(self):
+        auto.afterSession(self.brain)  # first: everything
+        path = write(self.brain, "resources/guitar9.md", body("guitar", 2))
+        os.utime(path, (time.time() + 5, time.time() + 5))
+        report = auto.afterSession(self.brain)
+        self.assertTrue(report)
+        self.assertIn("related: resources/guitar9.md (4 links)", report)
+        self.assertTrue(all("guitar" in line for line in report), report)  # it and its neighbours, nothing else
+        self.assertIn("[[guitar9]]", self.text("resources/guitar0.md"))
+
+    def testDoctorReportsOrphansAndDuplicates(self):
+        para = "This long paragraph about PgBouncer pooling was pasted into two notes word for word, on purpose here."
+        write(self.brain, "knowledge/dupA.md", f"# A\n\n{para}\n\nOther text A.\n")
+        write(self.brain, "knowledge/dupB.md", f"# B\n\n{para}\n")
+        import json
+        r = run("doctor", "--json", "--brain", str(self.brain))
+        items = [i["message"] for i in json.loads(r.stdout)["items"] if i["check"] == "graph"]
+        self.assertTrue(any("notes without any link: areas/garden/garden0.md" in m for m in items), items)
+        self.assertTrue(any("knowledge/dupA.md ~ knowledge/dupB.md" in m for m in items), items)
+
+    def testCli(self):
+        r = run("related", "--all", "--preview", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("related: projects/shop/shop.md", r.stdout)
+        self.assertNotIn("brain:related", self.text("projects/shop/shop.md"))
+        r = run("moc", "projects/shop", "--brain", str(self.brain))
+        self.assertIn("contents: projects/shop/shop.md", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

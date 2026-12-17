@@ -55,6 +55,8 @@ SOUL_CHARS = 600        # docs/brainFormat.md: soul is never cut, so keep it sma
 PROFILE_CHARS = 2500    # profile is never cut either
 HOOK_ERROR_DAYS = 7     # report hook crashes this recent
 LIST = 5                # names listed in one aggregated item
+DUP_MIN_CHARS = 80      # a paragraph this long, the same in two notes, is copied text
+DUP_PARAGRAPHS = 3
 WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\((<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")  # [t](path), [t](<a b.md>), [t](p "title")
 CODE = re.compile(r"^(`{3,}|~{3,}).*?^\1[`~]*[ \t]*$|`[^`\n]*`", re.S | re.M)  # fences (3+ marks), inline code
@@ -554,6 +556,34 @@ def checkLongNotes(d: Doctor) -> None:
         d.add("info", f"{len(long)} notes over {LONG_NOTE_CHARS} chars (split them?): {short(long)}")
 
 
+def checkGraph(d: Doctor) -> None:
+    """Orphans (notes in projects, knowledge, resources, areas with no link in or out) and near duplicates (two notes
+    that share at least DUP_PARAGRAPHS long paragraphs word for word, or half of the shorter one's)."""
+    from links import auto  # noqa: PLC0415
+    lone = auto.orphans(d.brain)
+    if lone:
+        d.add("info", f"{len(lone)} notes without any link: {short(lone)} (brain related --all links notes about the "
+                      "same things; it also runs after each session)")
+    seen: dict[str, str] = {}
+    counts: dict[tuple[str, str], int] = {}
+    sizes: dict[str, int] = {}
+    for n in d.readable():
+        if not auto.inScope(n.rel):
+            continue
+        paras = {" ".join(p.split()).lower() for p in re.split(r"\n\s*\n", auto.outside(n.text))}
+        paras = {p for p in paras if len(p) >= DUP_MIN_CHARS}
+        sizes[n.rel] = len(paras)
+        for p in paras:
+            other = seen.setdefault(p, n.rel)
+            if other != n.rel:
+                key = (other, n.rel)
+                counts[key] = counts.get(key, 0) + 1
+    dups = [f"{a} ~ {b}" for (a, b), c in sorted(counts.items())
+            if c >= DUP_PARAGRAPHS or c * 2 >= max(1, min(sizes[a], sizes[b]))]
+    if dups:
+        d.add("info", f"{len(dups)} pairs of notes repeat each other: {short(dups)} (merge into one, link the other?)")
+
+
 def resolver(d: Doctor):
     """Obsidian's rule for [[target]]: exact path from the brain root, then a unique path suffix (bare name =
     file name anywhere), then relative to the linking note; no extension means .md. Case-insensitive."""
@@ -676,7 +706,7 @@ CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable",
           ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
           ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),
           ("noteFields", checkNoteFields), ("inbox", checkInbox), ("knowledge", checkKnowledge),
-          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("private", checkPrivate), ("sync", checkSync)]
+          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("graph", checkGraph), ("private", checkPrivate), ("sync", checkSync)]
 
 
 def collect(brain: Path, fix: bool = False, today: date | None = None) -> list[dict]:
