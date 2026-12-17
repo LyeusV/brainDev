@@ -16,7 +16,8 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Simplicity first: MVP, add features only for real needs. Prefer Python standard library.
 - Portable (K12): nothing tied to this one computer; every path is a parameter or comes from the environment, with an overridable default. Moving to another PC should take one command. Other operating systems only when worth the cost.
 - No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
-- Ask before anything outward-facing (GitHub repos, pushes, server access) or touching global configs.
+- Commit and push brainDev (origin main) on your own, regularly: after each finished, tested piece of work (user, 2026-12-17).
+- Ask before anything else outward-facing (new GitHub repos, other pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
 - Private project, never published (K14): code may be copied verbatim from other projects; no license files, copyright lines or attributions in the repo.
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
