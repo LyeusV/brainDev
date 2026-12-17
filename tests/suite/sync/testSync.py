@@ -280,6 +280,8 @@ class TestRealHooks(unittest.TestCase):
             out = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "init", str(remote)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
+            mode = subprocess.run(["git", "-C", str(a), "ls-files", "-s", ".brain/brain"], capture_output=True, text=True)
+            self.assertTrue(mode.stdout.startswith("100755"), mode.stdout)  # runnable on Linux even when pushed from Windows
             subprocess.run(["git", "clone", "-q", str(remote), str(b)], check=True)
             self.assertFalse((b / ".claude/settings.json").exists())  # machine-local: not in the repo
             out = subprocess.run([sys.executable, str(b / ".brain/brain.py"), "setup"], capture_output=True, text=True)

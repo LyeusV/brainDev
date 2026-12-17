@@ -365,6 +365,11 @@ def init(brain: Path, remote: str) -> str:
                         "(git clone <remote> <folder>, then brain setup and brain sync on there)")
     cfg["enabled"] = True
     saveConfig(brain, cfg)
+    command = brain / ".brain" / "brain"
+    if command.is_file():  # the Linux/macOS command must stay runnable (Windows keeps no mode: the index does)
+        command.chmod(command.stat().st_mode | 0o111)
+        git.run(brain, "add", "--", ".brain/brain")
+        git.run(brain, "update-index", "--chmod=+x", "--", ".brain/brain")
     commitLocal(brain, cfg)
     pushNow(brain, cfg)
     git.run(brain, "branch", "-q", f"--set-upstream-to={REMOTE}/{BRANCH}", check=False)

@@ -1,3 +1,11 @@
 #!/bin/sh
-# brain command on Linux and macOS (Windows: brain.cmd). brain path on links it into ~/.local/bin.
-exec python3 "$(dirname "$(readlink -f "$0")")/brain.py" "$@"
+# brain command on Linux and macOS (Windows: brain.cmd; Git Bash on Windows runs this one too).
+# python3 first; if it is missing or not a real Python (Windows' Microsoft Store stub), python.
+here="$(dirname "$(readlink -f "$0")")"
+for py in python3 python; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import sys; sys.exit(sys.version_info[0] != 3)" >/dev/null 2>&1; then
+    exec "$py" "$here/brain.py" "$@"
+  fi
+done
+echo "brain: Python 3 not found (python3 or python)" >&2
+exit 1
