@@ -64,7 +64,13 @@
   {/if}
   <section class="card">
     <h2>{t("sync.drive")}</h2>
-    {#if !d.drive}<p class="muted">{t("sync.driveOff")}</p>
+    {#if !d.drive}
+      {@const copies = (d.others ?? []).filter((o: any) => o.drive)}
+      {#if copies.length}
+        <ul class="list">{#each copies as o}
+          <li class="small"><strong>{o.machine}</strong> · {t("sync.lastDrive")}: {o.drive.time}{#if !o.drive.ok} · <span class="tag error">{t("sync.failed")}</span>{/if}</li>
+        {/each}</ul>
+      {:else}<p class="muted">{t("sync.driveOff")}</p>{/if}
     {:else}
       <p class="path">{d.drive}</p>
       {#if d.lastDrive}<p class="small">{t("sync.lastDrive")}: {d.lastDrive.time}{#if d.lastDrive.ok} · {t("sync.copied", { copied: d.lastDrive.copied, deleted: d.lastDrive.deleted })}{:else} · <span class="tag error">{t("sync.failed")}</span> {d.lastDrive.message}{/if}</p>{/if}

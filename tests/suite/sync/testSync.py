@@ -192,6 +192,18 @@ class TestPresenceAndTick(SyncCase):
         later = time.time() + sync.PRESENCE_STALE + 60
         self.assertFalse(any(p["active"] for p in sync.presences(self.b, cfg, now=later)))
 
+    def testPresenceCarriesDriveStatus(self):
+        cfg = sync.config(self.a)
+        sync.setPresence(self.a, cfg, False)
+        sync.fetch(self.b, sync.config(self.b))
+        self.assertNotIn("drive", sync.presences(self.b, sync.config(self.b))[0])
+        sync.saveConfig(self.a, {**cfg, "drive": "gdrive:brain"})
+        sync.updateState(self.a, lastDrive={"time": "2026-12-18 03:00", "stamp": 5.0, "ok": True})
+        sync.setPresence(self.a, sync.config(self.a), False)
+        self.assertEqual(sync.state(self.a)["presenceDrive"], 5.0)
+        sync.fetch(self.b, sync.config(self.b))
+        self.assertEqual(sync.presences(self.b, sync.config(self.b))[0]["drive"], {"time": "2026-12-18 03:00", "ok": True})
+
     def testPresenceIsOutsideMainHistory(self):
         before = self.remoteLog()
         sync.setPresence(self.a, sync.config(self.a), True)

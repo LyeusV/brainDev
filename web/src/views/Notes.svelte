@@ -3,7 +3,7 @@
     import { api, ApiError } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
-  import { render } from "../lib/markdown";
+  import { render, taskLines, flipTask } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
 
   const MD_HELP: [string, string][] = [
@@ -23,7 +23,7 @@
   let editing = $state(false);
   let conflict = $state(false);
   let creating = $state(false);
-  let newFolder = $state("inbox");
+  let newFolder = $state("notes");
   let newTitle = $state("");
   let newText = $state("");
   let help = $state(false);
@@ -31,6 +31,13 @@
   let error = $state("");
   let dirty = $derived(!!note && draft !== note.text);
   let readOnly = $derived(!!nav.status?.readOnly);
+
+  // Where a new note may go: notes/ first (default), its subfolders, each project, then knowledge, resources, private.
+  let targets = $derived.by(() => {
+    const all = tree?.folders ?? [];
+    const sub = (root: string, depth: number) => all.filter((f) => f.startsWith(root + "/") && f.split("/").length === depth).sort();
+    return ["notes", ...sub("notes", 2), ...sub("projects", 2), "knowledge", "resources", "private"];
+  });
 
   let groups = $derived.by(() => {
     const q = filter.trim().toLowerCase();
@@ -88,6 +95,15 @@
     catch (e) { show(errorText(e), "error"); }
   }
 
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {  // older phone browsers, or no permission: the old way
+      const area = Object.assign(document.createElement("textarea"), { value: text });
+      document.body.append(area); area.select(); document.execCommand("copy"); area.remove();
+    }
+    show(t("md.copied", { text }), "ok");
+  }
+
   async function create(e: Event) {
     e.preventDefault();
     try {
@@ -100,22 +116,21 @@
     } catch (err) { show(errorText(err), "error"); }
   }
 
-  // A click on a task box in the preview flips that `- [ ]` line and saves (no separate todo code).
-  const TASK = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
+  // A click on a task box in the preview flips that `- [ ]` line and saves (no separate todo code). The line comes
+  // from the same Markdown parser that drew the boxes, so the n-th box is always the n-th task line.
+  let ticking = false;
   async function tick(box: HTMLInputElement, article: HTMLElement) {
+    if (ticking) return;
     const index = [...article.querySelectorAll("input[type=checkbox]")].indexOf(box);
+    const line = taskLines(draft)[index];
+    if (line === undefined) return;
     const lines = draft.split("\n");
-    let fence = false, n = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence;
-      const m = !fence && lines[i].match(TASK);
-      if (m && ++n === index) {
-        lines[i] = lines[i].replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);
-        draft = lines.join("\n");
-        await save();
-        return;
-      }
-    }
+    const flipped = flipTask(lines[line]);
+    if (flipped === lines[line]) return;  // not a task line (should not happen): change nothing
+    lines[line] = flipped;
+    ticking = true;
+    draft = lines.join("\n");
+    try { await save(); } finally { ticking = false; }
   }
 
   function wiki(e: MouseEvent) {
@@ -155,8 +170,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input type="text" placeholder={t("notes.newTitle")} bind:value={newTitle} maxlength="120" aria-label={t("notes.newTitle")} autofocus />
         <select bind:value={newFolder} aria-label={t("notes.folder")}>
-          <option value="">{t("notes.root")}</option>
-          {#each [...new Set(["inbox", "private", "projects", "areas", "resources", "knowledge", ...(tree?.folders ?? [])])].sort() as f}<option value={f}>{f}</option>{/each}
+          {#each targets as f}<option value={f}>{f}</option>{/each}
         </select>
         <textarea rows="3" placeholder={t("notes.firstText")} bind:value={newText} aria-label={t("notes.firstText")}
           onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) create(e); }}></textarea>
@@ -205,9 +219,12 @@
       {#if help}
         <div class="card help">
           <div class="row"><strong class="grow">{t("md.help")}</strong><button class="btn ghost small" onclick={() => (help = false)}>{t("close")}</button></div>
-          <dl>
-            {#each MD_HELP as [code, key]}<dt><code>{code}</code></dt><dd>{t(key)}</dd>{/each}
-          </dl>
+          <p class="small muted">{t("md.tapToCopy")}</p>
+          <ol class="helpList">
+            {#each MD_HELP as [code, key]}
+              <li><button type="button" class="helpItem" onclick={() => copy(code)}><code>{code}</code><span>{t(key)}</span></button></li>
+            {/each}
+          </ol>
         </div>
       {/if}
       {#if editing}
@@ -232,9 +249,12 @@
   .newNote textarea { resize: vertical; font: inherit; }
   .hint { margin: 0; }
   .help { margin-bottom: 0.9rem; padding: 0.9rem 1.1rem; }
-  .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0.6rem 0 0; }
-  .help dt { margin: 0; } .help dd { margin: 0; color: var(--c-textMuted); font-size: 0.9rem; }
-  .help code { white-space: pre; font-size: 0.85rem; }
+  .helpList { margin: 0.4rem 0 0; padding-left: 1.6rem; display: grid; gap: 0.15rem; }
+  .helpItem { display: flex; gap: 0.8rem; align-items: baseline; width: 100%; text-align: left; background: none; border: none;
+    border-radius: 8px; padding: 0.35rem 0.5rem; cursor: pointer; color: var(--c-text); font: inherit; }
+  .helpItem:hover, .helpItem:active { background: var(--c-primarySoft); }
+  .helpItem code { white-space: pre; font-size: 0.85rem; min-width: 9rem; }
+  .helpItem span { color: var(--c-textMuted); font-size: 0.9rem; }
   .md :global(input[type="checkbox"]) { cursor: pointer; accent-color: var(--c-primary); }
   .folder { display: flex; gap: 0.4rem; align-items: center; width: 100%; background: none; border: none; cursor: pointer;
     padding: 0.45rem 0.3rem; font-weight: 600; font-size: 0.82rem; color: var(--c-textMuted); text-align: left; }

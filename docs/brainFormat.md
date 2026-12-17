@@ -12,6 +12,7 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 |---|---|---|
 | `inbox/` | yakalama kartları (`type: capture`) | `<camelCaseTitle>.md` |
 | `inbox/.raw/` | yakalanan uzun ham metin (2000 karakterden fazla); `.ignore`'da, yalnız kart işlenirken açılır; ön bilgi `type: raw`, `card: "[[<kart>]]"`, `captured`, `trust: untrusted`, `usedIn: []`; kartta `raw: inbox/.raw/<ad>.md` + ilk 300 karakter + aynı yol düz metin (link değil); `usedIn` notlarından biri açıkken kalır, sonra doctor hatırlatır, `trash`'e gider, kartta `raw: trashed YYYY-MM-DD` (5.1, 5.4fix) | `<kart adı>.md` |
+| `notes/` | kullanıcının serbest notları (web'de yeni notun varsayılan yeri); ajan okur, arar, kullanıcı istemedikçe değiştirmez ve taşımaz | `<camelCaseTitle>.md`, 0.8.0 |
 | `plans/` | yapılacaklar, gelecek | `YYYY-MM-DD.md` |
 | `diary/` | yaşanan gün, arşivlenen oturum kartları | `YYYY-MM-DD.md` |
 | `projects/<p>/` | proje notu `<p>.md` (README.md değil), isteğe bağlı `rules.md` | `<p>` camelCase |

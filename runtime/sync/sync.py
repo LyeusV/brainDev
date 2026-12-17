@@ -288,6 +288,9 @@ def setPresence(brain: Path, cfg: dict, active: bool) -> None:
     st = state(brain)
     info = {"machine": cfg["machine"], "active": active, "pending": ahead(brain) > 0,
             "lastActivity": st.get("lastActivity", 0)}
+    last = st.get("lastDrive") or {}
+    if cfg.get("drive") and last:  # the other machines' pages show this machine's last Drive copy
+        info["drive"] = {"time": last.get("time"), "ok": bool(last.get("ok"))}
     sha = git.text(brain, "commit-tree", git.EMPTY_TREE, "-m", json.dumps(info), author=cfg["machine"])
     ref = (f"refs/heads/{PRESENCE_BRANCH}{cfg['machine']}" if st.get("presenceBranch")
            else f"{PRESENCE_REF}{cfg['machine']}")
@@ -299,7 +302,7 @@ def setPresence(brain: Path, cfg: dict, active: bool) -> None:
             updateState(brain, presenceBranch=True)
     if out.returncode != 0:
         raise SyncError("presence push failed: " + out.stderr.decode("utf-8", "replace").strip()[-200:])
-    updateState(brain, lastPresence=time.time(), presenceActive=active)
+    updateState(brain, lastPresence=time.time(), presenceActive=active, presenceDrive=last.get("stamp"))
 
 
 def presences(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
@@ -321,6 +324,9 @@ def presences(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
         last = info.get("lastActivity") or when
         entry = {"machine": str(info["machine"]), "active": bool(info.get("active")) and fresh,
                  "pending": bool(info.get("pending")), "minutesAgo": max(0, int((now - float(last)) // 60))}
+        drive = info.get("drive")
+        if isinstance(drive, dict) and isinstance(drive.get("time"), str):
+            entry["drive"] = {"time": drive["time"][:16], "ok": bool(drive.get("ok"))}
         if entry["machine"] not in found or entry["active"]:
             found[entry["machine"]] = entry
     return list(found.values())
@@ -435,7 +441,9 @@ def tick(brain: Path, now: float | None = None) -> str:
             if ahead(brain) and (idle or other or st.get("pushSoon") or cfg["mode"] == "live"):
                 pushed = pushNow(brain, cfg)
             active = now - st.get("lastActivity", 0) < PRESENCE_STALE
-            if active != bool(st.get("presenceActive")) or (active and now - st.get("lastPresence", 0) > PRESENCE_EVERY):
+            newDrive = bool(cfg.get("drive")) and (st.get("lastDrive") or {}).get("stamp") != st.get("presenceDrive")
+            if active != bool(st.get("presenceActive")) or newDrive \
+                    or (active and now - st.get("lastPresence", 0) > PRESENCE_EVERY):
                 setPresence(brain, cfg, active)
         updateState(brain, lastTick=now, lastError=None)
     except lock.Busy:

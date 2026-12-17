@@ -24,7 +24,7 @@
 
   let box: HTMLDivElement | undefined = $state();
   let width = $state(0), height = $state(0);
-  let showSettings = $state(typeof window !== "undefined" && window.innerWidth > 900);
+  let showSettings = $state(false);
   let graph: any = null;
   let hover: Node | null = null;
   let near = new Set<string>();

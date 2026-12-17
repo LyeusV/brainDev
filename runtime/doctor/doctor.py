@@ -34,7 +34,7 @@ from memory import cards
 from safety import secretScan
 
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
-           "memory", "skillsLocal", "lastSessions", "tasks"]
+           "memory", "skillsLocal", "lastSessions", "tasks", "notes"]
 MEMORY = {"profile": "Profile", "soul": "Soul", "rules": "Rules", "threads": "Open Threads", "journal": "Journal"}
 SYSTEM = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".brain/hooks/sessionStart.py", ".brain/hooks/stop.py", ".brain/hooks/sessionEnd.py",
           ".brain/hooks/preToolUse.py", ".brain/hooks/userPrompt.py", ".brain/brain.py"]
