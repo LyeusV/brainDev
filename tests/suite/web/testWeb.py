@@ -17,7 +17,7 @@ from tests.helpers import DATA, REAL_DATA, RUNTIME, run
 ROOT = RUNTIME.parent
 
 from web import control, security, venv  # noqa: E402
-from web.panels import PANELS, files, memory, overview, review, search, sessions, tasks, usage  # noqa: E402
+from web.panels import PANELS, files, graph, memory, overview, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
 
@@ -224,9 +224,28 @@ class TestReadPanels(Brain):
         self.assertGreater(u["sessionStart"]["chars"], 0)
         self.assertNotIn("logDir", u["real"])
 
+    def testGraph(self):
+        self.write("knowledge/a.md", "[[b]] [[Plans/Road|road]] [[a#h]] [[later]] [[pic.png]] `[[inCode]]`\n"
+                   "[c](../projects/c.md) [web](https://x.y/z.md)\n")
+        self.write("knowledge/b.md", "back to [[a]]\n")
+        self.write("plans/road.md", "# Road\n")
+        self.write("projects/c.md", "[[private/s]]\n")
+        self.write("private/s.md", "secret\n")
+        d = graph.data(self.store, {})
+        nodes = {n["id"]: n for n in d["nodes"]}
+        edges = {(e["source"], e["target"]) for e in d["edges"]}
+        self.assertEqual(edges, {("knowledge/a.md", "knowledge/b.md"), ("knowledge/a.md", "plans/road.md"),
+                                 ("?later", "knowledge/a.md"), ("knowledge/a.md", "projects/c.md"),
+                                 ("private/s.md", "projects/c.md")})  # a<->b once, no self link, no code/web/png
+        self.assertEqual(nodes["knowledge/a.md"]["links"], 4)
+        self.assertTrue(nodes["?later"]["ghost"])
+        self.assertEqual((nodes["private/s.md"]["private"], nodes["plans/road.md"]["folder"]), (True, "plans"))
+        hidden = graph.data(Store(self.brain, clock=lambda: NOW, showPrivate=False), {})
+        self.assertNotIn("private/s.md", {n["id"] for n in hidden["nodes"]})
+
     def testRegistry(self):
         self.assertEqual(list(PANELS), ["overview", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
-                                       "files", "memory"])
+                                       "files", "memory", "graph"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
             self.assertIsInstance(m.ACTIONS, dict)

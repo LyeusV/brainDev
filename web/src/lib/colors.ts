@@ -53,6 +53,15 @@ export const themes: Record<"light" | "dark", Tokens> = {
   },
 };
 
+// Graph panel (canvas, so not CSS variables). Folders take folderColors in turn (sorted by name).
+export const graphColors: Record<"light" | "dark", { node: string; ghost: string; link: string; linkActive: string;
+  label: string; folders: string[] }> = {
+  light: { node: p.greyPurple, ghost: p.silver, link: p.lavender, linkActive: p.deepPurple, label: p.darkPlum,
+    folders: [p.deepPurple, p.orange, "#2E9E6B", "#D6457A", "#2F80C9", p.brightPurple, "#B7791F", "#0F9AA8"] },
+  dark: { node: p.ash, ghost: p.greyPurple, link: p.greyPurple, linkActive: p.brightPurple, label: p.mist,
+    folders: [p.brightPurple, p.orange, "#4CC38A", "#F06292", "#5AA9F0", p.softViolet, "#E3B341", "#3CC6D3"] },
+};
+
 export function applyTheme(name: "light" | "dark"): void {
   const root = document.documentElement;
   for (const [key, value] of Object.entries(themes[name])) root.style.setProperty(`--c-${key}`, value);

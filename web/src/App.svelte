@@ -17,14 +17,16 @@
   import Usage from "./views/Usage.svelte";
   import Files from "./views/Files.svelte";
   import Memory from "./views/Memory.svelte";
+  import Graph from "./views/Graph.svelte";
 
   const VIEWS: Record<string, any> = { overview: Overview, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
-    search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory };
+    search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory, graph: Graph };
   const ICONS: Record<string, string> = { overview: "M3 12l9-8 9 8M5 10v10h14V10", tasks: "M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11",
     notes: "M6 3h9l4 4v14H6zM14 3v5h5", capture: "M12 5v14M5 12h14", review: "M4 4h16v12H8l-4 4z",
     search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5", sessions: "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
     sync: "M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M18 4v5h-5M6 20v-5h5", usage: "M4 20V10M10 20V4M16 20v-7M22 20H2",
-    files: "M3 7h6l2 2h10v11H3z", memory: "M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4v4h8v-4c1-1 2-2 2-4a6 6 0 0 0-6-6zM9 21h6" };
+    files: "M3 7h6l2 2h10v11H3z", memory: "M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4v4h8v-4c1-1 2-2 2-4a6 6 0 0 0-6-6zM9 21h6",
+    graph: "M6 6a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.6 7l8.6 1.4M7 7.8l4 8.4M17.2 9.8l-4.2 6.6" };
   const MOBILE = ["overview", "tasks", "notes", "capture", "search"];
 
   let error = $state("");
