@@ -138,6 +138,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 |---|---|
 | [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K22), yol haritası, aday ve reddedilen özellikler, açık sorular |
 | [docs/sessionLog.md](docs/sessionLog.md) | oturum özetleri (en yeni üstte), açık test izleri |
+| [docs/plans/nextSteps.md](docs/plans/nextSteps.md) | **sıradaki işler** (0.8.0 sonrası, kullanıcıyla konuşulacaklar) |
 | [docs/plans/v080Plan.md](docs/plans/v080Plan.md) | 0.8.0 planı: arama, recall, linkler, undo, extract, görevler (yol haritası 29) |
 | [docs/plans/syncPlan.md](docs/plans/syncPlan.md) | eşitleme + sunucu + web v2 planı (yol haritası 7) |
 | [docs/plans/webV2Plan.md](docs/plans/webV2Plan.md) | web v2 renkleri ve token eşlemesi |
