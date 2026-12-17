@@ -19,6 +19,7 @@ export function render(text: string): string {
 }
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "INPUT") node.removeAttribute("disabled");  // task boxes: Notes flips the line on click
   if (node.tagName === "A" && node.getAttribute("href")?.match(/^https?:/)) {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");

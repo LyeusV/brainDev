@@ -1,7 +1,8 @@
-"""Tasks: `- [ ]` items of plans/ (today's file whole, open items of the last DAYS days), and the board: task notes
-(tasks/tasks.py) by status, done ones of the last BOARD_DONE_DAYS days.
-Writes: add an item to today's `## Plan`, mark an item done or open again; board: new task note, move a task to
-another status (with the version the page saw; done needs a proof when the task has doneWhen)."""
+"""Tasks: `- [ ]` items of plans/ (every day file of the last DAYS days and every later one; done items stay, ticked),
+and the board: task notes (tasks/tasks.py) by status, done ones of the last BOARD_DONE_DAYS days.
+Writes: add an item to any day's `## Plan` (default today; with doneWhen it becomes a board task due that day),
+mark an item done or open again; board: move a task to another status (with the version the page saw; done needs
+a proof when the task has doneWhen)."""
 
 import re
 from datetime import timedelta
@@ -27,30 +28,30 @@ def items(text: str) -> list[dict]:
 
 
 def planDays(store) -> dict:
-    """{day: rel} of plans/YYYY-MM-DD.md in the window, newest first."""
-    today = store.today()
-    since = f"{today - timedelta(days=DAYS):%Y-%m-%d}"
+    """{day: rel} of plans/YYYY-MM-DD.md from DAYS ago on (later days too), newest first."""
+    since = f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
     found = {}
     for rel, path in store.notes("plans"):
         stem = path.stem
-        if rel.count("/") == 1 and day(stem) and since <= stem <= f"{today:%Y-%m-%d}":
+        if rel.count("/") == 1 and day(stem) and since <= stem:
             found[stem] = rel
     return dict(sorted(found.items(), reverse=True))
 
 
 def data(store, query: dict) -> dict:
+    """days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
+    done ones too (they stay, ticked). `open`: items not done."""
     today = f"{store.today():%Y-%m-%d}"
-    days = []
+    days = {today: {"day": today, "path": f"plans/{today}.md", "items": []}}
     for d, rel in planDays(store).items():
         found = items(store.read(rel))
-        if d != today:
-            found = [i for i in found if not i["done"]]
         if found or d == today:
-            days.append({"day": d, "path": rel, "today": d == today, "items": found})
-    if not days or days[0]["day"] != today:
-        days.insert(0, {"day": today, "path": f"plans/{today}.md", "today": True, "items": []})
-    return {"today": today, "days": days, "openCount": sum(1 for d in days for i in d["items"] if not i["done"]),
-            "board": board(store)}
+            days[d] = {"day": d, "path": rel, "items": found}
+    for d in days.values():
+        d.update(today=d["day"] == today, later=d["day"] > today, open=sum(1 for i in d["items"] if not i["done"]))
+    order = [days[today]] + sorted((d for d in days.values() if d["later"]), key=lambda d: d["day"]) \
+        + sorted((d for d in days.values() if d["day"] < today), key=lambda d: d["day"], reverse=True)
+    return {"today": today, "days": order, "openCount": sum(d["open"] for d in order), "board": board(store)}
 
 
 def optional(value) -> str:
@@ -114,9 +115,14 @@ def addItem(text: str, entry: str) -> str:
 
 
 def add(store, body: dict) -> dict:
-    entry = oneLine(body.get("text"))
-    today = f"{store.today():%Y-%m-%d}"
-    store.update(f"plans/{today}.md", lambda t: addItem(t, entry), LOCK, store.fromTemplate("plans", today))
+    """`- [ ] text` into the `## Plan` of body.day (default today). With doneWhen: a board task due that day."""
+    entry, when = oneLine(body.get("text")), body.get("day") or f"{store.today():%Y-%m-%d}"
+    if day(when) is None:
+        raise PanelError(400, "badInput")
+    when = f"{day(when):%Y-%m-%d}"
+    if optional(body.get("doneWhen")):
+        return addTask(store, {"title": entry, "due": when, "doneWhen": body.get("doneWhen")})
+    store.update(f"plans/{when}.md", lambda t: addItem(t, entry), LOCK, store.fromTemplate("plans", when))
     return data(store, {})
 
 

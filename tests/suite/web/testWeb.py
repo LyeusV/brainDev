@@ -126,7 +126,18 @@ class TestTasks(Brain):
         self.write("plans/2026-11-01.md", "## Plan\n- [ ] too old\n")
         d = tasks.data(self.store, {})
         self.assertEqual(d["days"][0]["day"], "2026-12-16")
-        self.assertEqual([i["text"] for day in d["days"] for i in day["items"]], ["old open"])
+        self.assertEqual([i["text"] for day in d["days"] for i in day["items"]], ["old open", "old done"])
+        self.assertEqual((d["days"][1]["open"], d["openCount"]), (1, 1))
+        tasks.add(self.store, {"text": "later", "day": "2026-12-20"})
+        tasks.add(self.store, {"text": "tomorrow", "day": "2026-12-17"})
+        d = tasks.data(self.store, {})
+        self.assertEqual([x["day"] for x in d["days"]], ["2026-12-16", "2026-12-17", "2026-12-20", "2026-12-10"])
+        self.assertTrue(d["days"][1]["later"])
+        self.assertIn("- [ ] later", (self.brain / "plans/2026-12-20.md").read_text(encoding="utf-8"))
+        tasks.add(self.store, {"text": "big one", "day": "2026-12-18", "doneWhen": "shipped"})
+        self.assertEqual([(x["title"], x["due"]) for x in tasks.data(self.store, {})["board"]["tasks"]], [("big one", "2026-12-18")])
+        for p in ("plans/2026-12-20.md", "plans/2026-12-17.md"):
+            (self.brain / p).unlink()
         d = tasks.add(self.store, {"text": "  new   task "})
         today = self.brain / "plans" / "2026-12-16.md"
         text = today.read_text(encoding="utf-8")
@@ -143,7 +154,7 @@ class TestTasks(Brain):
         self.assertIn("- [ ] second", today.read_text(encoding="utf-8"))
 
     def testRefusals(self):
-        for body in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {}):
+        for body in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {}, {"text": "a", "day": "../x"}, {"text": "a", "day": "2026-13-01"}):
             with self.assertRaises(PanelError):
                 tasks.add(self.store, body)
         self.write("plans/2026-12-16.md", "## Plan\n- [ ] a\n")
@@ -365,6 +376,15 @@ class TestServer(Brain):
         status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "x", "hash": note["hash"]}, **ok)
         self.assertEqual((status, json.loads(body)["error"]), (409, "changedMeanwhile"))
         self.assertEqual((self.brain / "private" / "diary.md").read_text(encoding="utf-8"), "new")
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "phone  test", "text": "hi"}, **ok)
+        self.assertEqual((status, json.loads(body)["path"]), (200, "inbox/phoneTest.md"))
+        self.assertEqual((self.brain / "inbox" / "phoneTest.md").read_text(encoding="utf-8"), "# phone test\n\nhi\n")
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "Phone Test"}, **ok)
+        self.assertEqual(json.loads(body)["path"], "inbox/phoneTest2.md")
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "", "title": "Çay ölçüsü notu"}, **ok)
+        self.assertEqual(json.loads(body)["path"], "cayOlcusuNotu.md")
+        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "   "}, **ok)[0], 400)
+        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "../x", "title": "a"}, **ok)[0], 403)
 
     def testCliProofLaunchStop(self):
         self.assertEqual(control.state(self.running), "running")

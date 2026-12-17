@@ -1,7 +1,6 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
 hotkey), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
-import re
 from datetime import datetime
 
 from web.panels.base import PanelError
@@ -12,8 +11,8 @@ MAX_TEXT = 100_000
 
 
 def slug(text: str) -> str:
-    words = re.findall(r"[A-Za-z0-9]+", text)[:6] or ["note"]
-    return words[0].lower() + "".join(w.capitalize() for w in words[1:])
+    from capture.capture import camelName  # noqa: PLC0415
+    return camelName(" ".join(text.split()[:6]), "note")
 
 
 def data(store, query: dict) -> dict:

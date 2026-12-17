@@ -6,6 +6,13 @@
   import { render } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
 
+  const MD_HELP: [string, string][] = [
+    ["# Title", "md.h1"], ["## Section", "md.h2"], ["**bold**", "md.bold"], ["*italic*", "md.italic"],
+    ["~~old~~", "md.strike"], ["- item", "md.list"], ["1. item", "md.numbered"], ["- [ ] task", "md.task"],
+    ["- [x] task", "md.done"], ["[[noteName]]", "md.wiki"], ["[text](https://...)", "md.link"], ["> quote", "md.quote"],
+    ["`code`", "md.code"], ["```\ncode\n```", "md.codeBlock"], ["---", "md.rule"], ["| a | b |", "md.table"],
+  ];
+
   type Entry = { path: string; folder: string; name: string; modified: number; private: boolean };
   type Note = { path: string; text: string; hash: string; modified: number; private: boolean };
 
@@ -17,8 +24,10 @@
   let conflict = $state(false);
   let creating = $state(false);
   let newFolder = $state("inbox");
-  let newName = $state("");
-  let closed = $state<Record<string, boolean>>({});
+  let newTitle = $state("");
+  let newText = $state("");
+  let help = $state(false);
+  let opened = $state<Record<string, boolean>>({});  // folders start closed; a click or the open note opens one
   let error = $state("");
   let dirty = $derived(!!note && draft !== note.text);
   let readOnly = $derived(!!nav.status?.readOnly);
@@ -82,15 +91,36 @@
   async function create(e: Event) {
     e.preventDefault();
     try {
-      const n = await api.act<Note>("notes", "create", { folder: newFolder, name: newName });
-      creating = false; newName = "";
+      const n = await api.act<Note>("notes", "create", { folder: newFolder, title: newTitle, text: newText });
+      creating = false; newTitle = ""; newText = "";
+      show(t("notes.created", { path: n.path }), "ok");
       await loadTree();
       go("notes", n.path);
       editing = true;
     } catch (err) { show(errorText(err), "error"); }
   }
 
+  // A click on a task box in the preview flips that `- [ ]` line and saves (no separate todo code).
+  const TASK = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
+  async function tick(box: HTMLInputElement, article: HTMLElement) {
+    const index = [...article.querySelectorAll("input[type=checkbox]")].indexOf(box);
+    const lines = draft.split("\n");
+    let fence = false, n = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence;
+      const m = !fence && lines[i].match(TASK);
+      if (m && ++n === index) {
+        lines[i] = lines[i].replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);
+        draft = lines.join("\n");
+        await save();
+        return;
+      }
+    }
+  }
+
   function wiki(e: MouseEvent) {
+    const box = (e.target as HTMLElement).closest("input[type=checkbox]") as HTMLInputElement | null;
+    if (box) { e.preventDefault(); if (!readOnly) tick(box, e.currentTarget as HTMLElement); return; }
     const a = (e.target as HTMLElement).closest("a[data-wiki]") as HTMLAnchorElement | null;
     if (!a) return;
     e.preventDefault();
@@ -101,6 +131,12 @@
 
   $effect(() => { loadTree(); });
   $effect(() => { const p = nav.arg; open(p); });
+  $effect(() => {  // the open note's folder (and its parents) stay open
+    const p = nav.arg;
+    if (!p) return;
+    const parts = p.split("/").slice(0, -1);
+    for (let i = parts.length; i >= 0; i--) opened[parts.slice(0, i).join("/")] = true;
+  });
   $effect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); } };
     window.addEventListener("beforeunload", warn);
@@ -116,23 +152,26 @@
     </div>
     {#if creating}
       <form class="card newNote" onsubmit={create}>
-        <label class="small muted" for="nf">{t("notes.folder")}</label>
-        <select id="nf" bind:value={newFolder}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input type="text" placeholder={t("notes.newTitle")} bind:value={newTitle} maxlength="120" aria-label={t("notes.newTitle")} autofocus />
+        <select bind:value={newFolder} aria-label={t("notes.folder")}>
           <option value="">{t("notes.root")}</option>
           {#each [...new Set(["inbox", "private", "projects", "areas", "resources", "knowledge", ...(tree?.folders ?? [])])].sort() as f}<option value={f}>{f}</option>{/each}
         </select>
-        <input type="text" placeholder={t("notes.newName")} bind:value={newName} maxlength="120" />
-        <div class="row"><button class="btn small" type="submit">{t("notes.new")}</button><button class="btn ghost small" type="button" onclick={() => (creating = false)}>{t("cancel")}</button></div>
+        <textarea rows="3" placeholder={t("notes.firstText")} bind:value={newText} aria-label={t("notes.firstText")}
+          onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) create(e); }}></textarea>
+        <p class="small muted hint">{t("notes.nameHint")}</p>
+        <div class="row"><button class="btn small" type="submit" disabled={!newTitle.trim()}>{t("notes.new")}</button><button class="btn ghost small" type="button" onclick={() => (creating = false)}>{t("cancel")}</button></div>
       </form>
     {/if}
     {#if error}<p class="muted">{error}</p>{/if}
     {#if tree}<p class="muted small count">{t("notes.count", { n: tree.notes.length })}</p>{/if}
     {#each groups as g}
       <div class="group">
-        <button class="folder" onclick={() => (closed[g.folder] = !closed[g.folder])}>
-          <span class="chev" class:shut={closed[g.folder] && !filter}>▾</span>{g.folder || t("notes.root")}<span class="muted small">{g.list.length}</span>
+        <button class="folder" onclick={() => (opened[g.folder] = !opened[g.folder])} aria-expanded={!!opened[g.folder] || !!filter}>
+          <span class="chev" class:shut={!opened[g.folder] && !filter}>▾</span>{g.folder || t("notes.root")}<span class="muted small">{g.list.length}</span>
         </button>
-        {#if !closed[g.folder] || filter}
+        {#if opened[g.folder] || filter}
           {#each g.list as n}
             <a href={"#notes/" + n.path} class="item" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
               <span class="grow">{n.name}</span>{#if n.private}<span class="lock" title={t("notes.private")}>●</span>{/if}
@@ -152,6 +191,7 @@
           <div class="muted small">{t("notes.modified", { d: when(note.modified) })}{#if note.private} · <span class="tag">{t("notes.private")}</span>{/if}{#if dirty} · <span class="tag warn">{t("notes.unsaved")}</span>{/if}</div>
         </div>
         {#if !readOnly}
+          <button class="btn ghost small" onclick={() => (help = !help)} title={t("md.help")} aria-label={t("md.help")} aria-pressed={help}>?</button>
           <button class="btn ghost small" onclick={() => (editing = !editing)}>{editing ? t("preview") : t("edit")}</button>
           {#if dirty}<button class="btn small" onclick={save}>{t("save")}</button>{/if}
           <button class="iconBtn" title={t("delete")} aria-label={t("delete")} onclick={trash}>
@@ -161,6 +201,14 @@
       </div>
       {#if conflict}
         <div class="card conflict row wrap"><span class="grow">{t("notes.conflict")}</span><button class="btn small" onclick={reload}>{t("notes.reload")}</button></div>
+      {/if}
+      {#if help}
+        <div class="card help">
+          <div class="row"><strong class="grow">{t("md.help")}</strong><button class="btn ghost small" onclick={() => (help = false)}>{t("close")}</button></div>
+          <dl>
+            {#each MD_HELP as [code, key]}<dt><code>{code}</code></dt><dd>{t(key)}</dd>{/each}
+          </dl>
+        </div>
       {/if}
       {#if editing}
         {#await import("../components/Editor.svelte")}<p class="muted">{t("loading")}</p>{:then m}<m.default value={draft} onChange={(v: string) => (draft = v)} onSave={save} />{/await}
@@ -181,6 +229,13 @@
   .tools { margin-bottom: 0.6rem; }
   .count { margin: 0.2rem 0 0.4rem; }
   .newNote { display: grid; gap: 0.5rem; padding: 0.8rem; }
+  .newNote textarea { resize: vertical; font: inherit; }
+  .hint { margin: 0; }
+  .help { margin-bottom: 0.9rem; padding: 0.9rem 1.1rem; }
+  .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0.6rem 0 0; }
+  .help dt { margin: 0; } .help dd { margin: 0; color: var(--c-textMuted); font-size: 0.9rem; }
+  .help code { white-space: pre; font-size: 0.85rem; }
+  .md :global(input[type="checkbox"]) { cursor: pointer; accent-color: var(--c-primary); }
   .folder { display: flex; gap: 0.4rem; align-items: center; width: 100%; background: none; border: none; cursor: pointer;
     padding: 0.45rem 0.3rem; font-weight: 600; font-size: 0.82rem; color: var(--c-textMuted); text-align: left; }
   .folder .muted { margin-left: auto; }

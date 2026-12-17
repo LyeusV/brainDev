@@ -5,7 +5,6 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 """
 
 import hashlib
-import re
 
 from web.panels.base import PanelError
 from web.store import NotAllowed
@@ -13,7 +12,7 @@ from web.store import NotAllowed
 NAME = "notes"
 LOCK = "notes"
 MAX_NOTE = 1_000_000  # characters of a note saved from the page
-NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$")
+MAX_TITLE = 120
 
 
 def digest(text: str) -> str:
@@ -78,20 +77,32 @@ def save(store, body: dict) -> dict:
 
 
 def create(store, body: dict) -> dict:
-    folder, name = body.get("folder", ""), body.get("name")
-    if not isinstance(folder, str) or not isinstance(name, str) or not NAME_OK.match(name.strip()):
+    """New note from a title typed in any form ("phone test"): the title stays as `# phone test`, the file name
+    is camelCase (phoneTest.md, phoneTest2.md if taken), never spaces or emoji. Optional first text under it."""
+    from capture.capture import camelName  # noqa: PLC0415
+    folder, title = body.get("folder", ""), body.get("title", body.get("name"))
+    first = body.get("text", "")
+    if not isinstance(folder, str) or not isinstance(title, str) or not isinstance(first, str):
+        raise PanelError(400, "badInput")
+    title = " ".join(title.split())
+    title = title[:-3].rstrip() if title.lower().endswith(".md") else title
+    if not title or len(title) > MAX_TITLE:
         raise PanelError(400, "badName")
-    name = name.strip()
-    name = name if name.lower().endswith(".md") else name + ".md"
-    rel = f"{folder.strip('/')}/{name}" if folder.strip("/") else name
+    if len(first) > MAX_NOTE:
+        raise PanelError(400, "tooLong")
+    folder, stem = folder.strip("/"), camelName(title, "note")
     try:
-        path = store.path(rel)
+        for n in range(1, 1000):
+            name = f"{stem}{n if n > 1 else ''}.md"
+            rel = f"{folder}/{name}" if folder else name
+            if not store.path(rel).exists():
+                break
+        else:
+            raise PanelError(409, "exists")
     except NotAllowed:
         raise PanelError(403, "notAllowed")
-    if path.exists():
-        raise PanelError(409, "exists")
-    start = body.get("text") if isinstance(body.get("text"), str) else f"# {path.stem}\n"
-    store.write(rel, start, LOCK)
+    first = first.replace("\r\n", "\n").strip()
+    store.write(rel, f"# {title}\n" + (f"\n{first}\n" if first else ""), LOCK)
     return note(store, rel)
 
 
