@@ -1,0 +1,283 @@
+"""Full-text search over the brain's notes: SQLite FTS5, BM25 ranking, English stemming (porter: "decided" finds
+"decide", "connections" finds "connect"). Standard library only.
+
+The index is disposable (K6): <data>/search/<brain key>/index.sqlite; deleted, it is rebuilt from the notes at the
+next search. sync() brings it up to date: only notes whose size or mtime changed are read again.
+
+Indexed: every .md note the web view may show (web/store.py HIDDEN: no trash/, inbox/.raw/, system folders); private/
+is indexed with a flag, so agent-facing callers (recall, related) leave it out and the user's own views may show it.
+Columns: title (file name split at camelCase, path folders, first heading, frontmatter tags/aliases; weight 5) and
+body (the text without frontmatter; weight 1).
+
+  search(brain, query, limit, private=False, skip=())  ranked hits: path, score, snippet, title
+  related(brain, rel, limit)                           notes that share the rarest words of this one
+  keywords(index, text, n)                             the n most telling words of a text (rare in the brain)
+"""
+
+import hashlib
+import math
+import os
+import re
+import sqlite3
+from pathlib import Path
+
+from core import paths
+
+HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw",
+                    "__pycache__", "node_modules"})
+PRIVATE = "private"
+MAX_BYTES = 2_000_000  # a bigger .md file is no note
+SCHEMA = 2  # bump to rebuild every index after a change of columns or tokenizer
+WEIGHTS = (5.0, 1.0)  # bm25 weights: title, body
+WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
+CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
+HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$", re.M)
+STOP = frozenset("""a about above after again against all also am an and any are as at be because been before being
+below between both but by can could did do does doing done down during each few for from further had has have having
+he her here hers him his how i if in into is it its just like make made me more most my no nor not now of off on once
+only or other our out over own same she should so some such than that the their them then there these they this those
+through to too under until up us use used very was we were what when where which while who whom why will with would
+you your yours yet new get got one two see need want let note notes file files today yesterday tomorrow
+bir ve ile bu şu o da de mi mı mu mü ne için gibi ama fakat çok daha en her hiç ben sen biz siz onlar var yok olan
+olarak sonra önce şimdi bunu şunu bana sana yani ki ya veya hem""".split())
+
+
+def brainKey(brain: Path) -> str:
+    return hashlib.sha1(str(Path(brain).resolve()).lower().encode("utf-8")).hexdigest()[:12]
+
+
+def indexFile(brain: Path) -> Path:
+    return paths.DATA_DIR / "search" / brainKey(brain) / "index.sqlite"
+
+
+def available() -> bool:
+    try:
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE VIRTUAL TABLE t USING fts5(a, tokenize='porter unicode61')")
+        con.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def splitName(name: str) -> str:
+    """brainVsTrialBrainReport -> brain Vs Trial Brain Report (search finds a note by any part of its name)."""
+    return CAMEL.sub(" ", re.sub(r"[-_.]+", " ", name))
+
+
+def parts(rel: str, text: str) -> tuple[str, str]:
+    """(title, body) of a note."""
+    body, front = text, ""
+    m = FRONT.match(text)
+    if m:
+        front, body = m.group(1), text[m.end():]
+    extra = []
+    for line in front.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip().lower() in ("tags", "aliases", "title", "project"):
+            extra.append(value.strip(" []"))
+    head = HEADING.search(body)
+    p = Path(rel)
+    title = " ".join([splitName(p.stem), *(splitName(x) for x in p.parent.parts), head.group(1) if head else "",
+                      *extra])
+    return title, body
+
+
+def visible(brain: Path):
+    """(rel, path, stat) of every indexable note."""
+    for top, dirs, files in os.walk(brain):
+        dirs[:] = [d for d in dirs if d not in HIDDEN and not os.path.islink(os.path.join(top, d))]
+        for name in files:
+            if name.lower().endswith(".md"):
+                path = os.path.join(top, name)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                if st.st_size <= MAX_BYTES:
+                    yield Path(path).relative_to(brain).as_posix(), path, st
+
+
+class Index:
+    def __init__(self, brain: Path, file: Path | None = None):
+        self.brain = Path(brain).resolve()
+        self.file = Path(file) if file else indexFile(self.brain)
+        self.con = self.open()
+
+    def open(self) -> sqlite3.Connection:
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(2):
+            try:
+                con = sqlite3.connect(self.file, timeout=5)
+                con.execute("PRAGMA journal_mode=WAL")
+                version = con.execute("PRAGMA user_version").fetchone()[0]
+                if version != SCHEMA:
+                    con.executescript("""
+                        DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS files;
+                        CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
+                            title, body, tokenize='porter unicode61 remove_diacritics 2');
+                        CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER);""")
+                    con.execute(f"PRAGMA user_version={SCHEMA}")
+                    con.commit()
+                return con
+            except sqlite3.DatabaseError:  # a broken index file: it is only a cache, start again
+                try:
+                    con.close()
+                except Exception:
+                    pass
+                if attempt:
+                    raise
+                for suffix in ("", "-wal", "-shm"):
+                    Path(str(self.file) + suffix).unlink(missing_ok=True)
+        raise sqlite3.DatabaseError("index")
+
+    def close(self) -> None:
+        self.con.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    # --- keeping it current ---
+    def sync(self) -> dict:
+        """Read changed notes, drop removed ones. Returns counts."""
+        known = {rel: (i, m, s) for rel, i, m, s in self.con.execute("SELECT rel, id, mtime, size FROM files")}
+        seen, changed, added = set(), 0, 0
+        cur = self.con.cursor()
+        for rel, path, st in visible(self.brain):
+            seen.add(rel)
+            old = known.get(rel)
+            if old and old[1] == st.st_mtime_ns and old[2] == st.st_size:
+                continue
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            title, body = parts(rel, text)
+            top = rel.split("/", 1)[0] if "/" in rel else ""
+            private = 1 if PRIVATE in rel.split("/")[:-1] else 0
+            if old:
+                cur.execute("DELETE FROM notes WHERE rowid=?", (old[0],))
+                changed += 1
+            else:
+                added += 1
+            cur.execute("INSERT INTO notes(rel, top, private, title, body) VALUES (?,?,?,?,?)",
+                        (rel, top, private, title, body))
+            cur.execute("INSERT OR REPLACE INTO files(rel, id, mtime, size) VALUES (?,?,?,?)",
+                        (rel, cur.lastrowid, st.st_mtime_ns, st.st_size))
+        removed = [r for r in known if r not in seen]
+        for rel in removed:
+            cur.execute("DELETE FROM notes WHERE rowid=?", (known[rel][0],))
+            cur.execute("DELETE FROM files WHERE rel=?", (rel,))
+        if added or changed or removed:
+            self.con.commit()
+        return {"added": added, "changed": changed, "removed": len(removed), "notes": len(seen)}
+
+    # --- reading ---
+    def count(self) -> int:
+        return self.con.execute("SELECT count(*) FROM files").fetchone()[0]
+
+    def docFreq(self, word: str) -> int:
+        try:
+            return self.con.execute("SELECT count(*) FROM notes WHERE notes MATCH ?", (quote(word),)).fetchone()[0]
+        except sqlite3.Error:
+            return 0
+
+    def query(self, expr: str, limit: int, private: bool, skip=(), tops=None) -> list[dict]:
+        where, args = ["notes MATCH ?"], [expr]
+        if not private:
+            where.append("private = 0")
+        if tops:
+            where.append("top IN (%s)" % ",".join("?" * len(tops)))
+            args += list(tops)
+        skip = list(skip)
+        if skip:
+            where.append("rel NOT IN (%s)" % ",".join("?" * len(skip)))
+            args += skip
+        sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS[0]}, {WEIGHTS[1]}) AS score, "
+               "snippet(notes, 4, '', '', '...', 28), title FROM notes WHERE " + " AND ".join(where) +
+               " ORDER BY score LIMIT ?")
+        try:
+            rows = self.con.execute(sql, (*args, limit)).fetchall()
+        except sqlite3.Error:  # a query FTS cannot parse: no hits rather than an error
+            return []
+        return [{"path": r, "score": round(-s, 3), "snippet": " ".join(sn.split()), "title": t}
+                for r, s, sn, t in rows]
+
+
+def quote(word: str) -> str:
+    return '"' + word.replace('"', '""') + '"'
+
+
+def words(text: str) -> list[str]:
+    """Search words of a text: lower case, no stop words, at least 2 characters (and not only digits)."""
+    out = []
+    for w in WORD.findall(text):
+        p = w.lower().strip("-'")
+        if len(p) >= 2 and p not in STOP and not p.isdigit():
+            out.append(p)
+    return out
+
+
+def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
+    """FTS5 query: "quoted phrases" kept, other words joined by AND (default) or OR; last word a prefix if asked."""
+    phrases = re.findall(r'"([^"]+)"', query)
+    rest = re.sub(r'"[^"]*"', " ", query)
+    terms = [quote(p) for p in phrases if p.strip()]
+    plain = [w for w in (x.lower() for x in WORD.findall(rest)) if w]
+    for i, w in enumerate(plain):
+        terms.append(quote(w) + ("*" if prefix and i == len(plain) - 1 and len(w) >= 2 else ""))
+    return (" OR " if mode == "or" else " AND ").join(terms)
+
+
+def search(brain: Path, query: str, limit: int = 30, private: bool = False, skip=(), prefix: bool = False,
+           tops=None) -> list[dict]:
+    """Ranked hits: all words first; when none has them all, any word (still ranked by BM25)."""
+    if not query.strip():
+        return []
+    with Index(brain) as ix:
+        ix.sync()
+        hits = ix.query(expression(query, "and", prefix), limit, private, skip, tops)
+        if not hits:
+            hits = ix.query(expression(query, "or", prefix), limit, private, skip, tops)
+        return hits
+
+
+def keywords(ix: Index, text: str, n: int = 8) -> list[tuple[str, float]]:
+    """The n words of text that best tell it apart: frequent in it, rare in the brain (tf * idf). A word in no note
+    is useless for finding notes and is left out."""
+    counts: dict[str, int] = {}
+    for w in words(text):
+        counts[w] = counts.get(w, 0) + 1
+    total = max(ix.count(), 1)
+    scored = []
+    for w, tf in sorted(counts.items(), key=lambda kv: -kv[1])[:40]:
+        df = ix.docFreq(w)
+        if df == 0 or df > max(3, total * 0.5):  # in no note, or in half of them: tells nothing
+            continue
+        scored.append((w, (1 + math.log(tf)) * math.log(1 + total / df)))
+    scored.sort(key=lambda x: -x[1])
+    return scored[:n]
+
+
+def related(brain: Path, rel: str, limit: int = 5, ix: Index | None = None) -> list[dict]:
+    """Notes that share this note's most telling words; private/ never (related links go into notes)."""
+    own = ix or Index(brain)
+    try:
+        if ix is None:
+            own.sync()
+        row = own.con.execute("SELECT title, body FROM notes WHERE rel=?", (rel,)).fetchone()
+        if not row:
+            return []
+        keys = keywords(own, row[0] + "\n" + row[0] + "\n" + row[1], 10)
+        if len(keys) < 2:
+            return []
+        expr = " OR ".join(quote(w) for w, _ in keys)
+        return own.query(expr, limit, private=False, skip=[rel])
+    finally:
+        if ix is None:
+            own.close()

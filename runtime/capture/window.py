@@ -584,7 +584,7 @@ class Popup:
         try:
             from web.panels import search
             from web.store import Store
-            found = search.data(Store(self.brain), {"q": query})["results"][:RECALL_LIMIT]
+            found = search.data(Store(self.brain), {"q": query, "prefix": "1"})["results"][:RECALL_LIMIT]
             for r in found:  # a card's snippet starts with its frontmatter: show the text after it
                 r["snippet"] = re.sub(r"^(\.\.\.)?\s*---.*?---\s*", "", r["snippet"], flags=re.S) or r["snippet"]
         except Exception as e:

@@ -1,0 +1,31 @@
+"""`brain search <words>`: ranked search of the brain's notes (search/index.py) for the user and agents.
+
+private/ is left out unless --private (agents never read private/). Output: one line per hit (path, score), the
+snippet under it; --json for scripts. Phrases in double quotes stay together; with no note holding every word,
+notes with any of them are shown.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+from search import index
+
+
+def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder: str | None = None) -> int:
+    if not index.available():
+        print("error: this Python's SQLite has no FTS5; search needs it", file=sys.stderr)
+        return 1
+    tops = [f.strip().strip("/") for f in folder.split(",")] if folder else None
+    hits = index.search(brain, query, limit, private=private, tops=tops)
+    if asJson:
+        print(json.dumps({"q": query, "results": hits}, ensure_ascii=False))
+        return 0
+    if not hits:
+        print("no notes found")
+        return 0
+    for h in hits:
+        print(f"{h['path']}  ({h['score']})")
+        if h["snippet"]:
+            print("  " + h["snippet"][:240])
+    return 0

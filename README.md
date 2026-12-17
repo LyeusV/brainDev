@@ -22,6 +22,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
+- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
 - **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler, gözden geçirme, arama, eşitleme, Obsidian'daki gibi bağlantı grafiği (Graph); telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme](docs/guide/sync.md) · [Sunucu](docs/guide/server.md)
@@ -30,7 +31,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 <details>
 <summary>Bilinçli olarak yapmadıkları</summary>
 
-- Arama motoru, veritabanı, her mesajda otomatik bağlam yok; AI gerekince dosyalarda kendisi arar.
+- Notlar tek kaynaktır; arama indeksi (SQLite) yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe arama ya da çeviri yok (K22).
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok). Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](docs/guide/outsideWrites.md).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
@@ -91,6 +92,7 @@ En sık kullanılanlar:
 
 | Komut | Ne yapar |
 |---|---|
+| `brain search <kelimeler>` | notlarda sıralı arama (`"ifade"`, `--folder`, `--private`, `--json`) |
 | `brain doctor [--fix]` | beynin sağlığı; güvenli onarımlar yalnız `--fix` ile |
 | `brain capture [<link\|dosya\|"metin">]` | `inbox/`'a yakalar (argümansız: pano) |
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
