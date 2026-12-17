@@ -19,6 +19,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   related [<note>...] [--all] [--preview] [--remove]
                                      ## Related block: links to notes about the same things (also after each session)
   moc <folder> [--preview]           ## Contents block in the folder's hub note (<folder>/<name>.md)
+  undo [<session>] [--apply] [--diff] [--force] | undo --list
+                                     preview (default) or undo one agent session's changes in the brain
   recall on|off|status               each message: up to 3 fitting notes for the agent (this machine; default on)
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
@@ -52,6 +54,7 @@ from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 from search import cli as searchCli  # noqa: E402
 from links import cli as linksCli  # noqa: E402
+from undo import cli as undoCli  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from web import control as web  # noqa: E402
 
@@ -100,6 +103,14 @@ def main() -> None:
     p.add_argument("--folder", help="only these top folders, comma list (e.g. projects,knowledge)")
     p.add_argument("--private", action="store_true", help="also private/ (for the user; agents never)")
     p.add_argument("--json", dest="asJson", action="store_true", help="hits as JSON")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("undo", help="preview (default) or undo one agent session's changes in the brain")
+    p.add_argument("session", nargs="?", help="session from --list, or its 8-character id (default: the newest)")
+    p.add_argument("--list", dest="listAll", action="store_true", help="recorded sessions, newest first")
+    p.add_argument("--apply", dest="doIt", action="store_true", help="undo it (the session's versions go to trash/)")
+    p.add_argument("--diff", action="store_true", help="with the preview: the lines that would change")
+    p.add_argument("--force", action="store_true", help="also files a later session changed")
+    p.add_argument("--snapshot", nargs=2, metavar=("AGENT", "SESSION"), help=argparse.SUPPRESS)  # internal
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("related", help="## Related block: links to notes about the same things")
     p.add_argument("notes", nargs="*", help="note files (default with --all: every note)")
@@ -193,6 +204,12 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         return
 
+    if args.command == "undo" and args.snapshot:
+        from undo import journal  # noqa: PLC0415
+        journal.snapshot(resolveBrain(args.brain), *args.snapshot)
+        return
+    if args.command == "undo":
+        sys.exit(undoCli.run(resolveBrain(args.brain), args.session, args.doIt, args.force, args.listAll, args.diff))
     if args.command == "related":
         sys.exit(linksCli.related(resolveBrain(args.brain), args.notes, args.everything, args.preview, args.remove,
                                   args.after))

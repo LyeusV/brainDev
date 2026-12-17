@@ -10,4 +10,4 @@ except BaseException:  # broken or half-deployed core/: still fail open (Antigra
     sys.stdout.write("{}" if "antigravity" in sys.argv else "")
     sys.exit(0)
 
-hookSafe.run("preToolUse", "safety.secretScan", block=True)
+hookSafe.run("preToolUse", "safety.preTool", block=True)

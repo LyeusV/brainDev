@@ -497,6 +497,13 @@ def main() -> None:
             cardReminder.markStart(args.agent, data)
         except OSError:
             pass
+        if args.agent != "claude" and (BRAIN / ".git").exists() and data.get("source") not in ("compact", "resume"):
+            try:  # brain undo for Codex/Antigravity (no PreToolUse): a git snapshot, in the background
+                import host  # noqa: PLC0415
+                host.detach(["-I", str(BRAIN / ".brain" / "brain.py"), "undo", "--snapshot", args.agent,
+                             cardReminder.session8(args.agent, data), "--brain", str(BRAIN)])
+            except OSError:
+                pass
     session = cardReminder.session8(args.agent, data)
     card = None
     if (BRAIN / cards.DIR).is_dir():

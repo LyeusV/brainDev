@@ -20,7 +20,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara. AI sonra okuyup yerine koyar. → [Yakalama](docs/guide/capture.md)
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
-- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
+- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve tek komutla geri alır (`--apply`; oturumun sürümü `trash/`'e). → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents` (içindekiler). Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır). Günlük not o günün planına bağlanır. Obsidian Graph'ta notlar artık birbirine bağlı görünür.
@@ -101,6 +101,7 @@ En sık kullanılanlar:
 | `brain capture [<link\|dosya\|"metin">]` | `inbox/`'a yakalar (argümansız: pano) |
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
+| `brain undo [<oturum>] [--apply]` / `--list` | bir oturumun değişikliklerini gösterir / geri alır |
 | `brain trash <yol>` / `brain restore` | çöpe taşır / geri koyar |
 | `brain web [--readOnly]` / `--stop` | beyni tarayıcıda açar (127.0.0.1) / kapatır |
 | `brain sync [now\|status\|...]` | isteğe bağlı eşitleme: şimdi eşitle, durum, aç/kapat, Drive |
