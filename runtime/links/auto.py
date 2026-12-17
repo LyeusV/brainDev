@@ -12,7 +12,7 @@ is left alone (next pass). Block:
   ## Related
   - [[noteName]]
   <!-- brain:related end -->
-Which notes get a block: SCOPE (projects/, knowledge/, resources/, areas/) and day notes (plans/, diary/: a day points
+Which notes get a block: SCOPE (projects/, knowledge/, resources/, areas/, tasks/) and day notes (plans/, diary/: a day points
 at what it was about); never private/, archive/, inbox/, lastSessions/, memory/, templates/. Picks come only from
 SCOPE (a day note is no topic): at most MAX_RELATED, each sharing at
 least MIN_SHARED of the note's KEYWORDS most telling words (search/index.py) and scoring at least RELATIVE of the best;
@@ -30,7 +30,7 @@ from core import fsUtil, paths
 from links.parse import links as parseLinks, resolver, wikiName
 from search import index
 
-SCOPE = ("projects", "knowledge", "resources", "areas")
+SCOPE = ("projects", "knowledge", "resources", "areas", "tasks")
 DAYS = ("plans", "diary")
 MAX_RELATED = 5
 KEYWORDS = 10

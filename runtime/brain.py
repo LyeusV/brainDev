@@ -21,6 +21,9 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   related [<note>...] [--all] [--preview] [--remove]
                                      ## Related block: links to notes about the same things (also after each session)
   moc <folder> [--preview]           ## Contents block in the folder's hub note (<folder>/<name>.md)
+  task add <title> [--project P] [--due D] [--doneWhen W] | task list [--all] [--status S] [--project P]
+       | task done <task> [--proof P] | task move <task> <status> | task show <task>
+                                     task notes (status, due, doneWhen proof); small todos stay checkboxes
   undo [<session>] [--apply] [--diff] [--force] | undo --list
                                      preview (default) or undo one agent session's changes in the brain
   recall on|off|status               each message: up to 3 fitting notes for the agent (this machine; default on)
@@ -56,6 +59,7 @@ from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 from search import cli as searchCli  # noqa: E402
 from links import cli as linksCli  # noqa: E402
+from tasks import cli as taskCli  # noqa: E402
 from undo import cli as undoCli  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from web import control as web  # noqa: E402
@@ -105,6 +109,19 @@ def main() -> None:
     p.add_argument("--folder", help="only these top folders, comma list (e.g. projects,knowledge)")
     p.add_argument("--private", action="store_true", help="also private/ (for the user; agents never)")
     p.add_argument("--json", dest="asJson", action="store_true", help="hits as JSON")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("task", help="task notes: add, list, done (with proof), move, show")
+    p.add_argument("action", choices=["add", "list", "done", "move", "show"])
+    p.add_argument("values", nargs="*", help="add: the title; done/move/show: the task (name, path, part of title); "
+                   "move: then the status")
+    p.add_argument("--project", help="add: put it in projects/<P>/ ; list: only this project")
+    p.add_argument("--due", help="add: YYYY-MM-DD")
+    p.add_argument("--doneWhen", help="add: what must be true to close it (then done needs --proof)")
+    p.add_argument("--owner", help="add: who does it")
+    p.add_argument("--status", help="add: start status (default inbox); list: only this status")
+    p.add_argument("--proof", help="done: what shows it is done (commit, file, link, test)")
+    p.add_argument("--all", dest="everything", action="store_true", help="list: also done and cancelled")
+    p.add_argument("--json", dest="asJson", action="store_true", help="list: JSON")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("undo", help="preview (default) or undo one agent session's changes in the brain")
     p.add_argument("session", nargs="?", help="session from --list, or its 8-character id (default: the newest)")
@@ -213,6 +230,8 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         return
 
+    if args.command == "task":
+        sys.exit(taskCli.run(resolveBrain(args.brain), args.action, args.values, vars(args)))
     if args.command == "undo" and args.snapshot:
         from undo import journal  # noqa: PLC0415
         journal.snapshot(resolveBrain(args.brain), *args.snapshot)

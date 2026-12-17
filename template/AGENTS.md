@@ -8,6 +8,7 @@ The user's second brain (PARA). Reply in the user's language.
 - `diary/YYYY-MM-DD.md`: what happened that day, old session cards
 - `projects/<name>/<name>.md`: active work with an end (optional `rules.md`; other notes there: unique names, no `README.md`)
 - `areas/`: ongoing (school, career, health ...)
+- `tasks/`: task notes that belong to no project (`brain task`)
 - `knowledge/`: lasting knowledge from several sources, in own words, with source links; listed in `knowledge/index.md`
 - `resources/`: raw material: links, documents, snippets
 - `attachments/`: screenshots and files
@@ -38,7 +39,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Person: one note each, `areas/people/<name>.md`. Never write health, intimate, political or financial details.
 - User says undo a session's changes: `python <brain>/.brain/brain.py undo [<session>]` shows them; after the user's yes add `--apply`.
 - User says archive or trash a project: `python <brain>/.brain/brain.py unlink <name> --archive` (or `--trash`).
-- Task: a checkbox in plans or project notes; a bigger one gets its own note (`templates/task.md`).
+- Task: a checkbox in plans or project notes; a bigger one: `python .brain/brain.py task add "<title>" [--project p] [--due D] [--doneWhen W]`. Close it with `task done <task> --proof "<what shows it>"` (required when it has doneWhen; never close without checking).
 - Link notes with `[[noteName]]` (no folder, no `.md`; day notes with folder: `[[diary/YYYY-MM-DD]]`, `[[plans/YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
 - After meaningful work: write your session card to the file named `Card:` in the context (`lastSessions/YYYY-MM-DD-HHmm-<agent>-<session>.md`; none given: make that name yourself): `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** [[<p>]]` for a project decision; link notes you wrote or used with `[[noteName]]`. A session that only made a plan gets none. Write only your own card file, never another session's; rewrite it when the session goes on. Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.

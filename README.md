@@ -23,6 +23,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve tek komutla geri alır (`--apply`; oturumun sürümü `trash/`'e). → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
+- **Görevleri izler:** `brain task add "<başlık>" [--project p] [--due D] [--doneWhen W]` görev notu açar; `brain task done <görev> --proof "..."` ölçütü olan görevi yalnız kanıtla kapatır; web'de Kanban panosu; oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projenin oturumlarında yüklenir.
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents` (içindekiler). Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır). Günlük not o günün planına bağlanır. Obsidian Graph'ta notlar artık birbirine bağlı görünür.
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
@@ -103,6 +104,7 @@ En sık kullanılanlar:
 | `brain extract <kart>` / `brain extras` | yakalananın metnini çıkarır / yardımcı programların durumu |
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
+| `brain task add\|list\|done\|move\|show` | görev notları: ekle, listele, kanıtla kapat, durum değiştir |
 | `brain undo [<oturum>] [--apply]` / `--list` | bir oturumun değişikliklerini gösterir / geri alır |
 | `brain trash <yol>` / `brain restore` | çöpe taşır / geri koyar |
 | `brain web [--readOnly]` / `--stop` | beyni tarayıcıda açar (127.0.0.1) / kapatır |

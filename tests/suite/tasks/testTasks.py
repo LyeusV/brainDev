@@ -1,0 +1,104 @@
+"""tasks/tasks.py, `brain task`, the web board actions, the session start line, scoped rules."""
+
+import json
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+from tests.helpers import run
+
+from context import build  # noqa: E402
+from tasks import tasks  # noqa: E402
+from web.panels import tasks as panel  # noqa: E402
+from web.panels.base import PanelError  # noqa: E402
+from web.store import Store  # noqa: E402
+
+
+class TestTasks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name) / "brain"
+        run("init", str(self.brain))
+        (self.brain / "projects" / "shop").mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def testAddListDoneWithProof(self):
+        rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")
+        self.assertEqual(rel, "projects/shop/shipTheRelease.md")
+        text = (self.brain / rel).read_text(encoding="utf-8")
+        self.assertIn("# Ship the release\n\nProject: [[shop]]", text)
+        self.assertIn("status: inbox", text)
+        t = tasks.find(self.brain, "ship")
+        self.assertEqual((t["project"], tasks.due(t)), ("shop", "late"))
+        with self.assertRaises(tasks.TaskError):
+            tasks.done(self.brain, "ship")
+        t = tasks.done(self.brain, "ship", "pushed tag v1 (commit abc123)")
+        self.assertEqual(t["status"], "done")
+        text = (self.brain / rel).read_text(encoding="utf-8")
+        self.assertRegex(text, r"## Done\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2}: pushed tag v1")
+
+    def testVersionCheck(self):
+        rel = tasks.add(self.brain, "Write docs")
+        old = tasks.find(self.brain, "write docs")["hash"]
+        tasks.move(self.brain, rel, "active")
+        with self.assertRaises(tasks.Changed):
+            tasks.move(self.brain, rel, "blocked", old)
+
+    def testCli(self):
+        r = run("task", "add", "Call the bank", "--due", f"{date.today():%Y-%m-%d}", "--brain", str(self.brain))
+        self.assertEqual(r.stdout.strip(), "saved: tasks/callTheBank.md")
+        r = run("task", "list", "--brain", str(self.brain))
+        self.assertIn("callTheBank: Call the bank due", r.stdout)
+        self.assertIn("today", r.stdout)
+        r = run("task", "move", "callTheBank", "waiting", "--brain", str(self.brain))
+        self.assertIn("(waiting)", r.stdout)
+        r = run("task", "done", "callTheBank", "--brain", str(self.brain))
+        self.assertIn("(done)", r.stdout)
+        self.assertEqual(run("task", "list", "--brain", str(self.brain)).stdout.strip(), "no open tasks")
+        data = json.loads(run("task", "list", "--all", "--json", "--brain", str(self.brain)).stdout)
+        self.assertEqual(data[0]["status"], "done")
+        r = run("task", "done", "nothing", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 1)
+
+    def testContextLine(self):
+        tasks.add(self.brain, "Old thing", due=f"{date.today() - timedelta(days=2):%Y-%m-%d}")
+        tasks.add(self.brain, "Later thing", due=f"{date.today() + timedelta(days=9):%Y-%m-%d}")
+        line = tasks.contextLine(self.brain)
+        self.assertIn("Tasks: 2 open; due: oldThing (late", line)
+        self.assertNotIn("laterThing", line)
+        self.assertIn("Tasks: 2 open", build.build(self.brain))
+        self.assertEqual(tasks.contextLine(self.brain, project="shop"), "")
+
+    def testBoard(self):
+        store = Store(self.brain)
+        data = panel.addTask(store, {"title": "Board task", "due": "", "doneWhen": "it works"})
+        task = data["board"]["tasks"][0]
+        self.assertEqual(task["status"], "inbox")
+        data = panel.moveTask(store, {"path": task["path"], "status": "active", "hash": task["hash"]})
+        task = data["board"]["tasks"][0]
+        with self.assertRaises(PanelError) as e:
+            panel.moveTask(store, {"path": task["path"], "status": "done", "hash": task["hash"]})
+        self.assertEqual(e.exception.code, "needProof")
+        with self.assertRaises(PanelError) as e:
+            panel.moveTask(store, {"path": task["path"], "status": "done", "hash": "old", "proof": "x"})
+        self.assertEqual(e.exception.code, "changedMeanwhile")
+        data = panel.moveTask(store, {"path": task["path"], "status": "done", "hash": task["hash"], "proof": "ran it"})
+        self.assertEqual(data["board"]["tasks"][0]["status"], "done")
+        with self.assertRaises(PanelError):
+            panel.addTask(store, {"title": "x", "due": "tomorrow"})
+
+    def testScopedRules(self):
+        (self.brain / "memory" / "rules.md").write_text(
+            "# Rules\n\n- Use tabs. [scope: shop] Why: shop style.\n- Short answers. Why: user.\n", encoding="utf-8")
+        self.assertIn("Use tabs", build.build(self.brain))
+        self.assertIn("Use tabs", build.build(self.brain, project="shop"))
+        other = build.build(self.brain, project="blog")
+        self.assertNotIn("Use tabs", other)
+        self.assertIn("Short answers", other)
+
+
+if __name__ == "__main__":
+    unittest.main()

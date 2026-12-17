@@ -5,6 +5,7 @@ owner:
 due:
 doneWhen:
 reviewAt:
+project:
 ---
 # taskName
 

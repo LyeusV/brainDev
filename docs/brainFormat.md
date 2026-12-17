@@ -16,6 +16,7 @@ Beynin klasörleri, dosya adları, başlık ve ön bilgi biçimleri burada tek y
 | `diary/` | yaşanan gün, arşivlenen oturum kartları | `YYYY-MM-DD.md` |
 | `projects/<p>/` | proje notu `<p>.md` (README.md değil), isteğe bağlı `rules.md` | `<p>` camelCase |
 | `areas/` | süregelen alanlar; kişiler `areas/people/<name>.md` | |
+| `tasks/` | projeye ait olmayan görev notları (`brain task add`; projedekiler `projects/<p>/`) | 0.8.0 |
 | `knowledge/` | kendi sözlerinle öğrenilen bilgi (kaynağa bağlı) + `index.md` | |
 | `resources/` | bulunan malzeme: link, belge, snippet | |
 | `attachments/` | ekran görüntüleri, ekler (boyut sınırı yok) | |

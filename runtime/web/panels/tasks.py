@@ -1,13 +1,17 @@
-"""Tasks: `- [ ]` items of plans/ (today's file whole, open items of the last DAYS days).
-Writes: add an item to today's `## Plan`, mark an item done or open again."""
+"""Tasks: `- [ ]` items of plans/ (today's file whole, open items of the last DAYS days), and the board: task notes
+(tasks/tasks.py) by status, done ones of the last BOARD_DONE_DAYS days.
+Writes: add an item to today's `## Plan`, mark an item done or open again; board: new task note, move a task to
+another status (with the version the page saw; done needs a proof when the task has doneWhen)."""
 
 import re
 from datetime import timedelta
 
+from tasks import tasks as taskNotes
 from web.panels.base import PanelError, day, oneLine
 
 NAME = "tasks"
 DAYS = 14
+BOARD_DONE_DAYS = 14
 LOCK = "plans"
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 PLAN = re.compile(r"(?m)^##\s+Plan\s*$")
@@ -45,7 +49,50 @@ def data(store, query: dict) -> dict:
             days.append({"day": d, "path": rel, "today": d == today, "items": found})
     if not days or days[0]["day"] != today:
         days.insert(0, {"day": today, "path": f"plans/{today}.md", "today": True, "items": []})
-    return {"today": today, "days": days, "openCount": sum(1 for d in days for i in d["items"] if not i["done"])}
+    return {"today": today, "days": days, "openCount": sum(1 for d in days for i in d["items"] if not i["done"]),
+            "board": board(store)}
+
+
+def optional(value) -> str:
+    if value is None or value == "":
+        return ""
+    return oneLine(value)
+
+
+def board(store) -> dict:
+    since = f"{store.today() - timedelta(days=BOARD_DONE_DAYS):%Y-%m-%d}"
+    found = [t for t in taskNotes.all(store.brain) if not store.hiddenRel(t["path"])
+             and (t["status"] in taskNotes.OPEN or (t["done"] or "9999") >= since and t["status"] == "done")]
+    for t in found:
+        t["late"] = taskNotes.due(t)
+    return {"statuses": [s for s in taskNotes.STATUSES if s != "cancelled"], "tasks": found}
+
+
+def boardCall(store, fn):
+    try:
+        fn()
+    except taskNotes.Changed:
+        raise PanelError(409, "changedMeanwhile")
+    except taskNotes.TaskError as e:
+        raise PanelError(400, "needProof" if "proof" in str(e) else "badInput")
+    store.written()
+    return data(store, {})
+
+
+def addTask(store, body: dict) -> dict:
+    title, due, doneWhen = oneLine(body.get("title")), body.get("due") or "", optional(body.get("doneWhen"))
+    if not title or not isinstance(due, str) or due and day(due) is None:
+        raise PanelError(400, "badInput")
+    return boardCall(store, lambda: taskNotes.add(store.brain, title, due=due, doneWhen=doneWhen))
+
+
+def moveTask(store, body: dict) -> dict:
+    rel, status, version = body.get("path"), body.get("status"), body.get("hash")
+    proof = optional(body.get("proof"))
+    if not isinstance(rel, str) or status not in taskNotes.STATUSES or not isinstance(version, str):
+        raise PanelError(400, "badInput")
+    store.path(rel)  # visible note, else NotAllowed
+    return boardCall(store, lambda: taskNotes.move(store.brain, rel, status, version, proof))
 
 
 def addItem(text: str, entry: str) -> str:
@@ -93,4 +140,4 @@ def setDone(store, body: dict) -> dict:
     return data(store, {})
 
 
-ACTIONS = {"add": add, "setDone": setDone}
+ACTIONS = {"add": add, "setDone": setDone, "addTask": addTask, "moveTask": moveTask}
