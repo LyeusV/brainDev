@@ -32,12 +32,8 @@
   let dirty = $derived(!!note && draft !== note.text);
   let readOnly = $derived(!!nav.status?.readOnly);
 
-  // Where a new note may go: notes/ first (default), its subfolders, each project, then knowledge, resources, private.
-  let targets = $derived.by(() => {
-    const all = tree?.folders ?? [];
-    const sub = (root: string, depth: number) => all.filter((f) => f.startsWith(root + "/") && f.split("/").length === depth).sort();
-    return ["notes", ...sub("notes", 2), ...sub("projects", 2), "knowledge", "resources", "private"];
-  });
+  // Where a new note may go: notes/ first (the default), then the brain root and every folder.
+  let targets = $derived(["notes", "", ...(tree?.folders ?? []).filter((f) => f !== "notes").sort()]);
 
   let groups = $derived.by(() => {
     const q = filter.trim().toLowerCase();
@@ -170,7 +166,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input type="text" placeholder={t("notes.newTitle")} bind:value={newTitle} maxlength="120" aria-label={t("notes.newTitle")} autofocus />
         <select bind:value={newFolder} aria-label={t("notes.folder")}>
-          {#each targets as f}<option value={f}>{f}</option>{/each}
+          {#each targets as f}<option value={f}>{f || t("notes.root")}</option>{/each}
         </select>
         <textarea rows="3" placeholder={t("notes.firstText")} bind:value={newText} aria-label={t("notes.firstText")}
           onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) create(e); }}></textarea>

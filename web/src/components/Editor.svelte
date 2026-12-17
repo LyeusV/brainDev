@@ -23,6 +23,15 @@
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "var(--c-primarySoft) !important" },
     ".cm-cursor": { borderLeftColor: "var(--c-primary)" },
     ".cm-scroller": { overflow: "auto", lineHeight: "1.6" },
+    ".cm-tooltip": { backgroundColor: "var(--c-bgAlt) !important", color: "var(--c-text) !important", border: "1px solid var(--c-border)",
+      borderRadius: "10px", boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)", overflow: "hidden" },
+    ".cm-tooltip-autocomplete > ul": { fontFamily: "inherit", maxHeight: "16rem" },
+    ".cm-tooltip-autocomplete > ul > li": { padding: "0.35rem 0.7rem !important", color: "var(--c-text)" },
+    ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--c-primarySoft) !important", color: "var(--c-primary) !important" },
+    ".cm-completionLabel": { fontFamily: "ui-monospace, 'Cascadia Code', Consolas, monospace", fontWeight: "600" },
+    ".cm-completionDetail": { color: "var(--c-textMuted)", fontStyle: "normal", marginLeft: "0.8rem" },
+    ".cm-completionMatchedText": { textDecoration: "none", color: "var(--c-primary)" },
+    ".cm-completionIcon": { display: "none" },
   });
 
   // Line starts (put at the start of the line) and wraps (around the selection, cursor inside when none).
