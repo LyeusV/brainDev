@@ -17,18 +17,18 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 ## Ne yapar
 
 - **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı) en çok ~2000 token. → [Nasıl çalışır](docs/guide/howItWorks.md)
+- **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
-- **İçini çıkarır:** `brain extract <kart>` (ya da `brain capture <x> --extract`): YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz. "inbox'ı işle" deyince AI bunu kendisi çalıştırır.
+- **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents` (içindekiler). Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır). Günlük not o günün planına bağlanır. Obsidian Graph'ta notlar birbirine bağlı görünür.
+- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
+- **Görevleri izler:** `brain task add "<başlık>" [--project p] [--due D] [--doneWhen W]` görev notu açar; `brain task done <görev> --proof "..."` ölçütü olan görevi yalnız kanıtla kapatır; web'de Kanban panosu; oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projenin oturumlarında yüklenir.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara. AI sonra okuyup yerine koyar. → [Yakalama](docs/guide/capture.md)
+- **İçini çıkarır:** `brain extract <kart>` (ya da `brain capture <x> --extract`): YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz. "inbox'ı işle" deyince AI bunu kendisi çalıştırır.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve tek komutla geri alır (`--apply`; oturumun sürümü `trash/`'e). → [Güncelleme](docs/guide/update.md)
-- **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
-- **Görevleri izler:** `brain task add "<başlık>" [--project p] [--due D] [--doneWhen W]` görev notu açar; `brain task done <görev> --proof "..."` ölçütü olan görevi yalnız kanıtla kapatır; web'de Kanban panosu; oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projenin oturumlarında yüklenir.
-- **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
-- **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents` (içindekiler). Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır). Günlük not o günün planına bağlanır. Obsidian Graph'ta notlar artık birbirine bağlı görünür.
-- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
-- **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler, gözden geçirme, arama, eşitleme, Obsidian'daki gibi bağlantı grafiği (Graph); telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
+- **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; ama eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
+- **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
+- **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler ve görev panosu (Kanban), gözden geçirme, arama, eşitleme, Obsidian'daki gibi bağlantı grafiği (Graph); telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme](docs/guide/sync.md) · [Sunucu](docs/guide/server.md)
 - **Obsidian ile açılır.** → [Obsidian](docs/guide/obsidian.md)
 
@@ -36,7 +36,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 <summary>Bilinçli olarak yapmadıkları</summary>
 
 - Notlar tek kaynaktır; arama indeksi (SQLite) yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe arama ya da çeviri yok (K22).
-- Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok). Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
+- Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı da kendiliğinden işlemez, sen söyleyince işler. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil). Oturum sonundaki link bloğu ve ilk arama indeksi de AI değil, kısa birer Python işi.
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](docs/guide/outsideWrites.md).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
 - Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
@@ -97,15 +97,16 @@ En sık kullanılanlar:
 
 | Komut | Ne yapar |
 |---|---|
-| `brain related [--all] [--preview]` / `brain moc <klasör>` | ilgili notlara link bloğu / klasörün içindekiler listesi |
-| `brain search <kelimeler>` | notlarda sıralı arama (`"ifade"`, `--folder`, `--private`, `--json`) |
+| `brain search <kelimeler>` | notlarda sıralı arama (`"ifade"`, `--folder`, `--private`, `--json`; `--reindex`: indeksi yeniden kur) |
+| `brain recall on\|off\|status` | her mesajda uyan notları göster / gösterme |
+| `brain related [--all] [--preview] [--remove]` / `brain moc <klasör>` | ilgili notlara link bloğu (`--remove`: hepsini kaldır) / klasörün içindekiler listesi |
+| `brain task add\|list\|done\|move\|show` | görev notları: ekle, listele, kanıtla kapat, durum değiştir |
+| `brain capture [<link\|dosya\|"metin">] [--extract]` | `inbox/`'a yakalar (argümansız: pano) |
+| `brain extract <kart>\|--all` / `brain extras` | yakalananın metnini çıkarır / yardımcı programların durumu |
+| `brain undo [<oturum>] [--apply] [--diff]` / `--list` | bir ajan oturumunun değişikliklerini gösterir / geri alır |
 | `brain doctor [--fix]` | beynin sağlığı; güvenli onarımlar yalnız `--fix` ile |
-| `brain capture [<link\|dosya\|"metin">]` | `inbox/`'a yakalar (argümansız: pano) |
-| `brain extract <kart>` / `brain extras` | yakalananın metnini çıkarır / yardımcı programların durumu |
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
-| `brain task add\|list\|done\|move\|show` | görev notları: ekle, listele, kanıtla kapat, durum değiştir |
-| `brain undo [<oturum>] [--apply]` / `--list` | bir oturumun değişikliklerini gösterir / geri alır |
 | `brain trash <yol>` / `brain restore` | çöpe taşır / geri koyar |
 | `brain web [--readOnly]` / `--stop` | beyni tarayıcıda açar (127.0.0.1) / kapatır |
 | `brain sync [now\|status\|...]` | isteğe bağlı eşitleme: şimdi eşitle, durum, aç/kapat, Drive |
@@ -119,7 +120,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 |---|---|
 | [Nasıl çalışır](docs/guide/howItWorks.md) | hook'lar, token maliyeti, bağlam, kartlar, gizli bilgi |
 | [Dosya yapısı](docs/guide/structure.md) | beyin ve brainDev klasörleri |
-| [Komutlar](docs/guide/commands.md) | her komut ve seçenekleri |
+| [Komutlar](docs/guide/commands.md) | her komut ve seçenekleri (arama, recall, linkler, görevler, undo, extract dahil) |
 | [Yakalama](docs/guide/capture.md) | kısayol, link kuralları, Web Clipper |
 | [Neler söyleyebilirsin](docs/guide/skills.md) | beceriler |
 | [Güncelleme](docs/guide/update.md) | deploy, yedek, geri alma, geçiş |
@@ -135,8 +136,9 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 
 | Dosya | İçerik |
 |---|---|
-| [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K20), yol haritası, aday ve reddedilen özellikler, açık sorular |
+| [docs/design.md](docs/design.md) | **Ana belge:** kararlar (K1-K22), yol haritası, aday ve reddedilen özellikler, açık sorular |
 | [docs/sessionLog.md](docs/sessionLog.md) | oturum özetleri (en yeni üstte), açık test izleri |
+| [docs/plans/v080Plan.md](docs/plans/v080Plan.md) | 0.8.0 planı: arama, recall, linkler, undo, extract, görevler (yol haritası 29) |
 | [docs/plans/syncPlan.md](docs/plans/syncPlan.md) | eşitleme + sunucu + web v2 planı (yol haritası 7) |
 | [docs/plans/webV2Plan.md](docs/plans/webV2Plan.md) | web v2 renkleri ve token eşlemesi |
 | [docs/plans/webPlan.md](docs/plans/webPlan.md) | web arayüzü v1 planı (yol haritası 28, uygulandı) |
@@ -144,7 +146,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 | [docs/plans/implementationPlan.md](docs/plans/implementationPlan.md) · [Questions](docs/plans/implementationQuestions.md) · [Report](docs/plans/implementationReport.md) | 0.4 uygulama planı, kararlar, rapor |
 | [docs/plans/runs/](docs/plans/runs/) | adım raporları ve incelemeler |
 | [docs/analysis/](docs/analysis/) | reference incelemeleri, referans kıyası, araştırma |
-| [docs/references/](docs/references/) | inceleme parça raporları |
+| [docs/references/](docs/references/) | inceleme parça raporları; [brain ve trialBrain kıyası](docs/references/brainVsTrialBrainReport.md) (0.8.0'ın kaynağı) |
 | [docs/logs/trialBrainInstallLog.md](docs/logs/trialBrainInstallLog.md) | trialBrain kurulum ve kaldırma listesi |
 </details>
 
