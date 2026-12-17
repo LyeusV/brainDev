@@ -526,7 +526,7 @@ def askConsole(preview: str, warns: list[str], brain: Path) -> str | None:
         return None
 
 
-def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
+def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, extract: bool = False) -> None:
     """ask: the capture window (window.py; value, if given, is offered as copied text). No tkinter or display:
     the same questions in the console. Without ask: save at once (value or the clipboard)."""
     from capture import window
@@ -562,9 +562,13 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
                 print(f"warning: {w}", file=sys.stderr)
         for v in values:
             try:
-                print(capture(brain, v, why, yes))
+                path, line = captureOne(brain, v, why, yes)
+                print(line)
             except fsUtil.WriteRefused as e:
                 raise SystemExit(f"error: not captured, {e}")
+            if extract and path is not None and path.parent == brain / "inbox":
+                from capture import extract as ex  # noqa: PLC0415
+                print(ex.extractCard(brain, path))
     except SystemExit as e:
         print(e)
         sys.exit(1)

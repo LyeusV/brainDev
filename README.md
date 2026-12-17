@@ -18,6 +18,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 
 - **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı) en çok ~2000 token. → [Nasıl çalışır](docs/guide/howItWorks.md)
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
+- **İçini çıkarır:** `brain extract <kart>` (ya da `brain capture <x> --extract`): YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz. "inbox'ı işle" deyince AI bunu kendisi çalıştırır.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara. AI sonra okuyup yerine koyar. → [Yakalama](docs/guide/capture.md)
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve tek komutla geri alır (`--apply`; oturumun sürümü `trash/`'e). → [Güncelleme](docs/guide/update.md)
@@ -99,6 +100,7 @@ En sık kullanılanlar:
 | `brain search <kelimeler>` | notlarda sıralı arama (`"ifade"`, `--folder`, `--private`, `--json`) |
 | `brain doctor [--fix]` | beynin sağlığı; güvenli onarımlar yalnız `--fix` ile |
 | `brain capture [<link\|dosya\|"metin">]` | `inbox/`'a yakalar (argümansız: pano) |
+| `brain extract <kart>` / `brain extras` | yakalananın metnini çıkarır / yardımcı programların durumu |
 | `brain link` / `brain unlink` | bulunduğun proje klasörünü beyne bağlar / ayırır |
 | `brain update [--check]` | yeni sürüm var mı bakar, yedekleyip günceller |
 | `brain undo [<oturum>] [--apply]` / `--list` | bir oturumun değişikliklerini gösterir / geri alır |
