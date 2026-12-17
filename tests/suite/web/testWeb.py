@@ -473,6 +473,24 @@ class TestControlFiles(unittest.TestCase):
             self.assertIsNone(control.readRunning(folder))
 
 
+    def testTimeoutWithDeadPidIsDead(self):
+        """Windows times out on a refused localhost port: a record whose process is gone must read dead, not busy."""
+        import host
+        real = control.request
+        try:
+            def slow(*a, **k):
+                raise TimeoutError
+            control.request = slow
+            record = {"port": 7399, "token": "t", "pid": os.getpid()}
+            self.assertTrue(host.alive(os.getpid()))
+            self.assertEqual(control.state(record), "busy")
+            done = subprocess.run([__import__("sys").executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+            self.assertFalse(host.alive(int(done.stdout)))
+            self.assertEqual(control.state({**record, "pid": int(done.stdout)}), "dead")
+        finally:
+            control.request = real
+
+
 class TestCli(Brain):
     def testStatusStopWhenNotRunning(self):
         r = run("web", "--status", "--brain", str(self.brain))

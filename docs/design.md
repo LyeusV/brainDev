@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-16 · Durum: UYGULAMA, sürüm 0.7.0 (kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; 7 sync + web v2 kodlandı (2026-12-16), kullanıcıyla yapılacak kurulum adımları kaldı; kalan: 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
+*Son güncelleme: 2026-12-17 · Durum: UYGULAMA, sürüm 0.8.0 geliştiriliyor (K22; 0.7.0 bitti, commit 14a0223. Önceki: kullanıcı kararları uygulandı: `docs/plans/decisionsPlan.md`; adım 1-6, 8, 9, 11-28 bitti; 4 Claude için bitti; 7 sync + web v2 kodlandı (2026-12-16), kullanıcıyla yapılacak kurulum adımları kaldı; kalan: 10 trialBrain kaldırma. Kullanıcı kararı bekleyen sorular: `docs/plans/implementationQuestions.md`)*
 
 ## Hedefler
 
@@ -27,7 +27,7 @@
 | K8 | "Başka dizinlerde çalışma" **dizin bazında, isteğe bağlı**: `brain link` / `brain unlink`. Varsayılan olarak global ayar yok. |
 | K9 | Sync (2026-12-16 güncellendi, `docs/plans/syncPlan.md`): GitHub private repo merkez (git); PC ve sunucu yalnız GitHub'la eşitlenir; sunucuda tam beyin (Claude Code + Remote Control, `brain web` `brain.example.com`, Cloudflare Tunnel + Access); Google Drive'a sunucu rclone ile şifresiz kopyalar. `private/` sync'e girer, şifresiz. Sunucu işlemlerini kullanıcı yapar, Claude sunucuya bağlanmaz. |
 | K10 | Önce en sade çalışan sürüm (MVP); yeni özellik sadece gerçek kullanımda ihtiyaç görülünce. |
-| K11 | Not ve hafıza içeriği varsayılan **İngilizce**. Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
+| K11 | Not ve hafıza içeriği **İngilizce** (2026-12-17, K22: yalnız İngilizce, Türkçe arama/çeviri yok). Türkçe kaynaklar (Türkçe CV, Türkçe ilanlar vb.) orijinal dilinde saklanır, çevrilmez. |
 | K12 | **Sabit, bu bilgisayara özel hiçbir şey yok** (kullanıcı özellikle istemedikçe). Yollar parametre veya ortamdan gelir (`%LOCALAPPDATA%`, beynin kendi konumu, çalışılan klasör); varsayılanlar bunlardan türetilir ve her zaman değiştirilebilir. Bilgisayar değişse ya da proje başkasına verilse de çalışmalı. Belgelerdeki `C:\LyeusV\...` yolları sadece örnek. (2026-12-08) |
 | K13 | Gerçek beyin **1.0 hazır olunca** kullanılmaya başlanır; geliştirme sırasında kullanılmaz (karışmasın). Gerçek beyne deploy ve hafıza aktarımı (ör. trialBrain `Core.md`'deki "yalnız onaylama, artı/eksi/alternatif tartış" tercihi) 1.0'dan sonra, onayla (2026-12-09). Güncelleme 2026-12-11: bkz. K15; kullanıcı proje bitince beyni sıfırdan kuracak. |
 | K14 | Proje yayımlanmayacak, sadece kullanıcı kullanacak (2026-12-11). Başka projelerden (ör. reference) kod birebir kopyalanabilir; repoda **hiçbir lisans dosyası, telif satırı veya başkasına atıf bulunmaz**. Kopyalanan kod yine bizim kurallarımıza uyar (İngilizce camelCase, sade). Arkadaşlara verilirse büyük ihtimalle zip olarak (repo değil); bu yine atıf/lisans eklemez, nasıl verileceği sonra düşünülecek (2026-12-16). |
@@ -38,6 +38,7 @@
 | K20 | **Neredeyse her özellik isteğe bağlı** (2026-12-16): çekirdek (hafıza, kayıt, kartlar, doctor, çöp) dışında her özellik tek komutla açılır / kapanır, açılmazsa iz bırakmaz (sunucusu olmayan arkadaşlar da kullanabilsin). Her biri README'de ("İsteğe bağlı özellikler" tablosu) ve kendi kılavuzunda ayrıntılı anlatılır. |
 | K19 | **1.0'dan sonra beyin silinmez** (2026-12-12): 1.0'da sıfırdan kurulur, sonra yalnızca güncellenir. Klasör yapısı ve dosya biçimleri 2.0 güncellemesi az iş ve maliyet çıkaracak şekilde baştan doğru kurulur. |
 | K21 | **Yakalama penceresi v2** (2026-12-17, kullanıcı): hız için arka plan dinleyicisi (pythonw, `RegisterHotKey`, oturum açılınca Başlangıç kısayoluyla; eski karar 5.1/7 "arka plan programı yok, Windows Terminal" kalktı, terminal yolu da kalktı: tkinter yoksa yalnız konsol yedeği). Pencere görüntüsü WGC (yoksa PrintWindow); tarayıcı sekme linki yalnız Chromium (Chrome, Edge, Brave, Vivaldi; UI Automation); `Ctrl+F` Recall (beyinde arama) aynı pencerede; pencere dili İngilizce; başlık **LyeusV's · Brain**, mor tema (web paleti). reference yakalama kodundan uyarlandı. |
+| K22 | **0.8.0** (2026-12-17, kullanıcı; plan `docs/plans/v080Plan.md`, kaynak `docs/references/brainVsTrialBrainReport.md`): beyin **yalnız İngilizce** (K11 sertleşti: Türkçe arama, çeviri, çift dil yok). Eklenecekler: SQLite FTS5 + BM25 arama (İngilizce kök, baştan), her mesajda otomatik ilgili not (`brain recall`), kodla yazılan linkler + otomatik `## Related` bloğu (onaysız), doctor yetim/benzer not raporu + `moc`, `brain undo` (oturum değişikliklerini önizle/geri al, trash'e), `capture --extract` (yt-dlp, whisper, pdftotext, DOCX, defuddle; araç yoksa atla), `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu **yok**: yakalanan içerik yalnız kullanıcı söyleyince işlenir, o zaman tekrar onay sorulmaz. |
 
 ## İsimlendirme kuralları
 

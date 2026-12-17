@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from core import paths
+from safety import textClean
 
 BRAIN = paths.ROOT
 RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is-a-library" is no key
@@ -105,7 +106,9 @@ def chunks(text: str):
 
 
 def scan(text: str) -> list[str]:
-    """Kinds of secrets found (no values); example and placeholder values are skipped."""
+    """Kinds of secrets found (no values); example and placeholder values are skipped. Invisible characters are
+    removed first: `ghp_\u200b...` must not hide a token (2026-12-17 report)."""
+    text = textClean.clean(text)
     found = []
     for name, rx in COMPILED:
         if any(not placeholder(m.group("v") if "v" in rx.groupindex else m.group(0), name)

@@ -2,7 +2,7 @@
 
 AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu bir **ikinci beyin**. Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar.
 
-**Sürüm 0.7.0** · Windows, Linux (macOS sonra) · yalnız Python 3 (ek paket yok; tek istisna `brain web`) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
+**Sürüm 0.8.0 (geliştiriliyor)** · Windows, Linux (macOS sonra) · yalnız Python 3 (ek paket yok; tek istisna `brain web`) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir.
 
 ## Hızlı başlangıç
 

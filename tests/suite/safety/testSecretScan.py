@@ -63,6 +63,11 @@ class TestSecretScan(unittest.TestCase):
                      "reviewAt: 2026-12-10", "sk-learn is a library"]:
             self.assertEqual(secretScan.scan(text), [], text)
 
+    def testInvisibleCharacters(self):
+        for mark in ("\u200b", "\u200d", "\u2060", "\ufeff"):
+            text = FAKE_GH[:4] + mark + FAKE_GH[4:]
+            self.assertIn("GitHub token", secretScan.scan(text), repr(mark))
+
     def testGolden(self):
         cases = list(goldenCases())
         self.assertGreater(len(cases), 40)

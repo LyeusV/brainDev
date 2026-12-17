@@ -82,7 +82,7 @@ def writeLaunchFile(state: Path, url: str) -> str:
 
 
 # --- talking to a running server ---
-def request(running: dict, method: str, path: str, bearer: bool = True, timeout: float = 2.0):
+def request(running: dict, method: str, path: str, bearer: bool = True, timeout: float = 3.5):
     conn = http.client.HTTPConnection(security.HOST, running["port"], timeout=timeout)
     try:
         headers = {"Host": f"127.0.0.1:{running['port']}"}
@@ -99,15 +99,25 @@ def request(running: dict, method: str, path: str, bearer: bool = True, timeout:
         conn.close()
 
 
+def pidAlive(pid) -> bool:
+    try:
+        import host
+        return host.alive(int(pid))
+    except (TypeError, ValueError, OSError, AttributeError):
+        return True  # unknown: keep the old answer (busy)
+
+
 def state(running: dict | None) -> str:
-    """running: the listener proves it holds the record's token; busy: it does not answer in time; dead: else."""
+    """running: the listener proves it holds the record's token; busy: it does not answer in time but its process
+    lives; dead: else. Windows retries a refused localhost connect for ~2 s and then times out, so a timeout alone
+    does not mean busy: the record's pid must still run (2026-12-17 report: a dead record blocked --status/--stop)."""
     if not running:
         return "dead"
     nonce = secrets.token_urlsafe(24)
     try:
         status, body = request(running, "GET", "/api/proof?n=" + nonce, bearer=False)
     except (TimeoutError, ConnectionResetError, ConnectionAbortedError):
-        return "busy"
+        return "busy" if pidAlive(running.get("pid")) else "dead"
     except (OSError, http.client.HTTPException):
         return "dead"
     try:

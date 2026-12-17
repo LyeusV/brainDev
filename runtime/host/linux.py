@@ -9,6 +9,17 @@ from pathlib import Path
 PYTHON = "python3"
 
 
+def alive(pid: int) -> bool:
+    """The process still runs (a dead server's record must not look busy, web/control.py)."""
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError, ValueError):
+        return True
+    return True
+
+
 def unitDir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "systemd" / "user"
