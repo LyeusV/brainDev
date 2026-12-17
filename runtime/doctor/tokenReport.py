@@ -24,6 +24,7 @@ from pathlib import Path
 
 from clients.link import LINKS_FILE, linksOf
 from context import build as context
+from context import recall
 from install import userBlock
 from memory import cardReminder, cards
 from safety import secretScan
@@ -83,6 +84,8 @@ def static(brain: Path, now: datetime | None = None, linksFile: Path = LINKS_FIL
     items.append(item("sometimes", "Stop reminder (at most once per session, no card)",
                       len(json.dumps({"decision": "block", "reason": cardReminder.reason(
                           "abcd1234", brain / cards.DIR / "2026-01-01-0000-claude-abcd1234.md")}))))
+    items.append(item("sometimes", "recall: fitting notes for a message (at most, when one fits; brain recall off)",
+                      recall.BUDGET + 80))
     items.append(item("sometimes", "PreToolUse block (secret in a write)", len(secretScan.blockMessage(["GitHub token"]))))
     for path, name in sorted(links(brain, linksFile).items()):
         linked = context.build(brain, now, project=name, session=cards.UNKNOWN_SESSION)

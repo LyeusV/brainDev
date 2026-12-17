@@ -118,7 +118,7 @@ brainDev/
 | Özellik | Nasıl | reference'tan farkı |
 |---|---|---|
 | Otomatik bağlam | `SessionStart` hook → `memory/` dosyaları + bugünün `plans/` notu, karakter bütçesiyle. İstemci sınırları (2026-12-13): Claude 10000 UTF-16 birimi (aşarsa model yalnız ~2000 karakter önizleme görür), Codex 10000 bayt; çıktı 9500 birim / 9000 bayta sığdırılır. Akıllı kırpma (3.6): önce eski kartlar ve threads, kurallar son çare (`Why:` önce), soul/profile/planlar korunur; kesim madde sınırından, `[truncated: read <yol>]` | Tek, okunabilir betik; düz komut (base64 yok) |
-| Mesaj başı bağlam | **Başta yok**; gerekirse ileride basit arama | Token tasarrufu |
+| Mesaj başı bağlam | **Recall** (0.8.0, K22): uyan en çok 3 not, yol + tek satır (~420 karakter), oturumda tekrar yok, `brain recall off` | Token tasarrufu: uyan yoksa hiçbir şey |
 | Oturum hafızası | AI anlamlı iş sonunda `memory/lastSession.md`'ye kısa kart yazar (`## tarih · konu · <session8>`); `Stop` hook hatırlatır; eski kartlar tarihe göre `diary/`'ye, `Open:` → `threads.md`, `Decision:` → proje notuna taşınır | Aynı fikir, çok daha kısa talimat |
 | Kurallar | Düzeltme → `memory/rules.md` (`- rule. Why: reason.`); projeye özel → `projects/<p>/rules.md`; düzeltme ipucu (`UserPromptSubmit`) | Aynı + `Why:` ve ipucu |
 | Diğer dizinler | Proje klasöründe `brain link` → o klasöre beyin bağlamını yükleyen küçük yerel ayar; `brain unlink` kaldırır | reference: global ve ağır (`kapi`/bridge); bizde isteğe bağlı, yerel, geri alınabilir |

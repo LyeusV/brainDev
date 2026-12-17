@@ -12,3 +12,14 @@ INVISIBLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u2
 
 def clean(text: str) -> str:
     return INVISIBLE.sub("", text.replace("\r\n", "\n"))
+
+
+# harness-like tags (<system-reminder ...>, <invoke>, fullwidth ＜...＞): made harmless in text an agent reads
+FAKE_TAG = re.compile(r"[<\uff1c](?=\s*/?\s*(?:system(?:[-_][\w-]*)?|untrusted[\w-]*|function_\w+|functions|antml(?::\w+)?|invoke"
+                      r"|parameter|result|thinking|command-\w+|local-command[\w-]*|tool_\w+|ide_\w+|user-prompt[\w-]*)"
+                      r"(?![\w])[^\n<>\uff1c\uff1e]{0,200}[>\uff1e])", re.I)
+
+
+def neutralize(text: str) -> str:
+    """Remove invisible characters, then make harness-like tags (<system-reminder ...) harmless."""
+    return FAKE_TAG.sub("&lt;", clean(text))

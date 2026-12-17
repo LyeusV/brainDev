@@ -16,6 +16,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   search <words> [--limit N] [--folder F] [--private] [--json]
                                      ranked search of the notes (BM25, English stemming; private/ only with --private)
+  recall on|off|status               each message: up to 3 fitting notes for the agent (this machine; default on)
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
   cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
@@ -89,11 +90,15 @@ def main() -> None:
     p.add_argument("path", nargs="?", help="path as listed (stamp/old path) or the old path")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("search", help="ranked search of the notes (private/ only with --private)")
-    p.add_argument("words", nargs="+", help="words; \"a phrase\" in double quotes")
+    p.add_argument("words", nargs="*", help="words; \"a phrase\" in double quotes")
+    p.add_argument("--reindex", action="store_true", help="only bring the index up to date (no search)")
     p.add_argument("--limit", type=int, default=10, help="most hits (default 10)")
     p.add_argument("--folder", help="only these top folders, comma list (e.g. projects,knowledge)")
     p.add_argument("--private", action="store_true", help="also private/ (for the user; agents never)")
     p.add_argument("--json", dest="asJson", action="store_true", help="hits as JSON")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("recall", help="each message: up to 3 fitting notes for the agent (default on)")
+    p.add_argument("action", choices=["on", "off", "status"])
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("doctor", help="check the brain's health; --fix repairs what is safe")
     p.add_argument("--fix", action="store_true", help="repair safe problems")
@@ -172,6 +177,12 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         return
 
+    if args.command == "recall":
+        sys.exit(searchCli.recallCommand(args.action))
+    if args.command == "search" and args.reindex:
+        sys.exit(searchCli.reindex(resolveBrain(args.brain)))
+    if args.command == "search" and not args.words:
+        sys.exit("error: give words to search for")
     if args.command == "search":
         sys.exit(searchCli.run(resolveBrain(args.brain), " ".join(args.words), max(1, args.limit), args.private,
                                args.asJson, args.folder))

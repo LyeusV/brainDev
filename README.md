@@ -22,6 +22,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. → [Komutlar](docs/guide/commands.md)
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek. → [Güncelleme](docs/guide/update.md)
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır.
+- **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez, ~0 token).
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır. İndeks `%LOCALAPPDATA%`'da, silinirse yeniden kurulur.
 - **Kendini kontrol eder:** `brain doctor`, token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: notları oku / düzenle, yakala, görevler, gözden geçirme, arama, eşitleme, Obsidian'daki gibi bağlantı grafiği (Graph); telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında. → [Web](docs/guide/web.md)
@@ -48,6 +49,7 @@ Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 da
 | Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i (Windows) / `~/.local/bin/brain` (Linux) |
 | Yakalama kısayolu `Ctrl+Alt+B` (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | Arka planda küçük bir dinleyici (pythonw, ~30 MB bellek, boşta işlemci kullanmaz) ve Başlangıç klasöründe bir kısayol |
 | Başka proje klasöründe beyin | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
+| Her mesajda ilgili notlar (recall) | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` (oturumda gösterilen not yolları), `recall.json` |
 | Yeni sürüm bildirimi | `brain update --notice on` | `... off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Web görünümü (yerel) | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` (paketler dahil) |
 | Git eşitleme | `brain sync init <repo>` / `brain sync on` | `brain sync off` | kapalı | beyinde `.git/` |

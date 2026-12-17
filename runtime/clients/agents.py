@@ -39,7 +39,7 @@ def codexHooks(brain: Path, project: str | None = None) -> dict:
     """Value of the "hooks" key in .codex/hooks.json."""
     return {
         "SessionStart": [{"hooks": [codexHandler(command(brain, "hooks/sessionStart.py", "codex", project), True)]}],
-        "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "hooks/userPrompt.py", "codex"))]}],
+        "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "hooks/userPrompt.py", "codex"), True)]}],
         "Stop": [{"hooks": [codexHandler(command(brain, "hooks/stop.py", "codex"))]}],
         "SessionEnd": [{"hooks": [codexHandler(command(brain, "hooks/sessionEnd.py", "codex"))]}],
     }

@@ -29,3 +29,24 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
         if h["snippet"]:
             print("  " + h["snippet"][:240])
     return 0
+
+
+def reindex(brain: Path) -> int:
+    if not index.available():
+        return 1
+    with index.Index(brain) as ix:
+        result = ix.sync()
+    print(f"index: {result['notes']} notes ({result['added']} added, {result['changed']} changed, "
+          f"{result['removed']} removed)")
+    return 0
+
+
+def recallCommand(action: str) -> int:
+    from context import recall
+    if action in ("on", "off"):
+        recall.setEnabled(action == "on")
+    state = "on" if recall.enabled() else "off"
+    print(f"recall: {state} (each message may get up to {recall.MAX_NOTES} fitting notes; this machine)")
+    if not index.available():
+        print("note: this Python's SQLite has no FTS5, so recall finds nothing")
+    return 0

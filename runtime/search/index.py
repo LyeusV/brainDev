@@ -85,8 +85,9 @@ def parts(rel: str, text: str) -> tuple[str, str]:
 
 
 def visible(brain: Path):
-    """(rel, path, stat) of every indexable note."""
-    for top, dirs, files in os.walk(brain):
+    """(rel, path, stat) of every indexable note (rel by string slicing: Path.relative_to costs 0.1 ms a file)."""
+    root = str(brain).rstrip("\\/")
+    for top, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in HIDDEN and not os.path.islink(os.path.join(top, d))]
         for name in files:
             if name.lower().endswith(".md"):
@@ -96,7 +97,7 @@ def visible(brain: Path):
                 except OSError:
                     continue
                 if st.st_size <= MAX_BYTES:
-                    yield Path(path).relative_to(brain).as_posix(), path, st
+                    yield path[len(root) + 1:].replace("\\", "/"), path, st
 
 
 class Index:
