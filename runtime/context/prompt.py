@@ -23,4 +23,6 @@ def main() -> None:
     from context import recall  # after the flag: a recall failure never loses it
     text = recall.answer(agent, data)
     if text:
-        sys.stdout.write(text + "\n")
+        sys.stdout.flush()
+        sys.stdout.buffer.write((text + "\n").encode("utf-8"))  # bytes: no CRLF on Windows
+        sys.stdout.buffer.flush()

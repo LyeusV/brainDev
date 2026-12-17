@@ -111,8 +111,8 @@ def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
     for h in hits:
         if h["score"] < best * RELATIVE or len(out) == MAX_RELATED:
             break
-        if h["path"] in linked:
-            continue
+        if h["path"] in linked or h["path"].endswith("/index.md"):
+            continue  # linked already, or a hub (index) note
         shared = sum(1 for w in terms if ix.con.execute(
             "SELECT count(*) FROM notes WHERE rel=? AND notes MATCH ?", (h["path"], index.quote(w))).fetchone()[0])
         if shared >= MIN_SHARED:

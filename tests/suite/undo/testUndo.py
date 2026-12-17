@@ -81,6 +81,19 @@ class TestUndo(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIsNone(journal.find(self.brain, "sessDDDD"))
 
+    def testBrainCommandsJournalThemselves(self):
+        env = {"CLAUDE_CODE_SESSION_ID": "sessFFFF1234"}
+        real = dict(os.environ)
+        os.environ.update(env)
+        try:
+            from tasks import tasks
+            rel = tasks.add(self.brain, "Journaled task")
+        finally:
+            os.environ.clear()
+            os.environ.update(real)
+        s = journal.find(self.brain, "sessFFFF")
+        self.assertEqual(s["files"][rel]["state"], "new")
+
     @unittest.skipUnless(shutil.which("git"), "no git")
     def testSnapshot(self):
         subprocess.run(["git", "-C", str(self.brain), "init", "-q"], check=True)

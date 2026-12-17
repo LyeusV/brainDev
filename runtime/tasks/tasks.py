@@ -144,6 +144,15 @@ def find(brain: Path, name: str) -> dict:
     return part[0]
 
 
+def journaled(brain: Path, path: Path) -> None:
+    """An agent ran this command (its session id in the environment): keep the file for `brain undo`."""
+    try:
+        from undo import journal  # noqa: PLC0415
+        journal.fromEnvironment(brain, [path.relative_to(brain).as_posix()])
+    except Exception:
+        pass
+
+
 def today() -> str:
     return f"{date.today():%Y-%m-%d}"
 
@@ -171,11 +180,12 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
     template = brain / "templates" / "task.md"
     body = fsUtil.readText(template) if template.is_file() else "---\ntype: task\n---\n# taskName\n\n## Notes\n"
     heading = f"# {text}" + (f"\n\nProject: [[{project}]]" if project else "")
-    body = re.sub(r"(?m)^#\s+taskName\s*$", lambda _: heading, body, count=1)
+    body = re.sub(r"(?m)^#[ \t]+taskName[ \t]*$", lambda _: heading, body, count=1)
     body = setFields(body, {"type": "task", "status": status, "owner": owner, "due": due, "doneWhen": doneWhen,
                             **({"project": project} if project else {}), "created": today()})
     with lock.held(brain, LOCK):
         folder.mkdir(parents=True, exist_ok=True)
+        journaled(brain, path)
         fsUtil.atomicWrite(path, body, root=brain)
     return path.relative_to(brain).as_posix()
 
@@ -188,6 +198,7 @@ def update(brain: Path, rel: str, change, expected: str | None = None) -> dict:
             raise Changed(f"{rel} changed since it was read; read it again")
         new = change(text)
         if new != text:
+            journaled(brain, path)
             fsUtil.atomicWrite(path, new, root=brain)
     return load(brain, path)
 

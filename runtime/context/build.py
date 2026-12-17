@@ -510,6 +510,13 @@ def main() -> None:
             cardReminder.markStart(args.agent, data)
         except OSError:
             pass
+        try:  # recall needs the search index from the first message: build it in the background when missing
+            from search import index  # noqa: PLC0415
+            if not index.indexFile(BRAIN).is_file() and index.available():
+                import host  # noqa: PLC0415
+                host.detach(["-I", str(BRAIN / ".brain" / "brain.py"), "search", "--reindex", "--brain", str(BRAIN)])
+        except Exception:
+            pass
         if args.agent != "claude" and (BRAIN / ".git").exists() and data.get("source") not in ("compact", "resume"):
             try:  # brain undo for Codex/Antigravity (no PreToolUse): a git snapshot, in the background
                 import host  # noqa: PLC0415

@@ -122,6 +122,15 @@ def note(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
         prune(brain)
 
 
+def fromEnvironment(brain: Path, rels: list[str]) -> None:
+    """brain's own write commands run by an agent through its shell (brain task ...): the shell hides the target
+    from PreToolUse, so the command records it. Claude only: CLAUDE_CODE_SESSION_ID in the environment."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    clean = "".join(c for c in sid if c.isascii() and (c.isalnum() or c in "-_"))
+    if clean:
+        note(brain, "claude", clean[:8], rels)
+
+
 def prune(brain: Path) -> None:
     base = root(brain)
     try:
