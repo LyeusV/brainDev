@@ -8,6 +8,7 @@ Every step does nothing when sync is off or in manual mode, and never raises (er
 Network steps run in a detached process (host.detach), so a hook never waits on the network except at start.
 """
 
+import os
 import time
 from pathlib import Path
 
@@ -22,6 +23,8 @@ PROMPT_TIMEOUT = 5
 
 
 def active(brain: Path) -> bool:
+    if os.environ.get("BRAIN_NO_SYNC"):  # deploy --trial: a copy of the brain must never pull or push
+        return False
     return sync.enabled(brain) and sync.config(brain)["mode"] != "manual"
 
 

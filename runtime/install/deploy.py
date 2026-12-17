@@ -356,7 +356,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     if folder.exists():
         if not (folder / TRIAL_MARK).is_file():
             sys.exit(f"error: {folder} exists and is not a trial copy; give another folder.")
-        shutil.rmtree(folder)
+        shutil.rmtree(folder, **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
     shutil.copytree(target, folder, ignore=shutil.ignore_patterns("__pycache__"))
     fsUtil.atomicWrite(folder / TRIAL_MARK, f"trial copy of {target}\n", root=folder)
     print(f"trial copy: {folder}")
@@ -374,8 +374,9 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
             problems.append(f"note changed: {rel}")
     if update.installed(folder).get("version") != sourceVersion():
         problems.append("version.txt does not show the new version")
-    # hooks hide crashes from the agent, not from the trial; no background jobs: the trial copy is deleted next
-    env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1"}
+    # hooks hide crashes from the agent, not from the trial; no background jobs (the trial copy is deleted next);
+    # no sync: the copy shares the brain's remote and must never pull or push
+    env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1", "BRAIN_NO_SYNC": "1"}
     env.pop("BRAIN_SKIP", None)
     ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
                          input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
@@ -391,7 +392,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     if keep:
         print(f"kept {folder}: open it in your agent to test; delete the folder when done.")
     else:
-        shutil.rmtree(folder)
+        shutil.rmtree(folder, **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
         print("trial copy deleted")
     if problems:
         sys.exit(1)

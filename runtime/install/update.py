@@ -124,7 +124,7 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
     shutil.copytree(brain, dst)
     for old in backups(brain)[KEEP_BACKUPS:]:
         if old != protect:
-            shutil.rmtree(old)
+            shutil.rmtree(old, **fsUtil.RMTREE_READONLY)  # a git brain's backup has read-only objects
     return dst
 
 

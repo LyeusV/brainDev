@@ -263,3 +263,28 @@ class TestUpdate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTrialSafety(unittest.TestCase):
+    def testReadOnlyFilesAreRemoved(self):
+        import os
+        import shutil
+        import stat
+        from core import fsUtil
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = Path(tmp) / "copy" / ".git" / "objects" / "00"
+            obj.mkdir(parents=True)
+            (obj / "a1b2").write_bytes(b"x")
+            os.chmod(obj / "a1b2", stat.S_IREAD)  # git writes its objects read-only
+            shutil.rmtree(Path(tmp) / "copy", **fsUtil.RMTREE_READONLY)
+            self.assertFalse((Path(tmp) / "copy").exists())
+
+    def testNoSyncMeansInactive(self):
+        import os
+        from unittest import mock
+        from sync import hooks
+        with mock.patch.object(hooks.sync, "enabled", return_value=True), \
+                mock.patch.object(hooks.sync, "config", return_value={"mode": "auto"}):
+            self.assertTrue(hooks.active(Path(".")))
+            with mock.patch.dict(os.environ, {"BRAIN_NO_SYNC": "1"}):
+                self.assertFalse(hooks.active(Path(".")))

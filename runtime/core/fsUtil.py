@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -158,6 +159,17 @@ def staleTemps(root: Path, now: float | None = None) -> list[Path]:
         except OSError:
             continue
     return out
+
+
+
+def writableRetry(func, path, _exc) -> None:
+    """rmtree helper: git writes its object files read-only and Windows refuses to delete those; clear it, retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+# extra arguments for shutil rmtree: it then also removes read-only files (a copied or backed-up .git/)
+RMTREE_READONLY = {"onexc": writableRetry} if sys.version_info >= (3, 12) else {"onerror": writableRetry}
 
 
 def isLink(path: Path) -> bool:
