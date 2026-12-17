@@ -204,6 +204,10 @@ brainDev/
 
 ### Aday özellikler (sıralanmadı)
 
+- Gözetimsiz arka plan yakalama ajan kuyruğu (2026-12-17, kullanıcı: "ileride kurabiliriz"; kaynak `docs/references/brainVsTrialBrainReport.md`, trialBrain `yakala` kuyruğu): yakalanan kartları bir ajan arka planda, kullanıcı söylemeden işler. 0.8.0'da bilerek yok (K22: inbox yalnız kullanıcı "inbox'ı işle" deyince işlenir). Kurulursa: hangi ajan/model, maliyet sınırı, onaysız ne yapabilir, nasıl kapatılır; kullanıcı karar verir.
+- Kurumsal receipt defteri (2026-12-17, aynı kaynak, trialBrain `receipts/`): her işin değiştirilemez makbuz kaydı (kim, ne zaman, neyi neden değiştirdi; hash zinciri). Bugün yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor; gerçek ihtiyaç çıkarsa düşünülecek.
+- Çift yönlü workspace tabloları (2026-12-17, aynı kaynak, trialBrain `workspace` / `homepage-create`): notların frontmatter'ından tablo (ana sayfa, proje panosu) üretir; tabloda yapılan değişiklik notlara geri yazılır. Bugün yakını: `brain moc` (tek yönlü içindekiler) ve web görev panosu.
+
 - `history` ve `logs` (2026-12-13, kullanıcının aklına geldi, henüz düşünülmedi): beyinde böyle dosya/klasörler olabilir. Sonra konuşulacak.
 - Günlük token/maliyet notu (2026-12-11, reference): Claude oturum kayıtlarından kodla (AI'sız) günlük kullanım/maliyet; fiyatlar veri dosyasında. Claude'un dosya biçimine bağlı. 2026-12-12: `brain doctor --tokenReport` ile birleşti (adım 27). 2026-12-13 (4.3): yapıldı; fiyat dosyası yok, maliyet olarak Claude'un kayıttaki kendi rakamı (`totalCostUSD`) gösteriliyor (soru: implementationQuestions 4.3).
 
