@@ -148,7 +148,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 | [docs/plans/runs/](docs/plans/runs/) | adım raporları ve incelemeler |
 | [docs/analysis/](docs/analysis/) | reference incelemeleri, referans kıyası, araştırma |
 | [docs/references/](docs/references/) | inceleme parça raporları; [brain ve trialBrain kıyası](docs/references/brainVsTrialBrainReport.md) (0.8.0'ın kaynağı) |
-| [docs/logs/trialBrainInstallLog.md](docs/logs/trialBrainInstallLog.md) | trialBrain kurulum ve kaldırma listesi |
+| [docs/logs/trialBrainInstallLog.md](docs/logs/trialBrainInstallLog.md) | trialBrain kurulum ve kaldırma listesi (trialBrain 2026-12-18'de kaldırıldı) |
 </details>
 
 ## Geliştirme
@@ -156,7 +156,7 @@ Tümü (deploy, migrate, rollback, cards, hotkey, path, sync ...): [Komutlar](do
 <details>
 <summary>Klasörler, araçlar, kurallar</summary>
 
-- **brainDev** (bu depo): kod burada yazılır. **Beyin** (ör. `C:\LyeusV\brain`): yalnız notlar; kodu `brain deploy` ile alır. **trialBrain**: reference denemesi, referans için; 1.0'dan önce kaldırılacak. Yollar örnektir, hiçbiri sabit değil (K12).
+- **brainDev** (bu depo): kod burada yazılır. **Beyin** (ör. `C:\LyeusV\brain`): yalnız notlar; kodu `brain deploy` ile alır. **trialBrain**: reference denemesiydi; 2026-12-18'de tüm izleriyle kaldırıldı. Yollar örnektir, hiçbiri sabit değil (K12).
 - Testler: `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri web venv'inin Python'uyla tam çalışır; Linux: WSL'de `python3 -m unittest ...`.
 - Web sayfası: `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
 - Araçlar: `tools/snapshot.ps1` (dış iz kontrolü), `tools/agentScenario.py` (gerçek `claude -p` senaryoları).
