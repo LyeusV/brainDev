@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-18 · Sürüm 0.9.0: tam silme yapıldı, brainDev sadeleşti. Sıradaki: temiz kurulum (kullanıcı "hadi kuralım" deyince), sonra 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-18 · Sürüm 0.9.1: temiz kurulum yapıldı (PC, sunucu); demo zip. Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -125,6 +125,7 @@ brainDev/
 - Talimatlar ve biçimler: talimat güvenliği, kişi ve görev notları, `reviewAt`, `private/`, reference kararları (soul, journal, knowledge, `inbox/.raw`).
 - Sync, sunucu, web: sync + sunucu + web v2 (0.7.0), arama/recall/linkler/undo/extract/görevler (0.8.0).
 - 0.9.0: tam silme ve sadeleştirme. Ayrıntı git geçmişinde.
+- 0.9.1: Notes boş klasörleri de gösterir; README her beyne `.brain/README.md` olarak kurulur, AGENTS.md tek satırla gösterir (kullanıcı, 2026-12-18).
 
 **Sıradaki:**
 1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.

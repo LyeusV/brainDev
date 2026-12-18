@@ -20,8 +20,9 @@ def digest(text: str) -> str:
 
 
 def tree(store) -> dict:
-    """{folders: [rel], notes: [{path, folder, name, modified, private}]} of every visible note."""
-    notes, folders = [], set()
+    """{folders: [rel], notes: [{path, folder, name, modified, private}]}: every visible note, and every visible
+    folder (empty ones too, so a new brain shows its folders and a note can be made in any of them)."""
+    notes, folders = [], set(store.folders())
     for rel, path in store.notes():
         folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
         parts = folder.split("/") if folder else []

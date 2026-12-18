@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.9.0` · Windows, Linux · Python 3, ek paket yok
+`0.9.1` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -110,7 +110,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
   - Ne verildiğini görmek için beyin klasöründe: `python .brain/hooks/sessionStart.py --show`.
 - **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar. Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
-- **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır.
+- **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır. AI, brain'in ne yapıp yapmadığını sorunca bu README'yi `.brain/README.md`'den okur (deploy kopyalar).
 - Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-2).
 </details>
 
@@ -130,7 +130,7 @@ brain/
 ├── templates/, skillsLocal/ şablonlar, beceri eklerin
 ├── private/                 AI okumaz
 ├── trash/                   silinenler
-└── .brain/                  deploy'un kodu (elle dokunma)
+└── .brain/                  deploy'un kodu (elle dokunma); .brain/README.md bu belgenin kopyası, AI gerektiğinde okur
 ```
 </details>
 
@@ -193,7 +193,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | Komut | Ne yapar |
 |---|---|
 | `init <klasör>` | boş (ya da olmayan) klasöre yeni beyin kurar: şablon + deploy; klasör boş değilse bir şey yapmaz |
-| `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/`) günceller; önce tam yedek, notlara dokunmaz |
+| `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/` ve içindeki bu README) günceller; önce tam yedek, notlara dokunmaz |
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; `--keep`: kopya kalır |
 | `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da |

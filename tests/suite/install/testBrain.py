@@ -26,7 +26,7 @@ class TestBrain(unittest.TestCase):
                      "inbox", ".brain/brain.py", ".brain/brain.cmd", ".brain/hooks/sessionStart.py", ".brain/version.txt",
                      ".claude/settings.json", ".claude/skills/brain-check-memory/SKILL.md",
                      ".claude/skills/brain-weekly-review/SKILL.md", ".agents/skills/brain-check-memory/SKILL.md",
-                     ".codex/hooks.json", ".agents/hooks.json", ".brain/clients/agents.py"]:
+                     ".codex/hooks.json", ".agents/hooks.json", ".brain/clients/agents.py", ".brain/README.md"]:
             self.assertTrue((self.target / path).exists(), path)
 
     def testInitRefusesNonEmpty(self):

@@ -1,6 +1,6 @@
 """brain deploy: install or update a brain's system files from brainDev (run from brainDev only).
 
-Deploy owns: MANAGED_FILES, the generated Codex/Antigravity hook files, brain-* skills and the whole
+Deploy owns: MANAGED_FILES, the generated Codex/Antigravity hook files, brain-* skills, .brain/README.md and the whole
 runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__). Files listed in the manifest
 that the source no longer has are removed; other files in those folders were never shipped (strays): left, or
 moved to trash/ when the brain has no manifest yet. Notes and memory are never touched.
@@ -35,6 +35,7 @@ SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (edi
 SHIPPED_NAMES = {"brain", "requirements.txt", "Dockerfile", "compose.yaml", "env.brainWeb.example"}  # launcher; web packages; server image
 WEB_STATIC = ("web", "static")  # the web page: its .html, .css, .js and .json files are copied too
 WEB_SUFFIXES = {".html", ".css", ".js", ".json", ".svg", ".png", ".ico", ".webmanifest", ".woff2"}  # the built page
+README = "README.md"  # brainDev's README goes to <brain>/.brain/README.md (AGENTS.md points there)
 TRIAL_MARK = ".brainTrial"  # marks a trial copy, so a re-run may replace it
 IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are kept
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
@@ -86,6 +87,7 @@ def wanted(target: Path) -> dict[str, bytes | None]:
         web = rel[:2] == WEB_STATIC and f.suffix in WEB_SUFFIXES
         if f.is_file() and (f.suffix in SHIPPED_SUFFIXES or f.name in SHIPPED_NAMES or web) and "__pycache__" not in rel:
             files[f"{RUNTIME_DIR}/{f.relative_to(SOURCE).as_posix()}"] = f.read_bytes()
+    files[f"{RUNTIME_DIR}/{README}"] = (DEV_ROOT / README).read_bytes()  # what brain does: agents read it on demand
     files.pop(f"{RUNTIME_DIR}/{update.VERSION_FILE}", None)  # always rewritten, compared by version
     files.pop(f"{RUNTIME_DIR}/{manifest.FILE}", None)  # always rewritten, describes the others
     return files

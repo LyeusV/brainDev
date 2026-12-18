@@ -6,6 +6,7 @@ read it); Store(showPrivate=False) hides it. Only .md notes. Writes go through f
 only) under a lock, and mark the brain for the next sync push (sync: pushSoon).
 """
 
+import os
 from datetime import date, datetime
 from pathlib import Path
 
@@ -47,6 +48,16 @@ class Store:
         for path in fsUtil.walkFiles(root, self.hidden):
             if path.suffix.lower() == ".md":
                 yield self.rel(path), path
+
+    def folders(self) -> list[str]:
+        """Every visible folder (any depth), empty ones too: the user's folders show before they hold a note.
+        Hidden ones, dot folders and linked folders never show."""
+        out = []
+        for top, dirs, _ in os.walk(self.brain):
+            dirs[:] = sorted(d for d in dirs if d not in self.hidden and not d.startswith(".")
+                             and not fsUtil.isLink(os.path.join(top, d)))
+            out.extend(self.rel(Path(top) / d) for d in dirs)
+        return sorted(out)
 
     def hiddenRel(self, rel: str) -> bool:
         return any(part in self.hidden for part in Path(rel).parts)

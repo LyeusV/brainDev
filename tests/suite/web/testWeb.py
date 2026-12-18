@@ -17,7 +17,7 @@ from tests.helpers import DATA, REAL_DATA, RUNTIME, run
 ROOT = RUNTIME.parent
 
 from web import control, security, venv  # noqa: E402
-from web.panels import PANELS, files, graph, memory, overview, review, search, sessions, tasks, usage  # noqa: E402
+from web.panels import PANELS, files, graph, memory, notes, overview, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
 
@@ -98,6 +98,17 @@ class TestGate(unittest.TestCase):
 
 
 class TestStore(Brain):
+    def testEmptyFoldersShow(self):
+        (self.brain / "projects" / "empty" / "deep").mkdir(parents=True)
+        (self.brain / ".obsidian").mkdir()
+        (self.brain / "trash" / "x").mkdir(parents=True)
+        (self.brain / "inbox" / ".raw").mkdir(parents=True, exist_ok=True)
+        folders = notes.tree(self.store)["folders"]
+        for f in ("notes", "plans", "tasks", "projects", "projects/empty", "projects/empty/deep", "private"):
+            self.assertIn(f, folders)
+        self.assertFalse([f for f in folders if f.startswith(".") or "trash" in f or ".raw" in f])
+        self.assertNotIn("private", notes.tree(Store(self.brain, showPrivate=False))["folders"])
+
     def testHiddenPaths(self):
         self.write("private/secret.md", "x")
         self.write("projects/p/private/s.md", "x")

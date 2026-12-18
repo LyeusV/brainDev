@@ -38,6 +38,8 @@
   let groups = $derived.by(() => {
     const q = filter.trim().toLowerCase();
     const out = new Map<string, Entry[]>();
+    // every folder shows, empty ones too (a new brain); a filter keeps the folders whose name matches it
+    for (const f of tree?.folders ?? []) if (!q || f.toLowerCase().includes(q)) out.set(f, []);
     for (const n of tree?.notes ?? []) {
       if (q && !n.path.toLowerCase().includes(q)) continue;
       const list = out.get(n.folder) ?? [];

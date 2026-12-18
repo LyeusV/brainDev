@@ -38,7 +38,7 @@ class TestLegacyAndShip(unittest.TestCase):
             (src / rel).write_text("x")
         with mock.patch.object(deploy, "SOURCE", src):
             files = {k for k, v in deploy.wanted(self.brain).items() if v is not None and k.startswith(".brain/")}
-        self.assertEqual(files, {".brain/a.py", ".brain/run.cmd", ".brain/sub/b.py"})
+        self.assertEqual(files, {".brain/a.py", ".brain/run.cmd", ".brain/sub/b.py", ".brain/README.md"})  # README: from brainDev root
 
     def testSweepRemovesOrphanPycache(self):
         orphan = self.brain / ".brain" / "gone" / "__pycache__"

@@ -28,6 +28,7 @@ The user's second brain (PARA). Reply in the user's language.
 - No external code clones or dependency installs in the brain; project notes live here, project code in its own folder.
 - Search found nothing: say "not found in this search", never invent; give no hints about private notes.
 - Take date and time from the system (context `Now:` or a command), never guess.
+- What brain can and cannot do, its commands and settings: read `.brain/README.md` only when asked or needed.
 
 ## Memory
 Save on your own (never ask, pick the file yourself), then one line: `saved: <path>`.
