@@ -35,7 +35,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   restore [<path>]                   list the trash or put a path back (never overwrites)
   web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop | web --server [--host H]
                                      web view: notes, tasks, capture, search, sync ... (local: this computer only;
-                                     --server: behind Cloudflare Access, docs/guide/server.md)
+                                     --server: behind Cloudflare Access, brainDev README, server section)
   setup                              write this machine's agent hook files (after copying or cloning a brain)
   sync [now] | init <remote> | on | off | status [--json] | mode auto|live|manual | idle <min>
        | schedule on|off|status | drive set <remote:folder>|off|test|now|status | tick
@@ -207,7 +207,7 @@ def main() -> None:
     p.add_argument("--noBrowser", action="store_true", help="do not open the browser; print the one-time link")
     p.add_argument("--status", action="store_true", help="is it running?")
     p.add_argument("--stop", action="store_true", help="stop the running server")
-    p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (docs/guide/server.md)")
+    p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (brainDev README, server section)")
     p.add_argument("--host", help="with --server: listen address (container: 0.0.0.0)")
     p.add_argument("--brain", type=Path, help="brain folder")
     sub.add_parser("setup", help="write this machine's agent hook files (after copying or cloning a brain)").add_argument(

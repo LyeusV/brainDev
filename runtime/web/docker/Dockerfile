@@ -1,4 +1,4 @@
-# brain web in server mode (docs/guide/server.md). The image holds only Python, git, rclone and the web packages;
+# brain web in server mode (brainDev README, server section). The image holds only Python, git, rclone and the web packages;
 # the code runs from the bind-mounted brain (/brain/.brain), so `brain update` on the host updates the app too
 # (restart the container after an update; rebuild only when requirements.txt changes).
 # Built by compose.yaml (same folder); by hand from the brain folder:

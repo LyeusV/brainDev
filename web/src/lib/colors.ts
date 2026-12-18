@@ -1,5 +1,5 @@
 // Every color of the web view lives here. Change a value and the whole app follows (light and dark).
-// Palette: the user's colors (2026-12-16, docs/plans/webV2Plan.md) and lyeusv.com shades.
+// Palette: the user's colors (2026-12-16) and lyeusv.com shades.
 
 export const palette = {
   darkPlum: "#191521",

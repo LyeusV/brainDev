@@ -1,6 +1,6 @@
 """Git sync of the brain with one remote (a private GitHub repo): optional, off until `brain sync init` / `on`.
 
-How it stays safe with two machines (PC and server) writing at the same time (docs/guide/sync.md):
+How it stays safe with two machines (PC and server) writing at the same time (brainDev README, sync section):
 1. pull before write: SessionStart pulls before the agent writes anything (sync/hooks.py).
 2. push is compare-and-swap: the remote takes a push only if it did not move; else fetch, rebase, retry.
 3. a merge never blocks and never loses data: append-only folders merge line by line (.gitattributes

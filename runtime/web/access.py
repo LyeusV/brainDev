@@ -3,7 +3,7 @@
 Cloudflare Access signs every request it lets through (header Cf-Access-Jwt-Assertion, also the CF_Authorization
 cookie). The app checks that signature itself (RS256, the team's public keys), the audience (the Access app's AUD tag),
 the issuer, the expiry, and that the email is in the allowed list. So even a wrong tunnel or a request that skips
-Cloudflare gets nothing. Settings from the environment (docs/guide/server.md):
+Cloudflare gets nothing. Settings from the environment (brainDev README, server section):
   BRAIN_WEB_TEAM    Zero Trust team name (<team>.cloudflareaccess.com)
   BRAIN_WEB_AUD     Application Audience (AUD) tag of the Access application
   BRAIN_WEB_EMAILS  allowed emails, comma separated

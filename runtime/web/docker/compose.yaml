@@ -1,5 +1,5 @@
 # brain web on the server (rootless Docker). Copy this file and env.brainWeb.example to a folder OUTSIDE the brain
-# (e.g. ~/brainWeb; the brain is synced to GitHub), fill env.brainWeb (docs/guide/server.md), then there:
+# (e.g. ~/brainWeb; the brain is synced to GitHub), fill env.brainWeb (brainDev README, server section), then there:
 #   docker compose up -d --build
 # Only Cloudflare Tunnel reaches it: the port is bound to 127.0.0.1, Access is checked in the app as well.
 services:

@@ -4,7 +4,7 @@ on: writes a Startup shortcut that starts the listener (listener.py, pythonw, no
 starts it now. off: stops it and removes the shortcut. Decision 2026-12-17: a background listener for speed
 (the window shows at once; before, each press started Windows Terminal + Python, ~200 ms).
 
-Writes outside the brain (docs/guide/outsideWrites.md): %APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup/
+Writes outside the brain (brainDev README, outside writes section): %APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup/
 brainCapture.lnk, and losable status files in the data folder. The old Start Menu shortcut (Programs/
 brainCapture.lnk, the hotkey before 2026-12-17) is removed by on and off.
 """

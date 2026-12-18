@@ -1,0 +1,39 @@
+# Aday özellikler ve açık konular
+
+İleride eklenebilecekler, bilerek ertelenenler, reddedilenler. Hiçbiri karar değil: her biri kullanıcıyla konuşulur (K18: tek cümleyle açıklanır, maliyeti söylenir). Kararlar `design.md`'de.
+
+## Aday (sıralanmadı)
+
+- **Arka plan yakalama kuyruğu** (2026-12-17): yakalanan kartları bir ajan arka planda, kullanıcı söylemeden işler. 0.8.0'da bilerek yok (K22). Kurulursa şunlar konuşulur: hangi ajan/model, maliyet sınırı, onaysız ne yapabilir, nasıl kapatılır.
+- **Makbuz defteri** (2026-12-17): her işin değiştirilemez kaydı (kim, ne zaman, neyi neden; hash zinciri). Bugün buna yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor.
+- **Çift yönlü tablolar** (2026-12-17): notların frontmatter'ından tablo (ana sayfa, proje panosu); tabloda yapılan değişiklik notlara geri yazılır. Bugün yakın olanlar: `brain moc` (tek yönlü) ve web görev panosu.
+- **`history` ve `logs`** (2026-12-13, kullanıcının fikri): beyinde böyle dosya/klasörler olabilir. Kullanıcı açınca konuşulur.
+- **Obsidian kullanım notu** (2026-12-11): kısa "Obsidian'ı nasıl kullanırım" (`Ctrl+P`, `Ctrl+O`, `[[`, graph, günlük not). Yeri konuşulacak: README mi, beyinde `resources/` notu mu.
+- **Kartı ajana gönderme** (2026-12-09): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Kesin değil.
+- **Yerel CLI geçmişini aktarma** (2026-12-08): Claude Code, Codex, Antigravity'nin bilgisayardaki eski konuşmalarını beyne işlemek. Özel bir özellik gerekmeyebilir, AI tek seferde okuyup işleyebilir.
+
+## Denenmemiş / eksik kalanlar
+
+- `brain extract` gerçek yardımcı programlarla (yt-dlp, whisper, ffmpeg) denenmedi; bu makinede yalnız pdftotext var. Kurulumdan önce kullanıcıya sorulur.
+- Codex ve Antigravity: gerçek beyinde uzun kullanım testi; Codex SessionEnd'in sunucuda gönderdiği doğrulanmadı.
+- Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Antigravity'de düzeltme ipucu doğrulanmadı.
+- `Ctrl+Alt+B` gerçek tuşla ve Web Clipper içe aktarma elle denenmedi.
+- Kod içindeki format 0/1 (eski beyin düzeni) destek satırları: 0.9.0'da geçişler silindi; kalan eski düzen satırları ileride sadeleştirilebilir.
+
+## 1.0'dan sonra (unutulmasın)
+
+- Bağlam doluluk hatırlatıcısı, PreCompact kart hatırlatıcısı.
+- Video motoru (kullanıcının video çekme/yayımlama fikirleri), telefon yakalama sunucusu.
+- Gece derleyici (günün kaydını kalıcı notlara çeviren otomatik iş): zamanlanmış görev ve her gece token ister. İhtiyaç olursa önce elle çalışan hâli (`brain-daily-review` içinde).
+
+## Reddedildi
+
+- **Jev** (reference, 2026-12-09): notları puanlatmak için dışarıdaki ücretli bir modele gönderen danışman. Gizlilik, maliyet ve sadelik nedeniyle alınmadı; bu işi ajanın kendisi yapıyor.
+- **Mesaj başı tam arama** (2026-12-08): her mesajda notlardan parça eklemek. Yerine 0.8.0'da kısa Recall geldi (yalnız yol + tek satır).
+- **Global hook** ve beyni doğrudan Drive/OneDrive klasöründe tutmak (kilit ve atomik yazma sorunları; rclone kopyası kullanılır).
+
+## Açık sorular
+
+- 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil).
+- Git geçmişi temizliği (filter-repo + force push): silinen belgeler geçmişte duruyor (`.git` ~17 MB). En sonda ayrıca sorulur.
+- Arkadaşlara verilirse nasıl (zip, repo değil; K14).

@@ -5,7 +5,7 @@
   host.detach(args)        start a background process that outlives the caller (no window)
   host.schedule(name, args, minutes) / host.unschedule(name) / host.scheduled(name)
                            a repeating job (also at logon or boot): Task Scheduler, systemd user timer
-  host.writesOutside(name) paths the scheduler writes outside the brain (docs/guide/outsideWrites.md)
+  host.writesOutside(name) paths the scheduler writes outside the brain (brainDev README, outside writes section)
 
 Adding an OS (macOS: launchd) = one more file with the same names; nothing else changes.
 """

@@ -438,7 +438,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
             steps += drops(p, struck + [i for i in middleOut(len(p.items)) if i not in struck])
     steps += drops(threads, threadOrder or [])
     steps += drops(lastSession, [newest] if newest is not None else [])
-    for p in (openPlans, plan):  # profile, soul: never (docs/brainFormat.md)
+    for p in (openPlans, plan):  # profile, soul: never (docs/design.md, brain format section)
         steps += drops(p, range(len(p.items) - 1, -1, -1) if p else [])
     text = render()
     for p, i in steps:

@@ -2,7 +2,7 @@
 
   {"format": 1, "version": "0.3.1", "files": {"AGENTS.md": "<sha256>", ...}}
 
-format is the version of the brain's data (docs/brainFormat.md); only a migration changes it. A brain without
+format is the version of the brain's data (docs/design.md, brain format section); only a migration changes it. A brain without
 a manifest gets it from its layout (0: old daily/ layout, 1: plans/ + diary/). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
 Hashes ignore line endings (CRLF = LF); AGENTS.md is hashed without its user block (install/userBlock.py).
@@ -16,7 +16,7 @@ from pathlib import Path
 from core import fsUtil, paths
 from install import userBlock
 
-FORMAT = 2  # the newest data format this runtime knows (docs/brainFormat.md)
+FORMAT = 2  # the newest data format this runtime knows (docs/design.md, brain format section)
 FILE = "manifest.json"  # in <brain>/.brain/
 
 

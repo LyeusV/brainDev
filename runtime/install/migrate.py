@@ -1,4 +1,4 @@
-"""brain migrate [--preview]: bring a brain's data to the newest format (docs/brainFormat.md).
+"""brain migrate [--preview]: bring a brain's data to the newest format (docs/design.md, brain format section).
 
 Steps are install/migrations/m<NNN><name>.py, run in number order. Each has FROM, TO, TITLE and plan(brain) -> list of
 Change; plan() only reads, so --preview shows exactly what apply does. A step must be idempotent: after it ran,

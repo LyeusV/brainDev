@@ -42,7 +42,7 @@ SKIP_DIRS = {".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "tra
 NEED = ("error", "warn", "fixable")  # levels that need the user; "N items need you" counts these
 ORDER = ["error", "warn", "fixable", "fixed", "remind", "info"]  # remind: shown without --all, not counted
 SHOW = 5  # items shown without --all
-# thresholds (docs/analysis/referenceDeepAnalysis.md 9.6)
+# thresholds
 MAX_THREADS = 4         # open threads in memory/threads.md
 MAX_RULES = 35          # rules in memory/rules.md (struck-through ones not counted)
 THREAD_STALE_DAYS = 14  # a thread whose Status date is older is stale
@@ -51,7 +51,7 @@ INBOX_OLD_DAYS = 14
 STALE_DAYS = 30         # active project note untouched
 KNOWLEDGE_STALE_DAYS = 180
 LONG_NOTE_CHARS = 20000
-SOUL_CHARS = 600        # docs/brainFormat.md: soul is never cut, so keep it small
+SOUL_CHARS = 600        # docs/design.md, brain format section: soul is never cut, so keep it small
 PROFILE_CHARS = 2500    # profile is never cut either
 HOOK_ERROR_DAYS = 7     # report hook crashes this recent
 LIST = 5                # names listed in one aggregated item
