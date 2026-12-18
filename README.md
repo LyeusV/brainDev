@@ -12,7 +12,7 @@ python C:\LyeusV\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe
 brain hotkey on                                  # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı)
 ```
 
-Sonra beyin klasöründe Claude Code'u aç ve konuş. İlk denemeler: [İlk 5 dakika](#ilk-5-dakika).
+Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. Codex ilk açılışta klasöre ve hook'lara güvenmeni ister (`/hooks`); ver. Başka bir bilgisayara taşırken: beyin klasörünü kopyala ya da klonla, orada bir kez `brain setup`. İlk denemeler: [İlk 5 dakika](#ilk-5-dakika).
 
 ## Ne yapar
 
@@ -80,18 +80,22 @@ brain/
 
 AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç):
 
-| Söyle | Ne olur |
-|---|---|
-| "beni tanı" | sorular sorar, profiline yazar |
-| "inbox'ı işle" | yakalananları okur, özetler, yerine taşır |
-| "günü değerlendir" / "haftayı değerlendir" | planı işaretler, özet çıkarır |
-| "son 10 günü özetle" | ne yapıldı, ne bekliyor, ne unutuldu |
-| "hafızamı kontrol et" | eskimiş ve çelişen bilgiyi bulur, onaysız değiştirmez |
-| "hafızamı aktar" | başka bir AI'ın hafızasını ya da sohbet arşivini işler |
-| "beynimi kontrol et" / "beynimi güncelle" | doctor / güncelleme, onayınla |
-| "haftalık gözlem yaz" | `brain-dream`: `memory/journal.md`'ye haftalık giriş |
+| Söyle | Beceri | Ne olur |
+|---|---|---|
+| "beni tanı" | (AGENTS.md) | profil boşsa kendisi de sorar; sorular sorar, `memory/profile.md`'ye yazar |
+| "inbox'ı işle" | `brain-process-inbox` | yakalananları okur, gerekirse metnini çıkarır (`brain extract`), özetler, projects / areas / knowledge / resources / plans'a taşır; şüpheli kartı `suspicious` yapıp sana gösterir |
+| "günü değerlendir" | `brain-daily-review` | bugünün planını yapılanlarla karşılaştırır, günü `diary/`'ye yazar, threads'i günceller |
+| "haftayı değerlendir" | `brain-weekly-review` | haftanın planları, günlükleri, bitmeyenler; gelecek hafta için odak önerir |
+| "son 10 günü özetle" / "neyi unuttum" | `brain-recap` | son N gün (varsayılan 7) ne yapıldı; 14+ gündür ilerlemeyen konular |
+| "hafızamı kontrol et" | `brain-check-memory` | eskimiş, tekrar eden, çelişen, yanlış yerde ya da doğrulanamayan bilgiyi bulur; yalnız onayınla düzeltir |
+| "ChatGPT'deki bilgilerimi aktar" | `brain-import-memory` | başka bir AI'ın bildiklerini soru turlarıyla, hafıza export dosyasından ya da tüm sohbet arşivinden (takeout) hafızana işler; yarım kalırsa devam eder |
+| "beynimi kontrol et" | `brain-doctor` | `brain doctor` çalıştırır, sonucu açıklar, güvenli olanları onayınla onarır |
+| "beynimi güncelle" | `brain-update` | yeni sürüm var mı bakar, yedekler, günceller, doctor ile doğrular |
+| "rüya gör" / "journal'ı güncelle" | `brain-dream` | `memory/journal.md`'ye haftalık gözlem girişi ve `inbox/`'a en çok 20 öneri; journal eskiyince oturum başında hatırlatılır |
+| "bunu sil" | (AGENTS.md) | `trash/`'e taşır; kalıcı silme yalnız "hard delete" dersen |
+| "şunu geri al" | (AGENTS.md) | `brain undo` ile oturumun değişikliklerini gösterir, onayınla geri alır |
 
-Beceriler `skills/` klasöründe (`brain-*`); her güncellemede yeniden yazılır. Kendi ekini `skillsLocal/<beceri adı>.md`'ye yaz, güncelleme ona dokunmaz.
+Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/skills/` ve `.agents/skills/` klasörlerine yazar, her güncellemede yeniden yazılır. Bir beceriye kendi kuralını eklemek için `skillsLocal/<beceri adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); beceri onu okur, güncelleme dokunmaz. Kendi becerin: `brain-` ile başlamayan bir adla `.claude/skills/` içine.
 
 ### İlk 5 dakika
 
@@ -108,31 +112,51 @@ Beceriler `skills/` klasöründe (`brain-*`); her güncellemede yeniden yazılı
 
 ## Komutlar
 
-`init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`). Diğerleri kısa `brain` komutuyla (PATH'te yoksa `python <beyin>\.brain\brain.py ...`). Her komutun seçenekleri: `brain <komut> --help`.
+`init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`). Diğerleri kısa `brain` komutuyla (PATH'te yoksa `python <beyin>\.brain\brain.py ...`). Hangi beyin: komut beynin `.brain/` klasöründen çalışıyorsa o beyin; değilse `--brain <klasör>` (her komutta var). Ayrıntılı yardım: `brain <komut> --help`.
 
 | Komut | Ne yapar |
 |---|---|
-| `init <klasör>` | boş klasöre yeni beyin kurar (şablon + deploy) |
-| `deploy <klasör> [--check] [--trial [kopya] [--keep]]` | beynin sistem dosyalarını günceller, önce tam yedek; notlara dokunmaz. `--check`: yalnız gösterir. `--trial`: kopyada dener |
-| `update [--check] [--source <brainDev>]` / `update --notice on\|off` | yeni sürüme bakar, yedekleyip deploy eder / oturum başı bildirimi |
-| `rollback [--list] [--from <ad>] [--all]` | yedekteki sistem dosyalarını geri koyar (`--all`: bütün beyin) |
-| `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır (format 2 ilk biçim) |
+| `init <klasör>` | boş (ya da olmayan) klasöre yeni beyin kurar: şablon + deploy; klasör boş değilse bir şey yapmaz |
+| `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/`) günceller; önce tam yedek, notlara dokunmaz |
+| `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
+| `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; `--keep`: kopya kalır |
+| `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da |
+| `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık) |
+| `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
+| `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır, önce yedek (format 2 ilk biçim) |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
-| `search <kelimeler> [--folder F] [--private] [--json] [--reindex]` | notlarda sıralı arama |
-| `recall on\|off\|status` | her mesajda uyan notları göster / gösterme |
-| `related [<not>] [--all] [--preview] [--remove]` / `moc <klasör>` | `## Related` link bloğu / klasörün `## Contents` listesi |
-| `task add\|list\|done\|move\|show` | görev notları (`done --proof "..."`: ölçütlü görev kanıtla kapanır) |
-| `capture [<link\|dosya\|"metin">] [--note] [--ask] [--extract]` | `inbox/`'a yakalar (argümansız: pano) |
-| `extract <kart>\|--all` / `extras` | yakalananın metnini çıkarır / yardımcı programların durumu |
-| `hotkey on\|off\|status [--key]` | yakalama kısayolu (Windows) |
-| `undo [<oturum>] [--apply] [--diff]` / `undo --list` | bir ajan oturumunun değişikliklerini gösterir / geri alır |
+| `search <kelimeler> [--limit N] [--folder F] [--private] [--json] [--reindex]` | notlarda sıralı arama (varsayılan 10 sonuç; `"ifade"` tam ifade; `--private`: `private/` da) |
+| `recall on\|off\|status` | her mesajda uyan en çok 3 notu ajana göster / gösterme |
+| `related [<not>...] [--all] [--preview] [--remove]` | `## Related` blokları: verilen notlar ya da `--all` hepsi; `--remove`: hepsini kaldırır |
+| `moc <klasör> [--preview]` | klasörün merkez notuna `## Contents` listesi |
+| `task add <başlık> [--project P] [--due YYYY-MM-DD] [--doneWhen W] [--owner O] [--status S]` | görev notu açar (varsayılan durum `inbox`; projesizse `tasks/`) |
+| `task list [--all] [--status S] [--project P] [--json]` | açık görevler, `LATE` / `today` işaretli; `--all`: bitenler de |
+| `task done <görev> [--proof "..."]` / `task move <görev> <durum>` / `task show <görev>` | kapat (ölçütlü görev kanıt ister) / durum değiştir / göster; `<görev>`: yol, dosya adı ya da başlıktan parça |
+| `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--extract] [--yes]` | `inbox/`'a yakalar (argümansız: pano); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
+| `extract <kart>... \| --all [--force]` | yakalananın metnini `inbox/.raw/`'a çıkarır; `--force`: yeniden |
+| `extras` | extract'in yardımcı programları (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): kurulu mu, nasıl kurulur |
+| `hotkey on\|off\|status [--key ctrl+alt+b]` | yakalama kısayolu (Windows): arka plan dinleyicisi + Başlangıç kısayolu |
+| `undo [<oturum>] [--apply] [--diff] [--force]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / `--apply` geri alır (oturumun hâli `trash/`'e); `--force`: sonraki oturumun değiştirdiği dosyalar da |
 | `cards [--preview]` | vakti gelen oturum kartlarını taşır (oturum başında kendiliğinden de) |
-| `trash <yol>` / `restore [<yol>]` / `trash empty` | çöpe taşır / geri koyar / çöpü kalıcı boşaltır (yalnız sen) |
-| `doctor [--fix] [--all] [--json]` / `doctor --tokenReport` | beynin sağlığı, güvenli onarımlar yalnız `--fix` ile / token maliyeti |
-| `link [klasör] [--agents ...]` / `unlink [--trash\|--archive]` / `links` | proje klasörünü beyne bağlar / ayırır / listeler |
-| `path on\|off\|status` | kısa `brain` komutu (Windows PATH, Linux `~/.local/bin/brain`) |
-| `web [--readOnly] [--port N]` / `web --stop\|--status` / `web --server` | beyni tarayıcıda açar (127.0.0.1) / kapatır / sunucu biçimi |
-| `sync ...` | isteğe bağlı eşitleme, aşağıda |
+| `trash <yol>...` / `restore [<yol>]` / `trash empty [--yes]` | çöpe taşır / çöpü listeler ya da geri koyar (üzerine yazmaz) / çöpü kalıcı boşaltır (yalnız sen) |
+| `doctor [--fix] [--all] [--json]` | beynin sağlığı; ilk satır `All fine` ya da `N items need you`; `--all`: hepsi; onarım yalnız `--fix` ile |
+| `doctor --tokenReport [--days N] [--json]` | brain'in oturumlara kattığı token'lar, özellik özellik |
+| `link [klasör] [--name ad] [--agents claude,codex,antigravity]` | proje klasörünü beyne bağlar (varsayılan bulunduğun klasör, üç ajan) |
+| `unlink [klasör] [--trash\|--archive]` | bağlantıyı kaldırır; `--trash` / `--archive`: beyindeki proje klasörünü de taşır |
+| `links` | bağlı klasörler |
+| `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
+| `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
+| `web --status` / `web --stop` | çalışıyor mu / kapat |
+| `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
+| `sync` / `sync now` | şimdi çek + gönder |
+| `sync init <repo>` / `sync on` / `sync off` | ilk makine / kopyada aç / kapat |
+| `sync status [--json]` | mod, bekleyen, diğer makineler, son hata, Drive |
+| `sync mode auto\|live\|manual` / `sync idle <dk>` | eşitleme modu / boşta gönderme süresi (varsayılan 60) |
+| `sync schedule on\|off\|status` | zamanlanmış kontrol (Windows 15 dk, Linux 5 dk) |
+| `sync drive set <remote:klasör>` / `test` / `now` / `status` / `off` | Drive yedeği (rclone) |
+| `python .brain/hooks/sessionStart.py --show` | (beyin klasöründe) ajana oturum başında verilen bağlamı gösterir |
+
+Yalnız iç kullanım (zamanlayıcı ve hook'lar çalıştırır): `hotkey run`, `sync tick`, `sync bg`.
 
 Testler (brainDev kökünde): `python -m unittest discover -s tests -t .`; web: `cd web && npm test`.
 
