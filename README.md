@@ -415,7 +415,7 @@ cd ~/brainWeb && docker compose down --rmi local -v
 brain sync schedule off
 brain path off
 rm -rf ~/brain ~/brainWeb ~/.local/state/brain ~/.ssh/brainDeploy*
-rclone config delete gdrive
+rclone config delete gdrive          # ya da ayarı tut, yalnız yedeği sil: rclone purge gdrive:brain && rclone purge gdrive:brainOld
 ```
 
 Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key'i sil.
