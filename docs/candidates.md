@@ -4,6 +4,7 @@
 
 ## Aday (sıralanmadı)
 
+- **Tetiklemeli eşitleme** (2026-12-18, kullanıcının fikri, ileride): PC'de 15 dk aralık uzun geliyor; değişiklik olunca (ya da web'den yazınca) hemen eşitlesin. Bugün yakın olanlar: `brain sync mode live`, `brain sync now`, oturum sonu gönderme. Konuşulacak: neyi tetik sayacağız, maliyet (git/GitHub istekleri), sunucu tarafı.
 - **Güncelleme zip'i** (2026-12-18, kullanıcı onayladı, ihtiyaç olunca yapılacak): brainDev'i olmayan beyinler (demo zip alanlar) için her sürümde `brainUpdate<sürüm>.zip` (yalnız sistem dosyaları: runtime, template, skills, README, VERSION; not yok). Kullanıcı açar, `brain update --source <klasör>`; mevcut `brain update` yeterli, kod değişmez. İlk yapılışta bir kez denenir, KURULUM.txt'ye eklenir.
 - **Arka plan yakalama kuyruğu** (2026-12-17): yakalanan kartları bir ajan arka planda, kullanıcı söylemeden işler. 0.8.0'da bilerek yok (K22). Kurulursa şunlar konuşulur: hangi ajan/model, maliyet sınırı, onaysız ne yapabilir, nasıl kapatılır.
 - **Makbuz defteri** (2026-12-17): her işin değiştirilemez kaydı (kim, ne zaman, neyi neden; hash zinciri). Bugün buna yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor.
