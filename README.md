@@ -1,10 +1,22 @@
+<div align="center">
+
 # brain
 
-AI ajanları (Claude Code, Codex, Antigravity) için sade, token dostu bir **ikinci beyin**. Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar.
+**AI ajanları için sade, token dostu bir ikinci beyin**
 
-**Sürüm 0.9.0** · Windows, Linux (macOS sonra) · yalnız Python 3 (ek paket yok; tek istisna `brain web`) · bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir. Bu README tek kullanım belgesidir; kararlar [docs/design.md](docs/design.md), aday özellikler [docs/candidates.md](docs/candidates.md).
+Claude Code · Codex · Antigravity
 
-## Hızlı başlangıç
+`0.9.0` · Windows, Linux · Python 3, ek paket yok
+
+[Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
+
+</div>
+
+---
+
+Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar. Bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir. Bu README tek kullanım belgesidir. Kararlar: [docs/design.md](docs/design.md). Aday özellikler: [docs/candidates.md](docs/candidates.md).
+
+## Kurulum
 
 ```
 python runtime/brain.py init C:\LyeusV\brain     # yeni beyin kur
@@ -12,9 +24,48 @@ python C:\LyeusV\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe
 brain hotkey on                                  # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı)
 ```
 
-Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. Codex ilk açılışta klasöre ve hook'lara güvenmeni ister (`/hooks`); ver. Başka bir bilgisayara taşırken: beyin klasörünü kopyala ya da klonla, orada bir kez `brain setup`. İlk denemeler: [İlk 5 dakika](#ilk-5-dakika).
+Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
+
+<details>
+<summary><b>İlk 5 dakika</b>: kurulumdan sonra sırayla dene</summary>
+
+1. Beyin klasöründe Claude Code'u (veya `codex` / `agy`) aç. Profil boşsa tanışma soruları gelir.
+2. Bir karar söyle: "X projesinde Python kullanacağım çünkü ekip biliyor." AI sormadan kaydetmeli, `saved: ...` yazmalı.
+3. **Yeni** oturumda sor: "X'te hangi dili seçmiştik, neden?" Hatırlamalı.
+4. "Yarın için plan yap: ..." de; `plans/<yarın>.md`'ye yazılmalı.
+5. Bir proje klasöründe `brain link`, orada yeni oturum aç, projeyle ilgili bir şey söyle.
+6. Bir link kopyala, `Ctrl+Alt+B`, bir not yaz, Enter. Sonra "inbox'ı işle".
+</details>
+
+<details>
+<summary><b>Codex, Antigravity ve başka bilgisayar</b></summary>
+
+- Codex ilk açılışta klasöre ve hook'lara güvenmeni ister (`/hooks`); ver.
+- Başka bir bilgisayara taşırken: beyin klasörünü kopyala ya da klonla, orada bir kez `brain setup`.
+- `brain` komutu PATH'te değilse uzun hâli: `python <beyin>\.brain\brain.py ...`.
+</details>
 
 ## Ne yapar
+
+| | |
+|---|---|
+| **Hatırlar** | oturum başında kısa hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı), en çok ~2000 token |
+| **Hatırlatır** | her mesajda uyan en çok 3 notun yolu ve tek satırı (Recall) |
+| **Kendisi kaydeder** | karar, bilgi, plan, fikir doğru dosyaya; iş bitince oturum kartı |
+| **Bağlar** | aynı konudaki notlara otomatik `## Related`, proje notuna `## Contents` |
+| **Arar** | `brain search`: sıralı tam metin arama, web ve `Ctrl+F` aynı motor |
+| **Görevleri izler** | görev notları, kanıtla kapanış, web'de Kanban |
+| **Yakalar** | `Ctrl+Alt+B`: sekme, link, metin, resim, dosya, pencere görüntüsü → `inbox/` |
+| **İçini çıkarır** | YouTube altyazısı, konuşma, PDF, DOCX, makale metni |
+| **Her projede çalışır** | `brain link` ile başka klasörde de aynı beyin |
+| **Kaybetmez** | silme = `trash/`, güncellemeden önce yedek, `brain undo` |
+| **Korur** | şifre ve anahtar yazılmadan yakalanır, `private/` AI'dan saklı |
+| **Kendini kontrol eder** | `brain doctor`, token maliyeti raporu |
+| **Tarayıcıda açılır** | `brain web`: notlar, görevler, arama, eşitleme, bağlantı grafiği; telefona uygun |
+| **Eşitler** | isteğe bağlı: GitHub üzerinden PC ↔ sunucu, Google Drive yedeği |
+
+<details>
+<summary><b>Ayrıntılı açıklama</b></summary>
 
 - **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı) en çok ~2000 token. → [Nasıl çalışır](#nasıl-çalışır)
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez).
@@ -29,21 +80,25 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. Co
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: notları oku/düzenle (`notes/` serbest notlar, araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban, gözden geçirme, arama, eşitleme, bağlantı grafiği; telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında.
-- **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme](#eşitleme-isteğe-bağlı) · [Sunucu](#sunucu-isteğe-bağlı)
-- **Obsidian ile açılır.** → [Obsidian](#obsidian)
+- **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
+- **Obsidian ile açılır.** → [Kullanım](#kullanım)
+</details>
 
 <details>
-<summary>Bilinçli olarak yapmadıkları</summary>
+<summary><b>Bilinçli olarak yapmadıkları</b></summary>
 
 - Notlar tek kaynaktır; arama indeksi yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe arama ya da çeviri yok.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
 - Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
-- Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#sunucu-isteğe-bağlı) olarak verilir.
+- Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#eşitleme-ve-sunucu) olarak verilir.
 </details>
 
-## Nasıl çalışır
+### Nasıl çalışır
+
+<details>
+<summary><b>Hook'lar, bağlam, kartlar, talimatlar</b></summary>
 
 - **Hook'lar:** beyin klasöründe açılan her ajan oturumunda şunlar çalışır:
   - `SessionStart`: bağlamı kurar, eski kartları arşivler, eşitlemeyi çeker.
@@ -57,8 +112,10 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. Co
 - **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar. Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
 - **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır.
 - Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-2).
+</details>
 
-## Beyin klasörü
+<details>
+<summary><b>Beyin klasörü</b></summary>
 
 ```
 brain/
@@ -75,10 +132,14 @@ brain/
 ├── trash/                   silinenler
 └── .brain/                  deploy'un kodu (elle dokunma)
 ```
+</details>
 
 ## Kullanım
 
-AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç):
+AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç). En sık: **"inbox'ı işle"**, **"günü değerlendir"**, **"beynimi kontrol et"**.
+
+<details>
+<summary><b>Söyleyebileceklerin</b>: 9 beceri ve temel kurallar</summary>
 
 | Söyle | Beceri | Ne olur |
 |---|---|---|
@@ -94,25 +155,40 @@ AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç):
 | "rüya gör" / "journal'ı güncelle" | `brain-dream` | `memory/journal.md`'ye haftalık gözlem girişi ve `inbox/`'a en çok 20 öneri; journal eskiyince oturum başında hatırlatılır |
 | "bunu sil" | (AGENTS.md) | `trash/`'e taşır; kalıcı silme yalnız "hard delete" dersen |
 | "şunu geri al" | (AGENTS.md) | `brain undo` ile oturumun değişikliklerini gösterir, onayınla geri alır |
-
-Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/skills/` ve `.agents/skills/` klasörlerine yazar, her güncellemede yeniden yazılır. Bir beceriye kendi kuralını eklemek için `skillsLocal/<beceri adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); beceri onu okur, güncelleme dokunmaz. Kendi becerin: `brain-` ile başlamayan bir adla `.claude/skills/` içine.
-
-### İlk 5 dakika
+</details>
 
 <details>
-<summary>Kurulumdan sonra sırayla dene</summary>
+<summary><b>Becerileri kendine göre ayarlamak</b></summary>
 
-1. Beyin klasöründe Claude Code'u (veya `codex` / `agy`) aç. Profil boşsa tanışma soruları gelir.
-2. Bir karar söyle: "X projesinde Python kullanacağım çünkü ekip biliyor." AI sormadan kaydetmeli, `saved: ...` yazmalı.
-3. **Yeni** oturumda sor: "X'te hangi dili seçmiştik, neden?" Hatırlamalı.
-4. "Yarın için plan yap: ..." de; `plans/<yarın>.md`'ye yazılmalı.
-5. Bir proje klasöründe `brain link`, orada yeni oturum aç, projeyle ilgili bir şey söyle.
-6. Bir link kopyala, `Ctrl+Alt+B`, bir not yaz, Enter. Sonra "inbox'ı işle".
+Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/skills/` ve `.agents/skills/` klasörlerine yazar, her güncellemede yeniden yazılır. Bir beceriye kendi kuralını eklemek için `skillsLocal/<beceri adı>.md` dosyasına yaz (ör. `skillsLocal/brain-process-inbox.md`); beceri onu okur, güncelleme dokunmaz. Kendi becerin: `brain-` ile başlamayan bir adla `.claude/skills/` içine.
+</details>
+
+<details>
+<summary><b>Obsidian</b>: zorunlu değil, beyni görmek ve elle düzenlemek için</summary>
+
+- **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain deploy`.
+- **Deploy'un yazdığı ayarlar:** günlük not → `plans/<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
+- **Kısayollar:** `Ctrl+O` not aç, `Ctrl+P` komutlar, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` ara.
+- **Dikkat:** "New note" şablon kullanmaz ("Insert template" kullan). Not silmek için AI'a "sil" de ya da `brain trash`. Deploy sırasında Obsidian kapalı olsun.
+- **Web Clipper:** şablonu `templates/webClipper.json`; Obsidian Web Clipper eklentisine içe aktar, sayfalar `inbox/`'a `trust: untrusted` ile gelir.
+</details>
+
+<details>
+<summary><b>Güncelleme</b>: sistem yenilenir, notların kalır</summary>
+
+- Beyindeki sürüm `.brain/version.txt`'de yazar.
+- Her deploy'dan önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3).
+- Deploy notlara dokunmaz; yalnız eksik iskelet klasörünü, eksik `memory/` dosyasını ve şablonu ekler. Beyinde değiştirdiğin bir sistem dosyasını üzerine yazmadan önce `trash/`'e kopyalar.
+- Güvenli sıra: `deploy --trial` → `deploy --check` → `deploy` → sorun varsa `brain rollback`.
+- Ajana "beynimi güncelle" demek de olur.
 </details>
 
 ## Komutlar
 
-`init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`). Diğerleri kısa `brain` komutuyla (PATH'te yoksa `python <beyin>\.brain\brain.py ...`). Hangi beyin: komut beynin `.brain/` klasöründen çalışıyorsa o beyin; değilse `--brain <klasör>` (her komutta var). Ayrıntılı yardım: `brain <komut> --help`.
+`init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`), diğerleri kısa `brain` komutuyla. Hangi beyin: komut beynin `.brain/` klasöründen çalışıyorsa o beyin; değilse `--brain <klasör>` (her komutta var). Ayrıntılı yardım: `brain <komut> --help`.
+
+<details>
+<summary><b>Kurulum ve güncelleme</b>: init, deploy, update, rollback, migrate, setup, path</summary>
 
 | Komut | Ne yapar |
 |---|---|
@@ -125,26 +201,73 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır, önce yedek (format 2 ilk biçim) |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
+| `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
+</details>
+
+<details>
+<summary><b>Notlar ve arama</b>: search, recall, related, moc</summary>
+
+| Komut | Ne yapar |
+|---|---|
 | `search <kelimeler> [--limit N] [--folder F] [--private] [--json] [--reindex]` | notlarda sıralı arama (varsayılan 10 sonuç; `"ifade"` tam ifade; `--private`: `private/` da) |
 | `recall on\|off\|status` | her mesajda uyan en çok 3 notu ajana göster / gösterme |
 | `related [<not>...] [--all] [--preview] [--remove]` | `## Related` blokları: verilen notlar ya da `--all` hepsi; `--remove`: hepsini kaldırır |
 | `moc <klasör> [--preview]` | klasörün merkez notuna `## Contents` listesi |
+</details>
+
+<details>
+<summary><b>Görevler</b>: task</summary>
+
+| Komut | Ne yapar |
+|---|---|
 | `task add <başlık> [--project P] [--due YYYY-MM-DD] [--doneWhen W] [--owner O] [--status S]` | görev notu açar (varsayılan durum `inbox`; projesizse `tasks/`) |
 | `task list [--all] [--status S] [--project P] [--json]` | açık görevler, `LATE` / `today` işaretli; `--all`: bitenler de |
-| `task done <görev> [--proof "..."]` / `task move <görev> <durum>` / `task show <görev>` | kapat (ölçütlü görev kanıt ister) / durum değiştir / göster; `<görev>`: yol, dosya adı ya da başlıktan parça |
+| `task done <görev> [--proof "..."]` | kapatır; ölçütlü görev kanıt ister |
+| `task move <görev> <durum>` / `task show <görev>` | durum değiştirir / gösterir; `<görev>`: yol, dosya adı ya da başlıktan parça |
+</details>
+
+<details>
+<summary><b>Yakalama</b>: capture, extract, extras, hotkey</summary>
+
+| Komut | Ne yapar |
+|---|---|
 | `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--extract] [--yes]` | `inbox/`'a yakalar (argümansız: pano); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
 | `extract <kart>... \| --all [--force]` | yakalananın metnini `inbox/.raw/`'a çıkarır; `--force`: yeniden |
 | `extras` | extract'in yardımcı programları (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): kurulu mu, nasıl kurulur |
 | `hotkey on\|off\|status [--key ctrl+alt+b]` | yakalama kısayolu (Windows): arka plan dinleyicisi + Başlangıç kısayolu |
-| `undo [<oturum>] [--apply] [--diff] [--force]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / `--apply` geri alır (oturumun hâli `trash/`'e); `--force`: sonraki oturumun değiştirdiği dosyalar da |
+</details>
+
+<details>
+<summary><b>Geri alma ve çöp</b>: undo, trash, restore, cards</summary>
+
+| Komut | Ne yapar |
+|---|---|
+| `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / oturumlar |
+| `undo [<oturum>] --apply [--force]` | geri alır (oturumun hâli `trash/`'e); `--force`: sonraki oturumun değiştirdiği dosyalar da |
+| `trash <yol>...` | çöpe taşır (`trash/YYYY-MM-DD-HHmm/<eski yol>`) |
+| `restore [<yol>]` | çöpü listeler ya da geri koyar (üzerine yazmaz) |
+| `trash empty [--yes]` | çöpü kalıcı boşaltır (yalnız sen) |
 | `cards [--preview]` | vakti gelen oturum kartlarını taşır (oturum başında kendiliğinden de) |
-| `trash <yol>...` / `restore [<yol>]` / `trash empty [--yes]` | çöpe taşır / çöpü listeler ya da geri koyar (üzerine yazmaz) / çöpü kalıcı boşaltır (yalnız sen) |
+</details>
+
+<details>
+<summary><b>Bakım ve projeler</b>: doctor, link, unlink, links</summary>
+
+| Komut | Ne yapar |
+|---|---|
 | `doctor [--fix] [--all] [--json]` | beynin sağlığı; ilk satır `All fine` ya da `N items need you`; `--all`: hepsi; onarım yalnız `--fix` ile |
 | `doctor --tokenReport [--days N] [--json]` | brain'in oturumlara kattığı token'lar, özellik özellik |
 | `link [klasör] [--name ad] [--agents claude,codex,antigravity]` | proje klasörünü beyne bağlar (varsayılan bulunduğun klasör, üç ajan) |
 | `unlink [klasör] [--trash\|--archive]` | bağlantıyı kaldırır; `--trash` / `--archive`: beyindeki proje klasörünü de taşır |
 | `links` | bağlı klasörler |
-| `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
+| `python .brain/hooks/sessionStart.py --show` | (beyin klasöründe) ajana oturum başında verilen bağlamı gösterir |
+</details>
+
+<details>
+<summary><b>Web ve eşitleme</b>: web, sync</summary>
+
+| Komut | Ne yapar |
+|---|---|
 | `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
 | `web --status` / `web --stop` | çalışıyor mu / kapat |
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
@@ -154,15 +277,16 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `sync mode auto\|live\|manual` / `sync idle <dk>` | eşitleme modu / boşta gönderme süresi (varsayılan 60) |
 | `sync schedule on\|off\|status` | zamanlanmış kontrol (Windows 15 dk, Linux 5 dk) |
 | `sync drive set <remote:klasör>` / `test` / `now` / `status` / `off` | Drive yedeği (rclone) |
-| `python .brain/hooks/sessionStart.py --show` | (beyin klasöründe) ajana oturum başında verilen bağlamı gösterir |
 
 Yalnız iç kullanım (zamanlayıcı ve hook'lar çalıştırır): `hotkey run`, `sync tick`, `sync bg`.
+</details>
 
-Testler (brainDev kökünde): `python -m unittest discover -s tests -t .`; web: `cd web && npm test`.
-
-## İsteğe bağlı özellikler
+## Ek özellikler
 
 Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) her zaman açık. Gerisi tek komutla açılır / kapanır; açmazsan iz bırakmaz.
+
+<details>
+<summary><b>Aç / kapat tablosu</b></summary>
 
 | Özellik | Aç | Kapat | Varsayılan | Neye yazar |
 |---|---|---|---|---|
@@ -175,30 +299,43 @@ Testler (brainDev kökünde): `python -m unittest discover -s tests -t .`; web: 
 | Git eşitleme | `brain sync init <repo>` / `on` | `brain sync off` | kapalı | beyinde `.git/` |
 | Zamanlanmış kontrol | `brain sync schedule on` | `... off` | kapalı | Görev Zamanlayıcı / systemd |
 | Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
-| Web sunucu biçimi | [Sunucu](#sunucu-isteğe-bağlı) | `docker compose down` | - | sunucu |
-| Obsidian | [Obsidian](#obsidian) | - | - | beyinde `.obsidian/` |
+| Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
+| Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
+</details>
 
-## Güncelleme
+### Beyin dışına yazılanlar
 
-"Sistem yenilenir, notların kalır."
-- Beyindeki sürüm `.brain/version.txt`'de yazar.
-- Her deploy'dan önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3).
-- Deploy notlara dokunmaz; yalnız eksik iskelet klasörünü, eksik `memory/` dosyasını ve şablonu ekler. Beyinde değiştirdiğin bir sistem dosyasını üzerine yazmadan önce `trash/`'e kopyalar.
-- Güvenli sıra: `deploy --trial` → `deploy --check` → `deploy` → sorun varsa `brain rollback`.
-- Ajana "beynimi güncelle" demek de olur.
+Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local/state/brain/`); klasörün tamamı her zaman silinebilir. Değerli olan her şey beyindedir.
 
-## Obsidian
+<details>
+<summary><b>Tam liste ve kaldırma</b></summary>
 
-Zorunlu değil; beyni görmek ve elle düzenlemek için.
-- **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain deploy`.
-- **Deploy'un yazdığı ayarlar:** günlük not → `plans/<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
-- **Kısayollar:** `Ctrl+O` not aç, `Ctrl+P` komutlar, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` ara.
-- **Dikkat:** "New note" şablon kullanmaz ("Insert template" kullan). Not silmek için AI'a "sil" de ya da `brain trash`. Deploy sırasında Obsidian kapalı olsun.
-- **Web Clipper:** şablonu `templates/webClipper.json`; Obsidian Web Clipper eklentisine içe aktar, sayfalar `inbox/`'a `trust: untrusted` ile gelir.
+- `%LOCALAPPDATA%\brain\` içinde:
+  - `backups\`: deploy öncesi yedekler, son 3
+  - `search\`: arama indeksi
+  - `undo\`: oturumların ilk hâlleri, son 30 oturum / 14 gün
+  - `recall\`, `recall.json`
+  - `links\` ve `links.json`
+  - `sessions\`, `corrections\`, `locks\`
+  - `update.json`, `hookError.json`
+  - `web\`: venv ve çalışma kaydı
+  - `sync\`
+  - `capture.json` ve `captureListener.*`
+- Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, `.git\info\exclude` içindeki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
+- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`).
+- Görev Zamanlayıcı `brainSync-<hash>`; Linux'ta `~/.config/systemd/user/brainSync-<hash>.*` (`brain sync schedule off`).
+- Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`).
+- Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
+- Codex klasöre güvenince `~\.codex\config.toml`'a kendisi `trust_level` ekler (brain yazmaz).
+- Kontrol: brainDev'de `tools/snapshot.ps1` önce ve sonra, fark karşılaştırılır.
+</details>
 
-## Eşitleme (isteğe bağlı)
+## Eşitleme ve sunucu
 
-Varsayılan kapalı; açmazsan brain hiç git çalıştırmaz. Açınca beyin bir **özel GitHub reposu** üzerinden eşitlenir; makineler yalnız repoyla konuşur.
+İkisi de isteğe bağlı ve varsayılan kapalı; açmazsan brain hiç git çalıştırmaz. Açınca beyin bir **özel GitHub reposu** üzerinden eşitlenir; makineler yalnız repoyla konuşur. Sunucuda beyin tam bir kopyadır: telefondan `brain web` ve Claude Code Remote Control ile kullanılır, Drive yedeğini o alır.
+
+<details>
+<summary><b>Eşitlemeyi açmak</b></summary>
 
 ```
 brain sync init git@github.com:<kullanıcı>/brain.git   # ilk makine (repo boş ve özel)
@@ -209,6 +346,12 @@ python3 ~/brain/.brain/brain.py setup
 python3 ~/brain/.brain/brain.py path on
 brain sync on && brain sync schedule on
 ```
+
+Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
+</details>
+
+<details>
+<summary><b>Eşitleme nasıl çalışır</b>: zamanlama, modlar, çakışma, Drive</summary>
 
 - **Ne zaman çalışır:**
   - Oturum başında önce çeker.
@@ -221,19 +364,14 @@ brain sync on && brain sync schedule on
   - `diary/` ve `plans/` satır satır birleşir.
   - Başka bir notta iki taraf aynı yeri değiştirdiyse senin hâlin yerinde kalır, diğeri `ad.conflict-<makine>-YYYY-MM-DD.md` olarak yanına yazılır. Doctor ve web gösterir.
   - Silme, düzenlemeye karşı kazanmaz.
-- **Diğer komutlar:** `brain sync` (şimdi), `status`, `on|off`, `drive set|test|now|status|off`.
 - **Drive:** rclone ile şifresiz düz kopya, `.git` dahil. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın.
 - **`private/`:** repoda ve Drive'da düz durur (özel repo); ajanlar sen istemedikçe okumaz.
-- Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
-
-## Sunucu (isteğe bağlı)
-
-Sunucuda beyin tam bir kopyadır: telefondan `brain web` ve Claude Code Remote Control ile kullanılır, Drive yedeğini o alır.
-- **Bu komutları sen çalıştırırsın.** Örnek ortam: Ubuntu 24.04, rootless Docker, Cloudflare Tunnel.
-- Önce PC'de eşitlemeyi aç.
+</details>
 
 <details>
-<summary>Kurulum komutları</summary>
+<summary><b>Sunucu kurulumu</b>: senin çalıştıracağın komutlar (Ubuntu 24.04, rootless Docker, Cloudflare Tunnel)</summary>
+
+Önce PC'de eşitlemeyi aç.
 
 ```
 # 1. paketler ve deploy key (GitHub → repo → Settings → Deploy keys, Allow write access)
@@ -267,42 +405,29 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
 - **Tünel:** Public hostname → `HTTP localhost:7373`. cloudflared Docker'daysa, brainweb'i onun ağına ekle (`compose.yaml`'da `container_name: brainweb`, `networks: [default, tunnel]`, ağ `external`), hedef `brainweb:7373`.
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
 - **Güncelleme:** yeni sürüm eşitlemeyle gelir. Web kodu değiştiyse `docker compose restart`, paketler değiştiyse `up -d --build`.
-- **Kaldırma:** `cd ~/brainWeb && docker compose down --rmi local -v`, `brain sync schedule off`, `brain path off`, `rm -rf ~/brain ~/brainWeb ~/.local/state/brain ~/.ssh/brainDeploy*`, `rclone config delete gdrive`. Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key'i sil.
 </details>
 
-## Beyin dışına yazılanlar
-
-Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local/state/brain/`); klasörün tamamı her zaman silinebilir. Değerli olan her şey beyindedir.
-
 <details>
-<summary>Tam liste ve kaldırma</summary>
+<summary><b>Sunucudan kaldırma</b></summary>
 
-- `%LOCALAPPDATA%\brain\` içinde:
-  - `backups\`: deploy öncesi yedekler, son 3
-  - `search\`: arama indeksi
-  - `undo\`: oturumların ilk hâlleri, son 30 oturum / 14 gün
-  - `recall\`, `recall.json`
-  - `links\` ve `links.json`
-  - `sessions\`, `corrections\`, `locks\`
-  - `update.json`, `hookError.json`
-  - `web\`: venv ve çalışma kaydı
-  - `sync\`
-  - `capture.json` ve `captureListener.*`
-- Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, `.git\info\exclude` içindeki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
-- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`).
-- Görev Zamanlayıcı `brainSync-<hash>`; Linux'ta `~/.config/systemd/user/brainSync-<hash>.*` (`brain sync schedule off`).
-- Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`).
-- Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
-- Codex klasöre güvenince `~\.codex\config.toml`'a kendisi `trust_level` ekler (brain yazmaz).
-- Kontrol: brainDev'de `tools/snapshot.ps1` önce ve sonra, fark karşılaştırılır.
+```
+cd ~/brainWeb && docker compose down --rmi local -v
+brain sync schedule off
+brain path off
+rm -rf ~/brain ~/brainWeb ~/.local/state/brain ~/.ssh/brainDeploy*
+rclone config delete gdrive
+```
+
+Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key'i sil.
 </details>
 
 ## Geliştirme
 
-<details>
-<summary>Klasörler, araçlar, kurallar</summary>
+**brainDev** (bu depo) kodun yazıldığı yer; **beyin** (ör. `C:\LyeusV\brain`) yalnız notlardır ve kodu `brain deploy` ile alır. Yollar örnektir, hiçbiri sabit değil (K12).
 
-- **brainDev** (bu depo): kod burada yazılır. **Beyin** (ör. `C:\LyeusV\brain`): yalnız notlar; kodu `brain deploy` ile alır. Yollar örnektir, hiçbiri sabit değil (K12).
+<details>
+<summary><b>Klasörler, testler, web derlemesi</b></summary>
+
 - **Klasörler:**
   - `runtime/`: beynin `.brain/`'ine kurulan Python kodu, özelliğe göre klasörlü.
   - `web/`: web sayfasının kaynağı (Svelte).
@@ -310,11 +435,17 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
   - `skills/`: `brain-*` becerileri.
   - `tests/suite/<özellik>/`: testler.
   - `tools/snapshot.ps1`: dış iz kontrolü.
-- **Testler:** `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri web venv'inin Python'uyla tam çalışır. Linux'ta WSL'de `python3 -m unittest ...`.
+- **Testler:** `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri web venv'inin Python'uyla tam çalışır. Linux'ta WSL'de `python3 -m unittest ...`. Web: `cd web && npm test`.
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
+</details>
+
+<details>
+<summary><b>Belgeler ve kurallar</b></summary>
+
 - **Belgeler:**
-  - [docs/design.md](docs/design.md): kararlar K1-K22, veri biçimi, yol haritası
+  - [docs/design.md](docs/design.md): kararlar K1-K23, veri biçimi, yol haritası
   - [docs/candidates.md](docs/candidates.md): aday ve reddedilen özellikler, açık konular
   - [docs/sessionLog.md](docs/sessionLog.md): oturum özetleri
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; bu README davranış değişince aynı commit'te güncellenir.
+- **Sürümler:** 1.0.0'dan sonra `MAJOR.MINOR.PATCH` (K23): düzeltme PATCH, yeni özellik MINOR, uyumu bozan değişiklik MAJOR.
 </details>
