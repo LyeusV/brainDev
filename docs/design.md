@@ -37,6 +37,8 @@
 | K21 | Yakalama penceresi: arka plan dinleyicisi (pythonw, `RegisterHotKey`, Başlangıç kısayolu), pencere görüntüsü WGC, Chromium sekme linki, `Ctrl+F` Recall, İngilizce pencere, başlık "LyeusV's · Brain", mor tema. |
 | K22 | 0.8.0: SQLite FTS5 + BM25 arama, Recall, kodla yazılan `## Related` linkleri (onaysız), `brain undo`, `extract`, `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu yok: inbox yalnız kullanıcı söyleyince işlenir. |
 
+| K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. `brain migrate` gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
+
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
 ## Adlandırma
