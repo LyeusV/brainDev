@@ -402,7 +402,17 @@ docker compose up -d --build
 curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
 ```
 
-- **Tünel:** Public hostname → `HTTP localhost:7373`. cloudflared Docker'daysa, brainweb'i onun ağına ekle (`compose.yaml`'da `container_name: brainweb`, `networks: [default, tunnel]`, ağ `external`), hedef `brainweb:7373`.
+- **Tünel:** Public hostname → `HTTP localhost:7373`. cloudflared Docker'daysa, brainweb'i onun ağına ekle; hedef `brainweb:7373`. `compose.yaml`'a dokunma, yanına `compose.override.yaml` yaz (Docker kendisi okur, güncellemede kaybolmaz). Ağ adı: `docker inspect <cloudflared> --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'`.
+  ```
+  services:
+    brainweb:
+      container_name: brainweb
+      networks: [default, tunnel]
+  networks:
+    tunnel:
+      name: <ağ adı>
+      external: true
+  ```
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
 - **Güncelleme:** yeni sürüm eşitlemeyle gelir. Web kodu değiştiyse `docker compose restart`, paketler değiştiyse `up -d --build`.
 </details>
