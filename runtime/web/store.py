@@ -3,7 +3,8 @@
 Never shown: trash/, inbox/.raw/, system folders (.brain, .git, .claude, .codex, .agents, .obsidian).
 private/ (any depth) is shown to the user (decided 2026-12-16: the web is the user's own view; agents still never
 read it); Store(showPrivate=False) hides it. Only .md notes. Writes go through fsUtil.atomicWrite (inside the brain
-only) under a lock, and mark the brain for the next sync push (sync: pushSoon).
+only) under a lock, are kept for `brain undo` (undo/journal.py: one "web" session per day) and mark the brain for
+the next sync push (sync: pushSoon). Delete = trash/ (K17).
 """
 
 import os
@@ -104,9 +105,30 @@ class Store:
         except Exception:
             pass
 
+    def journal(self, rels: list[str]) -> None:
+        """Before a write: the file's first state of the day for `brain undo` (never stops the write)."""
+        try:
+            from undo import journal  # noqa: PLC0415
+            journal.fromEnvironment(self.brain, rels)
+        except Exception:
+            pass
+
+    def trash(self, rel: str, lockName: str) -> str:
+        """Move a visible note to trash/ (K17); returns its trash path. TrashError when refused."""
+        from trash import trash  # noqa: PLC0415
+        path = self.path(rel)
+        with lock.held(self.brain, lockName):
+            if not path.is_file():
+                raise trash.TrashError("notFound", rel)
+            self.journal([rel])
+            dst = trash.moveOne(self.brain, path)
+        self.written()
+        return dst
+
     def write(self, rel: str, text: str, lockName: str) -> None:
         path = self.path(rel)
         with lock.held(self.brain, lockName):
+            self.journal([rel])
             path.parent.mkdir(parents=True, exist_ok=True)
             fsUtil.atomicWrite(path, text, root=self.brain)
         self.written()
@@ -118,6 +140,7 @@ class Store:
             old = path.read_bytes().decode("utf-8-sig") if path.is_file() else start
             new = change(old)
             if new != old:
+                self.journal([rel])
                 path.parent.mkdir(parents=True, exist_ok=True)
                 fsUtil.atomicWrite(path, new, root=self.brain)
         if new != old:

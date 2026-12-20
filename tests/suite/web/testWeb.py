@@ -181,6 +181,88 @@ class TestTasks(Brain):
             with self.assertRaises(PanelError):
                 tasks.setDone(self.store, body)
 
+    def itemAt(self, day, text):
+        d = next(x for x in tasks.data(self.store, {})["days"] if x["day"] == day)
+        return next(i for i in d["items"] if i["text"] == text)
+
+    def testEditMoveDeleteRestoreItem(self):
+        self.write("plans/2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n- [ ] b\n- [x] c\n\n## Notes\nkeep\n")
+        plan = self.brain / "plans/2026-12-16.md"
+        i = self.itemAt("2026-12-16", "a")
+        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "  a  better "})
+        self.assertIn("- [ ] a better\n", plan.read_text(encoding="utf-8"))
+        with self.assertRaises(PanelError) as e:  # the page's old text: refused, nothing written
+            tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "x"})
+        self.assertEqual(e.exception.code, "changedMeanwhile")
+        i = self.itemAt("2026-12-16", "c")
+        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "c", "newDay": "2026-12-18"})
+        self.assertNotIn("- [x] c", plan.read_text(encoding="utf-8"))
+        self.assertIn("- [x] c", (self.brain / "plans/2026-12-18.md").read_text(encoding="utf-8"))  # done mark kept
+        i = self.itemAt("2026-12-16", "b")
+        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b", "done": True})
+        self.assertIn("- [x] b", plan.read_text(encoding="utf-8"))
+        before = plan.read_bytes()
+        out = tasks.deleteItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b"})
+        self.assertEqual(out["removed"]["raw"], "- [x] b")
+        self.assertNotIn("b", [x["text"] for x in out["days"][0]["items"]])
+        tasks.restoreItem(self.store, out["removed"])
+        self.assertEqual(plan.read_bytes(), before)  # back on its own line
+        self.assertIn("keep", plan.read_text(encoding="utf-8"))
+        for bad in ({"day": "2026-12-16", "line": 3, "raw": "not an item"},
+                    {"day": "2026-12-16", "line": 3, "raw": "- [ ] a\n- [ ] injected"},
+                    {"day": "../x", "line": 3, "raw": "- [ ] a"}):
+            with self.assertRaises(PanelError):
+                tasks.restoreItem(self.store, bad)
+        tasks.restoreItem(self.store, {"day": "2026-12-20", "line": 99, "raw": "- [ ] new day"})  # no file: made
+        self.assertIn("- [ ] new day", (self.brain / "plans/2026-12-20.md").read_text(encoding="utf-8"))
+
+    def testBoardEditAndTrash(self):
+        (self.brain / "projects" / "web").mkdir(parents=True)
+        tasks.addTask(self.store, {"title": "Ship it", "due": "2026-12-20"})
+        t = tasks.data(self.store, {})["board"]["tasks"][0]
+        self.assertIn("web", tasks.data(self.store, {})["board"]["projects"])
+        d = tasks.editTask(self.store, {"path": t["path"], "hash": t["hash"], "title": "Ship it now", "due": "2026-12-22",
+                                        "status": "active", "doneWhen": "tests pass"})
+        t2 = d["board"]["tasks"][0]
+        self.assertEqual((t2["title"], t2["due"], t2["status"], t2["doneWhen"]), ("Ship it now", "2026-12-22", "active", "tests pass"))
+        with self.assertRaises(PanelError) as e:
+            tasks.editTask(self.store, {"path": t["path"], "hash": t["hash"], "title": "x"})  # old version
+        self.assertEqual(e.exception.code, "changedMeanwhile")
+        with self.assertRaises(PanelError) as e:
+            tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "status": "done"})
+        self.assertEqual(e.exception.code, "needProof")
+        d = tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "project": "web"})
+        t3 = d["board"]["tasks"][0]
+        self.assertEqual((t3["path"], t3["project"]), ("projects/web/shipIt.md", "web"))
+        self.assertFalse((self.brain / "tasks/shipIt.md").exists())
+        self.assertFalse((self.brain / "trash").exists())  # a move is a rename, not a delete
+        self.assertIn("Project: [[web]]", (self.brain / t3["path"]).read_text(encoding="utf-8"))
+        with self.assertRaises(PanelError):
+            tasks.editTask(self.store, {"path": t3["path"], "hash": t3["hash"], "project": "nope"})
+        d = tasks.editTask(self.store, {"path": t3["path"], "hash": t3["hash"], "status": "done", "proof": "CI green"})
+        t4 = next(x for x in d["board"]["tasks"] if x["path"] == t3["path"])
+        self.assertEqual(t4["status"], "done")
+        self.assertIn("CI green", (self.brain / t4["path"]).read_text(encoding="utf-8"))
+        with self.assertRaises(PanelError):
+            tasks.trashTask(self.store, {"path": t4["path"], "hash": "old"})
+        d = tasks.trashTask(self.store, {"path": t4["path"], "hash": t4["hash"]})
+        self.assertEqual(d["board"]["tasks"], [])
+        self.assertTrue(list((self.brain / "trash").rglob("shipIt.md")))
+
+    def testWebWritesAreUndoable(self):
+        from undo import journal  # noqa: PLC0415
+        old = journal.WRITER
+        journal.WRITER = "web"
+        try:
+            self.write("plans/2026-12-16.md", "## Plan\n- [ ] a\n")
+            tasks.add(self.store, {"text": "b"})
+            s = journal.find(self.brain, f"{datetime.now():%Y%m%d}")
+            self.assertEqual((s["agent"], list(s["files"])), ("web", ["plans/2026-12-16.md"]))
+            journal.apply(self.brain, s, journal.plan(self.brain, s))
+            self.assertEqual((self.brain / "plans/2026-12-16.md").read_text(encoding="utf-8"), "## Plan\n- [ ] a\n")
+        finally:
+            journal.WRITER = old
+
     def testCrlfKept(self):
         self.write("plans/2026-12-16.md", "## Plan\r\n- [ ] a\r\n")
         tasks.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "a", "done": True})
@@ -192,6 +274,57 @@ class TestTasks(Brain):
         text = (self.brain / "plans" / "2026-12-16.md").read_text(encoding="utf-8")
         self.assertEqual(sorted(l for l in text.splitlines() if l.startswith("- [ ] task")),
                          sorted(f"- [ ] task {n}" for n in range(16)))
+
+
+class TestTrashPanel(Brain):
+    def testRestoreAndDeleteForever(self):
+        from web.panels import trash as trashPanel  # noqa: PLC0415
+        self.write("notes/a.md", "A")
+        self.write("notes/b.md", "B")
+        self.write("private/p.md", "P")
+        for rel in ("notes/a.md", "notes/b.md", "private/p.md"):
+            self.store.trash(rel, "notes")
+        self.write("notes/a.md", "A2")  # same path, same minute: a second trash folder, nothing overwritten
+        self.store.trash("notes/a.md", "notes")
+        d = trashPanel.data(self.store, {})
+        self.assertEqual(sorted(e["path"] for e in d["items"]), ["notes/a.md", "notes/a.md", "notes/b.md", "private/p.md"])
+        hidden = trashPanel.data(Store(self.brain, clock=lambda: NOW, showPrivate=False), {})
+        self.assertNotIn("private/p.md", [e["path"] for e in hidden["items"]])
+        with self.assertRaises(PanelError):
+            trashPanel.restore(Store(self.brain, showPrivate=False),
+                               {"id": next(e["id"] for e in d["items"] if e["path"] == "private/p.md")})
+        b = next(e for e in d["items"] if e["path"] == "notes/b.md")
+        out = trashPanel.restore(self.store, {"id": b["id"]})
+        self.assertEqual((out["restored"], (self.brain / "notes/b.md").read_text(encoding="utf-8")), ("notes/b.md", "B"))
+        firstA = next(e for e in out["items"] if e["path"] == "notes/a.md")
+        trashPanel.restore(self.store, {"id": firstA["id"]})
+        other = next(e for e in trashPanel.data(self.store, {})["items"] if e["path"] == "notes/a.md")
+        with self.assertRaises(PanelError) as e:  # a file is there: never overwritten
+            trashPanel.restore(self.store, {"id": other["id"]})
+        self.assertEqual(e.exception.code, "exists")
+        for bad in ("../notes/b.md", "x", "2026/../../AGENTS.md", other["id"] + "/../../..", ""):
+            with self.assertRaises(PanelError, msg=bad):
+                trashPanel.deleteForever(self.store, {"id": bad, "confirm": True})
+        with self.assertRaises(PanelError) as e:
+            trashPanel.deleteForever(self.store, {"id": other["id"]})
+        self.assertEqual(e.exception.code, "needConfirm")
+        trashPanel.deleteForever(self.store, {"id": other["id"], "confirm": True})
+        self.assertEqual([e["path"] for e in trashPanel.data(self.store, {})["items"]], ["private/p.md"])
+        with self.assertRaises(PanelError) as e:
+            trashPanel.emptyAll(self.store, {"confirm": True, "count": 5})
+        self.assertEqual(e.exception.code, "changedMeanwhile")
+        self.assertEqual(trashPanel.emptyAll(self.store, {"confirm": True, "count": 1})["count"], 0)
+        self.assertFalse((self.brain / "trash").exists())
+        self.assertTrue((self.brain / "AGENTS.md").is_file())
+        self.assertEqual(sorted(p.name for p in (self.brain / "notes").iterdir()), [".gitkeep", "a.md", "b.md"])
+
+    def testNotesTrashRefusals(self):
+        with self.assertRaises(PanelError) as e:
+            notes.trashNote(self.store, {"path": "memory/profile.md"})
+        self.assertEqual(e.exception.code, "cannotTrash")
+        with self.assertRaises(PanelError) as e:
+            notes.trashNote(self.store, {"path": "notes/none.md"})
+        self.assertEqual(e.exception.code, "notFound")
 
 
 class TestReadPanels(Brain):
@@ -282,7 +415,7 @@ class TestReadPanels(Brain):
 
     def testRegistry(self):
         self.assertEqual(list(PANELS), ["overview", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
-                                       "files", "memory", "graph", "settings"])
+                                       "files", "memory", "graph", "trash", "settings"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
             self.assertIsInstance(m.ACTIONS, dict)

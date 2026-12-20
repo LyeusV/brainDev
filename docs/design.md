@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-21 · Sürüm 0.11.0: beynin adı (`brain title`) ve imza. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-21 · Sürüm 0.12.0: web'de görev düzenle/sil, Çöp ekranı. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -129,6 +129,7 @@ brainDev/
 - 0.9.1: Notes boş klasörleri de gösterir; README her beyne `.brain/README.md` olarak kurulur, AGENTS.md tek satırla gösterir (kullanıcı, 2026-12-18).
 - 0.10.0 (2026-12-21): web sunucusu yalnız standart kütüphane (`ThreadingHTTPServer` + tek kilit; Cloudflare Access RS256 imza kontrolü kendi kodumuz, `web/access.py`). FastAPI, uvicorn, PyJWT, venv ve `requirements.txt` kalktı; ilk `brain web` beklemesi yok. Deploy eski `web\venv`'i bir kez siler (1.0.0'dan önce bu kod kalkar).
 - 0.11.0 (2026-12-21): beynin adı `settings.json` `title` (`brain title`, web Ayarlar ekranı); web başlığı, sekme, kilit sayfası, manifest, açılış dosyası ve yakalama penceresi okur. Ad yoksa oturum başı bağlamına tek satır girer, AI bir kez sorar (AGENTS.md'ye satır eklenmedi: ad varken hiç token harcamaz). Web'de ve yakalama penceresinde sağ altta "designed by LyeusV" (lyeusv.com).
+- 0.12.0 (2026-12-21): web'de görevler düzenlenir ve silinir. Plan maddesi: metin, yapıldı, başka güne taşı, sil (satır kalkar; sayfa hemen "Geri al" sunar). Pano görevi: başlık, tarih, durum, proje (dosya `projects/<p>/`'e taşınır, ad aynı), doneWhen; sil = not `trash/`'e (K17). Her yazma sayfanın gördüğü sürümle kontrol edilir (değişmişse 409, üstüne yazılmaz); ekran anında değişir, hata olursa eski hâline döner. Yeni Çöp ekranı: liste, geri yükle (var olan dosyanın üstüne yazmaz), kalıcı silme yalnız orada, tek dosya ya da hepsi, her biri onayla. Web'in her yazması `brain undo` için günlük bir oturum (`web-<YYYYMMDD>`). Aynı dakikada aynı yol ikinci kez çöpe giderse `trash/<stamp>-2/` (üstüne yazılmaz).
 
 **Sıradaki:**
 1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.

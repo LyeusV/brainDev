@@ -15,6 +15,7 @@ and check the version: a caller that read the note gives its hash, and a note ch
 import hashlib
 import json
 import re
+import shutil
 from datetime import date, datetime
 from pathlib import Path
 
@@ -228,6 +229,79 @@ def done(brain: Path, name: str, proof: str = "", expected: str | None = None) -
             text = (text[:m.end()] + "\n" + line + text[m.end() + 1:] if m else text.rstrip("\n") + "\n\n## Done\n" + line)
         return text
     return update(brain, t["path"], change, expected)
+
+
+def projects(brain: Path) -> list[str]:
+    """Project folder names (projects/<p>/), sorted: where a task can live."""
+    root = brain / "projects"
+    return sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith(".")) if root.is_dir() else []
+
+
+def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: str | None = None,
+         doneWhen: str | None = None, status: str | None = None, project: str | None = None, proof: str = "") -> dict:
+    """Change a task note's title, due, doneWhen, status and project in one write (version checked against
+    expected). A new project moves the file to projects/<p>/ ("" : tasks/); the file name stays. Done follows the
+    completion contract (proof when doneWhen)."""
+    path = brain / rel
+    t = load(brain, path) if path.is_file() else None
+    if t is None:
+        raise TaskError(f"no task note {rel}")
+    if status is not None and status not in STATUSES:
+        raise TaskError(f"status must be one of {', '.join(STATUSES)}")
+    if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
+        raise TaskError("due must be YYYY-MM-DD")
+    title = " ".join(title.split()) if title is not None else None
+    if title == "":
+        raise TaskError("give the task's title")
+    proof = " ".join(proof.split())
+    closing = status == "done" and t["status"] != "done"
+    if closing and (doneWhen if doneWhen is not None else t["doneWhen"]) and not proof:
+        raise TaskError(f"'{t['title']}' is done when: {t['doneWhen'] or doneWhen}; give the proof")
+    target = path
+    if project is not None and project != t["project"]:
+        if project and project not in projects(brain):
+            raise TaskError(f"no project folder projects/{project}/")
+        folder = brain / "projects" / project if project else brain / "tasks"
+        target, n = folder / path.name, 2
+        while target.exists():
+            target, n = folder / f"{path.stem}{n}.md", n + 1
+
+    def change(text: str) -> str:
+        values = {k: v for k, v in (("due", due), ("doneWhen", doneWhen), ("status", status)) if v is not None}
+        if project is not None and project != t["project"]:
+            values["project"] = project
+            text = re.sub(r"(?m)^Project: \[\[[^\]\n]*\]\][ \t]*\r?\n?", "", text)
+            if project:
+                text = re.sub(r"(?m)^(#[ \t]+.+)$", lambda m: f"{m.group(1)}\n\nProject: [[{project}]]", text, count=1)
+        if closing:
+            values["done"] = today()
+        text = setFields(text, values)
+        if title is not None and title != t["title"]:
+            text, n = re.subn(r"(?m)^#[ \t]+.+$", lambda _: f"# {title}", text, count=1)
+            if not n:
+                m = FRONT.match(text)
+                text = text[:m.end()] + f"# {title}\n" + text[m.end():] if m else f"# {title}\n" + text
+        if closing and proof:
+            line = f"- {datetime.now():%Y-%m-%d %H:%M}: {proof}\n"
+            m = re.search(r"(?m)^## Done[ \t]*$", text)
+            text = (text[:m.end()] + "\n" + line + text[m.end() + 1:] if m else text.rstrip("\n") + "\n\n## Done\n" + line)
+        return text
+
+    with lock.held(brain, LOCK):
+        text = fsUtil.readText(path)
+        if expected and digest(text) != expected:
+            raise Changed(f"{rel} changed since it was read; read it again")
+        new = change(text)
+        journaled(brain, path)
+        if target != path:
+            journaled(brain, target)
+            fsUtil.check(target, brain)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path), str(target))  # a rename: nothing is deleted
+            fsUtil.atomicWrite(target, new, root=brain)
+        elif new != text:
+            fsUtil.atomicWrite(path, new, root=brain)
+    return load(brain, target)
 
 
 def due(t: dict) -> str:

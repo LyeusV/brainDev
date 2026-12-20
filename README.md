@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.11.0` · Windows, Linux · Python 3, ek paket yok
+`0.12.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -54,7 +54,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 | **Kendisi kaydeder** | karar, bilgi, plan, fikir doğru dosyaya; iş bitince oturum kartı |
 | **Bağlar** | aynı konudaki notlara otomatik `## Related`, proje notuna `## Contents` |
 | **Arar** | `brain search`: sıralı tam metin arama, web ve `Ctrl+F` aynı motor |
-| **Görevleri izler** | görev notları, kanıtla kapanış, web'de Kanban |
+| **Görevleri izler** | görev notları, kanıtla kapanış, web'de düzenlenebilir Kanban |
 | **Yakalar** | `Ctrl+Alt+B`: sekme, link, metin, resim, dosya, pencere görüntüsü → `inbox/` |
 | **İçini çıkarır** | YouTube altyazısı, konuşma, PDF, DOCX, makale metni |
 | **Her projede çalışır** | `brain link` ile başka klasörde de aynı beyin |
@@ -76,10 +76,10 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **İçini çıkarır:** `brain extract <kart>`: YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin.
-- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır.
+- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda açılır:** `brain web`: notları oku/düzenle (`notes/` serbest notlar, araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban, gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (rain title), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
+- **Tarayıcıda açılır:** `brain web`: notları oku/düzenle (`notes/` serbest notlar, araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban (madde ve görevleri düzenle, sil, başka güne taşı; silinen hemen "Geri al" ile döner), Çöp ekranı (geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
 </details>
@@ -245,7 +245,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 
 | Komut | Ne yapar |
 |---|---|
-| `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / oturumlar |
+| `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / oturumlar; web'in o günkü değişiklikleri: `undo <YYYYMMDD>` |
 | `undo [<oturum>] --apply [--force]` | geri alır (oturumun hâli `trash/`'e); `--force`: sonraki oturumun değiştirdiği dosyalar da |
 | `trash <yol>...` | çöpe taşır (`trash/YYYY-MM-DD-HHmm/<eski yol>`) |
 | `restore [<yol>]` | çöpü listeler ya da geri koyar (üzerine yazmaz) |

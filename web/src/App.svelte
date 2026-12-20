@@ -4,7 +4,7 @@
   import { t, errorText } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash } from "./lib/nav.svelte";
-  import { toast, show } from "./lib/toast.svelte";
+  import { toast, show, act } from "./lib/toast.svelte";
   import { flush, pending } from "./lib/queue";
   import Overview from "./views/Overview.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -19,16 +19,18 @@
   import Memory from "./views/Memory.svelte";
   import Graph from "./views/Graph.svelte";
   import Settings from "./views/Settings.svelte";
+  import Trash from "./views/Trash.svelte";
 
   const VIEWS: Record<string, any> = { overview: Overview, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
     search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory, graph: Graph,
-    settings: Settings };
+    trash: Trash, settings: Settings };
   const ICONS: Record<string, string> = { overview: "M3 12l9-8 9 8M5 10v10h14V10", tasks: "M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11",
     notes: "M6 3h9l4 4v14H6zM14 3v5h5", capture: "M12 5v14M5 12h14", review: "M4 4h16v12H8l-4 4z",
     search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5", sessions: "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
     sync: "M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M18 4v5h-5M6 20v-5h5", usage: "M4 20V10M10 20V4M16 20v-7M22 20H2",
     files: "M3 7h6l2 2h10v11H3z", memory: "M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4v4h8v-4c1-1 2-2 2-4a6 6 0 0 0-6-6zM9 21h6",
     graph: "M6 6a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.6 7l8.6 1.4M7 7.8l4 8.4M17.2 9.8l-4.2 6.6",
+    trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
     settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" };
   const MOBILE = ["overview", "tasks", "notes", "capture", "search"];
 
@@ -143,7 +145,7 @@
   <a class="signature" href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
 
   {#if toast.message}
-    <div class="toast {toast.kind}" role="status">{toast.message}</div>
+    <div class="toast {toast.kind}" role="status">{toast.message}{#if toast.action}<button class="undo" onclick={act}>{toast.action.label}</button>{/if}</div>
   {/if}
 </div>
 
@@ -183,6 +185,8 @@
     box-shadow: 0 8px 28px var(--c-shadow); font-size: 0.92rem;
   }
   .toast.error { border-left: 4px solid var(--c-danger); }
+  .toast { display: flex; align-items: center; gap: 0.9rem; }
+  .undo { background: none; border: none; color: var(--c-accent); font: inherit; font-weight: 600; cursor: pointer; padding: 0.1rem 0.2rem; }
   .toast.ok { border-left: 4px solid var(--c-accent); }
 
   @media (max-width: 860px) {

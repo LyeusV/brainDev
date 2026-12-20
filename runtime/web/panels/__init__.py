@@ -3,7 +3,7 @@ ACTIONS {action: fn(store, body) -> dict}. To add a panel: write its module, lis
 the frontend's texts (web/src/lib/i18n.ts) and its view (web/src/views/); the server needs no change."""
 
 from web.panels import (capture, files, graph, memory, notes, overview, review, search, sessions, settings, sync,
-                        tasks, usage)
+                        tasks, trash, usage)
 
-MODULES = (overview, tasks, notes, capture, review, search, sessions, sync, usage, files, memory, graph, settings)
+MODULES = (overview, tasks, notes, capture, review, search, sessions, sync, usage, files, memory, graph, trash, settings)
 PANELS = {m.NAME: m for m in MODULES}

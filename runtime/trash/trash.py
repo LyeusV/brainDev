@@ -1,6 +1,10 @@
 """brain trash / restore: nothing is deleted for good unless the user empties the trash.
 
   trash/YYYY-MM-DD-HHmm/<old path>   where and when it came from is in the path; no list file
+  (a second trash of the same path in the same minute: YYYY-MM-DD-HHmm-2/, so nothing is overwritten)
+
+The functions without sys.exit (moveOne, restoreOne, deleteOne, entries) serve the web page's Trash screen; deleting
+for good there is the user's own act: one file or the whole trash, each confirmed on the page (K17).
 """
 
 import shutil
@@ -13,23 +17,55 @@ from core import fsUtil
 TRASH = "trash"
 
 
+class TrashError(Exception):
+    """A refusal for the user; code: cannotTrash, notFound, exists, notAllowed."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def refusedRel(rel: Path) -> bool:
+    """trash/, memory/, dot folders and the root's upper-case files (AGENTS.md ...) never go to the trash."""
+    return (rel.parts[0] in (TRASH, "memory") or rel.parts[0].startswith(".")
+            or len(rel.parts) == 1 and rel.suffix == ".md" and rel.stem.isupper())
+
+
+def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
+    """Move one file or folder inside the brain to trash/<stamp>/<old path>; returns the trash path (rel)."""
+    brain = brain.resolve()
+    src = src.resolve()
+    if brain not in src.parents:
+        raise TrashError("notAllowed", f"{src} is not inside the brain.")
+    rel = src.relative_to(brain)
+    if refusedRel(rel):
+        raise TrashError("cannotTrash", f"{rel.as_posix()} cannot go to the trash.")
+    if not src.exists():
+        raise TrashError("notFound", f"{rel.as_posix()} does not exist.")
+    stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M")
+    folder, n = stamp, 2
+    while (brain / TRASH / folder / rel).exists():
+        folder, n = f"{stamp}-{n}", n + 1
+    dst = brain / TRASH / folder / rel
+    try:
+        fsUtil.check(dst, brain)
+    except fsUtil.WriteRefused as e:
+        raise TrashError("notAllowed", str(e)) from None
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return dst.relative_to(brain).as_posix()
+
+
 def move(brain: Path, paths: list[str]) -> None:
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     for raw in paths:
         here = Path.cwd() / raw  # relative paths: from the current folder, else from the brain
         src = (here if here.exists() else brain / raw).resolve()
-        if brain not in src.parents:
-            sys.exit(f"error: {raw} is not inside the brain.")
-        rel = src.relative_to(brain)
-        if rel.parts[0] in (TRASH, "memory") or rel.parts[0].startswith(".") or len(rel.parts) == 1 and rel.suffix == ".md" and rel.stem.isupper():
-            sys.exit(f"error: {rel.as_posix()} cannot go to the trash.")
-        if not src.exists():
-            sys.exit(f"error: {rel.as_posix()} does not exist.")
-        dst = brain / TRASH / stamp / rel
-        refused(brain, dst)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
-        print(f"trashed {rel.as_posix()} -> {dst.relative_to(brain).as_posix()}")
+        try:
+            dst = moveOne(brain, src, stamp)
+        except TrashError as e:
+            sys.exit(f"error: {e}")
+        print(f"trashed {src.relative_to(brain.resolve()).as_posix()} -> {dst}")
 
 
 def refused(brain: Path, dst: Path) -> None:
@@ -48,6 +84,56 @@ def items(brain: Path) -> list[tuple[str, str]]:
     out = [(d.name, f.relative_to(d).as_posix()) for d in root.iterdir() if d.is_dir()
            for f in d.rglob("*") if f.is_file()]
     return sorted(out, key=lambda x: (x[0], x[1]), reverse=True)
+
+
+def entries(brain: Path) -> list[dict]:
+    """Every trashed file for the page: id (stamp/old path), stamp, path, size, modified; newest first."""
+    out = []
+    for stamp, rel in items(brain):
+        f = brain / TRASH / stamp / rel
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime})
+    return out
+
+
+def trashed(brain: Path, ident: str) -> tuple[str, str, Path]:
+    """(stamp, rel, file) of one trashed file named by its id, or TrashError. Never outside trash/."""
+    ident = (ident or "").replace("\\", "/").strip("/")
+    stamp, _, rel = ident.partition("/")
+    if not stamp or not rel or any(p in ("", ".", "..") for p in ident.split("/")) or ":" in ident:
+        raise TrashError("notAllowed", "bad trash id")
+    root = (brain / TRASH).resolve()
+    f = (root / stamp / rel)
+    if not fsUtil.inside(f, root) or fsUtil.isLink(f) or not f.is_file():
+        raise TrashError("notFound", f"{ident} is not in the trash")
+    return stamp, rel, f
+
+
+def restoreOne(brain: Path, ident: str) -> str:
+    """Put one trashed file back at its old path (never over an existing file); returns that path."""
+    stamp, rel, f = trashed(brain, ident)
+    dst = brain / rel
+    if dst.exists():
+        raise TrashError("exists", f"{rel}: a file is already there; not overwritten")
+    try:
+        fsUtil.check(dst, brain)
+    except fsUtil.WriteRefused as e:
+        raise TrashError("notAllowed", str(e)) from None
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(f), str(dst))
+    removeEmpty(brain / TRASH)
+    return rel
+
+
+def deleteOne(brain: Path, ident: str) -> str:
+    """Delete one trashed file for good (the user's own act on the Trash screen)."""
+    _, rel, f = trashed(brain, ident)
+    f.unlink()
+    removeEmpty(brain / TRASH)
+    return rel
 
 
 def restore(brain: Path, path: str | None) -> None:

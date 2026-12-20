@@ -107,6 +107,8 @@ def main() -> int:
     p.add_argument("--server", action="store_true", help="behind Cloudflare Access (env BRAIN_WEB_*)")
     p.add_argument("--host", default=security.HOST)
     args = p.parse_args()
+    from undo import journal  # noqa: PLC0415
+    journal.WRITER = "web"  # page writes: one undo session per day (brain undo <YYYYMMDD>)
     brain = args.brain.resolve()
     store = Store(brain)
     access = None

@@ -111,19 +111,14 @@ def trashNote(store, body: dict) -> dict:
     rel = body.get("path")
     if not isinstance(rel, str):
         raise PanelError(400, "badInput")
-    try:
-        path = store.path(rel)
-    except NotAllowed:
-        raise PanelError(403, "notAllowed")
-    if not path.is_file():
-        raise PanelError(404, "notFound")
     from trash import trash  # noqa: PLC0415
     try:
-        trash.move(store.brain, [str(path)])
-    except SystemExit:  # memory/, root files ...: the CLI's refusals
-        raise PanelError(403, "cannotTrash")
-    store.written()
-    return tree(store)
+        dst = store.trash(rel, LOCK)
+    except NotAllowed:
+        raise PanelError(403, "notAllowed")
+    except trash.TrashError as e:  # memory/, root files ...: never to the trash
+        raise PanelError(404 if e.code == "notFound" else 403, "notFound" if e.code == "notFound" else "cannotTrash")
+    return {**tree(store), "trashed": dst.removeprefix("trash/")}  # the Trash id: the page offers Undo
 
 
 ACTIONS = {"save": save, "create": create, "trash": trashNote}

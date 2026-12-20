@@ -9,6 +9,7 @@ How each client is recorded:
     brain (a git tree object in the brain's own .git, no commit, no branch; never pushed) is taken in the background.
     Undo then compares that snapshot with now, so changes of other sessions in the same time are mixed in (shown).
 Where (K6, disposable): <data>/undo/<brain key>/<YYYY-MM-DD-HHmm>-<agent>-<session8>/ with journal.json and copies/.
+  - The web page (0.12.0): every write of a day is one session `web-<YYYYMMDD>` (WRITER, set by web/serve.py).
 Kept: the newest KEEP sessions and none older than KEEP_DAYS.
 Undo never deletes: a file the session created goes to trash/, a file it changed has its current text copied to
 trash/ first and then gets the old text back. A file another session changed after this one (seen in its journal) is
@@ -29,6 +30,7 @@ KEEP = 30
 KEEP_DAYS = 14
 MAX_COPY = 5_000_000  # a bigger file is not copied (noted as "too big")
 SYSTEM = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash"})
+WRITER = ""  # a process that writes for the user, not an agent (the web server: "web")
 
 
 def brainKey(brain: Path) -> str:
@@ -124,7 +126,11 @@ def note(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
 
 def fromEnvironment(brain: Path, rels: list[str]) -> None:
     """brain's own write commands run by an agent through its shell (brain task ...): the shell hides the target
-    from PreToolUse, so the command records it. Claude only: CLAUDE_CODE_SESSION_ID in the environment."""
+    from PreToolUse, so the command records it. Claude only: CLAUDE_CODE_SESSION_ID in the environment.
+    The web server sets WRITER = "web": its writes are one session per day (`brain undo <YYYYMMDD>`)."""
+    if WRITER:
+        note(brain, WRITER, f"{datetime.now():%Y%m%d}", rels)
+        return
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     clean = "".join(c for c in sid if c.isascii() and (c.isalnum() or c in "-_"))
     if clean:
