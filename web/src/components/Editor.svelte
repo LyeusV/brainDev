@@ -8,7 +8,7 @@
   import type { CompletionContext, Completion } from "@codemirror/autocomplete";
   import { t } from "../lib/i18n";
 
-  let { value, onChange, onSave }: { value: string; onChange: (text: string) => void; onSave: () => void } = $props();
+  let { value, onChange, onSave, focus = false }: { value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean } = $props();
   let host: HTMLDivElement;
   let view: EditorView | null = null;
 
@@ -90,6 +90,7 @@
         EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
       ],
     });
+    if (focus) { view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); }
     return () => view?.destroy();
   });
 

@@ -6,13 +6,15 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 
 import hashlib
 
-from web.panels.base import PanelError
+from web.panels.base import PanelError, frontmatter
 from web.store import NotAllowed
 
 NAME = "notes"
 LOCK = "notes"
 MAX_NOTE = 1_000_000  # characters of a note saved from the page
 MAX_TITLE = 120
+HEAD = 2048  # bytes read per note for the list's title and preview
+PREVIEW = 140  # characters of the preview line
 
 
 def digest(text: str) -> str:
@@ -31,9 +33,38 @@ def tree(store) -> dict:
             modified = path.stat().st_mtime
         except OSError:
             modified = 0
-        notes.append({"path": rel, "folder": folder, "name": path.stem, "modified": modified,
-                      "private": store.isPrivate(rel)})
+        title, preview = head(path)
+        notes.append({"path": rel, "folder": folder, "name": path.stem, "title": title or path.stem,
+                      "preview": preview, "modified": modified, "private": store.isPrivate(rel)})
     return {"folders": sorted(folders), "notes": notes}
+
+
+def head(path) -> tuple[str, str]:
+    """The note's `# title` (frontmatter title first) and its first words of text, from its first HEAD bytes."""
+    try:
+        with open(path, "rb") as f:
+            text = f.read(HEAD).decode("utf-8-sig", errors="ignore")
+    except OSError:
+        return "", ""
+    fm = frontmatter(text)
+    if text.startswith("---") and (end := text.find("\n---", 3)) != -1:
+        text = text[end + 4:]
+    title = fm.get("title", "").strip("\"'")
+    words = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if not title and line.startswith("# "):
+            title = line[2:].strip()
+            continue
+        if line.startswith("#"):
+            line = line.lstrip("#").strip()
+        words.append(line)
+        if sum(len(w) for w in words) > PREVIEW:
+            break
+    preview = " ".join(" ".join(words).split())
+    return title[:MAX_TITLE], preview[:PREVIEW]
 
 
 def note(store, rel: str) -> dict:

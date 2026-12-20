@@ -112,6 +112,16 @@ class TestStore(Brain):
         self.assertFalse([f for f in folders if f.startswith(".") or "trash" in f or ".raw" in f])
         self.assertNotIn("private", notes.tree(Store(self.brain, showPrivate=False))["folders"])
 
+    def testListTitleAndPreview(self):
+        self.write("notes/a.md", "---\ntype: idea\n---\n# Tea plan\n\nBuy **green** tea.\n## Later\nmore\n")
+        self.write("notes/b.md", "---\ntitle: \"From front\"\n---\n# Other\ntext\n")
+        self.write("notes/c.md", "just text\n" + "x" * 5000)
+        got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
+        self.assertEqual((got["notes/a.md"]["title"], got["notes/a.md"]["preview"]), ("Tea plan", "Buy **green** tea. Later more"))
+        self.assertEqual(got["notes/b.md"]["title"], "From front")
+        self.assertEqual(got["notes/c.md"]["title"], "c")  # no heading: the file name
+        self.assertEqual(len(got["notes/c.md"]["preview"]), notes.PREVIEW)
+
     def testHiddenPaths(self):
         self.write("private/secret.md", "x")
         self.write("projects/p/private/s.md", "x")
