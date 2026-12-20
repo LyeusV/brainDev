@@ -171,6 +171,12 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 - **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain deploy`.
 - **Deploy'un yazdığı ayarlar:** günlük not → `plans/<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
 - **Kısayollar:** `Ctrl+O` not aç, `Ctrl+P` komutlar, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` ara.
+- **Günlük kullanım:**
+  - Bugünün planı: sol şeritteki takvim düğmesi ya da `Ctrl+P` → "Open today's daily note" (`plans/<bugün>.md`, yoksa şablondan açılır).
+  - Not bul: `Ctrl+O`, adın birkaç harfini yaz, Enter. Yoksa aynı kutuda Shift+Enter yeni not açar.
+  - Bağla: notta `[[` yaz, not adını seç. Link verilen not yoksa, tıklayınca oluşur.
+  - Ne neye bağlı: `Ctrl+G` graph; bir notun bağlantıları için `Ctrl+P` → "Open local graph".
+  - Her komutun yolu `Ctrl+P`: aklına gelen kelimeyi yaz (ör. "template", "rename", "backlinks").
 - **Dikkat:** "New note" şablon kullanmaz ("Insert template" kullan). Not silmek için AI'a "sil" de ya da `brain trash`. Deploy sırasında Obsidian kapalı olsun.
 - **Web Clipper:** şablonu `templates/webClipper.json`; Obsidian Web Clipper eklentisine içe aktar, sayfalar `inbox/`'a `trust: untrusted` ile gelir.
 </details>

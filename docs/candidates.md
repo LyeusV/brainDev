@@ -17,7 +17,6 @@
 - **Makbuz defteri** (2026-12-17): her işin değiştirilemez kaydı (kim, ne zaman, neyi neden; hash zinciri). Bugün buna yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor.
 - **Çift yönlü tablolar** (2026-12-17): notların frontmatter'ından tablo (ana sayfa, proje panosu); tabloda yapılan değişiklik notlara geri yazılır. Bugün yakın olanlar: `brain moc` (tek yönlü) ve web görev panosu.
 - **`history` ve `logs`** (2026-12-13, kullanıcının fikri): beyinde böyle dosya/klasörler olabilir. Kullanıcı açınca konuşulur.
-- **Obsidian kullanım notu** (2026-12-11): kısa "Obsidian'ı nasıl kullanırım" (`Ctrl+P`, `Ctrl+O`, `[[`, graph, günlük not). 2026-12-21 karar: README'de (README her beyne `.brain/README.md` olarak gider). Gece planında.
 - **Kartı ajana gönderme** (2026-12-09): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Kesin değil.
 - **Yerel CLI geçmişini aktarma** (2026-12-08): Claude Code, Codex, Antigravity'nin bilgisayardaki eski konuşmalarını beyne işlemek. Özel bir özellik gerekmeyebilir, AI tek seferde okuyup işleyebilir.
 
@@ -51,3 +50,4 @@
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian dahil).
 - Git geçmişi temizliği (filter-repo + force push): silinen belgeler geçmişte duruyor (`.git` ~17 MB). En sonda ayrıca sorulur.
 - Arkadaşlara verilirse nasıl (zip, repo değil; K14).
+- Gece planı adım 5 (0.13.1, eski düzen temizliği) atlandı (2026-12-21): plan "format 0/1 satırları silinsin, testler aynen geçsin" diyor, ikisi birlikte olmuyor. Eski düzen kodu (`daily/` ve proje `README.md` okuma, `memory/lastSession.md` kart dosyası, `cardReminder` format 1 yolu, doctor'ın eski format uyarısı, `manifest.layoutFormat`, `link.LEGACY_SCRIPTS`, boş `brain migrate`) 7 test dosyasında (~20 test) bizzat sınanıyor; kod giderse o testler de silinmeli ya da format 2'ye çevrilmeli. Senin beynin zaten format 2. Öneri (karar senin): kod + o testler birlikte gitsin (eski testler format 2 kart klasörüne çevrilir), `brain migrate` komutu da kalksın; ya da 1.0 sonrasına kalsın.
