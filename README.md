@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.9.1` · Windows, Linux · Python 3, ek paket yok
+`0.10.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -318,7 +318,7 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`
   - `update.json`, `hookError.json`
-  - `web\`: venv ve çalışma kaydı
+  - `web\`: çalışma kaydı (0.10.0 öncesinin `web\venv` klasörünü güncelleme bir kez siler)
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, `.git\info\exclude` içindeki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
@@ -414,7 +414,7 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
       external: true
   ```
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
-- **Güncelleme:** yeni sürüm eşitlemeyle gelir. Web kodu değiştiyse `docker compose restart`, paketler değiştiyse `up -d --build`.
+- **Güncelleme:** yeni sürüm eşitlemeyle gelir; web kodu değiştiyse `docker compose restart`. 0.10.0'dan beri imajda Python paketi yok (web sunucusu yalnız standart kütüphane): bir kez `docker compose up -d --build` imajı küçültür, yapmasan da çalışır.
 </details>
 
 <details>
@@ -447,7 +447,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `skills/`: `brain-*` becerileri.
   - `tests/suite/<özellik>/`: testler.
   - `tools/snapshot.ps1`: dış iz kontrolü.
-- **Testler:** `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri web venv'inin Python'uyla tam çalışır. Linux'ta WSL'de `python3 -m unittest ...`. Web: `cd web && npm test`.
+- **Testler:** `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri de aynı Python'la çalışır (ek paket yok). Linux'ta WSL'de `python3 -m unittest ...`. Web: `cd web && npm test`.
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
 </details>
 

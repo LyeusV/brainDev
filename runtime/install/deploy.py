@@ -32,7 +32,7 @@ SKILLS_TARGETS = [Path(".claude") / "skills", Path(".agents") / "skills"]  # Cla
 SKILL_PREFIX = "brain-"  # deploy owns only these skill folders; other skills are the user's
 RUNTIME_DIR = paths.RUNTIME_DIR
 SHIPPED_SUFFIXES = {".py", ".cmd"}  # nothing else under runtime/ is copied (editor backups, .env ...)
-SHIPPED_NAMES = {"brain", "requirements.txt", "Dockerfile", "compose.yaml", "env.brainWeb.example"}  # launcher; web packages; server image
+SHIPPED_NAMES = {"brain", "Dockerfile", "compose.yaml", "env.brainWeb.example"}  # launcher; server image
 WEB_STATIC = ("web", "static")  # the web page: its .html, .css, .js and .json files are copied too
 WEB_SUFFIXES = {".html", ".css", ".js", ".json", ".svg", ".png", ".ico", ".webmanifest", ".woff2"}  # the built page
 README = "README.md"  # brainDev's README goes to <brain>/.brain/README.md (AGENTS.md points there)
@@ -46,6 +46,7 @@ MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files:
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
 SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
+OLD_WEB_VENV = paths.DATA_DIR / "web" / "venv"  # the web's packages before 0.10.0; remove this cleanup before 1.0.0
 MANAGED_FILES = {
     "AGENTS.md": TEMPLATE / "AGENTS.md",
     "CLAUDE.md": TEMPLATE / "CLAUDE.md",
@@ -338,8 +339,26 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     from capture import hotkey  # noqa: PLC0415  a running capture listener keeps old code until restarted
     if note := hotkey.restartIfRunning(target):
         print(note)
+    dropOldWebVenv()
     pendingMigration(target)
     return kept
+
+
+def dropOldWebVenv(venv: Path = OLD_WEB_VENV) -> None:
+    """0.10.0: brain web needs no packages any more, so the venv it made in the disposable data folder (K6) goes.
+    Only packages are in it, never notes. Remove this function before 1.0.0 (docs/candidates.md)."""
+    if not (venv / "pyvenv.cfg").is_file():
+        return
+    try:
+        shutil.rmtree(venv, **fsUtil.RMTREE_READONLY)
+        print(f"removed the old web packages folder {venv} (not needed since 0.10.0)")
+    except OSError:
+        print(f"note: could not remove the old web packages folder {venv} (in use? stop brain web); the next update tries again")
+        return
+    try:
+        venv.parent.rmdir()  # web/ when nothing else is in it (no residue)
+    except OSError:
+        pass
 
 
 def pendingMigration(target: Path) -> None:

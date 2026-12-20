@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -12,11 +13,11 @@ from datetime import datetime
 from email.message import Message
 from pathlib import Path
 
-from tests.helpers import DATA, REAL_DATA, RUNTIME, run
+from tests.helpers import DATA, RUNTIME, run
 
 ROOT = RUNTIME.parent
 
-from web import control, security, venv  # noqa: E402
+from web import access, control, security  # noqa: E402
 from web.panels import PANELS, files, graph, memory, notes, overview, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
@@ -291,24 +292,13 @@ class TestReadPanels(Brain):
         self.assertEqual({c for c in codes if f"error.{c}" not in blocks["en"]}, set())
 
 
-def webPython() -> str | None:
-    """The web venv's Python (FastAPI); None skips the server tests (run `brain web` once to make it)."""
-    if os.environ.get("BRAIN_WEB_PYTHON"):
-        return os.environ["BRAIN_WEB_PYTHON"]
-    if not REAL_DATA:
-        return None
-    exe = venv.python(Path(REAL_DATA) / "brain" / "web" / "venv")
-    return str(exe) if exe.is_file() else None
-
-
-@unittest.skipUnless(webPython(), "no web venv (run brain web once)")
 class TestServer(Brain):
-    """The real app (uvicorn, web venv) in its own process, as `brain web --noBrowser` runs it."""
+    """The real app (serve.py, standard library) in its own process, as `brain web --noBrowser` runs it."""
 
     def setUp(self):
         super().setUp()
         env = {**os.environ, "LOCALAPPDATA": DATA.name}
-        self.proc = subprocess.Popen([webPython(), "-I", str(RUNTIME / "web" / "serve.py"), "--brain", str(self.brain),
+        self.proc = subprocess.Popen([sys.executable, "-I", str(RUNTIME / "web" / "serve.py"), "--brain", str(self.brain),
                                       "--noBrowser"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      encoding="utf-8", env=env)
         self.launch = None
@@ -397,6 +387,40 @@ class TestServer(Brain):
         self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "   "}, **ok)[0], 400)
         self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "../x", "title": "a"}, **ok)[0], 403)
 
+    def testHttpDetails(self):
+        """The stdlib server: keep-alive, HEAD, body limits, no Server/Date header, a bad request does not kill it."""
+        cookie, csrf = self.login()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        base = {"Host": f"127.0.0.1:{self.port}", "Cookie": cookie}
+        for _ in range(3):  # one connection, many requests
+            conn.request("GET", "/api/status", headers=base)
+            r = conn.getresponse()
+            self.assertEqual(r.status, 200)
+            self.assertEqual(json.loads(r.read())["csrf"], csrf)
+            self.assertIsNone(r.getheader("Server"))
+            self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
+        conn.request("HEAD", "/", headers=base)
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.read()), (200, b""))
+        self.assertGreater(int(r.getheader("Content-Length")), 100)
+        conn.close()
+        post = {**base, "Origin": f"http://127.0.0.1:{self.port}", "X-Brain-CSRF": csrf, "Content-Type": "application/json"}
+        too = b"{" + b" " * 1_200_000 + b"}"
+        status, _, body = self.call("POST", "/api/ping", **{**post, "Content-Length": str(len(too))})
+        self.assertEqual((status, json.loads(body)["error"]), (413, "bodyTooBig"))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.putrequest("POST", "/api/ping", skip_host=True)
+        for k, v in {**post, "Transfer-Encoding": "chunked"}.items():
+            conn.putheader(k, v)
+        conn.endheaders(b"2\r\n{}\r\n0\r\n\r\n")
+        self.assertEqual(conn.getresponse().status, 411)
+        conn.close()
+        sock = __import__("socket").create_connection(("127.0.0.1", self.port), timeout=10)
+        sock.sendall(b"NONSENSE\r\n\r\n")
+        sock.recv(1000)
+        sock.close()
+        self.assertEqual(self.call("POST", "/api/ping", {}, **post)[0], 200)  # still serving
+
     def testCliProofLaunchStop(self):
         self.assertEqual(control.state(self.running), "running")
         self.assertEqual(control.state({"port": self.port, "token": "other"}), "dead")
@@ -410,43 +434,75 @@ class FakeAccess:
     host = "brain.example.com"
 
     def identity(self, headers, cookies):
-        return "me@example.com" if headers.get("cf-access-jwt-assertion") == "good" else None
+        return "me@example.com" if access.Access.token(headers, cookies) == "good" else None
 
 
-def fastapi() -> bool:
-    try:
-        import fastapi  # noqa: F401, PLC0415
-        return True
-    except ImportError:
+def rsaKey(bits: int = 2048) -> tuple[int, int, int]:
+    """A fresh RSA key (n, e, d) in pure Python, for signing test tokens (Miller-Rabin primes)."""
+    import secrets as s  # noqa: PLC0415
+
+    def prime(size):
+        while True:
+            p = s.randbits(size) | (1 << (size - 1)) | (1 << (size - 2)) | 1
+            if all(p % q for q in (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)) and all(
+                    millerRabin(p, s.randbelow(p - 3) + 2) for _ in range(24)):
+                return p
+
+    def millerRabin(n, a):
+        d, r = n - 1, 0
+        while d % 2 == 0:
+            d, r = d // 2, r + 1
+        x = pow(a, d, n)
+        if x in (1, n - 1):
+            return True
+        for _ in range(r - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                return True
         return False
+    e = 65537
+    while True:
+        p, q = prime(bits // 2), prime(bits // 2)
+        phi = (p - 1) * (q - 1)
+        if p != q and phi % e and (p * q).bit_length() == bits:
+            return p * q, e, pow(e, -1, phi)
 
 
-@unittest.skipUnless(fastapi(), "needs the web venv: python -m unittest with its Python")
+def b64url(data: bytes) -> str:
+    import base64  # noqa: PLC0415
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def signRs256(key, header: dict, claims: dict) -> str:
+    import hashlib  # noqa: PLC0415
+    n, _, d = key
+    head = b64url(json.dumps(header).encode()) + "." + b64url(json.dumps(claims).encode())
+    k = (n.bit_length() + 7) // 8
+    t = access.SHA256_PREFIX + hashlib.sha256(head.encode()).digest()
+    em = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
+    return head + "." + b64url(pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big"))
+
+
+KEY = None  # made once: key generation takes a moment
+
+
 class TestServerMode(Brain):
     """brain web --server: Cloudflare Access identity on every request, public Host/Origin, user-bound CSRF."""
 
     def call(self, method, path, body=None, **h):
-        import asyncio  # noqa: PLC0415
-        from starlette.requests import Request  # noqa: PLC0415
-        from web.app import Web  # noqa: PLC0415
+        from web.app import Request, Web  # noqa: PLC0415
         self.web = getattr(self, "web", None) or Web(self.store, "0.0.0", access=FakeAccess(), port=7373)
         data = json.dumps(body or {}).encode() if method == "POST" else b""
-        headers = {"host": "brain.example.com", **({"content-type": "application/json", "content-length": str(len(data))}
-                                                   if method == "POST" else {}),
-                   **{k.lower().replace("_", "-"): v for k, v in h.items()}}
-        scope = {"type": "http", "method": method, "path": path, "raw_path": path.encode(), "query_string": b"",
-                 "headers": [(k.encode(), v.encode()) for k, v in headers.items()], "scheme": "https",
-                 "server": ("brain.example.com", 443)}
-
-        async def receive():
-            return {"type": "http.request", "body": data, "more_body": False}
-        r = asyncio.run(self.web.handle(Request(scope, receive)))
-        return r.status_code, json.loads(r.body) if r.body.startswith(b"{") else r.body
+        pairs = {"Host": "brain.example.com", **({"Content-Type": "application/json", "Content-Length": str(len(data))}
+                                                 if method == "POST" else {}), **h}
+        r = self.web.handle(Request(method, path, headers(**pairs), lambda n: data[:n]))
+        return r.status, json.loads(r.body) if r.body.startswith(b"{") else r.body
 
     def testAccessRequired(self):
         self.assertEqual(self.call("GET", "/api/tasks")[0], 401)
         self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="bad")[0], 401)
         self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="good")[0], 200)
+        self.assertEqual(self.call("GET", "/api/tasks", Cookie="a=b; CF_Authorization=good")[0], 200)
         self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="good", Host="evil.com")[0], 403)
         status, body = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")
         self.assertEqual((status, body["mode"], body["user"]), (200, "server", "me@example.com"))
@@ -466,25 +522,98 @@ class TestServerMode(Brain):
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
         self.assertEqual(self.call("POST", "/api/stop", {}, **ok)[0], 404)  # docker stops the container
 
-    def testRealJwtCheck(self):
-        import jwt  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
-        from web.access import Access  # noqa: PLC0415
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        access = Access("team", "aud1", ["me@example.com"], "brain.example.com")
-        access.keys = type("K", (), {"get_signing_key_from_jwt": lambda self, t: type("S", (), {"key": key.public_key()})()})()
-        now = int(datetime.now().timestamp())
 
-        def token(**claims):
-            base = {"iss": "https://team.cloudflareaccess.com", "aud": "aud1", "email": "me@example.com",
-                    "iat": now, "exp": now + 600}
-            return jwt.encode({**base, **claims}, key, algorithm="RS256")
-        self.assertEqual(access.identity({"cf-access-jwt-assertion": token()}, {}), "me@example.com")
-        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(email="x@y.z")}, {}))
-        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(aud="other")}, {}))
-        self.assertIsNone(access.identity({"cf-access-jwt-assertion": token(exp=now - 10)}, {}))
-        self.assertIsNone(access.identity({}, {"CF_Authorization": token(iss="https://evil.cloudflareaccess.com")}))
-        self.assertEqual(access.identity({}, {"CF_Authorization": token()}), "me@example.com")
+class TestAccessToken(unittest.TestCase):
+    """The stdlib RS256 check of Cloudflare Access tokens (web/access.py): only a real, fresh, ours token passes."""
+
+    @classmethod
+    def setUpClass(cls):
+        global KEY
+        KEY = KEY or rsaKey()
+        cls.key, cls.other = KEY, rsaKey()
+
+    def setUp(self):
+        self.now = [1_800_000_000.0]
+        self.fetches = []
+        n, e, _ = self.key
+
+        def fetch(url):
+            self.fetches.append(url)
+            return {"k1": (n, e)}
+        self.access = access.Access("team", "aud1", ["Me@Example.com"], "brain.example.com", fetch=fetch,
+                                    clock=lambda: self.now[0])
+
+    def token(self, key=None, header=None, **claims):
+        now = int(self.now[0])
+        base = {"iss": "https://team.cloudflareaccess.com", "aud": ["aud1"], "email": "me@example.com",
+                "iat": now, "exp": now + 600}
+        return signRs256(key or self.key, header or {"alg": "RS256", "kid": "k1"}, {**base, **claims})
+
+    def who(self, token):
+        return self.access.identity({"cf-access-jwt-assertion": token}, {})
+
+    def testGood(self):
+        self.assertEqual(self.who(self.token()), "me@example.com")
+        self.assertEqual(self.who(self.token(aud="aud1")), "me@example.com")  # aud as one string
+        self.assertEqual(self.access.identity({}, {"CF_Authorization": self.token()}), "me@example.com")
+        self.assertEqual(self.fetches, ["https://team.cloudflareaccess.com/cdn-cgi/access/certs"])
+
+    def testRefused(self):
+        now = int(self.now[0])
+        bad = {
+            "otherKey": self.token(key=self.other),
+            "otherEmail": self.token(email="x@y.z"),
+            "otherAud": self.token(aud="other"),
+            "otherIss": self.token(iss="https://evil.cloudflareaccess.com"),
+            "expired": self.token(exp=now - 1),
+            "future": self.token(iat=now + 3600),
+            "notYet": self.token(nbf=now + 3600),
+            "noExp": self.token(exp=None),
+            "boolExp": self.token(exp=True),
+            "algNone": self.token(header={"alg": "none", "kid": "k1"}),
+            "algHs": self.token(header={"alg": "HS256", "kid": "k1"}),
+            "unknownKid": self.token(header={"alg": "RS256", "kid": "k2"}),
+            "empty": "",
+            "twoParts": "a.b",
+            "junk": "a.b.c",
+            "nonAscii": "é.é.é",
+        }
+        for name, token in bad.items():
+            self.assertIsNone(self.who(token), name)
+        head, body, sig = self.token().split(".")
+        forged = json.loads(access.b64(body))
+        forged["email"] = "me@example.com"
+        forged["aud"] = "aud1"
+        self.assertIsNone(self.who(f"{head}.{b64url(json.dumps(forged).encode())}.{sig}"), "changed body")
+        self.assertIsNone(self.who(f"{head}.{body}.{sig[:-4]}AAAA"), "changed signature")
+        self.assertIsNone(self.who(f"{head}.{body}."), "no signature")
+
+    def testShortKeyRefused(self):
+        small = rsaKey(1024)
+        self.access.fetch = lambda url: {"k1": small[:2]}
+        self.access.fetched = None
+        self.assertIsNone(self.who(self.token(key=small)))
+
+    def testKeyFetching(self):
+        self.who(self.token())
+        self.who(self.token(header={"alg": "RS256", "kid": "k2"}))  # unknown kid right away: no new fetch
+        self.assertEqual(len(self.fetches), 1)
+        self.now[0] += access.KEYS_RETRY + 1
+        self.who(self.token(header={"alg": "RS256", "kid": "k2"}))  # later: fetched again (a new Cloudflare key)
+        self.assertEqual(len(self.fetches), 2)
+        self.now[0] += access.KEYS_LIFESPAN + 1
+
+        def down(url):
+            raise OSError("offline")
+        self.access.fetch = down
+        self.assertEqual(self.who(self.token()), "me@example.com")  # keys unreachable: the known ones still count
+        fresh = access.Access("team", "aud1", ["me@example.com"], "h", fetch=down)
+        self.assertIsNone(fresh.identity({"cf-access-jwt-assertion": self.token()}, {}))
+
+    def testSettings(self):
+        with self.assertRaises(access.AccessError):
+            access.Access("team", "", ["a@b.c"], "h")
+        self.assertTrue(access.rs256Ok(b"x", b"", 0, 3) is False)
 
 
 class TestControlFiles(unittest.TestCase):

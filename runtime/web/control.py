@@ -1,7 +1,7 @@
-"""`brain web`: start the server (web/serve.py in the web venv, web/venv.py) and open the browser, --status, --stop.
+"""`brain web`: start the server (web/serve.py, standard library, same Python) and open the browser, --status, --stop.
 
 State (K6, disposable): <data>/web/<brain key>/running.json (port, pid, CLI token) and one launch file (a local
-html page that forwards to the one-time link, so the link is never on a command line); <data>/web/venv.
+html page that forwards to the one-time link, so the link is never on a command line).
 The server runs in the terminal that started it; Ctrl+C, `brain web --stop`, the page's Stop button or
 IDLE_SECONDS without use stop it. `brain web --server` is the server mode (Cloudflare Access, web/access.py).
 """
@@ -147,7 +147,6 @@ def openUrl(stateFolder: Path, url: str, browser: bool) -> None:
 
 def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser: bool = True,
           server: bool = False, host: str | None = None) -> int:
-    from web import venv  # noqa: PLC0415
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # lines show at once, also when redirected to a file
     folder = stateDir(brain)
@@ -161,12 +160,8 @@ def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser:
         print(f"brain web is running already: http://127.0.0.1:{running['port']}/")
         openUrl(folder, launchUrl(running), browser)
         return 0
-    try:
-        python = venv.ensure()
-    except venv.VenvError as e:
-        raise WebError(str(e)) from e
     env = {k: v for k, v in os.environ.items() if k not in SESSION_VARIABLES}  # page writes are the user's
-    cmd = [python, "-I", str(Path(__file__).resolve().parent / "serve.py"), "--brain", str(brain)]
+    cmd = [sys.executable, "-I", str(Path(__file__).resolve().parent / "serve.py"), "--brain", str(brain)]
     cmd += ["--port", str(port)] if port else []
     cmd += ["--readOnly"] if readOnly else []
     cmd += ["--noBrowser"] if not browser else []

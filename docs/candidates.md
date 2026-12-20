@@ -30,6 +30,10 @@
 - `Ctrl+Alt+B` gerçek tuşla ve Web Clipper içe aktarma elle denenmedi.
 - Kod içindeki format 0/1 (eski beyin düzeni) destek satırları: 0.9.0'da geçişler silindi; kalan eski düzen satırları ileride sadeleştirilebilir.
 
+## 1.0.0'dan önce yapılacak (unutulmasın)
+
+- **Eski web venv temizliği kalkar** (2026-12-21, 0.10.0): `runtime/install/deploy.py` `dropOldWebVenv` ve `OLD_WEB_VENV`, testi `tests/suite/install/testOldWebVenv.py`. Yalnız 0.10.x güncellemelerinde gerekli.
+
 ## 1.0'dan sonra (unutulmasın)
 
 - **Beyin skill önerir/yazar** (2026-12-19, kullanıcının fikri; 2026-12-20: önemli değil, isteyen kendisi yapar, belki çok sonra): AI kendini tekrar eden bir iş ya da skill'le güçlenecek bir alan görünce önerir: ne işe yarar, neden, hangi amaçla; kullanıcı evet derse yazar (kullanıcının kendi skill'i: `brain-` öneki olmadan, deploy dokunmaz). İnternetteki skill'lere de bakabilir. Konuşulacak: ne sıklıkla önerir (token), nereye yazılır (Claude `.claude/skills`, Codex/Antigravity `.agents/skills`), dışarıdan alınan skill'in güvenliği (dış metin veridir: okunup kullanıcıya gösterilmeden kurulmaz).

@@ -15,7 +15,8 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 # a new delete call in a listed file fails too until its count is raised here (review every new one).
 ALLOW = {
     "trash/trash.py": (3, "trash empty (user command) and empty trash folders"),
-    "install/deploy.py": (5, "deploy's own files, __pycache__, empty runtime folders, trial copy"),
+    "install/deploy.py": (7, "deploy's own files, __pycache__, empty runtime folders, trial copy; "
+                             "0.10.x only: the old web venv (packages) in %LOCALAPPDATA% and its empty web/ folder"),
     "install/rollback.py": (2, "system files it puts back (never notes; --whole moves notes to trash/)"),
     "install/update.py": (1, "old backups in %LOCALAPPDATA%"),
     "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),

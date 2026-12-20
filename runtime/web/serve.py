@@ -1,5 +1,6 @@
-"""Run the web app with uvicorn. `brain web` starts this with the web venv's Python (web/venv.py); the server
-container runs it directly: python -I .brain/web/serve.py --brain /brain --server --host 0.0.0.0 --port 7373
+"""Run the web app (standard library: ThreadingHTTPServer, one lock around the app). `brain web` starts this with
+the same Python; the server container runs it directly:
+python -I .brain/web/serve.py --brain /brain --server --host 0.0.0.0 --port 7373
 
 Local: 127.0.0.1, first free port of control.PORTS, running.json + one-time launch link, stops after
 security.IDLE_SECONDS without use, Ctrl+C, the page's Stop or `brain web --stop`.
@@ -11,14 +12,71 @@ import os
 import socket
 import sys
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
 
 from web import control, security  # noqa: E402
-from web.app import Web, create  # noqa: E402
+from web.app import MAX_BODY, Request, Web  # noqa: E402
 from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
+
+LOCK = threading.Lock()  # one request at a time inside the app: panel writes and the Gate never race
+TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # keep-alive: the page's many small requests reuse connections
+    server_version = sys_version = ""
+    timeout = TIMEOUT
+    web: Web = None  # set by makeServer
+
+    def log_message(self, format, *args):  # noqa: A002 (http.server's name)
+        pass  # nothing about requests is written anywhere
+
+    def answer(self, method: str) -> None:
+        body = None  # read before the lock, so a slow upload does not hold up the others; the app checks the length
+        length = self.headers.get("content-length") or ""
+        if method == "POST" and length.isdecimal() and int(length) <= MAX_BODY and not self.headers.get("transfer-encoding"):
+            body = self.rfile.read(int(length))
+        request = Request(method, self.path, self.headers, (lambda n: body) if body is not None else None)
+        with LOCK:
+            r = self.web.handle(request)
+        self.send_response_only(r.status)
+        for k, v in r.headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(r.body)))
+        if method == "POST" and r.status >= 400:
+            self.close_connection = True  # an unread body must not be taken for the next request
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if method != "HEAD":
+            self.wfile.write(r.body)
+
+    def do_GET(self):  # noqa: N802 (http.server's names)
+        self.answer("GET")
+
+    def do_HEAD(self):  # noqa: N802
+        self.answer("HEAD")
+
+    def do_POST(self):  # noqa: N802
+        self.answer("POST")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass  # a dropped connection is not worth a traceback in the terminal
+
+
+def makeServer(web: Web, sock: socket.socket) -> Server:
+    handler = type("BoundHandler", (Handler,), {"web": web})
+    server = Server(sock.getsockname(), handler, bind_and_activate=False)
+    server.socket.close()
+    server.socket = sock
+    return server
 
 
 def bindSocket(host: str, port: int | None) -> socket.socket:
@@ -49,8 +107,6 @@ def main() -> int:
     p.add_argument("--server", action="store_true", help="behind Cloudflare Access (env BRAIN_WEB_*)")
     p.add_argument("--host", default=security.HOST)
     args = p.parse_args()
-    import uvicorn  # noqa: PLC0415 (in the web venv)
-
     brain = args.brain.resolve()
     store = Store(brain)
     access = None
@@ -63,9 +119,8 @@ def main() -> int:
     port = sock.getsockname()[1]
     gate = security.Gate(port)
     web = Web(store, overview.version(store), args.readOnly, gate, access, port)
-    server = uvicorn.Server(uvicorn.Config(create(web), log_level="warning", access_log=False, lifespan="off",
-                                           server_header=False, date_header=False))
-    web.onStop = lambda: setattr(server, "should_exit", True)
+    server = makeServer(web, sock)
+    web.onStop = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     folder = control.stateDir(brain)
     stopped = threading.Event()
     try:
@@ -80,10 +135,10 @@ def main() -> int:
             def watchdog():
                 while not stopped.wait(15):
                     if gate.idle():
-                        server.should_exit = True
+                        server.shutdown()
                         return
             threading.Thread(target=watchdog, daemon=True).start()
-        server.run(sockets=[sock])
+        server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:

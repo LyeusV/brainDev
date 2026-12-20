@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-18 · Sürüm 0.9.1: temiz kurulum yapıldı (PC, sunucu); demo zip. Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-21 · Sürüm 0.10.0: web sunucusu yalnız standart kütüphane. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -126,6 +126,7 @@ brainDev/
 - Sync, sunucu, web: sync + sunucu + web v2 (0.7.0), arama/recall/linkler/undo/extract/görevler (0.8.0).
 - 0.9.0: tam silme ve sadeleştirme. Ayrıntı git geçmişinde.
 - 0.9.1: Notes boş klasörleri de gösterir; README her beyne `.brain/README.md` olarak kurulur, AGENTS.md tek satırla gösterir (kullanıcı, 2026-12-18).
+- 0.10.0 (2026-12-21): web sunucusu yalnız standart kütüphane (`ThreadingHTTPServer` + tek kilit; Cloudflare Access RS256 imza kontrolü kendi kodumuz, `web/access.py`). FastAPI, uvicorn, PyJWT, venv ve `requirements.txt` kalktı; ilk `brain web` beklemesi yok. Deploy eski `web\venv`'i bir kez siler (1.0.0'dan önce bu kod kalkar).
 
 **Sıradaki:**
 1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.
