@@ -210,6 +210,9 @@ def main() -> None:
     p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (brainDev README, server section)")
     p.add_argument("--host", help="with --server: listen address (container: 0.0.0.0)")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("title", help="the brain's name on the web page and the capture window (no name: show it)")
+    p.add_argument("name", nargs="?", help="new name, e.g. \"Ali's Brain\" (\"\": the default, Brain)")
+    p.add_argument("--brain", type=Path, help="brain folder")
     sub.add_parser("setup", help="write this machine's agent hook files (after copying or cloning a brain)").add_argument(
         "--brain", type=Path, help="brain folder")
     p = sub.add_parser("sync", help="optional git sync with a private repo, and a Drive copy (off by default)")
@@ -230,6 +233,17 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         return
 
+    if args.command == "title":
+        from core import settings  # noqa: PLC0415
+        brain = resolveBrain(args.brain)
+        if args.name is None:
+            print(settings.title(brain) + ("" if settings.titleSet(brain) else " (not set: brain title \"<name>\")"))
+            return
+        try:
+            print(f"title: {settings.setTitle(brain, args.name)}")
+        except settings.SettingsError as e:
+            sys.exit(f"error: {e}")
+        return
     if args.command == "task":
         sys.exit(taskCli.run(resolveBrain(args.brain), args.action, args.values, vars(args)))
     if args.command == "undo" and args.snapshot:

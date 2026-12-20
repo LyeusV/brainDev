@@ -13,14 +13,16 @@ import queue
 import re
 import sys
 import threading
+import webbrowser
 from pathlib import Path
 
 from capture import capture as cap
 from capture import sources as src
 from capture import winApi
-from core import paths
+from core import paths, settings
 
 WIDTH = 600
+SIGNATURE, SIGNATURE_URL = "designed by LyeusV", "https://lyeusv.com"
 PAD = 28
 CHROMIUM = set(winApi.CHROMIUM)
 RECALL_LIMIT = 8
@@ -103,7 +105,8 @@ class Popup:
         self.measures, self.images = {}, {}
         self.win = tk.Toplevel(root)
         self.win.withdraw()
-        self.win.title("LyeusV's Brain")
+        self.title = settings.title(self.brain)
+        self.win.title(self.title)
         self.win.configure(bg=self.P["bg"])
         self.canvas = tk.Canvas(self.win, width=WIDTH, highlightthickness=0, bd=0, bg=self.P["bg"])
         self.canvas.pack(fill="both", expand=True)
@@ -191,6 +194,8 @@ class Popup:
     def open(self, context: dict, clip: dict | None, fresh: bool) -> None:
         """Show the window for one capture. context: {app, title, hwnd} of the window in front."""
         self.session = object()
+        self.title = settings.title(self.brain)  # a warm window picks up a new `brain title`
+        self.win.title(self.title)
         self.context, self.sequence = context, (clip or {}).get("sequence")
         app = (context.get("app") or "").lower()
         browser = app in CHROMIUM and bool(context.get("hwnd"))
@@ -312,10 +317,11 @@ class Popup:
         W, pad = WIDTH, PAD
         y = 34
         brand = self.font(16, "bold", self.brand)
-        c.create_text(pad, y, text="LyeusV's", anchor="w", fill=P["accent"], font=brand)
-        x = pad + self.measure("LyeusV's", brand) + 8
-        c.create_text(x, y, text="\u00b7  Brain" + ("  \u00b7  Recall" if self.mode == "recall" else ""),
-                      anchor="w", fill=P["text"], font=self.font(16, "normal", self.brand))
+        name = self.fit(self.title, brand, W // 2)
+        c.create_text(pad, y, text=name, anchor="w", fill=P["accent"], font=brand)
+        if self.mode == "recall":
+            x = pad + self.measure(name, brand) + 8
+            c.create_text(x, y, text="\u00b7  Recall", anchor="w", fill=P["text"], font=self.font(16, "normal", self.brand))
         closeItem = c.create_text(W - pad, y, text="\u00d7", anchor="e", fill=P["muted"], font=self.font(20))
         c.tag_bind(closeItem, "<Button-1>", self.close)
         c.tag_bind(closeItem, "<Enter>", lambda _e: c.itemconfigure(closeItem, fill=P["text"]))
@@ -457,7 +463,11 @@ class Popup:
                                       "muted")
         c.create_text(pad, fy, anchor="w", fill=P[color], font=self.font(11, "bold" if color != "muted" else "normal"),
                       text=self.fit(text, self.font(11), right - pad - 4))
-        return fy + 26
+        sig = c.create_text(W - pad, fy + 26, anchor="e", text=SIGNATURE, fill=P["faint"], font=self.font(9))
+        c.tag_bind(sig, "<Button-1>", lambda _e: webbrowser.open(SIGNATURE_URL))
+        c.tag_bind(sig, "<Enter>", lambda _e: (c.itemconfigure(sig, fill=P["accent"]), c.configure(cursor="hand2")))
+        c.tag_bind(sig, "<Leave>", lambda _e: (c.itemconfigure(sig, fill=P["faint"]), c.configure(cursor="")))
+        return fy + 42
 
     def typed(self) -> None:
         self.updateHint()

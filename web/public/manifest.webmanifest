@@ -1,6 +1,6 @@
 {
-  "name": "LyeusV brain",
-  "short_name": "brain",
+  "name": "Brain",
+  "short_name": "Brain",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#100E1A",

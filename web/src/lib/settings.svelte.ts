@@ -36,6 +36,18 @@ export function toggleTheme(): void {
   applyTheme(effectiveTheme());
 }
 
+export function setTheme(choice: ThemeChoice): void {
+  settings.theme = choice;
+  write("theme", choice);
+  applyTheme(effectiveTheme());
+}
+
+export function setLang(value: Lang): void {
+  settings.lang = value;
+  write("lang", value);
+  document.documentElement.lang = value;
+}
+
 export function toggleLang(): void {
   settings.lang = settings.lang === "tr" ? "en" : "tr";
   write("lang", settings.lang);

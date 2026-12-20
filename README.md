@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.10.0` · Windows, Linux · Python 3, ek paket yok
+`0.11.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -79,7 +79,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır.
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda açılır:** `brain web`: notları oku/düzenle (`notes/` serbest notlar, araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban, gözden geçirme, arama, eşitleme, bağlantı grafiği; telefona uygun. Yerelde ya da sunucuda Cloudflare Access arkasında.
+- **Tarayıcıda açılır:** `brain web`: notları oku/düzenle (`notes/` serbest notlar, araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban, gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (rain title), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
 </details>
@@ -130,6 +130,7 @@ brain/
 ├── templates/, skillsLocal/ şablonlar, beceri eklerin
 ├── private/                 AI okumaz
 ├── trash/                   silinenler
+├── settings.json            beynin adı (`brain title`); senin dosyan, eşitlenir, deploy dokunmaz
 └── .brain/                  deploy'un kodu (elle dokunma); .brain/README.md bu belgenin kopyası, AI gerektiğinde okur
 ```
 </details>
@@ -144,6 +145,7 @@ AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç). En sık: **"
 | Söyle | Beceri | Ne olur |
 |---|---|---|
 | "beni tanı" | (AGENTS.md) | profil boşsa kendisi de sorar; sorular sorar, `memory/profile.md`'ye yazar |
+| (beynin adı) | (oturum başı) | ad yoksa AI bir kez sorar ve `brain title "<ad>"` çalıştırır; istemezsen `brain title ""` (Brain) |
 | "inbox'ı işle" | `brain-process-inbox` | yakalananları okur, gerekirse metnini çıkarır (`brain extract`), özetler, projects / areas / knowledge / resources / plans'a taşır; şüpheli kartı `suspicious` yapıp sana gösterir |
 | "günü değerlendir" | `brain-daily-review` | bugünün planını yapılanlarla karşılaştırır, günü `diary/`'ye yazar, threads'i günceller |
 | "haftayı değerlendir" | `brain-weekly-review` | haftanın planları, günlükleri, bitmeyenler; gelecek hafta için odak önerir |
@@ -202,6 +204,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır, önce yedek (format 2 ilk biçim) |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
 | `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
+| `title ["<ad>"]` | beynin adı (web, sekme, kilit sayfası, yakalama penceresi; ör. "Ali's Brain"); adsız: gösterir; `""`: varsayılan Brain. `settings.json`'a yazar |
 </details>
 
 <details>

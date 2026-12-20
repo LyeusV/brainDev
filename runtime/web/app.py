@@ -13,6 +13,7 @@ serve.py calls Web.handle under one lock, so requests run one at a time: panel w
 
 import hashlib
 import hmac
+import html
 import json
 import secrets
 import urllib.parse
@@ -20,6 +21,7 @@ from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
+from core import settings
 from web import security
 from web.panels import PANELS
 from web.panels.base import PanelError
@@ -32,11 +34,13 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'")  # inline styles: the editor (CodeMirror) injects its theme
 HEADERS = tuple((k, CSP if k == "Content-Security-Policy" else v) for k, v in security.HEADERS)
-LOCKED_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>LyeusV brain</title></head><body>"
+LOCKED_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title></head><body>"
                "<p>Locked: run <code>brain web</code> again to open a new session.</p>"
                "<p>Kilitli: yeni oturum için <code>brain web</code> komutunu yeniden çalıştırın.</p></body></html>\n")
 HOP_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\">"
-            "<title>LyeusV brain</title></head><body><p><a href=\"/\">LyeusV brain</a></p></body></html>\n")
+            "<title>{title}</title></head><body><p><a href=\"/\">{title}</a></p></body></html>\n")
+PAGE_TITLE = b"<title>Brain</title>"  # in the built index.html; the brain's title (core/settings.py) goes there
+MANIFEST = "manifest.webmanifest"
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
          ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
          ".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon", ".html": "text/html; charset=utf-8"}
@@ -105,8 +109,22 @@ class Web:
     def fail(self, status: int, code: str) -> Response:
         return self.json(status, {"error": code})
 
+    # --- the brain's title (settings.json) ---
+    def title(self) -> str:
+        return settings.title(self.store.brain)
+
+    def titled(self, template: str) -> bytes:
+        return template.replace("{title}", html.escape(self.title())).encode("utf-8")
+
     def page(self) -> Response:
-        return self.send(200, (STATIC_DIR / PAGE).read_bytes(), "text/html; charset=utf-8")
+        body = (STATIC_DIR / PAGE).read_bytes()
+        body = body.replace(PAGE_TITLE, b"<title>" + html.escape(self.title()).encode("utf-8") + b"</title>", 1)
+        return self.send(200, body, "text/html; charset=utf-8", cache="no-cache")
+
+    def manifest(self) -> Response:
+        data = json.loads((STATIC_DIR / MANIFEST).read_text(encoding="utf-8"))
+        data["name"] = data["short_name"] = self.title()
+        return self.send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), TYPES[".webmanifest"], cache="no-cache")
 
     # --- who ---
     def serverRefuse(self, h, method: str) -> str | None:
@@ -162,6 +180,8 @@ class Web:
 
     def get(self, h, path: str, query: dict, who) -> Response:
         server = self.access is not None
+        if path == "/" + MANIFEST:
+            return self.manifest()
         if (f := staticFile(path.lstrip("/"))) is not None:
             cache = "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-cache"
             return self.send(200, f.read_bytes(), TYPES[f.suffix], cache=cache)
@@ -183,7 +203,7 @@ class Web:
         name = path[len("/api/"):]
         if name == "status":
             csrf = self.csrfFor(who) if server and who else self.gate.sessions.get(who or "", "")
-            return self.json(200, {"brain": self.store.brain.name, "version": self.version, "readOnly": self.readOnly,
+            return self.json(200, {"brain": self.store.brain.name, "title": self.title(), "version": self.version, "readOnly": self.readOnly,
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
                                    "panels": list(PANELS), "csrf": csrf})
@@ -195,13 +215,13 @@ class Web:
         if token:
             cookie = self.gate.useLaunchToken(token)
             if not cookie:
-                return self.send(401, LOCKED_PAGE.encode("utf-8"), html)
+                return self.send(401, self.titled(LOCKED_PAGE), html)
             setCookie = {"Set-Cookie": self.gate.setCookie(cookie)}
             if self.gate.crossSite(h):  # a redirect would keep the cross-site start; the Strict cookie would not go
-                return self.send(200, HOP_PAGE.encode("utf-8"), html, setCookie)
+                return self.send(200, self.titled(HOP_PAGE), html, setCookie)
             return self.send(303, b"", "text/plain; charset=utf-8", {**setCookie, "Location": "/"})
         if not self.gate.session(h):
-            return self.send(401, LOCKED_PAGE.encode("utf-8"), html)
+            return self.send(401, self.titled(LOCKED_PAGE), html)
         self.gate.touch()
         return self.page()
 

@@ -1,5 +1,5 @@
 // Which panel is open (the URL hash: #notes, #notes/projects/x.md) and app-wide status from /api/status.
-export type Status = { brain: string; version: string; readOnly: boolean; mode: "local" | "server"; user: string;
+export type Status = { brain: string; title: string; version: string; readOnly: boolean; mode: "local" | "server"; user: string;
   idleMinutes: number; panels: string[]; csrf: string };
 
 export const nav = $state({ panel: "overview", arg: "", status: null as Status | null });

@@ -19,7 +19,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from core import fsUtil, paths
+from core import fsUtil, paths, settings
 from web import security
 
 PORTS = tuple(range(7373, 7394))
@@ -68,13 +68,13 @@ def clearLaunchFiles(state: Path) -> None:
         f.unlink(missing_ok=True)
 
 
-def writeLaunchFile(state: Path, url: str) -> str:
+def writeLaunchFile(state: Path, url: str, title: str = "Brain") -> str:
     clearLaunchFiles(state)
     state.mkdir(parents=True, exist_ok=True)
-    target = html.escape(url, quote=True)
+    target, name = html.escape(url, quote=True), html.escape(title)
     page = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">"
-            f"<meta http-equiv=\"refresh\" content=\"0;url={target}\"><title>LyeusV brain</title></head>"
-            f"<body><p><a href=\"{target}\" rel=\"noreferrer\">LyeusV brain</a></p></body></html>\n")
+            f"<meta http-equiv=\"refresh\" content=\"0;url={target}\"><title>{name}</title></head>"
+            f"<body><p><a href=\"{target}\" rel=\"noreferrer\">{name}</a></p></body></html>\n")
     path = state / f"{LAUNCH_PREFIX}{secrets.token_hex(8)}.html"
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
         f.write(page.encode("utf-8"))
@@ -137,9 +137,10 @@ def launchUrl(running: dict) -> str:
 
 
 # --- commands ---
-def openUrl(stateFolder: Path, url: str, browser: bool) -> None:
+def openUrl(stateFolder: Path, url: str, browser: bool, brain: Path | None = None) -> None:
     if browser:
-        webbrowser.open(writeLaunchFile(stateFolder, url))
+        title = settings.title(brain) if brain else settings.DEFAULT_TITLE
+        webbrowser.open(writeLaunchFile(stateFolder, url, title))
         print("Opening in the browser (one-time link, not shown).")
     else:
         print(f"Open this one-time link in the browser (do not share it):\n  {url}")
@@ -158,7 +159,7 @@ def serve(brain: Path, port: int | None = None, readOnly: bool = False, browser:
         if readOnly and not running.get("readOnly"):
             raise WebError("a web view with writes is running; stop it first: brain web --stop")
         print(f"brain web is running already: http://127.0.0.1:{running['port']}/")
-        openUrl(folder, launchUrl(running), browser)
+        openUrl(folder, launchUrl(running), browser, brain)
         return 0
     env = {k: v for k, v in os.environ.items() if k not in SESSION_VARIABLES}  # page writes are the user's
     cmd = [sys.executable, "-I", str(Path(__file__).resolve().parent / "serve.py"), "--brain", str(brain)]

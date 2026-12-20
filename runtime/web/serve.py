@@ -129,7 +129,7 @@ def main() -> int:
             print(f"brain web (server): http://{args.host}:{port}/ for https://{access.host} (Cloudflare Access)")
         else:
             print(f"brain web: http://127.0.0.1:{port}/ (this computer only)" + (" read-only" if args.readOnly else ""))
-            control.openUrl(folder, f"http://127.0.0.1:{port}/?token={gate.launchToken}", not args.noBrowser)
+            control.openUrl(folder, f"http://127.0.0.1:{port}/?token={gate.launchToken}", not args.noBrowser, brain)
             print(f"Stops after {security.IDLE_SECONDS // 60} minutes without use; stop now: Ctrl+C or brain web --stop")
 
             def watchdog():

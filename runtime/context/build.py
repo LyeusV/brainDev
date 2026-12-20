@@ -29,7 +29,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from core import fsUtil, paths
+from core import fsUtil, paths, settings
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
@@ -77,6 +77,10 @@ ONBOARDING = """
 memory/profile.md is nearly empty. In your first reply, get to know the user: ask 2-3 short
 questions at a time (how to address them, work or school, current projects and goals, tools,
 how they want you to work). Save answers to memory/profile.md as you go. Stop when they want."""
+
+
+TITLE_LINE = ('title: not set. Once, ask the user what to call this brain (e.g. "Ali\'s Brain"; shown on the web page), '
+              'then run: brain title "<name>" (no wish: brain title "")')
 
 
 LINKED = """
@@ -368,6 +372,8 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         head.append(LINKED.format(name=project, brain=brain.as_posix()))
     if needsOnboarding(brain):
         head.append(ONBOARDING)
+    if not settings.titleSet(brain):
+        head.append(TITLE_LINE)
     if checkUpdate and (line := update.notice(brain, now)):
         head.append(line)
     cardSource, cardText = cards.liveText(brain)

@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-21 · Sürüm 0.10.0: web sunucusu yalnız standart kütüphane. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-21 · Sürüm 0.11.0: beynin adı (`brain title`) ve imza. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -34,7 +34,7 @@
 | K18 | Anlaşılmayan özellik yok: her özellik tek cümleyle ve maliyetiyle açıklanır; kullanılmayacak özellik eklenmez. |
 | K19 | 1.0'da beyin sıfırdan kurulur, sonra yalnız güncellenir. Yapı ve biçimler sonraki güncellemeleri ucuz tutacak şekilde baştan doğru kurulur. |
 | K20 | Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) dışında her özellik tek komutla açılır/kapanır, açılmazsa iz bırakmaz. README'deki "İsteğe bağlı özellikler" tablosunda yazılıdır. |
-| K21 | Yakalama penceresi: arka plan dinleyicisi (pythonw, `RegisterHotKey`, Başlangıç kısayolu), pencere görüntüsü WGC, Chromium sekme linki, `Ctrl+F` Recall, İngilizce pencere, başlık "LyeusV's · Brain", mor tema. |
+| K21 | Yakalama penceresi: arka plan dinleyicisi (pythonw, `RegisterHotKey`, Başlangıç kısayolu), pencere görüntüsü WGC, Chromium sekme linki, `Ctrl+F` Recall, İngilizce pencere, başlık beynin adı (`settings.json`, varsayılan "Brain"; 0.11.0), sağ altta "designed by LyeusV", mor tema. |
 | K22 | 0.8.0: SQLite FTS5 + BM25 arama, Recall, kodla yazılan `## Related` linkleri (onaysız), `brain undo`, `extract`, `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu yok: inbox yalnız kullanıcı söyleyince işlenir. |
 
 | K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. `brain migrate` gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
@@ -59,6 +59,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Biçim yalnız nu
 - `areas/` (kişiler `areas/people/<ad>.md`), `knowledge/` (+ `index.md`), `resources/`, `attachments/`, `archive/`.
 - `memory/`: `profile.md`, `soul.md`, `rules.md`, `threads.md`, `journal.md`. `lastSessions/`: oturum kartları.
 - `templates/`, `private/` (AI okumaz, aramaz), `trash/` (yalnız kullanıcı boşaltır), `skillsLocal/` (kullanıcının beceri ekleri).
+- `settings.json`: beynin ayarları (bugün yalnız `title`); kullanıcının dosyası, eşitlenir, deploy dokunmaz (0.11.0).
 - `.brain/` (deploy'un kodu, `version.txt`, `manifest.json`), `.ignore` (`private/`, `trash/`, `inbox/.raw/`), `.gitattributes` (LF; `.cmd`/`.bat`/`.ps1` CRLF).
 
 **Hafıza dosyaları:**
@@ -127,6 +128,7 @@ brainDev/
 - 0.9.0: tam silme ve sadeleştirme. Ayrıntı git geçmişinde.
 - 0.9.1: Notes boş klasörleri de gösterir; README her beyne `.brain/README.md` olarak kurulur, AGENTS.md tek satırla gösterir (kullanıcı, 2026-12-18).
 - 0.10.0 (2026-12-21): web sunucusu yalnız standart kütüphane (`ThreadingHTTPServer` + tek kilit; Cloudflare Access RS256 imza kontrolü kendi kodumuz, `web/access.py`). FastAPI, uvicorn, PyJWT, venv ve `requirements.txt` kalktı; ilk `brain web` beklemesi yok. Deploy eski `web\venv`'i bir kez siler (1.0.0'dan önce bu kod kalkar).
+- 0.11.0 (2026-12-21): beynin adı `settings.json` `title` (`brain title`, web Ayarlar ekranı); web başlığı, sekme, kilit sayfası, manifest, açılış dosyası ve yakalama penceresi okur. Ad yoksa oturum başı bağlamına tek satır girer, AI bir kez sorar (AGENTS.md'ye satır eklenmedi: ad varken hiç token harcamaz). Web'de ve yakalama penceresinde sağ altta "designed by LyeusV" (lyeusv.com).
 
 **Sıradaki:**
 1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.

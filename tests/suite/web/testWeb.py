@@ -17,8 +17,10 @@ from tests.helpers import DATA, RUNTIME, run
 
 ROOT = RUNTIME.parent
 
+from core import settings  # noqa: E402
 from web import access, control, security  # noqa: E402
 from web.panels import PANELS, files, graph, memory, notes, overview, review, search, sessions, tasks, usage  # noqa: E402
+from web.panels import settings as settingsPanel  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
 
@@ -247,6 +249,18 @@ class TestReadPanels(Brain):
         self.assertGreater(u["sessionStart"]["chars"], 0)
         self.assertNotIn("logDir", u["real"])
 
+    def testSettingsPanel(self):
+        d = settingsPanel.data(self.store, {})
+        self.assertEqual((d["title"], d["titleSet"]), ("Brain", False))
+        d = settingsPanel.setTitle(self.store, {"title": "  My   Brain "})
+        self.assertEqual((d["title"], d["titleSet"]), ("My Brain", True))
+        self.assertEqual(json.loads((self.brain / "settings.json").read_text(encoding="utf-8")), {"title": "My Brain"})
+        for bad in ({"title": "x" * 61}, {"title": 5}):
+            with self.assertRaises(PanelError) as e:
+                settingsPanel.setTitle(self.store, bad)
+            self.assertEqual(e.exception.code, "badTitle")
+        self.assertEqual(settingsPanel.setTitle(self.store, {"title": ""})["title"], "Brain")
+
     def testGraph(self):
         self.write("knowledge/a.md", "[[b]] [[Plans/Road|road]] [[a#h]] [[later]] [[pic.png]] `[[inCode]]`\n"
                    "[c](../projects/c.md) [web](https://x.y/z.md)\n")
@@ -268,7 +282,7 @@ class TestReadPanels(Brain):
 
     def testRegistry(self):
         self.assertEqual(list(PANELS), ["overview", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
-                                       "files", "memory", "graph"])
+                                       "files", "memory", "graph", "settings"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
             self.assertIsInstance(m.ACTIONS, dict)
@@ -351,8 +365,15 @@ class TestServer(Brain):
         self.assertEqual(self.call("GET", "/?token=x")[0], 401)  # launch token spent
         status, _, body = self.call("GET", "/", Cookie=cookie)
         self.assertEqual(status, 200)
-        self.assertIn(b"LyeusV", body)
+        self.assertIn(b"<title>Brain</title>", body)  # no title set: the default
         self.assertNotIn(b"reference", body.lower())
+        settings.setTitle(self.brain, "Ali's <b>Brain</b>")
+        body = self.call("GET", "/", Cookie=cookie)[2]
+        self.assertIn(b"<title>Ali&#x27;s &lt;b&gt;Brain&lt;/b&gt;</title>", body)
+        manifest = json.loads(self.call("GET", "/manifest.webmanifest")[2])  # the browser asks without the cookie
+        self.assertEqual((manifest["name"], manifest["short_name"]), ("Ali's <b>Brain</b>",) * 2)
+        self.assertIn(b"<title>Ali&#x27;s &lt;b&gt;Brain&lt;/b&gt;</title>", self.call("GET", "/")[2])  # lock page
+        self.assertEqual(json.loads(self.call("GET", "/api/status", Cookie=cookie)[2])["title"], "Ali's <b>Brain</b>")
         for name in PANELS:
             if name == "usage":
                 continue  # reads ~/.claude logs; tested in-process with fixed data
