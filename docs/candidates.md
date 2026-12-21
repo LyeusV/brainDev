@@ -17,6 +17,7 @@
 - **Makbuz defteri** (2026-12-17): her işin değiştirilemez kaydı (kim, ne zaman, neyi neden; hash zinciri). Bugün buna yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor.
 - **Çift yönlü tablolar** (2026-12-17): notların frontmatter'ından tablo (ana sayfa, proje panosu); tabloda yapılan değişiklik notlara geri yazılır. Bugün yakın olanlar: `brain moc` (tek yönlü) ve web görev panosu.
 - **`history` ve `logs`** (2026-12-13, kullanıcının fikri): beyinde böyle dosya/klasörler olabilir. Kullanıcı açınca konuşulur.
+- **Mobil uygulama** (2026-12-21, kullanıcının fikri; muhtemelen kullanıcının kız arkadaşı yapacak): web'in yanında telefon uygulaması. Konuşulacak: eşitleme yapısına uyumu (önerim: uygulama git kullanmaz, web gibi sunucunun API'sine yazar ve sunucudan bildirim alır), sunucusu olmayan kullanım.
 - **Kartı ajana gönderme** (2026-12-09; 2026-12-21: kullanıcı yapmak istiyor): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Ayrıntılar başlamadan önce konuşulur.
 
 ## Denenmemiş / eksik kalanlar
