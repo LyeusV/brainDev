@@ -1,9 +1,9 @@
 """<brain>/.brain/manifest.json: the brain's data format and every file deploy owns, with its sha256.
 
-  {"format": 1, "version": "0.3.1", "files": {"AGENTS.md": "<sha256>", ...}}
+  {"format": 2, "version": "0.13.2", "files": {"AGENTS.md": "<sha256>", ...}}
 
-format is the version of the brain's data (docs/design.md, brain format section); only a migration changes it. A brain without
-a manifest gets it from its layout (0: old daily/ layout, 1: plans/ + diary/). A managed file whose hash differs
+format is the version of the brain's data (docs/design.md, brain format section); a brain without a manifest has the
+current one (older formats are no longer supported). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
 Hashes ignore line endings (CRLF = LF); AGENTS.md is hashed without its user block (install/userBlock.py).
 """
@@ -43,18 +43,9 @@ def read(brain: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def layoutFormat(brain: Path) -> int:
-    """Format guessed from the folders: 1 with plans/ and diary/ and no daily/, 2 also with lastSessions/ and no
-    memory/lastSession.md, else 0."""
-    new = (brain / "plans").is_dir() and (brain / "diary").is_dir() and not (brain / "daily").is_dir()
-    if new and (brain / "lastSessions").is_dir() and not (brain / "memory" / "lastSession.md").is_file():
-        return 2
-    return 1 if new else 0
-
-
 def brainFormat(brain: Path) -> int:
     value = read(brain).get("format")
-    return value if isinstance(value, int) and not isinstance(value, bool) else layoutFormat(brain)
+    return value if isinstance(value, int) and not isinstance(value, bool) else FORMAT
 
 
 def localChanges(brain: Path, files: dict[str, bytes | None]) -> list[str]:

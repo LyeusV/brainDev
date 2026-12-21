@@ -439,14 +439,12 @@ def saveLinks(update) -> None:
             removeEmptyDir(LINKS_FILE.parent)  # folder may hold other data
 
 
-# ---- old hook paths (doctor) ----
-
-LEGACY_SCRIPTS = {"context.py", "cardReminder.py", "secretScan.py"}  # flat layout (0.3); no longer shipped
+# ---- stale hook paths (doctor) ----
 
 
 def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
-    """(agent, script) pairs: brain scripts the project's hook files run that are gone or legacy paths
-    (e.g. .brain/context.py of the flat layout, before the hooks moved to .brain/hooks/). Script relative to .brain/."""
+    """(agent, script) pairs: brain scripts the project's hook files run that are gone (a script that was moved or
+    removed in an update). Script relative to .brain/."""
     runtime = f"{(brain / '.brain').as_posix()}/"
     out = []
     for rel in (SETTINGS, CODEX_HOOKS, AGY_HOOKS):
@@ -463,7 +461,7 @@ def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
                     cmd = cmd.replace("\\", "/") if isinstance(cmd, str) else ""
                     at = cmd.lower().find(runtime.lower())  # isOurs ignores case too
                     script = re.split(r'["\s]', cmd[at + len(runtime):], 1)[0] if at >= 0 else ""
-                    if script and (script in LEGACY_SCRIPTS or not (brain / ".brain" / script).is_file()):
+                    if script and not (brain / ".brain" / script).is_file():
                         pair = (next(a for a, files in FILES.items() if rel in files), script)
                         if pair not in out:
                             out.append(pair)
@@ -471,7 +469,7 @@ def staleFound(project: Path, brain: Path) -> list[tuple[str, str]]:
 
 
 def staleHooks(project: Path, brain: Path) -> list[str]:
-    """Scripts (relative to .brain/) the project's hooks run that are gone or legacy paths."""
+    """Scripts (relative to .brain/) the project's hooks run that are gone."""
     return list(dict.fromkeys(script for _, script in staleFound(project, brain)))
 
 

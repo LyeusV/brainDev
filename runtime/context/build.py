@@ -16,7 +16,6 @@ Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (
 older cards and threads go first, then the rules (`Why:` parts, struck-out rules, then the middle), then the newest
 card and the rest of the threads, plans last. Profile and soul are never cut (the user's own core; past the client
 cap only the final cut applies); over PROFILE_WARN / SOUL_WARN characters a warning line asks the user to shorten them. Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
-Old layout (format 0, before the migration): daily/ and projects/<p>/README.md are read when the new file is missing.
 Invisible characters are removed and harness-like tags neutralized. Files in a private/ folder are skipped.
 Once a day it adds one line if a new brain version exists (update.notice; off with `brain update --notice off`).
 """
@@ -268,10 +267,10 @@ def datedFiles(brain: Path, folders: tuple[str, ...]) -> dict[str, Path]:
 
 
 def openPlanItems(brain: Path, today: date) -> list[str]:
-    """Unfinished `- [ ]` items of the last OPEN_PLAN_DAYS days before today (plans/, old layout daily/), oldest first."""
+    """Unfinished `- [ ]` items of the last OPEN_PLAN_DAYS days before today (plans/), oldest first."""
     since = f"{today - timedelta(days=OPEN_PLAN_DAYS):%Y-%m-%d}"
     items = []
-    for day, f in sorted(datedFiles(brain, ("daily", "plans")).items()):
+    for day, f in sorted(datedFiles(brain, ("plans",)).items()):
         if since <= day < f"{today:%Y-%m-%d}":
             for line in neutralize(fsUtil.readText(f)).splitlines():
                 if m := OPEN_ITEM.match(line):
@@ -315,7 +314,7 @@ def journalLine(brain: Path, today: date, cardText: str) -> str:
     No entry yet: counted from the oldest card or diary day. No journal text is loaded."""
     file = brain / "memory" / "journal.md"
     ends = JOURNAL_ENTRY.findall(fsUtil.readText(file)) if file.is_file() else []
-    work = set(datedFiles(brain, ("daily", "diary")))
+    work = set(datedFiles(brain, ("diary",)))
     work |= {c["date"] for line in cardText.splitlines() if (c := cards.parse(line))}
     work = {d for d in work if d <= f"{today:%Y-%m-%d}"}
     last = max(end for _, end in ends) if ends else (min(work) if work else "")
@@ -394,10 +393,8 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     projectRules = projectNote = None
     if project:
         projectRules = part(f"projects/{project}/rules.md", False, dropHelp=True)
-        note = f"projects/{project}/{project}.md"
-        projectNote = part(note if (brain / note).is_file() else f"projects/{project}/README.md")  # README: old layout
-    todayRel = f"plans/{today:%Y-%m-%d}.md"
-    plan = part(todayRel if (brain / todayRel).is_file() else f"daily/{today:%Y-%m-%d}.md")  # daily/: old layout
+        projectNote = part(f"projects/{project}/{project}.md")
+    plan = part(f"plans/{today:%Y-%m-%d}.md")
     earlier = openPlanItems(brain, today)
     openPlans = Part("plans/", earlier, f"plans/ open items, last {OPEN_PLAN_DAYS} days") if earlier else None
     threads = threadOrder = None

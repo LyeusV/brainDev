@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-21 · Sürüm 0.13.1: güncelleme kaynağı makineye özel. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-21 · Sürüm 0.13.2: eski düzen kodu ve `brain migrate` kaldırıldı. Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -37,7 +37,7 @@
 | K21 | Yakalama penceresi: arka plan dinleyicisi (pythonw, `RegisterHotKey`, Başlangıç kısayolu), pencere görüntüsü WGC, Chromium sekme linki, `Ctrl+F` Recall, İngilizce pencere, başlık beynin adı (`settings.json`, varsayılan "Brain"; 0.11.0), sağ altta "designed by LyeusV", mor tema. |
 | K22 | 0.8.0: SQLite FTS5 + BM25 arama, Recall, kodla yazılan `## Related` linkleri (onaysız), `brain undo`, `extract`, `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu yok: inbox yalnız kullanıcı söyleyince işlenir. |
 
-| K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. `brain migrate` gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
+| K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. geçiş gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -49,7 +49,7 @@ K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
 ## Beyin veri biçimi (format 2)
 
-Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Biçim yalnız numaralı bir geçişle değişir (`runtime/install/migrations/m<NNN><ad>.py`, `brain migrate [--preview]`): geçiş önce yalnız okuyarak plan çıkarır, aynı planı uygular, ikinci çalışmada bir şey yapmaz; önce tam yedek alır, hiçbir şey silmez. Format 2 ilk biçimdir (0.9.0'da eski geçişler kaldırıldı). `VERSION` kodun sürümüdür, `format` verinin.
+Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek biçim format 2'dir: 0.13.2'de eski düzen (format 0: `daily/`, proje `README.md`; format 1: tek `memory/lastSession.md`) kodu ve `brain migrate` kaldırıldı (bütün beyinler zaten format 2). Biçim bir gün değişirse geçiş o zaman yeniden yazılır (önce salt okunur plan, sonra aynı planı uygulama, önce tam yedek, hiçbir şey silinmez). `manifest.json` `format` alanı kalır: beyin bu koddan yeni bir biçimdeyse deploy uyarır. `VERSION` kodun sürümüdür, `format` verinin.
 
 **Klasörler:**
 - `inbox/`: yakalama kartları (`type: capture`). Uzun ham metin (2000+ karakter) `inbox/.raw/`'a gider (`.ignore`'da, `trust: untrusted`).
@@ -132,6 +132,7 @@ brainDev/
 - 0.12.0 (2026-12-21): web'de görevler düzenlenir ve silinir. Plan maddesi: metin, yapıldı, başka güne taşı, sil (satır kalkar; sayfa hemen "Geri al" sunar). Pano görevi: başlık, tarih, durum, proje (dosya `projects/<p>/`'e taşınır, ad aynı), doneWhen; sil = not `trash/`'e (K17). Her yazma sayfanın gördüğü sürümle kontrol edilir (değişmişse 409, üstüne yazılmaz); ekran anında değişir, hata olursa eski hâline döner. Yeni Çöp ekranı: liste, geri yükle (var olan dosyanın üstüne yazmaz), kalıcı silme yalnız orada, tek dosya ya da hepsi, her biri onayla. Web'in her yazması `brain undo` için günlük bir oturum (`web-<YYYYMMDD>`). Aynı dakikada aynı yol ikinci kez çöpe giderse `trash/<stamp>-2/` (üstüne yazılmaz).
 - 0.13.0 (2026-12-21): Notlar ekranı. Solda "Son" (en son değişen üstte, başlık + ilk satır + klasör, tarih) ya da "Klasörler" (seçim tarayıcıda kalır). Arama kutusu ad ve başlıkta anında süzer, 2 harften sonra metinde de arar (arama dizini, "Metinde" bölümü); Enter ilkini açar. Metne tıklayınca düzenleyici açılır; yazmayı bırakınca 1,2 sn sonra kendiliğinden kaydeder (sekme gizlenince ve başka nota geçince de), durum "kaydediliyor / kaydedildi". Çakışmada kaydetmez; Yeniden yükle senin metnini önce panoya kopyalar. Sil: onay sormaz, not çöpe, "Geri al" ile döner. Yeni not: yalnız başlık + klasör, açılınca düzenleyicide. Kısayollar: n, / ya da Ctrl+K, Enter, e, Esc, Delete. Liste için notun ilk 2 KB'ı okunur (başlık: frontmatter title, yoksa `# ` satırı, yoksa dosya adı).
 - 0.13.1 (2026-12-21): `brain update` kaynağı (brainDev yolu) artık `.brain/version.txt`'te değil, makinenin `update.json`'unda (K12). Sebep: version.txt eşitlenir, sunucuya PC'nin Windows yolu gidip `brain update` hata veriyordu. Eski satır yalnız o yol bu makinede varsa kullanılır. Kaynak yoksa net mesaj: kod `brain sync` ile de gelir, ya da bir kez `--source`.
+- 0.13.2 (2026-12-21): Eski düzen kodu silindi: `daily/` ve proje `README.md` geri dönüşleri, `memory/lastSession.md` kart yolu (context, kart hatırlatıcı, doctor), doctor'ın eski biçim uyarısı, `manifest.layoutFormat`, `link.LEGACY_SCRIPTS`, `brain migrate` ve `install/migrations/`. Manifest'siz beyin güncel biçim sayılır. Bu yolları sınayan testler format 2 ile yeniden yazıldı (kendi kartı / başka oturumun kartı, kimliksiz oturum, kart klasörü budaması, proje notu adı, `format` alanı).
 
 **Sıradaki:**
 1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.

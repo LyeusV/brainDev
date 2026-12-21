@@ -70,17 +70,13 @@ class TestDoctor(Base):
         r = run("doctor", "--brain", str(self.brain))
         self.assertNotEqual(r.returncode, 0)
 
-    def testOldLayoutAndProjectNotes(self):
-        self.assertFalse(self.has(self.levels(), "warn", "old brain data format"))
-        (self.brain / "daily").mkdir()
+    def testProjectNoteMissing(self):
         (self.brain / "projects" / "oldApp").mkdir()
-        (self.brain / "projects" / "oldApp" / "README.md").write_text("x")
+        (self.brain / "projects" / "oldApp" / "README.md").write_text("x")  # any other file is no project note
         (self.brain / "projects" / "newApp").mkdir()
         (self.brain / "projects" / "newApp" / "newApp.md").write_text("x")
-        (self.brain / ".brain" / "manifest.json").unlink()  # no recorded format: taken from the layout
         found = self.levels()
-        self.assertTrue(self.has(found, "warn", "old brain data format 0"))
-        self.assertTrue(self.has(found, "warn", "project note missing: projects/oldApp/oldApp.md (has README.md"))
+        self.assertTrue(self.has(found, "warn", "project note missing: projects/oldApp/oldApp.md"))
         self.assertFalse(self.has(found, "warn", "projects/newApp"))
 
     def testNewMemoryFilesAndKnowledgeIndex(self):

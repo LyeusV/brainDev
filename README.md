@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.13.1` · Windows, Linux · Python 3, ek paket yok
+`0.13.2` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -196,7 +196,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 `init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`), diğerleri kısa `brain` komutuyla. Hangi beyin: komut beynin `.brain/` klasöründen çalışıyorsa o beyin; değilse `--brain <klasör>` (her komutta var). Ayrıntılı yardım: `brain <komut> --help`.
 
 <details>
-<summary><b>Kurulum ve güncelleme</b>: init, deploy, update, rollback, migrate, setup, path</summary>
+<summary><b>Kurulum ve güncelleme</b>: init, deploy, update, rollback, setup, path</summary>
 
 | Komut | Ne yapar |
 |---|---|
@@ -207,7 +207,6 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da. Kaynak (brainDev yolu) makineye özeldir, `update.json`'da durur, beyinle eşitlenmez; deploy eden makinede kendiliğinden bilinir, başka makinede bir kez `--source` ver. Eşitlenen makineye yeni kod zaten `brain sync` ile gelir. |
 | `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
-| `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır, önce yedek (format 2 ilk biçim) |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
 | `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
 | `title ["<ad>"]` | beynin adı (web, sekme, kilit sayfası, yakalama penceresi; ör. "Ali's Brain"); adsız: gösterir; `""`: varsayılan Brain. `settings.json`'a yazar |

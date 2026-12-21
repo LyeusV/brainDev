@@ -26,11 +26,9 @@ class TestReadOnlyCommands(unittest.TestCase):
         cls.data = Path(cls.tmp.name) / "data"
         run("init", str(cls.brain), data=str(cls.data))
         card = "## 2026-11-01 10:00 · old topic · abcd1234\n- did x\n**Open:** call bank\n\n"
-        (cls.brain / "memory" / "lastSession.md").write_text("# Last Sessions\n\n" + card, encoding="utf-8")
+        (cls.brain / "lastSessions" / "2026-11-01-1000-claude-abcd1234.md").write_text(card, encoding="utf-8")  # due
         (cls.brain / "trash" / "2026-12-01_1000").mkdir(parents=True)
         (cls.brain / "trash" / "2026-12-01_1000" / "a.md").write_text("a", encoding="utf-8")
-        (cls.brain / "daily").mkdir()  # old layout, so migrate --preview has something to plan
-        (cls.brain / "daily" / "2026-11-01.md").write_text("old", encoding="utf-8")
 
     @classmethod
     def tearDownClass(cls):
@@ -46,7 +44,7 @@ class TestReadOnlyCommands(unittest.TestCase):
         b = str(self.brain)
         for args in (["doctor", "--brain", b], ["doctor", "--json", "--brain", b],
                      ["doctor", "--tokenReport", "--brain", b], ["doctor", "--all", "--brain", b],
-                     ["cards", "--preview", "--brain", b], ["migrate", "--preview", "--brain", b],
+                     ["cards", "--preview", "--brain", b],
                      ["restore", "--brain", b], ["links"],
                      ["update", "--check", "--source", str(ROOT), "--brain", b],
                      ["deploy", "--check", b]):

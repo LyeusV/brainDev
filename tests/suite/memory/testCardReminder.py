@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tests import helpers  # noqa: F401
 
-from memory import cardReminder  # noqa: E402
+from memory import cardReminder, cards  # noqa: E402
 
 
 def entry(kind, content, ts="2026-01-01T00:00:00.000Z"):
@@ -20,10 +20,11 @@ class TestCardReminder(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.card = root / "lastSession.md"
-        self.card.write_text("cards")
-        os.utime(self.card, (0, 0))  # old card
-        cardReminder.CARD_FILE = self.card
+        self.brain = root / "mainBrain"
+        (self.brain / cards.DIR).mkdir(parents=True)
+        saved = (cardReminder.BRAIN, cardReminder.STATE_DIR)
+        cardReminder.BRAIN, cardReminder.STATE_DIR = self.brain, root / "mainState"
+        self.addCleanup(lambda: setattr(cardReminder, "BRAIN", saved[0]) or setattr(cardReminder, "STATE_DIR", saved[1]))
         self.transcript = root / "t.jsonl"
 
     def tearDown(self):
@@ -32,6 +33,15 @@ class TestCardReminder(unittest.TestCase):
     def data(self, lines, **extra):
         self.transcript.write_text("\n".join(lines), encoding="utf-8")
         return {"session_id": "s1", "transcript_path": str(self.transcript), **extra}
+
+    def writeCard(self, brain, agent, session8, mtime=None):
+        """A card file in lastSessions/ named like the hook names it (*-<agent>-<session8>.md)."""
+        card = brain / cards.DIR / f"2026-12-13-1000-{agent}-{session8}.md"
+        card.parent.mkdir(parents=True, exist_ok=True)
+        card.write_text(f"## 2026-12-13 10:00 · work · {session8}\n- x\n", encoding="utf-8")
+        if mtime is not None:
+            os.utime(card, (mtime, mtime))
+        return card
 
     def editSession(self):
         return [entry("user", "fix it"),
@@ -51,8 +61,19 @@ class TestCardReminder(unittest.TestCase):
         self.assertTrue(cardReminder.shouldRemind(self.data(lines)))
 
     def testQuietWhenCardWritten(self):
-        os.utime(self.card, (time.time(), time.time()))
+        self.writeCard(self.brain, "claude", "s1")
         self.assertFalse(cardReminder.shouldRemind(self.data(self.editSession())))
+
+    def testNoSessionIdAnyNewCardCounts(self):  # no usable id: a card file changed since the start is enough
+        env = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # Claude's fallback id (set when tests run inside it)
+        if env is not None:
+            self.addCleanup(os.environ.__setitem__, "CLAUDE_CODE_SESSION_ID", env)
+        data = self.data(self.editSession(), session_id="")
+        self.assertTrue(cardReminder.shouldRemind(data))
+        old = self.writeCard(self.brain, "claude", "77777777", mtime=0)
+        self.assertTrue(cardReminder.shouldRemind(data))  # an old card is no card of this session
+        os.utime(old, (time.time(), time.time()))
+        self.assertFalse(cardReminder.shouldRemind(data))
 
     def testOncePerSession(self):
         lines = self.editSession() + [entry("user", "Stop hook feedback:\n" + cardReminder.reason())]
@@ -65,63 +86,42 @@ class TestCardReminder(unittest.TestCase):
 
     def testTempFilesAreNoBrainChange(self):
         brain = Path(self.tmp.name) / "b"
-        (brain / "daily").mkdir(parents=True)
+        (brain / "diary").mkdir(parents=True)
         start = time.time() - 10
-        (brain / "daily" / ".bt1234abcd.tmp").write_text("left over")
+        (brain / "diary" / ".bt1234abcd.tmp").write_text("left over")
         self.assertFalse(cardReminder.brainChangedSince(brain, start))
-        (brain / "daily" / "2026-12-13.md").write_text("note")
+        (brain / "diary" / "2026-12-13.md").write_text("note")
         self.assertTrue(cardReminder.brainChangedSince(brain, start))
 
-    def testSessionCardDecidesNotFileTime(self):  # review 3 bug 3: another write of the file is no card
+    def testSessionCardDecidesNotFileTime(self):  # review 3 bug 3: another session's new card is not this one's
         sid = "0123abcd-1111-2222-3333-444455556666"
         data = {**self.data(self.editSession()), "session_id": sid}
-        os.utime(self.card, (time.time(), time.time()))  # archive or another session rewrote the file
+        self.writeCard(self.brain, "claude", "99999999")  # written just now by another session
+        self.writeCard(self.brain, "codex", "0123abcd")  # same id, other agent
         self.assertTrue(cardReminder.shouldRemind(data))
-        self.card.write_text("# Last Sessions\n\n## 2026-12-13 10:00 · fix · 0123abcd\n- x\n", encoding="utf-8")
-        os.utime(self.card, (0, 0))
+        self.writeCard(self.brain, "claude", "0123abcd", mtime=0)  # its own card, even with an old file time
         self.assertFalse(cardReminder.shouldRemind(data))
 
     def testStateReminderSurvivesArchiveAtStart(self):  # review 3 bug 3 (Codex / Antigravity)
         root = Path(self.tmp.name)
-        brain = root / "brain"
-        (brain / "memory").mkdir(parents=True)
-        card = brain / "memory" / "lastSession.md"
-        card.write_text("# Last Sessions\n", encoding="utf-8")
-        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
-        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / "state"
-        try:
-            data = {"session_id": "abcdef01-2222-3333-4444-555566667777"}
-            cardReminder.markStart("codex", data)
-            card.write_text("# Last Sessions\n\n## 2026-12-13 09:00 · other · 99999999\n- y\n", encoding="utf-8")
-            note = brain / "note.md"
-            note.write_text("work", encoding="utf-8")
-            later = time.time() + 5
-            os.utime(note, (later, later))
-            os.utime(card, (later, later))
-            self.assertTrue(cardReminder.shouldRemindState("codex", data))
-            self.assertFalse(cardReminder.shouldRemindState("codex", data))  # once
-        finally:
-            cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = saved
+        brain = self.useBrain("brain")
+        data = {"session_id": "abcdef01-2222-3333-4444-555566667777"}
+        cardReminder.markStart("codex", data)
+        later = time.time() + 5
+        self.writeCard(brain, "codex", "99999999", mtime=later)  # another session's card, after the start
+        self.touch(brain / "note.md", "work")
+        self.assertTrue(cardReminder.shouldRemindState("codex", data))
+        self.assertFalse(cardReminder.shouldRemindState("codex", data))  # once
 
     def testStateQuietWithOwnCard(self):
-        root = Path(self.tmp.name)
-        brain = root / "brain2"
-        (brain / "memory").mkdir(parents=True)
-        card = brain / "memory" / "lastSession.md"
-        card.write_text("# Last Sessions\n", encoding="utf-8")
-        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
-        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / "state2"
-        try:
-            data = {"conversationId": "fedcba98-0000"}
-            cardReminder.markStart("antigravity", data)
-            note = brain / "note.md"
-            note.write_text("work", encoding="utf-8")
-            later = time.time() + 5
-            os.utime(note, (later, later))
-            card.write_text("# Last Sessions\n\n## 2026-12-13 09:00 · mine · fedcba98 [keep]\n- y\n", encoding="utf-8")
-            self.assertFalse(cardReminder.shouldRemindState("antigravity", data))
-        finally:
-            cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = saved
+        brain = self.useBrain("brain2")
+        data = {"conversationId": "fedcba98-0000"}
+        cardReminder.markStart("antigravity", data)
+        self.touch(brain / "note.md", "work")
+        self.assertFalse(cardReminder.cardWritten("fedcba98", 0, "antigravity"))
+        self.writeCard(brain, "antigravity", "fedcba98")
+        self.assertTrue(cardReminder.cardWritten("fedcba98", 0, "antigravity"))
+        self.assertFalse(cardReminder.shouldRemindState("antigravity", data))  # work done, but its card is there
 
     # ---- review 4 ----
 
@@ -144,28 +144,15 @@ class TestCardReminder(unittest.TestCase):
         self.assertFalse(cardReminder.shouldRemind(self.data(lines)))
 
     def testStateRemindsForWorkInLinkedFolder(self):  # risk 19
-        root = Path(self.tmp.name)
-        brain, project = root / "brain3", root / "app"
-        (brain / "memory").mkdir(parents=True)
+        self.useBrain("brain3")
+        project = Path(self.tmp.name) / "app"
         (project / "node_modules").mkdir(parents=True)
-        card = brain / "memory" / "lastSession.md"
-        card.write_text("# Last Sessions\n", encoding="utf-8")
-        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
-        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / "state3"
-        try:
-            data = {"session_id": "11112222-aaaa", "cwd": str(project)}
-            cardReminder.markStart("codex", data)
-            later = time.time() + 5
-            dep = project / "node_modules" / "x.js"
-            dep.write_text("installed")
-            os.utime(dep, (later, later))
-            self.assertFalse(cardReminder.shouldRemindState("codex", data))  # node_modules is no work
-            code = project / "main.py"
-            code.write_text("work")
-            os.utime(code, (later, later))
-            self.assertTrue(cardReminder.shouldRemindState("codex", data))
-        finally:
-            cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = saved
+        data = {"session_id": "11112222-aaaa", "cwd": str(project)}
+        cardReminder.markStart("codex", data)
+        self.touch(project / "node_modules" / "x.js", "installed")
+        self.assertFalse(cardReminder.shouldRemindState("codex", data))  # node_modules is no work
+        self.touch(project / "main.py", "work")
+        self.assertTrue(cardReminder.shouldRemindState("codex", data))
 
     def testQuietWhenHookActive(self):
         data = self.data(self.editSession(), stop_hook_active=True)
@@ -223,15 +210,12 @@ class TestCardReminder(unittest.TestCase):
     # ---- 6.3 ----
 
     def useBrain(self, name):
+        """A brain with memory/ and lastSessions/ as cardReminder's brain (setUp restores the old one)."""
         root = Path(self.tmp.name)
         brain = root / name
         (brain / "memory").mkdir(parents=True)
-        card = brain / "memory" / "lastSession.md"
-        card.write_text("# Last Sessions\n", encoding="utf-8")
-        saved = (cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR)
-        cardReminder.BRAIN, cardReminder.CARD_FILE, cardReminder.STATE_DIR = brain, card, root / f"state{name}"
-        self.addCleanup(lambda: setattr(cardReminder, "BRAIN", saved[0]) or setattr(cardReminder, "CARD_FILE", saved[1])
-                        or setattr(cardReminder, "STATE_DIR", saved[2]))
+        (brain / cards.DIR).mkdir()
+        cardReminder.BRAIN, cardReminder.STATE_DIR = brain, root / f"state{name}"
         return brain
 
     def touch(self, path, text="x"):
@@ -265,7 +249,7 @@ class TestCardReminder(unittest.TestCase):
         data = self.data(self.bashSession(), session_id="d0d0d0d0")
         cardReminder.markStart("claude", data)
         for rel in ("plans/2026-12-13.md", "inbox/idea.md", "trash/old.md", "private/key.md", ".brain/log.txt",
-                    "memory/lastSession.md"):
+                    f"{cards.DIR}/2026-12-13-0900-claude-99999999.md"):  # another session's card
             self.touch(brain / rel)
         self.assertFalse(cardReminder.shouldRemind(data))
         self.assertFalse(cardReminder.brainChangedSince(brain, time.time() - 60, cardReminder.NO_WORK))
@@ -281,7 +265,7 @@ class TestCardReminder(unittest.TestCase):
         self.assertTrue(cardReminder.shouldRemind(self.data(session(plan, str(brain / "memory" / "rules.md")), session_id="e0e0e0e0")))
         self.assertTrue(cardReminder.shouldRemind(self.data(session(str(Path(self.tmp.name) / "app" / "main.py")), session_id="e0e0e0e0")))
         self.assertTrue(cardReminder.isWork(None))  # unknown target: assume work
-        self.assertFalse(cardReminder.isWork(str(brain / "memory" / "lastSession.md")))
+        self.assertFalse(cardReminder.isWork(str(brain / cards.DIR / "2026-12-13-1000-claude-e0e0e0e0.md")))
 
     # ---- review 6 ----
 
@@ -317,7 +301,7 @@ class TestCardReminder(unittest.TestCase):
 
     def testCardCheckedBeforeWalk(self):  # nit 4: no walk once the card is written
         brain = self.useBrain("cheapBrain")
-        cardReminder.CARD_FILE.write_text("## 2026-12-13 10:00 · x · a2a2a2a2\n", encoding="utf-8")
+        self.writeCard(brain, "claude", "a2a2a2a2")
         self.touch(brain / "knowledge" / "x.md")
         saved = cardReminder.brainChangedSince
         cardReminder.brainChangedSince = lambda *a: self.fail("walked although the card is written")
@@ -380,7 +364,7 @@ class TestCardReminder(unittest.TestCase):
 
     def testReasonIsShort(self):
         text = cardReminder.reason("ab12cd34")
-        self.assertLess(len(text) - len(cardReminder.CARD_FILE.as_posix()), 250)
+        self.assertLess(len(text) - len(cards.cardPath(cardReminder.BRAIN, "claude", "ab12cd34").as_posix()), 250)
         self.assertIn(cardReminder.MARK, text)
 
 

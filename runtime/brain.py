@@ -30,7 +30,6 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
   cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
-  migrate [--preview]                bring an older brain's notes to the current data format (backup first)
   trash <path>... | trash empty      move notes to trash/ (kept until empty)
   restore [<path>]                   list the trash or put a path back (never overwrites)
   web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop | web --server [--host H]
@@ -54,7 +53,7 @@ from capture import capture, hotkey  # noqa: E402
 from clients import agents, link as links  # noqa: E402
 from core import fsUtil, paths  # noqa: E402
 from doctor import doctor, tokenReport  # noqa: E402
-from install import deploy, init, migrate, pathSetup, rollback, update  # noqa: E402
+from install import deploy, init, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 from search import cli as searchCli  # noqa: E402
@@ -156,9 +155,6 @@ def main() -> None:
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("cards", help="move due session cards out of lastSessions/ (diary, threads, projects)")
     p.add_argument("--preview", action="store_true", help="only show what would move where; write nothing")
-    p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("migrate", help="bring an older brain's notes to the current data format (backs up first)")
-    p.add_argument("--preview", action="store_true", help="only show every planned move and edit; change nothing")
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("update", help="check for a new version and deploy it")
     p.add_argument("--check", action="store_true", help="only check and show what would change")
@@ -290,8 +286,6 @@ def main() -> None:
     if args.command == "cards":
         cards.run(resolveBrain(args.brain), args.preview)
         return
-    if args.command == "migrate":
-        sys.exit(migrate.run(resolveBrain(args.brain), args.preview))
     if args.command == "rollback":
         rollback.rollback(resolveBrain(args.brain), args.name, args.list, args.whole)
         return

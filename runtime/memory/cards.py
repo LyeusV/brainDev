@@ -22,7 +22,6 @@ Where a moving card goes, oldest first:
 All of these are written first; the card file is removed last, and only if nobody changed it meanwhile (its text is in
 the diary by then: nothing is lost, K17). A crash can only leave duplicates; the next run skips what is already there.
 The whole run holds the brain's "cards" lock (core/lock.py): two session starts never archive at once.
-Older brains (format 1) have one file, memory/lastSession.md: read for context (liveText), moved by `brain migrate`.
 """
 
 import re
@@ -33,13 +32,12 @@ from pathlib import Path
 from core import fsUtil, lock
 
 DIR = "lastSessions"
-LEGACY = "memory/lastSession.md"  # format 1: all cards in one file (migration m002 splits it)
 CAP = 3000  # characters of all card files together
 UNKNOWN_SESSION = "--------"  # session8 when the client gives no session id
 UNKNOWN_NAME = "unknown"  # the same in a file name
 AGENTS = ("claude", "codex", "antigravity")
 KEEP_MARK = re.compile(r"\s*\[keep\]\s*$", re.I)  # only at the end of the heading
-# `## YYYY-MM-DD HH:mm · topic · <session8>` (format 1) or `## YYYY-MM-DD HH:mm · topic` (older cards). session8 is
+# `## YYYY-MM-DD HH:mm · topic · <session8>` (current) or `## YYYY-MM-DD HH:mm · topic` (older cards). session8 is
 # hex (all clients give UUID-like ids) or `--------`, so `· website · redesign` stays one topic.
 HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*?)"
                      r"(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?\s*$")
@@ -184,9 +182,7 @@ def load(brain: Path) -> list[dict]:
 
 
 def liveText(brain: Path) -> tuple[str, str]:
-    """(source shown in context, all cards as one `## `-sectioned text, newest first). Format 1 brains: the old file."""
-    if not (brain / DIR).is_dir() and (brain / LEGACY).is_file():
-        return LEGACY, fsUtil.readText(brain / LEGACY)
+    """(source shown in context, all cards as one `## `-sectioned text, newest first)."""
     parts = []
     for c in load(brain):
         text = c["text"].strip("\n")
@@ -323,7 +319,7 @@ def run(brain: Path, preview: bool = False, now: datetime | None = None) -> None
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     result = plan(brain, now)
     if result is None:
-        print(f"no {DIR}/ folder" + (" (old layout: run brain migrate)" if (brain / LEGACY).is_file() else ""))
+        print(f"no {DIR}/ folder")
         return
     if not result["moves"]:
         print(f"nothing to move: {result['cards']} cards, {result['chars']} chars (cap {CAP})")

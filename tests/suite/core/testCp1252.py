@@ -18,8 +18,8 @@ class TestCp1252(unittest.TestCase):
         run("init", str(cls.brain), data=str(cls.data))
         m = cls.brain / "memory"
         (m / "profile.md").write_text("# Profile\n- Türkçe: ğüşiöçİ ı Ğ\n- name: Lye\n- dev\n- likes order\n", encoding="utf-8")
-        (m / "lastSession.md").write_text("# Last Sessions\n\n## 2026-12-12 10:00 · yazılım · abcd1234\n- ğüşiöç\n**Open:** yarın\n\n",
-                                          encoding="utf-8")
+        (cls.brain / "lastSessions" / "2026-12-12-1000-claude-abcd1234.md").write_text(
+            "## 2026-12-12 10:00 · yazılım · abcd1234\n- zzKart ğüşiöç\n**Open:** yarın\n", encoding="utf-8")
 
     @classmethod
     def tearDownClass(cls):
@@ -40,7 +40,7 @@ class TestCp1252(unittest.TestCase):
             self.assertNotIn(b"Traceback", r.stderr, name)
         r = subprocess.run([sys.executable, "-I", str(hook / "sessionStart.py")], cwd=self.brain, capture_output=True,
                            env=self.env(), input=b"{}")
-        self.assertIn("ğüşiöç".encode("utf-8"), r.stdout)  # still real UTF-8, not replaced
+        self.assertIn("zzKart ğüşiöç".encode("utf-8"), r.stdout)  # the card, still real UTF-8, not replaced
 
     def testCli(self):
         for args in (["doctor", "--all"], ["doctor", "--tokenReport"], ["cards", "--preview"], ["links"], ["restore"]):

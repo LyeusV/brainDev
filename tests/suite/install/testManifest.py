@@ -138,16 +138,13 @@ class TestManifest(unittest.TestCase):
         r = run("deploy", str(self.target), "--check")
         self.assertIn("newer than this brainDev knows", r.stdout)
 
-    def testLayoutFormat(self):
-        brain = Path(self.tmp.name) / "layout"
-        (brain / "daily").mkdir(parents=True)
-        self.assertEqual(manifest.layoutFormat(brain), 0)
-        (brain / "plans").mkdir()
-        (brain / "diary").mkdir()
-        self.assertEqual(manifest.layoutFormat(brain), 0)
-        (brain / "daily").rmdir()
-        self.assertEqual(manifest.layoutFormat(brain), 1)
-        self.assertEqual(manifest.brainFormat(brain), 1)  # no manifest: from the layout
+    def testBrainFormat(self):  # deploy warns when a brain's format is newer than this runtime knows
+        brain = Path(self.tmp.name) / "fmt"
+        (brain / ".brain").mkdir(parents=True)
+        self.assertEqual(manifest.brainFormat(brain), manifest.FORMAT)  # no manifest: a new brain, current format
+        for value, want in [(manifest.FORMAT + 1, manifest.FORMAT + 1), (True, manifest.FORMAT), ("2", manifest.FORMAT)]:
+            manifest.path(brain).write_text(json.dumps({"format": value}), encoding="utf-8")
+            self.assertEqual(manifest.brainFormat(brain), want, value)
 
 
 if __name__ == "__main__":

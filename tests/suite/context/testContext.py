@@ -38,21 +38,16 @@ class TestContext(unittest.TestCase):
         self.assertNotIn("yesterday", out)
         self.assertNotIn("zzJournal", out)  # journal is not loaded
 
-    def testOldLayoutFallback(self):
-        (self.brain / "daily").mkdir()
-        self.write("daily/2026-12-06.md", "old daily plan")
+    def testProjectNoteIsNamedAfterProject(self):  # projects/<p>/<p>.md; other files there are not loaded
         (self.brain / "projects" / "p").mkdir(parents=True)
-        self.write("projects/p/README.md", "old project note")
+        self.write("projects/p/README.md", "zzOtherFile")
         out = context.build(self.brain, NOW, project="p")
-        self.assertIn("old daily plan", out)
-        self.assertIn("old project note", out)
-        self.write("plans/2026-12-06.md", "new plan")
-        self.write("projects/p/p.md", "new project note")
+        self.assertNotIn("## projects/p/", out)
+        self.write("projects/p/p.md", "- goal: ship it")
         out = context.build(self.brain, NOW, project="p")
-        self.assertIn("new plan", out)
-        self.assertIn("new project note", out)
-        self.assertNotIn("old daily plan", out)
-        self.assertNotIn("old project note", out)
+        self.assertIn("## projects/p/p.md\n- goal: ship it", out)
+        self.assertNotIn("zzOtherFile", out)
+        self.assertNotIn("goal: ship it", context.build(self.brain, NOW))  # brain session: no project note
 
     def testDataMarkOnlyBeforeNotes(self):
         self.write("memory/profile.md", "likes Python")
@@ -145,6 +140,15 @@ class TestContext(unittest.TestCase):
     def card(self, day, time, topic, body):
         return f"## {day} {time} · {topic} · abcd1234\n- {body}\n**Open:** none\n\n"
 
+    def writeCards(self, texts):
+        """Each card text into its own lastSessions/ file (file names in write order, not date order)."""
+        folder = self.brain / "lastSessions"
+        folder.mkdir(exist_ok=True)
+        for old in folder.glob("*.md"):
+            old.unlink()
+        for i, text in enumerate(texts):
+            (folder / f"2026-12-01-0000-claude-{i:08d}.md").write_text(text, encoding="utf-8")
+
     def bigBrain(self, turkish=False):
         """s09: big lastSession + big threads + soul/profile/rules/plans."""
         word = "çalışma ğüşiöç " if turkish else "working notes "
@@ -153,10 +157,8 @@ class TestContext(unittest.TestCase):
         self.write("memory/rules.md", "# Rules\n" + "".join(f"- rule {i}: do it this way. Why: corrected on day {i}.\n" for i in range(20)))
         self.write("plans/2026-12-06.md", "# 2026-12-06\n\n## Plan\n- [ ] finish 3.6\n- [x] review\n\n## Notes\n- note zzPlanNote\n")
         self.write("plans/2026-12-02.md", "# 2026-12-02\n\n## Plan\n- [ ] call the bank\n")
-        cardsText = "# Last Sessions\n\nNewest card first.\n\n"
-        for h in range(20):  # file order is not date order on purpose
-            cardsText += self.card("2026-12-06" if h % 2 else "2026-12-05", f"{h:02d}:00", f"card{h}", word * 12)
-        self.write("memory/lastSession.md", cardsText)
+        self.writeCards([self.card("2026-12-06" if h % 2 else "2026-12-05", f"{h:02d}:00", f"card{h}", word * 12)
+                         for h in range(20)])  # file order is not date order on purpose
         threads = "# Open Threads\n\nformat line\n\n"
         for i in range(40):
             threads += f"### topic{i}\nStatus: open (2026-11-{10 + i})\nNext step: step {i}\nDetails: {word * 15}\n\n"
@@ -179,7 +181,7 @@ class TestContext(unittest.TestCase):
             self.assertIn("- [ ] finish 3.6", out)
             self.assertIn("zzPlanNote", out)
             self.assertIn("- 2026-12-02: call the bank", out)
-            self.assertIn("[truncated: read memory/lastSession.md]", out)
+            self.assertIn("[truncated: read lastSessions/]", out)
             self.assertIn("[truncated: read memory/threads.md]", out)
             self.assertIn("· card19 ·", out)  # newest by date (2026-12-06 19:00), though last in the file
             self.assertNotIn("· card0 ·", out)  # oldest by date goes first, though first in the file
@@ -190,14 +192,14 @@ class TestContext(unittest.TestCase):
             self.assertEqual(out, context.build(self.brain, NOW, agent=agent))  # deterministic
 
     def testSectionBudgets(self):
-        self.write("memory/lastSession.md", "".join(self.card("2026-12-06", f"{h:02d}:00", f"c{h}", "x" * 300) for h in range(12)))
+        self.writeCards([self.card("2026-12-06", f"{h:02d}:00", f"c{h}", "x" * 300) for h in range(12)])
         out = context.build(self.brain, NOW)
-        cardsPart = "\n".join(self.section(out, "memory/lastSession.md"))
+        cardsPart = "\n".join(self.section(out, "lastSessions/"))
         self.assertLessEqual(len(cardsPart), context.CARDS_BUDGET)
         self.assertIn("· c11 ·", cardsPart)
         self.assertNotIn("· c0 ·", cardsPart)
-        self.assertIn("[truncated: read memory/lastSession.md]", cardsPart)
-        self.assertEqual(context.truncated(out), ["memory/lastSession.md"])
+        self.assertIn("[truncated: read lastSessions/]", cardsPart)
+        self.assertEqual(context.truncated(out), ["lastSessions/"])
 
     def testCutsOnlyAtItemBoundaries(self):
         (self.brain / "projects" / "p").mkdir(parents=True)
@@ -262,7 +264,7 @@ class TestContext(unittest.TestCase):
         rules = ["# Rules", "- ~~old rule~~"] + [f"- rule {i} " + "r" * 200 + "." for i in range(45)]
         self.write("memory/rules.md", "\n".join(rules) + "\n")
         self.write("memory/threads.md", "# Open Threads\n\n### topicA\nStatus: open (2026-12-01)\n")
-        self.write("memory/lastSession.md", "# Last Sessions\n\n## 2026-12-13 09:00 · newest · abcdef12\n- did it\n")
+        self.writeCards(["## 2026-12-13 09:00 · newest · abcdef12\n- did it\n"])
         out = context.build(self.brain, NOW)
         self.assertLessEqual(len(out), context.TOTAL_BUDGET)
         self.assertNotIn("old rule", out)  # struck-out rule goes first
@@ -320,17 +322,14 @@ class TestContext(unittest.TestCase):
         self.assertGreaterEqual(context.CARDS_BUDGET, context.cards.CAP)
 
     def testOpenPlanItems(self):
-        (self.brain / "daily").mkdir()
         self.write("plans/2026-12-06.md", "## Plan\n- [ ] today item")
         self.write("plans/2026-12-04.md", "## Plan\n- [ ] a\n- [x] done b\n  - [ ] nested c\n- [ ]\n")
         self.write("plans/2026-11-22.md", "- [ ] edge day")  # 14 days back: still in
         self.write("plans/2026-11-21.md", "- [ ] too old")
         self.write("plans/2026-12-07.md", "- [ ] tomorrow")
-        self.write("daily/2026-12-03.md", "- [ ] old layout item")
-        self.write("daily/2026-12-04.md", "- [ ] daily twin")  # plans/ wins on the same day
         out = context.build(self.brain, NOW)
         lines = self.section(out, "plans/ open items, last 14 days")
-        self.assertEqual(lines, ["- 2026-11-22: edge day", "- 2026-12-03: old layout item", "- 2026-12-04: a", "- 2026-12-04: nested c"])
+        self.assertEqual(lines, ["- 2026-11-22: edge day", "- 2026-12-04: a", "- 2026-12-04: nested c"])
         self.assertIn("- [ ] today item", out)
 
     def testJournalReminder(self):
@@ -344,7 +343,7 @@ class TestContext(unittest.TestCase):
         self.assertNotIn("zzJournalText", context.build(self.brain, NOW))
         (self.brain / "diary" / "2026-11-25.md").unlink()
         self.assertEqual(line(), [])  # nothing new since the entry (holiday)
-        self.write("memory/lastSession.md", self.card("2026-12-05", "10:00", "t", "x"))
+        self.writeCards([self.card("2026-12-05", "10:00", "t", "x")])
         self.assertEqual(line(), ["journal: last entry 16 days ago, run brain-dream"])  # a newer card counts
         self.write("memory/journal.md", "## 2026-11-10 - 2026-11-20\n\n## 2026-11-21 - 2026-11-30\n")
         self.assertEqual(line(), [])  # 6 days: not yet

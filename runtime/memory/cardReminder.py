@@ -3,8 +3,7 @@
   python .brain/hooks/stop.py [--agent claude|codex|antigravity]   (reads hook JSON from stdin)
 
 "Card written" means this session has its own card file in lastSessions/ (`*-<agent>-<session8>.md`, memory/cards.py);
-without a usable session id: any card file changed since the session start. Format 1 brains (no lastSessions/):
-memory/lastSession.md has a card heading ending in this session's session8 (cardWritten).
+without a usable session id: any card file changed since the session start (cardWritten).
 
 Claude (default): state comes from the transcript. Blocks only if this session changed files or had
 at least MIN_PROMPTS real user prompts (harness messages such as <task-notification>, hook feedback, command
@@ -34,7 +33,6 @@ another program in that time (another session, Obsidian, git pull, sync) still c
 import argparse
 import json
 import os
-import re
 import sys
 import time
 from datetime import datetime
@@ -44,7 +42,6 @@ from core import fsUtil, paths
 from memory import cards
 
 BRAIN = paths.ROOT
-CARD_FILE = BRAIN / cards.LEGACY  # format 1 only; format 2: BRAIN / cards.DIR
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 WRITE_TOOLS = {"Bash", "PowerShell", "Agent", "Task"}  # and mcp__*: tools that can write files without Write/Edit
 SHELL_TOOLS = {"Bash", "PowerShell"}
@@ -69,7 +66,7 @@ NO_WORK = {"plans", "inbox", "trash", "private", cards.DIR}  # top brain folders
 def reason(sid8: str = cards.UNKNOWN_SESSION, cardFile: Path | None = None, agent: str = "claude") -> str:
     """Under 300 characters besides the card file path (cardFile: given, e.g. another brain's for doctor --tokenReport)."""
     if cardFile is None:
-        cardFile = cards.cardPath(BRAIN, agent, sid8) if (BRAIN / cards.DIR).is_dir() else CARD_FILE
+        cardFile = cards.cardPath(BRAIN, agent, sid8)
     return (f"{MARK} but has no card yet. Write it to {cardFile.as_posix()} "
             f"(`## YYYY-MM-DD HH:mm · topic · {sid8}`, format: AGENTS.md), update memory/threads.md if needed. "
             "If nothing is worth saving or you only made a plan, just stop.")
@@ -146,7 +143,7 @@ def isWork(path, cwd=None, brain: Path | None = None) -> bool:
         return True  # outside the brain
     except OSError:
         return True
-    if p == CARD_FILE.resolve() or not rel.parts:
+    if not rel.parts:
         return False
     return rel.parts[0] not in NO_WORK and not any(part.startswith(".") for part in rel.parts[:-1])
 
@@ -204,26 +201,15 @@ def readSession(transcript: Path) -> dict:
 
 
 def cardWritten(sid8: str, start: float, agent: str = "claude") -> bool:
-    """This session's card file exists (lastSessions/); without a usable session8, a card file changed since start.
-    Format 1 (no lastSessions/): a card of this session is in memory/lastSession.md, or that file changed since start."""
+    """This session's card file exists (lastSessions/); without a usable session8, a card file changed since start."""
     folder = BRAIN / cards.DIR
-    if folder.is_dir():
-        sid = cards.nameSession(sid8)
-        try:
-            if sid != cards.UNKNOWN_NAME and agent in cards.AGENTS:
-                return any(folder.glob(f"*-{agent}-{sid}.md"))
-            return any(f.stat().st_mtime >= start for f in folder.glob("*.md"))
-        except OSError:
-            return False
-    if not CARD_FILE.is_file():
+    sid = cards.nameSession(sid8)
+    try:
+        if sid != cards.UNKNOWN_NAME and agent in cards.AGENTS:
+            return any(folder.glob(f"*-{agent}-{sid}.md"))
+        return any(f.stat().st_mtime >= start for f in folder.glob("*.md"))
+    except OSError:
         return False
-    if re.fullmatch(r"[0-9A-Za-z_-]{8}", sid8) and sid8 != cards.UNKNOWN_SESSION:
-        pattern = rf"(?m)^##\s+\d{{4}}-\d{{2}}-\d{{2}}\s.*·\s*{re.escape(sid8)}(?:\s*\[keep\])?\s*$"
-        try:
-            return re.search(pattern, fsUtil.readText(CARD_FILE), re.I) is not None
-        except (OSError, UnicodeDecodeError):
-            return False  # unreadable card file: no card of this session found
-    return CARD_FILE.stat().st_mtime >= start
 
 
 def shouldRemind(data: dict) -> bool:
@@ -335,7 +321,7 @@ def brainChangedSince(brain: Path, start: float, skipTop: set | frozenset = froz
                 return None
             path = Path(root) / name
             try:
-                if name.startswith(".") or path == CARD_FILE:
+                if name.startswith("."):
                     continue
                 mtime = path.stat().st_mtime
                 if mtime > start + START_SLACK:

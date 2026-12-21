@@ -41,14 +41,13 @@ class TestStateReminder(unittest.TestCase):
         self.brain = root / "brain"
         (self.brain / "memory").mkdir(parents=True)
         (self.brain / ".brain").mkdir()
-        self.card = self.brain / "memory" / "lastSession.md"
-        self.card.write_text("cards")
-        os.utime(self.card, (1, 1))
+        (self.brain / "lastSessions").mkdir()
         self.note = self.brain / "memory" / "profile.md"
         self.note.write_text("x")
         os.utime(self.note, (1, 1))
-        cardReminder.BRAIN, cardReminder.CARD_FILE = self.brain, self.card
-        cardReminder.STATE_DIR = root / "state"
+        saved = (cardReminder.BRAIN, cardReminder.STATE_DIR)
+        cardReminder.BRAIN, cardReminder.STATE_DIR = self.brain, root / "state"
+        self.addCleanup(lambda: setattr(cardReminder, "BRAIN", saved[0]) or setattr(cardReminder, "STATE_DIR", saved[1]))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -75,7 +74,7 @@ class TestStateReminder(unittest.TestCase):
         data = {"session_id": "s1"}
         self.start("codex", data)
         self.note.write_text("changed")
-        self.card.write_text("new card")
+        (self.brain / "lastSessions" / "2026-01-01-1000-codex-s1.md").write_text("## 2026-01-01 10:00 · x · s1\n")
         self.assertFalse(cardReminder.shouldRemindState("codex", data))
 
     def testCodexStopHookActive(self):

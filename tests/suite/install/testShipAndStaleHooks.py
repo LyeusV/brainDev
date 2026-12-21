@@ -1,4 +1,4 @@
-"""Legacy hook paths, what deploy ships, trial hook checks, doctor fix of old hook paths."""
+"""What deploy ships, trial hook checks, stale hook paths in linked folders and their rewrite."""
 
 import json
 import subprocess
@@ -14,7 +14,7 @@ from clients import link as linkTool  # noqa: E402
 from install import deploy  # noqa: E402
 
 
-class TestLegacyAndShip(unittest.TestCase):
+class TestShipAndStaleHooks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -25,7 +25,7 @@ class TestLegacyAndShip(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def testLegacyShimsGone(self):
+    def testRuntimeIsPackages(self):  # hooks run .brain/hooks/*.py; no loose scripts in .brain/
         for old in ("context.py", "cardReminder.py", "secretScan.py"):
             self.assertFalse((self.brain / ".brain" / old).exists(), old)
         for pkg in ("context", "core", "memory", "hooks"):
@@ -62,13 +62,14 @@ class TestLegacyAndShip(unittest.TestCase):
         self.assertEqual(names, {"sessionStart.py", "stop.py", "preToolUse.py", "userPrompt.py"})
 
     def linkOld(self, project):
+        """A linked folder whose hook runs a brain script that no longer exists."""
         project.mkdir()
         cmd = f'python "{(self.brain / ".brain").as_posix()}/secretScan.py"'
         (project / ".claude").mkdir()
         (project / ".claude" / "settings.local.json").write_text(json.dumps(
             {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": cmd}]}]}}))
 
-    def testStaleLegacyShimAndRewrite(self):
+    def testStaleHookPathAndRewrite(self):
         project = self.root / "proj"
         self.linkOld(project)
         self.assertEqual(linkTool.staleHooks(project, self.brain), ["secretScan.py"])

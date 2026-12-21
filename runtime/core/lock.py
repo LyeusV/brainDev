@@ -1,4 +1,4 @@
-"""A small cross-process lock for brain code that reads a file and writes it back (card archive, migrate, deploy,
+"""A small cross-process lock for brain code that reads a file and writes it back (card archive, deploy,
 links.json). Agents' own edits are not locked (Claude's Edit refuses a file changed since it was read).
 
   with lock.held(brain, "cards"):   # raises Busy after WAIT seconds

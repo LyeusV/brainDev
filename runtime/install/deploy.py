@@ -8,7 +8,6 @@ moved to trash/ when the brain has no manifest yet. Notes and memory are never t
 brain since the last deploy is copied to trash/ first (install/manifest.py; without a manifest: a managed file
 that matches no shipped version). The user block of AGENTS.md
 (between its user rules markers) is the user's: deploy keeps it exactly (install/userBlock.py).
-An older data format is not migrated here: deploy prints the plan and asks for `brain migrate` (install/migrate.py).
 """
 
 import os
@@ -21,7 +20,7 @@ from pathlib import Path
 from clients import agents
 from core import fsUtil, lock, paths
 from doctor import doctor
-from install import manifest, migrate, obsidian, update, userBlock
+from install import manifest, obsidian, update, userBlock
 from sync import sync as syncCore
 
 DEV_ROOT = paths.ROOT
@@ -283,11 +282,9 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         print(f"warning: brain data format {fmt} is newer than this brainDev knows ({manifest.FORMAT}); update brainDev first")
     if check:
         print("\n".join(plan) if plan else "no file changes")
-        pendingMigration(target)
         return []
     if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target):
         print("already up to date")
-        pendingMigration(target)
         return []
     if makeBackup:
         print(f"backup: {update.backup(target)}")
@@ -341,7 +338,6 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     if note := hotkey.restartIfRunning(target):
         print(note)
     dropOldWebVenv()
-    pendingMigration(target)
     return kept
 
 
@@ -360,12 +356,6 @@ def dropOldWebVenv(venv: Path = OLD_WEB_VENV) -> None:
         venv.parent.rmdir()  # web/ when nothing else is in it (no residue)
     except OSError:
         pass
-
-
-def pendingMigration(target: Path) -> None:
-    """Deploy never migrates notes itself: it shows the plan and the command (the user runs brain migrate)."""
-    if text := migrate.notice(target):
-        print(text)
 
 
 def trial(target: Path, folder: Path | None, keep: bool) -> None:

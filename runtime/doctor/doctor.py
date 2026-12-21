@@ -64,7 +64,7 @@ BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-DAY_FOLDERS = ("plans", "diary", "daily")  # daily/: old layout (format 0)
+DAY_FOLDERS = ("plans", "diary")
 CONFLICT_NAME = re.compile(r"conflicted copy|\(conflict|\.sync-conflict-|\[conflict\]|\.conflict-[A-Za-z0-9]+-\d{4}-", re.I)
 COPY_NAME = re.compile(r"^(.+?) \(\d+\)$")  # Drive/OneDrive/Windows: "name (1).md"
 NUM_COPY = re.compile(r"^(.+?) \d+$")         # iCloud/macOS: "name 2.md"; also a normal title ("python 3"), so the
@@ -157,8 +157,6 @@ class Doctor:
 def checkStructure(d: Doctor) -> None:
     brain = d.brain
     for name in FOLDERS:
-        if name == cards.DIR and (brain / cards.LEGACY).is_file():
-            continue  # format 1: the migration makes it (and splits memory/lastSession.md)
         if not (brain / name).is_dir():
             d.repair(f"missing folder {name}/", lambda n=name: (brain / n).mkdir(parents=True))
     for stem, title in MEMORY.items():
@@ -169,14 +167,10 @@ def checkStructure(d: Doctor) -> None:
     if (brain / "knowledge").is_dir() and not (brain / "knowledge" / "index.md").is_file():
         d.repair("missing knowledge/index.md", lambda: fsUtil.atomicWrite(
             brain / "knowledge" / "index.md", "# Knowledge\n", root=brain))
-    if (fmt := manifest.brainFormat(brain)) < manifest.FORMAT:
-        d.add("warn", f"old brain data format {fmt}; migration to format {manifest.FORMAT} is pending: "
-                      f"brain migrate --preview, then brain migrate")
     if (brain / "projects").is_dir():
         for p in sorted(x for x in (brain / "projects").iterdir() if x.is_dir() and x.name != "private"):
             if not (p / f"{p.name}.md").is_file():
-                old = " (has README.md: old layout)" if (p / "README.md").is_file() else ""
-                d.add("warn", f"project note missing: projects/{p.name}/{p.name}.md{old}")
+                d.add("warn", f"project note missing: projects/{p.name}/{p.name}.md")
 
 
 def checkUnreadable(d: Doctor) -> None:
@@ -382,7 +376,7 @@ def checkContext(d: Doctor) -> None:
     sizes: dict = {}
     text = context.build(d.brain, now, report=sizes)
     for rel in context.truncated(text):
-        level = "info" if rel in (cards.LEGACY, f"{cards.DIR}/") else "warn"
+        level = "info" if rel == f"{cards.DIR}/" else "warn"
         d.add(level, f"{rel}: not all of it fits the session context (cut at item boundaries). Shorten it.")
     per = ", ".join(f"{rel} {n}" for rel, n in sorted(sizes.items(), key=lambda x: -x[1]) if n > 1)
     d.add("info", f"session context: {len(text)} of {context.TOTAL_BUDGET} chars; {per}")
