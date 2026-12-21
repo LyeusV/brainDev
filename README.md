@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.13.0` · Windows, Linux · Python 3, ek paket yok
+`0.13.1` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -204,7 +204,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/` ve içindeki bu README) günceller; önce tam yedek, notlara dokunmaz |
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; `--keep`: kopya kalır |
-| `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da |
+| `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da. Kaynak (brainDev yolu) makineye özeldir, `update.json`'da durur, beyinle eşitlenmez; deploy eden makinede kendiliğinden bilinir, başka makinede bir kez `--source` ver. Eşitlenen makineye yeni kod zaten `brain sync` ile gelir. |
 | `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `migrate [--preview]` | ileride veri biçimi değişirse eski beyni taşır, önce yedek (format 2 ilk biçim) |
@@ -326,7 +326,7 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
   - `recall\`, `recall.json`
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`
-  - `update.json`, `hookError.json`
+  - `update.json` (bu makinenin güncelleme kaynağı, bildirim günü), `hookError.json`
   - `web\`: çalışma kaydı (0.10.0 öncesinin `web\venv` klasörünü güncelleme bir kez siler)
   - `sync\`
   - `capture.json` ve `captureListener.*`

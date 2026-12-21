@@ -44,7 +44,19 @@ class TestUpdate(unittest.TestCase):
     def testVersionFile(self):
         info = update.installed(self.brain)
         self.assertEqual(info["version"], (DEV / "VERSION").read_text().strip())
-        self.assertEqual(Path(info["source"]), DEV)
+        self.assertNotIn("source", info)  # a machine path: never in the synced brain (K12)
+        state = json.loads((Path(self.data) / "brain" / "update.json").read_text(encoding="utf-8"))
+        self.assertEqual(Path(state["source"]), DEV)
+
+    def testOtherMachinesSourceIsIgnored(self):
+        update.STATE_FILE = self.root / "state.json"  # this machine knows no source
+        vfile = self.brain / ".brain" / "version.txt"
+        vfile.write_text(vfile.read_text() + "source: C:\\Other\\brainDev\n")  # an old deploy on another PC
+        self.assertEqual(update.sourceFor(self.brain), "")
+        state, _, _ = update.compare(self.brain)
+        self.assertIn("no update source on this machine", state)
+        vfile.write_text(vfile.read_text() + f"source: {DEV}\n")  # old line, path exists here: still used
+        self.assertEqual(update.sourceFor(self.brain), str(DEV))
 
     def testNoChangeNoBackup(self):
         r = self.cli("deploy", str(self.brain))
@@ -249,8 +261,7 @@ class TestUpdate(unittest.TestCase):
         newer = self.root / "newer"
         newer.mkdir()
         (newer / "VERSION").write_text("99.0.0")
-        vfile = self.brain / ".brain" / "version.txt"
-        vfile.write_text(vfile.read_text().replace(f"source: {DEV}", f"source: {newer}"))
+        update.rememberSource(str(newer))
         day = datetime(2026, 12, 10, 9, 0)
         self.assertIn("99.0.0", update.notice(self.brain, day))
         self.assertEqual(update.notice(self.brain, day), "")

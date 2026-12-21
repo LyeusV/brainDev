@@ -31,7 +31,7 @@ def parse(version: str) -> tuple[int, ...]:
 
 
 def installed(brain: Path) -> dict:
-    """Fields of <brain>/.brain/version.txt (version, deployed, commit, source)."""
+    """Fields of <brain>/.brain/version.txt (version, deployed, commit; older deploys also wrote source)."""
     file = brain / ".brain" / VERSION_FILE
     if not file.is_file():
         return {}
@@ -41,7 +41,7 @@ def installed(brain: Path) -> dict:
 
 def sourceVersion(source: str, timeout: float = 5) -> str:
     """VERSION from a brainDev folder or a URL. Raises OSError/ValueError if it cannot be read."""
-    if source.startswith(("http://", "https://")):
+    if isUrl(source):
         with urllib.request.urlopen(source, timeout=timeout) as r:
             text = r.read(100).decode("utf-8")
     else:
@@ -51,12 +51,44 @@ def sourceVersion(source: str, timeout: float = 5) -> str:
     return text.strip()
 
 
+NO_SOURCE = ("no update source on this machine. The code also comes with `brain sync` from the machine that deploys; "
+             "to update here, give --source <brainDev folder or VERSION URL> once")
+
+
+def isUrl(source: str) -> bool:
+    return source.startswith(("http://", "https://"))
+
+
+def localSource() -> str:
+    """This machine's update source (K12: a machine path, so it lives in DATA_DIR, never in the synced brain)."""
+    value = loadState().get("source", "")
+    return value if isinstance(value, str) else ""
+
+
+def rememberSource(source: str) -> None:
+    state = loadState()
+    if state.get("source") != source:
+        state["source"] = source
+        saveState(state)
+
+
+def sourceFor(brain: Path, given: str | None = None) -> str:
+    """--source, else this machine's remembered source, else the `source:` line older deploys wrote into version.txt
+    when that path exists here (a brain synced from another machine carries that machine's path)."""
+    if given:
+        return given
+    if mine := localSource():
+        return mine
+    old = installed(brain).get("source", "")
+    return old if old and (isUrl(old) or (Path(old) / "VERSION").is_file()) else ""
+
+
 def compare(brain: Path, source: str | None = None, timeout: float = 5) -> tuple[str, str, str]:
     """Return (state, installed version, source version); state: new, current or error:<reason>."""
     have = installed(brain).get("version", "0")
-    source = source or installed(brain).get("source")
+    source = sourceFor(brain, source)
     if not source:
-        return "error:no source known, give --source", have, ""
+        return "error:" + NO_SOURCE, have, ""
     try:
         new = sourceVersion(source, timeout)
     except (OSError, ValueError) as e:
@@ -136,12 +168,13 @@ def run(brain: Path, source: str | None, check: bool, force: bool, notice: str |
         setNotice(notice == "on")
         print(f"update notice {notice}")
         return
+    source = sourceFor(brain, source)
     state, have, new = compare(brain, source)
-    source = source or installed(brain).get("source")
     if state.startswith("error:"):
         sys.exit(f"could not check for updates ({state[6:]}); this does not mean you are up to date.")
+    rememberSource(source)  # it worked: later updates on this machine need no --source
     print(f"installed {have}, source {new}: " + ("new version available" if state == "new" else "up to date"), flush=True)
-    if source.startswith(("http://", "https://")):
+    if isUrl(source):
         if state == "new":
             print("get the new brainDev (git pull), then: brain update --source <brainDev folder>")
         return
