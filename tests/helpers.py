@@ -14,6 +14,7 @@ DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the 
 os.environ["LOCALAPPDATA"] = DATA.name  # also for runtime modules imported in-process (core/paths.py)
 os.environ.pop("BRAIN_SKIP", None)  # a nested run must still test the hooks
 os.environ["BRAIN_NO_BACKGROUND"] = "1"  # no background index build that keeps temp brains in use (tests clear it)
+os.environ["BRAIN_NO_SERVICE"] = "1"  # brain sync never installs a real scheduled task / systemd unit or service
 
 if str(RUNTIME) not in sys.path:
     sys.path.insert(0, str(RUNTIME))

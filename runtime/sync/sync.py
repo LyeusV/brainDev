@@ -8,12 +8,18 @@ How it stays safe with two machines (PC and server) writing at the same time (br
    version next to it as `<name>.conflict-<machine>-YYYY-MM-DD<ext>` (brain doctor lists it).
 4. one git operation at a time per clone: file lock in .git/brain/.
 Local work is one pending commit, amended after each answer and pushed as one commit (small history).
-Presence: each machine keeps a ref refs/brain/presence/<machine> (outside main history) saying it is active;
-when the other machine is active, both push after every answer (live).
+
+Modes (decision 2026-12-21): a turn = commit local work, pull, push; sending and taking happen in the same turn.
+  live      a turn every minute (sync/service.py, a background service)   (default)
+  interval  a turn every intervalMinutes (default 15)
+  manual    only `brain sync now`
+In every mode but manual: session start pulls, session end pushes.
+Status: each machine keeps a ref refs/brain/status/<machine> (outside main history): its last good turn and its last
+Drive backup, so every machine can warn when another one (a server) has stopped syncing.
 
 Per-clone files in .git/brain/ (never synced, never lost with the disposable data folder):
-  config.json  enabled, mode (auto|live|manual), machine, idleMinutes, drive
-  state.json   last activity / fetch / push, presence seen, last error, last Drive backup
+  config.json  enabled, mode, intervalMinutes, machine, drive, service (the background service is installed)
+  state.json   last good turn / fetch / push, last error, last Drive backup, the service's pid and heartbeat
   sync.lock    the lock
 """
 
@@ -30,16 +36,19 @@ from sync import git
 from sync.git import GitError
 
 REMOTE, BRANCH = "origin", "main"
-MODES = ("auto", "live", "manual")
-DEFAULT_IDLE = 60          # minutes without a message before an auto push
-PRESENCE_STALE = 20 * 60   # seconds: an older presence is no longer "active"
-PRESENCE_EVERY = 5 * 60    # seconds between presence refreshes of an active machine
-FETCH_EVERY = 2 * 60       # auto mode: a prompt fetches if the last fetch is older
-LIVE_FRESH = 5 * 60        # seconds the seen presence of the other machine is trusted without a new fetch
+MODES = ("live", "interval", "manual")
+DEFAULT_MODE = "live"
+DEFAULT_INTERVAL = 15      # minutes between turns in interval mode
+LIVE_SECONDS = 60          # live: a turn every minute
+STALE = 4 * 3600           # seconds: an older last good turn (this or another machine) is a warning (or 2 intervals)
+STATUS_EVERY = 3600        # seconds: the status ref is refreshed at least this often (else only on a change)
+DRIVE_STALE = 28 * 3600    # seconds: an older last Drive backup is a warning (daily at 04:00, retried hourly)
 LOCK_STALE = 900
-PRESENCE_REF = "refs/brain/presence/"
-PRESENCE_BRANCH = "brainPresence-"  # fallback when a remote refuses refs outside heads/tags
+STATUS_REF = "refs/brain/status/"
+STATUS_BRANCH = "brainStatus-"  # fallback when a remote refuses refs outside heads/tags
+OLD_PRESENCE = ("refs/brain/presence/", "refs/heads/brainPresence-")  # before 0.14.0; removed once per machine
 SEEN = "refs/brainSeen/"
+REBASE_MARK = "rebasing"  # .git/brain/: a sync rebase is running (or was killed midway)
 UNION_LINES = ["diary/** merge=union", "plans/** merge=union"]  # append-only notes: both sides' lines are kept
 IGNORE_LINES = [".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json",
                 ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp"]  # machine-local or temporary files
@@ -48,6 +57,10 @@ CONFLICT = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(?=\.[
 
 class SyncError(Exception):
     """A sync step failed; the brain is unchanged or consistent (nothing half-merged is left)."""
+
+
+class ConfigUnreadable(SyncError):
+    """config.json exists but cannot be read right now (another process replaces it); try again."""
 
 
 # ---------- config and state ----------
@@ -62,12 +75,24 @@ def machineName() -> str:
     return parts[0].lower() + "".join(p.capitalize() for p in parts[1:])
 
 
+def loadJson(path: Path) -> dict | None:
+    """The file's object; {} when missing or broken; None when it exists but cannot be read now (Windows: another
+    process is replacing it): a caller that writes it back must not write over it then."""
+    for attempt in range(5):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except FileNotFoundError:
+            return {}
+        except ValueError:
+            return {}
+        except OSError:
+            time.sleep(0.05 * (attempt + 1))
+    return None
+
+
 def readJson(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return loadJson(path) or {}
 
 
 def writeJson(path: Path, data: dict) -> None:
@@ -84,11 +109,28 @@ def writeJson(path: Path, data: dict) -> None:
 
 
 def config(brain: Path) -> dict:
-    cfg = {"enabled": False, "mode": "auto", "machine": machineName(), "idleMinutes": DEFAULT_IDLE, "drive": ""}
-    cfg.update(readJson(home(brain) / "config.json"))
+    """This clone's sync settings. Raises ConfigUnreadable when config.json exists but cannot be read right now:
+    defaults would read as "sync off" and a writer would save them over the real settings."""
+    data = loadJson(home(brain) / "config.json")
+    if data is None:
+        raise ConfigUnreadable("config.json cannot be read right now")
+    cfg = {"enabled": False, "mode": DEFAULT_MODE, "intervalMinutes": DEFAULT_INTERVAL, "machine": machineName(),
+           "drive": "", "service": None}  # service: True installed, False removed, None not decided (before 0.14.0)
+    cfg.update(data)
+    if cfg["mode"] == "auto":  # before 0.14.0: pull every tick, push when idle; now the same turn every N minutes
+        cfg["mode"] = "interval"
     if cfg["mode"] not in MODES:
-        cfg["mode"] = "auto"
+        cfg["mode"] = DEFAULT_MODE
+    cfg.pop("idleMinutes", None)
+    minutes = cfg.get("intervalMinutes")
+    if not isinstance(minutes, int) or isinstance(minutes, bool) or minutes < 1:
+        cfg["intervalMinutes"] = DEFAULT_INTERVAL
     return cfg
+
+
+def turnSeconds(cfg: dict) -> int:
+    """Seconds between turns: live 60, interval intervalMinutes * 60 (manual has no turns)."""
+    return LIVE_SECONDS if cfg["mode"] == "live" else cfg["intervalMinutes"] * 60
 
 
 def saveConfig(brain: Path, cfg: dict) -> None:
@@ -100,7 +142,9 @@ def state(brain: Path) -> dict:
 
 
 def updateState(brain: Path, **values) -> dict:
-    st = state(brain)
+    st = loadJson(home(brain) / "state.json")
+    if st is None:  # unreadable right now: writing {} + values would lose the rest (last Drive backup, ...)
+        return dict(values)
     st.update(values)
     writeJson(home(brain) / "state.json", st)
     return st
@@ -116,10 +160,6 @@ def held(brain: Path, wait: float):
 
 def recordError(brain: Path, error: Exception) -> None:
     updateState(brain, lastError={"time": f"{datetime.now():%Y-%m-%d %H:%M}", "message": str(error)[:300]})
-
-
-def markActivity(brain: Path) -> None:
-    updateState(brain, lastActivity=time.time())
 
 
 # ---------- git helpers ----------
@@ -239,6 +279,15 @@ def rebase(brain: Path, cfg: dict) -> tuple[int, list[str]]:
         return new, []
     squash(brain, cfg)
     copies: list[str] = []
+    marker = home(brain) / REBASE_MARK
+    marker.write_bytes(b"")  # a rebase of ours: recoverLeftovers may undo it if this process is killed midway
+    try:
+        return rebaseMarked(brain, cfg, new, copies)
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def rebaseMarked(brain: Path, cfg: dict, new: int, copies: list[str]) -> tuple[int, list[str]]:
     out = git.run(brain, "rebase", "-q", "--autostash", remoteRef(), check=False, author=cfg["machine"])
     for _ in range(10):
         if out.returncode == 0:
@@ -271,7 +320,7 @@ def pushNow(brain: Path, cfg: dict) -> bool:
                       author=cfg["machine"])
         if out.returncode == 0:
             git.run(brain, "update-ref", remoteRef(), "HEAD")
-            updateState(brain, lastPush=time.time(), pushSoon=False)
+            updateState(brain, lastPush=time.time())
             return True
         err = out.stderr.decode("utf-8", "replace")
         if "rejected" not in err and "fetch first" not in err and "non-fast-forward" not in err:
@@ -281,59 +330,130 @@ def pushNow(brain: Path, cfg: dict) -> bool:
     raise SyncError("push rejected 3 times (the other machine keeps pushing); try again")
 
 
-# ---------- presence ----------
+# ---------- status (other machines can see when this one stopped syncing) ----------
 
-def setPresence(brain: Path, cfg: dict, active: bool) -> None:
-    """Publish whether this machine is active (outside main history: a ref overwritten each time)."""
+def lastGood(st: dict) -> float:
+    """Time of this machine's last good turn: commit, pull and push (a session start pull alone does not count,
+    so a stopped service still shows). 0: none yet."""
+    return float(st.get("lastSync") or st.get("enabledAt") or 0)
+
+
+def staleAfter(mode: str, minutes) -> float:
+    """Seconds without a good turn before a warning: 4 h, or two turns of a long interval."""
+    if mode == "interval" and isinstance(minutes, int) and not isinstance(minutes, bool):
+        return max(STALE, 2 * 60 * minutes)
+    return STALE
+
+
+def pushRef(brain: Path, sha: str, ref: str) -> bool:
+    out = git.run(brain, "push", "-q", "--no-verify", REMOTE, f"{sha}:{ref}", check=False, timeout=git.NET_TIMEOUT)
+    return out.returncode == 0
+
+
+def publishStatus(brain: Path, cfg: dict) -> None:
+    """Write this machine's status ref (outside main history: one ref overwritten each time)."""
     st = state(brain)
-    info = {"machine": cfg["machine"], "active": active, "pending": ahead(brain) > 0,
-            "lastActivity": st.get("lastActivity", 0)}
+    info = {"machine": cfg["machine"], "mode": cfg["mode"], "intervalMinutes": cfg["intervalMinutes"],
+            "lastSync": round(lastGood(st))}
     last = st.get("lastDrive") or {}
-    if cfg.get("drive") and last:  # the other machines' pages show this machine's last Drive copy
-        info["drive"] = {"time": last.get("time"), "ok": bool(last.get("ok"))}
+    if cfg.get("drive") and last:  # the other machines show (and warn about) this machine's Drive backup
+        info["drive"] = {"time": last.get("time"), "stamp": last.get("stamp"), "ok": bool(last.get("ok"))}
     sha = git.text(brain, "commit-tree", git.EMPTY_TREE, "-m", json.dumps(info), author=cfg["machine"])
-    ref = (f"refs/heads/{PRESENCE_BRANCH}{cfg['machine']}" if st.get("presenceBranch")
-           else f"{PRESENCE_REF}{cfg['machine']}")
-    out = git.run(brain, "push", "-q", "--no-verify", REMOTE, f"+{sha}:{ref}", check=False, timeout=git.NET_TIMEOUT)
-    if out.returncode != 0 and not st.get("presenceBranch"):
-        ref = f"refs/heads/{PRESENCE_BRANCH}{cfg['machine']}"
-        out = git.run(brain, "push", "-q", "--no-verify", REMOTE, f"+{sha}:{ref}", check=False, timeout=git.NET_TIMEOUT)
-        if out.returncode == 0:
-            updateState(brain, presenceBranch=True)
-    if out.returncode != 0:
-        raise SyncError("presence push failed: " + out.stderr.decode("utf-8", "replace").strip()[-200:])
-    updateState(brain, lastPresence=time.time(), presenceActive=active, presenceDrive=last.get("stamp"))
+    branch = f"refs/heads/{STATUS_BRANCH}{cfg['machine']}"
+    ok = pushRef(brain, "+" + sha, branch if st.get("statusBranch") else f"{STATUS_REF}{cfg['machine']}")
+    if not ok and not st.get("statusBranch"):
+        ok = pushRef(brain, "+" + sha, branch)
+        if ok:
+            updateState(brain, statusBranch=True)
+    if not ok:
+        raise SyncError("status push failed")
+    if not st.get("oldPresenceGone"):  # the presence ref of 0.13 and before: deleted once (a missing ref is fine)
+        for prefix in OLD_PRESENCE:
+            pushRef(brain, "", f"{prefix}{cfg['machine']}")
+    updateState(brain, lastStatus=time.time(), statusDrive=last.get("stamp"), statusMode=cfg["mode"],
+                oldPresenceGone=True)
 
 
-def presences(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
-    """Other machines' presence as last fetched: machine, active (fresh and active), minutes since activity."""
+def statusDue(cfg: dict, st: dict, now: float) -> bool:
+    last = st.get("lastDrive") or {}
+    return (now - float(st.get("lastStatus") or 0) >= STATUS_EVERY or st.get("statusMode") != cfg["mode"]
+            or (bool(cfg.get("drive")) and last.get("stamp") != st.get("statusDrive")))
+
+
+def machines(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
+    """Other machines' status as last fetched: machine, mode, last good turn, hours ago, stale, Drive backup."""
     now = now or time.time()
-    out = git.text(brain, "for-each-ref", "--format=%(committerdate:unix) %(contents:subject)",
-                   f"{SEEN}presence/", f"refs/remotes/{REMOTE}/{PRESENCE_BRANCH}*", check=False)
+    out = git.text(brain, "for-each-ref", "--format=%(contents:subject)",
+                   f"{SEEN}status/", f"refs/remotes/{REMOTE}/{STATUS_BRANCH}*", check=False)
     found = {}
     for line in out.splitlines():
-        stamp, _, subject = line.partition(" ")
         try:
-            info = json.loads(subject)
-            when = int(stamp)
+            info = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(info, dict) or info.get("machine") in (None, cfg["machine"]):
+        if not isinstance(info, dict) or not isinstance(info.get("machine"), str) or info["machine"] == cfg["machine"]:
             continue
-        fresh = now - when < PRESENCE_STALE
-        last = info.get("lastActivity") or when
-        entry = {"machine": str(info["machine"]), "active": bool(info.get("active")) and fresh,
-                 "pending": bool(info.get("pending")), "minutesAgo": max(0, int((now - float(last)) // 60))}
+        try:
+            last = float(info.get("lastSync") or 0)
+        except (TypeError, ValueError):
+            last = 0.0
+        mode = info.get("mode") if info.get("mode") in MODES else "?"
+        entry = {"machine": info["machine"], "mode": mode, "lastSync": last,
+                 "lastSyncTime": f"{datetime.fromtimestamp(last):%Y-%m-%d %H:%M}" if last else "",
+                 "hoursAgo": int(max(0.0, now - last) // 3600) if last else None,
+                 "stale": mode != "manual" and now - last > staleAfter(mode, info.get("intervalMinutes"))}
         drive = info.get("drive")
         if isinstance(drive, dict) and isinstance(drive.get("time"), str):
-            entry["drive"] = {"time": drive["time"][:16], "ok": bool(drive.get("ok"))}
-        if entry["machine"] not in found or entry["active"]:
+            entry["drive"] = {"time": drive["time"][:16], "ok": bool(drive.get("ok")),
+                              "stamp": float(drive["stamp"]) if isinstance(drive.get("stamp"), (int, float)) else 0.0}
+        if entry["machine"] not in found or last > found[entry["machine"]]["lastSync"]:
             found[entry["machine"]] = entry
-    return list(found.values())
+    return sorted(found.values(), key=lambda e: e["machine"])
 
 
-def otherActive(brain: Path, cfg: dict) -> list[dict]:
-    return [p for p in presences(brain, cfg) if p["active"]]
+def warnings(brain: Path, now: float | None = None, others: list[dict] | None = None,
+             serviceCheck: bool = True) -> list[dict]:
+    """What is wrong with sync, for session start, the web page and brain doctor: [{kind, machine, text, ...}].
+    kind: service (should run here and does not), self (this machine's last good turn is old), other (another
+    machine's), drive (backup failed, or old on a machine that syncs by itself)."""
+    now = now or time.time()
+    cfg, st = config(brain), state(brain)
+    if not enabled(brain):
+        return []
+    found = []
+    from sync import service  # noqa: PLC0415
+    if serviceCheck and service.allowed() and service.wanted(brain) and not service.running(brain):
+        found.append({"kind": "service", "machine": cfg["machine"],
+                      "text": "brain sync: the sync service is not running here, nothing syncs between sessions "
+                              "(brain sync service on)"})
+    justStarted = not serviceCheck and not lastGood(st)  # the service was started a moment ago: its first turn comes
+    if cfg["mode"] != "manual" and not justStarted and now - lastGood(st) > staleAfter(cfg["mode"], cfg["intervalMinutes"]):
+        hours = int((now - lastGood(st)) // 3600) if lastGood(st) else None
+        found.append({"kind": "self", "machine": cfg["machine"], "hours": hours,
+                      "text": "brain sync: no good sync on this machine "
+                      + (f"for {hours} h" if hours is not None else "yet") + " (brain sync status)"})
+    if others is None:
+        try:
+            others = machines(brain, cfg, now)
+        except GitError:
+            others = []
+    for o in others:
+        if o["stale"]:
+            ago = f"{o['hoursAgo']} h ago" if o["hoursAgo"] is not None else "never"
+            found.append({"kind": "other", "machine": o["machine"], "hours": o["hoursAgo"],
+                          "text": f"brain sync: {o['machine']} last synced "
+                          f"{ago} (turned off, or its sync has stopped: brain sync status there)"})
+    drives = [(cfg["machine"], cfg["mode"], st.get("lastDrive") or {})] if cfg.get("drive") else []
+    drives += [(o["machine"], o["mode"], o["drive"]) for o in others if o.get("drive")]
+    for machine, mode, last in drives:
+        if last and not last.get("ok", True):
+            found.append({"kind": "drive", "machine": machine, "failed": True, "time": last.get("time"),
+                          "text": f"brain sync: Drive backup on {machine} failed {last.get('time')}"})
+        elif mode != "manual" and (not last or now - float(last.get("stamp") or 0) > DRIVE_STALE):
+            when = last.get("time") if last else "never"
+            found.append({"kind": "drive", "machine": machine, "failed": False, "time": last.get("time") if last else None,
+                          "text": f"brain sync: Drive backup on {machine} is old (last {when})"})
+    return found
 
 
 # ---------- setup ----------
@@ -371,6 +491,7 @@ def init(brain: Path, remote: str) -> str:
                         "(git clone <remote> <folder>, then brain setup and brain sync on there)")
     cfg["enabled"] = True
     saveConfig(brain, cfg)
+    updateState(brain, enabledAt=time.time())
     command = brain / ".brain" / "brain"
     if command.is_file():  # the Linux/macOS command must stay runnable (Windows keeps no mode: the index does)
         command.chmod(command.stat().st_mode | 0o111)
@@ -390,6 +511,7 @@ def turnOn(brain: Path) -> str:
     cfg = config(brain)
     cfg["enabled"] = True
     saveConfig(brain, cfg)
+    updateState(brain, enabledAt=time.time())
     return cfg["machine"]
 
 
@@ -401,71 +523,92 @@ def turnOff(brain: Path) -> None:
 
 # ---------- the operations ----------
 
+def turnLocked(brain: Path, cfg: dict, timeout: float = git.NET_TIMEOUT) -> tuple[int, bool, list[str]]:
+    """One turn, the lock already held: commit local work, pull, push; refresh the status ref when due.
+    Returns (change sets pulled, pushed, conflict copies)."""
+    recoverLeftovers(brain)
+    commitLocal(brain, cfg)
+    fetch(brain, cfg, timeout)
+    new, copies = rebase(brain, cfg)
+    pushed = pushNow(brain, cfg)
+    now = time.time()
+    updateState(brain, lastSync=now, lastError=None)
+    if statusDue(cfg, state(brain), now):
+        try:
+            publishStatus(brain, cfg)
+        except (GitError, SyncError) as e:  # the sync itself went fine
+            recordError(brain, e)
+    return new, pushed, copies
+
+
+def recoverLeftovers(brain: Path) -> None:
+    """With the sync lock held: a git step killed midway (machine off, systemctl stop) leaves a rebase in progress
+    or an index.lock, and every later turn would fail. A rebase in progress with our marker (.git/brain/rebasing)
+    is a leftover of ours: undo it (the pending commit is kept); one without it is the user's own and stays.
+    An index.lock older than 10 min is a leftover too."""
+    g = Path(brain) / ".git"
+    index = g / "index.lock"
+    try:  # first: the abort below needs the index
+        if time.time() - index.stat().st_mtime > 600:
+            index.unlink()
+    except OSError:
+        pass
+    marker = home(brain) / REBASE_MARK
+    if marker.exists():
+        if (g / "rebase-merge").is_dir() or (g / "rebase-apply").is_dir():
+            git.run(brain, "rebase", "--abort", check=False)
+        marker.unlink(missing_ok=True)
+
+
 def syncNow(brain: Path) -> dict:
-    """brain sync: commit, fetch, rebase, push, presence. Waits for a running sync."""
+    """brain sync now: one turn; waits for a running sync."""
     cfg = config(brain)
     with held(brain, 60):
-        commitLocal(brain, cfg)
-        fetch(brain, cfg)
-        new, copies = rebase(brain, cfg)
-        pushed = pushNow(brain, cfg)
-        try:
-            setPresence(brain, cfg, time.time() - state(brain).get("lastActivity", 0) < PRESENCE_STALE)
-        except (GitError, SyncError):
-            pass
-    updateState(brain, lastError=None)
+        new, pushed, copies = turnLocked(brain, cfg)
     return {"pulled": new, "pushed": pushed, "conflicts": copies}
 
 
 def pull(brain: Path, timeout: float) -> tuple[int, list[str]]:
     cfg = config(brain)
+    recoverLeftovers(brain)
     commitLocal(brain, cfg)  # the tree is clean before the rebase (autostash covers a write in between)
     fetch(brain, cfg, timeout)
     return rebase(brain, cfg)
 
 
-def tick(brain: Path, now: float | None = None) -> str:
-    """Scheduler job: pull; push when idle (idleMinutes), when the other machine is active, or after a web write;
-    refresh this machine's presence; daily Drive backup when set. Skips when a sync is running."""
+def tick(brain: Path) -> str:
+    """One turn of the background service (or of `brain sync tick` from cron), then the Drive backup when due.
+    Skips when a sync is running. Returns off, busy, ok, pushed or error: <message>."""
     cfg = config(brain)
     if not enabled(brain) or cfg["mode"] == "manual":
         return "off"
-    now = now or time.time()
     try:
         with held(brain, 0):
-            pull(brain, git.NET_TIMEOUT)
-            st = state(brain)
-            idle = now - st.get("lastActivity", 0) >= float(cfg["idleMinutes"]) * 60
-            other = otherActive(brain, cfg)
-            pushed = False
-            if ahead(brain) and (idle or other or st.get("pushSoon") or cfg["mode"] == "live"):
-                pushed = pushNow(brain, cfg)
-            active = now - st.get("lastActivity", 0) < PRESENCE_STALE
-            newDrive = bool(cfg.get("drive")) and (st.get("lastDrive") or {}).get("stamp") != st.get("presenceDrive")
-            if active != bool(st.get("presenceActive")) or newDrive \
-                    or (active and now - st.get("lastPresence", 0) > PRESENCE_EVERY):
-                setPresence(brain, cfg, active)
-        updateState(brain, lastTick=now, lastError=None)
+            _, pushed, _ = turnLocked(brain, cfg)
     except lock.Busy:
         return "busy"
     except (GitError, SyncError) as e:
         recordError(brain, e)
         return f"error: {e}"
-    from sync import drive  # noqa: PLC0415 (only when a tick really runs)
+    from sync import drive  # noqa: PLC0415 (only when a turn really ran)
     drive.daily(brain)
     return "pushed" if pushed else "ok"
 
 
 def status(brain: Path) -> dict:
     cfg, st = config(brain), state(brain)
-    out = {"enabled": enabled(brain), "mode": cfg["mode"], "machine": cfg["machine"], "idleMinutes": cfg["idleMinutes"],
-           "drive": cfg.get("drive") or "", "lastFetch": st.get("lastFetch"), "lastPush": st.get("lastPush"),
-           "lastActivity": st.get("lastActivity"), "lastError": st.get("lastError"), "lastDrive": st.get("lastDrive"),
+    out = {"enabled": enabled(brain), "mode": cfg["mode"], "intervalMinutes": cfg["intervalMinutes"],
+           "turnSeconds": turnSeconds(cfg), "machine": cfg["machine"], "drive": cfg.get("drive") or "",
+           "lastSync": lastGood(st) or None, "lastFetch": st.get("lastFetch"), "lastPush": st.get("lastPush"),
+           "lastError": st.get("lastError"), "lastDrive": st.get("lastDrive"),
            "conflicts": [c for c in st.get("conflicts", []) if (Path(brain) / c).exists()]}
+    others: list[dict] = []
     if (Path(brain) / ".git").is_dir():
         try:
-            out.update(pending=ahead(brain), behind=behind(brain), others=presences(brain, cfg),
+            others = machines(brain, cfg)
+            out.update(pending=ahead(brain), behind=behind(brain), others=others,
                        remote=git.text(brain, "remote", "get-url", REMOTE, check=False))
         except GitError as e:
             out["gitError"] = str(e)
+    out["warnings"] = warnings(brain, others=others)
     return out

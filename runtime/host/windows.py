@@ -9,6 +9,9 @@ from xml.sax.saxutils import escape
 PYTHON = "python"
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+BREAKAWAY = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB: a service started by a scheduled task outlives the task
+MANAGED = False  # no service manager keeps the sync service alive: the safety task and the session start do
+SERVICE_REV = 2  # the form of the safety task; a service that finds another rev installs it again
 
 
 def alive(pid: int) -> bool:
@@ -40,15 +43,15 @@ def detach(args: list[str]) -> None:
                      stderr=subprocess.DEVNULL, creationflags=DETACHED | NO_WINDOW, close_fds=True)
 
 
-def taskXml(args: list[str], minutes: int) -> str:
+def taskXml(args: list[str], hours: int) -> str:
     command = " ".join(f'"{a}"' if " " in a or not a else a for a in args)
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>brain sync tick (brain sync schedule off removes it)</Description></RegistrationInfo>
+  <RegistrationInfo><Description>brain sync safety check: starts the sync service if it stopped (brain sync service off removes it)</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>{escape(os.environ.get("USERDOMAIN", ""))}\\{escape(os.environ.get("USERNAME", ""))}</UserId></LogonTrigger>
     <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T00:00:00</StartBoundary>
-      <Repetition><Interval>PT{minutes}M</Interval></Repetition></TimeTrigger>
+      <Repetition><Interval>PT{hours}H</Interval></Repetition></TimeTrigger>
   </Triggers>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
@@ -69,11 +72,12 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run([*cmd], capture_output=True, text=True, creationflags=NO_WINDOW)
 
 
-def schedule(name: str, args: list[str], minutes: int, workDir: Path) -> None:
-    """Create or replace task `name`: at logon and every `minutes`, run `pythonw args...`."""
+def installService(name: str, runArgs: list[str], ensureArgs: list[str], hours: int, workDir: Path) -> None:
+    """Create or replace task `name`: at logon and every `hours`, run `pythonw ensureArgs...` (starts the service
+    if it is not running). The service itself is started by the caller (startService)."""
     xml = workDir / f"{name}.xml"
     workDir.mkdir(parents=True, exist_ok=True)
-    xml.write_text(taskXml(args, minutes), encoding="utf-16")
+    xml.write_text(taskXml(ensureArgs, hours), encoding="utf-16")
     try:
         out = run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"])
     finally:
@@ -82,13 +86,26 @@ def schedule(name: str, args: list[str], minutes: int, workDir: Path) -> None:
         raise OSError((out.stderr or out.stdout).strip())
 
 
-def unschedule(name: str) -> bool:
-    """Remove the task; False if there was none."""
+def removeService(name: str) -> bool:
+    """Remove the task; False if there was none. The running service is stopped by the caller (stop file)."""
     return run(["schtasks", "/Delete", "/TN", name, "/F"]).returncode == 0
 
 
-def scheduled(name: str) -> bool:
+def serviceInstalled(name: str) -> bool:
     return run(["schtasks", "/Query", "/TN", name]).returncode == 0
+
+
+def startService(name: str, runArgs: list[str]) -> None:
+    """Start the service as its own process: it must outlive a scheduled task's job (breakaway when allowed)."""
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    try:
+        subprocess.Popen([pythonw(), *runArgs], creationflags=DETACHED | NO_WINDOW | BREAKAWAY, **kw)
+    except OSError:  # the job does not allow breakaway: then it does not kill its children either
+        subprocess.Popen([pythonw(), *runArgs], creationflags=DETACHED | NO_WINDOW, **kw)
+
+
+def restartService(name: str) -> None:
+    raise OSError("not managed on Windows")
 
 
 def writesOutside(name: str) -> list[str]:

@@ -672,13 +672,12 @@ def checkPrivate(d: Doctor) -> None:
 
 
 def checkSync(d: Doctor) -> None:
-    """brain sync (optional): last error, unpushed work, the scheduled tick, the last Drive backup. Silent when off."""
+    """brain sync (optional): last error, unpushed work, the service, sync warnings (this machine, other machines,
+    Drive backup). Silent when off."""
     from sync import sync as syncCore  # noqa: PLC0415
-    from sync import cli as syncCli  # noqa: PLC0415
-    import host  # noqa: PLC0415
     if not syncCore.enabled(d.brain):
         return
-    st, cfg = syncCore.state(d.brain), syncCore.config(d.brain)
+    st = syncCore.state(d.brain)
     if err := st.get("lastError"):
         d.add("warn", f"brain sync: last error {err.get('time')}: {err.get('message')} (brain sync status)")
     try:
@@ -688,11 +687,8 @@ def checkSync(d: Doctor) -> None:
     lastPush = st.get("lastPush") or 0
     if pending and datetime.now().timestamp() - lastPush > 2 * 86400:
         d.add("warn", "brain sync: local work not pushed for over 2 days (brain sync now)")
-    if cfg["mode"] != "manual" and not host.scheduled(syncCli.taskName(d.brain)):
-        d.add("info", "brain sync: no scheduled tick, so idle pushes wait for the next session (brain sync schedule on)")
-    last = st.get("lastDrive") or {}
-    if cfg.get("drive") and last and not last.get("ok", True):
-        d.add("warn", f"Drive backup failed {last.get('time')}: {last.get('message')} (brain sync drive test)")
+    for w in syncCore.warnings(d.brain):  # the service, this and other machines, the Drive backup
+        d.add("warn", w["text"])
 
 
 CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable", checkUnreadable),

@@ -337,6 +337,9 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     from capture import hotkey  # noqa: PLC0415  a running capture listener keeps old code until restarted
     if note := hotkey.restartIfRunning(target):
         print(note)
+    from sync import service as syncService  # noqa: PLC0415  the running sync service too (new code, new task form)
+    if note := syncService.restart(target):
+        print(note)
     dropOldWebVenv()
     return kept
 

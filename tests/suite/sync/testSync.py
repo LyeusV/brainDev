@@ -1,15 +1,18 @@
 """brain sync: two machines (two clones) and a bare repo as the remote; real git, real concurrent writers."""
 
+import os
+import socket
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 from tests import helpers  # noqa: F401
 
-from sync import drive, hooks, sync  # noqa: E402
+from sync import drive, hooks, service, sync  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from doctor import doctor  # noqa: E402
 
@@ -181,71 +184,556 @@ class TestMerges(SyncCase):
             self.assertTrue(all((brain / rel).is_file() for rel in want), brain)
 
 
-class TestPresenceAndTick(SyncCase):
-    def testOtherMachineSeenActiveThenStale(self):
-        sync.markActivity(self.a)
-        sync.setPresence(self.a, sync.config(self.a), True)
-        cfg = sync.config(self.b)
-        sync.fetch(self.b, cfg)
-        others = sync.otherActive(self.b, cfg)
-        self.assertEqual([o["machine"] for o in others], ["pc"])
-        later = time.time() + sync.PRESENCE_STALE + 60
-        self.assertFalse(any(p["active"] for p in sync.presences(self.b, cfg, now=later)))
-
-    def testPresenceCarriesDriveStatus(self):
-        cfg = sync.config(self.a)
-        sync.setPresence(self.a, cfg, False)
-        sync.fetch(self.b, sync.config(self.b))
-        self.assertNotIn("drive", sync.presences(self.b, sync.config(self.b))[0])
-        sync.saveConfig(self.a, {**cfg, "drive": "gdrive:brain"})
-        sync.updateState(self.a, lastDrive={"time": "2026-12-18 03:00", "stamp": 5.0, "ok": True})
-        sync.setPresence(self.a, sync.config(self.a), False)
-        self.assertEqual(sync.state(self.a)["presenceDrive"], 5.0)
-        sync.fetch(self.b, sync.config(self.b))
-        self.assertEqual(sync.presences(self.b, sync.config(self.b))[0]["drive"], {"time": "2026-12-18 03:00", "ok": True})
-
-    def testPresenceIsOutsideMainHistory(self):
-        before = self.remoteLog()
-        sync.setPresence(self.a, sync.config(self.a), True)
-        self.assertEqual(self.remoteLog(), before)
-
-    def testTickPushesOnlyWhenIdle(self):
-        write(self.a, "plans/t.md", "x\n")
-        sync.markActivity(self.a)
-        hooks.turnEnd(self.a)
-        self.assertEqual(sync.tick(self.a), "ok")
-        self.assertEqual(sync.ahead(self.a), 1)  # active session, nobody else: waits
-        self.assertEqual(sync.tick(self.a, now=time.time() + 61 * 60), "pushed")
-        self.assertEqual(sync.ahead(self.a), 0)
-
-    def testTickPushesAtOnceWhenOtherIsActive(self):
-        sync.markActivity(self.b)
-        sync.setPresence(self.b, sync.config(self.b), True)
-        write(self.a, "plans/t.md", "x\n")
-        sync.markActivity(self.a)
-        hooks.turnEnd(self.a)
+class TestTurnAndStatus(SyncCase):
+    def testOneTurnSendsAndTakes(self):
+        write(self.a, "plans/fromPc.md", "pc\n")
         self.assertEqual(sync.tick(self.a), "pushed")
+        write(self.b, "inbox/fromServer.md", "server\n")
+        self.assertEqual(sync.tick(self.b), "pushed")  # the same turn took pc's change and sent its own
+        self.assertEqual(read(self.b, "plans/fromPc.md"), "pc\n")
+        self.assertEqual(sync.tick(self.a), "ok")
+        self.assertEqual(read(self.a, "inbox/fromServer.md"), "server\n")
+        self.assertEqual(sync.ahead(self.a), 0)
+        self.assertEqual(sync.ahead(self.b), 0)
+        self.assertGreater(sync.state(self.a)["lastSync"], time.time() - 60)
 
-    def testWebWritePushesAtNextTick(self):
-        write(self.b, "inbox/phone.md", "from phone\n")
-        sync.markActivity(self.b)
-        sync.updateState(self.b, pushSoon=True)
+    def testWebWriteGoesOutWithTheNextTurn(self):
+        write(self.b, "inbox/phone.md", "from phone\n")  # the web page writes files like anyone else
         self.assertEqual(sync.tick(self.b), "pushed")
+        self.assertIn("inbox/phone.md", git(self.remote, "ls-tree", "-r", "--name-only", "main"))
+
+    def testFailedTurnKeepsLastGoodAndRecordsError(self):
+        sync.tick(self.a)
+        good = sync.state(self.a)["lastSync"]
+        git(self.a, "remote", "set-url", "origin", str(Path(self.tmp.name) / "missing.git"))
+        self.assertTrue(sync.tick(self.a).startswith("error"))
+        self.assertEqual(sync.state(self.a)["lastSync"], good)
+        self.assertTrue(sync.state(self.a)["lastError"])
+
+    def testStatusRefIsOutsideHistoryAndSeenByOthers(self):
+        before = self.remoteLog()
+        sync.tick(self.a)  # first turn: the status ref is due
+        self.assertEqual(self.remoteLog(), before)  # nothing to push, and the status ref is not a commit on main
+        sync.tick(self.b)
+        seen = sync.machines(self.b, sync.config(self.b))
+        self.assertEqual([m["machine"] for m in seen], ["pc"])
+        self.assertEqual(seen[0]["mode"], "live")
+        self.assertFalse(seen[0]["stale"])
+        later = time.time() + sync.STALE + 60
+        self.assertTrue(sync.machines(self.b, sync.config(self.b), now=later)[0]["stale"])
+
+    def testStatusRefreshedOnlyWhenDue(self):
+        sync.tick(self.a)
+        first = sync.state(self.a)["lastStatus"]
+        sync.tick(self.a)
+        self.assertEqual(sync.state(self.a)["lastStatus"], first)  # no push of the status every minute
+        cfg = sync.config(self.a)
+        self.assertTrue(sync.statusDue({**cfg, "mode": "interval"}, sync.state(self.a), time.time()))
+        self.assertTrue(sync.statusDue(cfg, sync.state(self.a), first + sync.STATUS_EVERY))
+
+    def testStatusCarriesDriveAndOldDriveWarns(self):
+        cfg = sync.config(self.a)
+        sync.saveConfig(self.a, {**cfg, "drive": "gdrive:brain"})
+        stamp = time.time() - 3 * 86400
+        sync.updateState(self.a, lastDrive={"time": "2026-12-18 16:47", "stamp": stamp, "ok": True})
+        sync.publishStatus(self.a, sync.config(self.a))
+        sync.fetch(self.b, sync.config(self.b))
+        seen = sync.machines(self.b, sync.config(self.b))[0]
+        self.assertEqual(seen["drive"]["time"], "2026-12-18 16:47")
+        kinds = [(w["kind"], w["machine"]) for w in sync.warnings(self.b)]
+        self.assertIn(("drive", "pc"), kinds)  # the server's (here: pc's) stopped backup is seen on the other machine
+        sync.updateState(self.a, lastDrive={"time": "now", "stamp": time.time(), "ok": False})
+        self.assertTrue(any(w["kind"] == "drive" and w["failed"] for w in sync.warnings(self.a)))
+
+    def testOldPresenceRefIsRemoved(self):
+        sha = git(self.a, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "{}")
+        git(self.a, "push", "-q", "origin", f"{sha}:refs/brain/presence/pc")
+        sync.tick(self.a)
+        self.assertNotIn("refs/brain/presence/pc", git(self.remote, "for-each-ref", "--format=%(refname)"))
+        self.assertIn("refs/brain/status/pc", git(self.remote, "for-each-ref", "--format=%(refname)"))
+
+    def testOwnStaleWarning(self):
+        self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "self"], [])
+        later = time.time() + sync.STALE + 3600
+        own = [w for w in sync.warnings(self.a, now=later) if w["kind"] == "self"]
+        self.assertEqual(len(own), 1)
+        self.assertEqual(own[0]["hours"], 5)
+        cfg = sync.config(self.a)
+        sync.saveConfig(self.a, {**cfg, "mode": "manual"})
+        self.assertEqual([w for w in sync.warnings(self.a, now=later) if w["kind"] == "self"], [])
+
+    def testOtherMachineWarnedOnceADayAtSessionStart(self):
+        sync.tick(self.a)
+        st = sync.state(self.a)
+        sync.updateState(self.a, lastSync=time.time() - sync.STALE - 7200)  # pc stopped syncing 6 h ago
+        sync.publishStatus(self.a, sync.config(self.a))
+        sync.updateState(self.a, lastSync=st["lastSync"])
+        first = hooks.start(self.b)
+        self.assertTrue(any("pc last synced 6 h ago" in l for l in first), first)
+        second = hooks.start(self.b)
+        self.assertFalse(any("pc last synced" in l for l in second), second)
+        self.assertTrue(any(w["kind"] == "other" for w in sync.warnings(self.b)))  # doctor and web still show it
 
     def testSessionEndPushes(self):
         write(self.a, "plans/e.md", "x\n")
         hooks.turnEnd(self.a)
+        self.assertEqual(sync.ahead(self.a), 1)  # an answer only commits
         hooks.end(self.a)
         self.assertEqual(sync.ahead(self.a), 0)
         self.assertIn("plans/e.md", git(self.remote, "ls-tree", "-r", "--name-only", "main"))
 
-    def testLiveModePushesEveryAnswer(self):
+
+class TestWarningsAndRecovery(SyncCase):
+    def testLongIntervalIsNotStale(self):
         cfg = sync.config(self.a)
-        cfg["mode"] = "live"
-        sync.saveConfig(self.a, cfg)
-        write(self.a, "plans/l.md", "x\n")
-        hooks.turnEnd(self.a)
-        self.assertEqual(sync.ahead(self.a), 0)
+        sync.saveConfig(self.a, {**cfg, "mode": "interval", "intervalMinutes": 360})
+        sync.tick(self.a)
+        sync.tick(self.b)
+        in7h = time.time() + 7 * 3600  # one 6 h interval passed: fine
+        self.assertEqual([w for w in sync.warnings(self.a, now=in7h) if w["kind"] == "self"], [])
+        self.assertFalse(sync.machines(self.b, sync.config(self.b), now=in7h)[0]["stale"])
+        in13h = time.time() + 13 * 3600  # two intervals: stale
+        self.assertTrue(sync.machines(self.b, sync.config(self.b), now=in13h)[0]["stale"])
+
+    def testManualWithDriveDoesNotWarnOld(self):
+        cfg = sync.config(self.a)
+        sync.saveConfig(self.a, {**cfg, "mode": "manual", "drive": "gdrive:brain"})
+        self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "drive"], [])
+        sync.updateState(self.a, lastDrive={"time": "x", "stamp": time.time(), "ok": False})
+        self.assertEqual(len([w for w in sync.warnings(self.a) if w["kind"] == "drive"]), 1)  # a failure still shows
+
+    def testSessionStartPullIsNotAGoodTurn(self):
+        sync.tick(self.b)
+        before = sync.state(self.b)["lastSync"]
+        write(self.a, "plans/x.md", "x\n")
+        sync.tick(self.a)
+        hooks.start(self.b)  # pulls, but a stopped service must still show after 4 h
+        self.assertEqual(sync.state(self.b)["lastSync"], before)
+        self.assertTrue((self.b / "plans/x.md").exists())
+
+    def testLeftoverRebaseAndIndexLockAreRecovered(self):
+        write(self.a, "memory/profile.md", "# Profile\nfrom pc\n")
+        sync.tick(self.a)
+        write(self.b, "memory/profile.md", "# Profile\nfrom server\n")
+        sync.commitLocal(self.b, sync.config(self.b))
+        sync.fetch(self.b, sync.config(self.b))
+        (sync.home(self.b) / sync.REBASE_MARK).write_bytes(b"")  # the sync's own rebase ...
+        out = subprocess.run(["git", "-C", str(self.b), "rebase", "origin/main"], capture_output=True, text=True)
+        self.assertNotEqual(out.returncode, 0)  # ... stopped in a conflict, as if the machine went off right here
+        self.assertTrue((self.b / ".git/rebase-merge").is_dir() or (self.b / ".git/rebase-apply").is_dir())
+        lockFile = self.b / ".git/index.lock"
+        lockFile.write_bytes(b"")
+        old = time.time() - 3600
+        os.utime(lockFile, (old, old))
+        self.assertIn(sync.tick(self.b), ("ok", "pushed"))
+        self.assertFalse(lockFile.exists())
+        self.assertFalse((self.b / ".git/rebase-merge").exists())
+        self.assertEqual(read(self.b, "memory/profile.md"), "# Profile\nfrom server\n")  # ours kept in place
+        self.assertTrue(list((self.b / "memory").glob("profile.conflict-*.md")))  # theirs next to it
+
+    def testUsersOwnRebaseIsNotAborted(self):
+        write(self.a, "memory/profile.md", "# Profile\nfrom pc\n")
+        sync.tick(self.a)
+        write(self.b, "memory/profile.md", "# Profile\nfrom server\n")
+        sync.commitLocal(self.b, sync.config(self.b))
+        sync.fetch(self.b, sync.config(self.b))
+        subprocess.run(["git", "-C", str(self.b), "rebase", "origin/main"], capture_output=True)  # the user, by hand
+        sync.tick(self.b)
+        self.assertTrue((self.b / ".git/rebase-merge").is_dir() or (self.b / ".git/rebase-apply").is_dir())
+        git(self.b, "rebase", "--abort")
+
+    def testFreshIndexLockIsLeftAlone(self):
+        lockFile = self.a / ".git/index.lock"
+        lockFile.write_bytes(b"")  # someone's git runs right now
+        self.assertTrue(sync.tick(self.a).startswith("error"))
+        self.assertTrue(lockFile.exists())
+        lockFile.unlink()
+
+
+class TestModes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name)
+        (self.brain / ".git").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def writeConfig(self, data: dict) -> None:
+        sync.writeJson(sync.home(self.brain) / "config.json", data)
+
+    def testDefaultIsLiveEveryMinute(self):
+        cfg = sync.config(self.brain)
+        self.assertEqual(cfg["mode"], "live")
+        self.assertEqual(sync.turnSeconds(cfg), 60)
+        self.assertEqual(sync.turnSeconds({**cfg, "mode": "interval"}), 15 * 60)
+
+    def testOldAutoBecomesInterval(self):
+        self.writeConfig({"enabled": True, "mode": "auto", "idleMinutes": 60, "machine": "pc", "drive": "gdrive:b"})
+        cfg = sync.config(self.brain)
+        self.assertEqual((cfg["mode"], cfg["intervalMinutes"], cfg["drive"]), ("interval", 15, "gdrive:b"))
+        self.assertNotIn("idleMinutes", cfg)
+
+    def testBadValuesFallBack(self):
+        for bad in [0, -5, "10", True, None]:
+            self.writeConfig({"mode": "nonsense", "intervalMinutes": bad})
+            cfg = sync.config(self.brain)
+            self.assertEqual((cfg["mode"], cfg["intervalMinutes"]), ("live", 15), bad)
+
+
+class FakeClock:
+    """A clock for the service loop: sleep() moves it on, nothing really waits."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class TestService(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.brain = Path(self.tmp.name)
+        (self.brain / ".git").mkdir()
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "enabled": True})
+        self.clock = FakeClock()
+        self.turns = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def turn(self, brain):
+        self.turns.append(self.clock.now)
+        return "ok"
+
+    def loop(self, turn=None, loops=5):
+        return service.run(self.brain, clock=self.clock.time, sleep=self.clock.sleep, turn=turn or self.turn,
+                           loops=loops, beat=False)
+
+    def runFor(self, minutes, **cfg):
+        if cfg:
+            sync.saveConfig(self.brain, {**sync.config(self.brain), **cfg})
+        return self.loop(loops=int(minutes * 60 / service.STEP))
+
+    def gaps(self):
+        return {round(b - a) for a, b in zip(self.turns, self.turns[1:])}
+
+    def setOwner(self, pid, beat=None, hostName=None):
+        sync.writeJson(sync.home(self.brain) / service.INFO_FILE,
+                       {"pid": pid, "host": hostName or socket.gethostname(), "beat": beat or time.time()})
+
+    def testLiveTurnsEveryMinuteFromTheStart(self):
+        start = self.clock.now
+        self.runFor(10)
+        self.assertEqual(self.turns[0], start)  # the first turn at once (logon, restart)
+        self.assertEqual(self.gaps(), {60})
+        self.assertEqual(len(self.turns), 10)
+
+    def testIntervalTurns(self):
+        self.runFor(60, mode="interval", intervalMinutes=20)
+        self.assertEqual(self.gaps(), {1200})
+        self.assertEqual(len(self.turns), 3)
+
+    def testManualOffOrRemovedLeave(self):
+        for cfg in [{"mode": "manual"}, {"mode": "live", "enabled": False}, {"enabled": True, "service": False}]:
+            sync.saveConfig(self.brain, {**sync.config(self.brain), **cfg})
+            self.assertEqual(self.loop(), "not wanted", cfg)
+        self.assertEqual(self.turns, [])
+
+    def testShorterIntervalAppliesAtOnce(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "mode": "interval", "intervalMinutes": 60})
+
+        def turn(brain):
+            self.turns.append(self.clock.now)
+            if len(self.turns) == 1:  # right after the first turn the user picks live
+                sync.saveConfig(brain, {**sync.config(brain), "mode": "live"})
+            return "ok"
+        self.loop(turn=turn, loops=40)
+        self.assertEqual(self.gaps(), {60})  # not an hour later
+
+    def testStopFileEndsTheLoopAfterTheTurn(self):
+        stopFile = sync.home(self.brain) / service.STOP_FILE
+        stopFile.write_bytes(b"")  # left over from an earlier stop: must not stop a new service
+
+        def turn(brain):
+            self.turns.append(self.clock.now)
+            stopFile.write_bytes(b"")  # brain sync service off, while this one runs
+            return "ok"
+        self.assertEqual(self.loop(turn=turn, loops=50), "stopped")
+        self.assertEqual(len(self.turns), 1)
+        self.assertFalse(stopFile.exists())
+
+    def testNewCodeRestarts(self):
+        version = self.brain / ".brain" / "version.txt"
+        version.parent.mkdir()
+        version.write_text("version: 1\n")
+
+        def turn(brain):
+            self.turns.append(self.clock.now)
+            version.write_text("version: 2\n")  # deploy, or a pull that brought new code
+            return "ok"
+        with mock.patch.object(service.host, "startService") as start, \
+                mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}):
+            self.assertEqual(self.loop(turn=turn), "new code")
+        self.assertEqual(start.called, not service.host.MANAGED)
+        self.assertIsNone(service.info(self.brain)["pid"])  # the new one may claim the brain at once
+
+    def testFailingTurnDoesNotEndTheService(self):
+        def turn(brain):
+            self.turns.append(self.clock.now)
+            raise OSError("a note is open in another program")
+        self.assertEqual(self.loop(turn=turn, loops=30), "loops done")
+        self.assertEqual(len(self.turns), 3)  # still a turn every minute
+        self.assertIn("OSError", service.info(self.brain)["lastTurnResult"])
+
+    def testUnreadableInfoDoesNotEndTheService(self):
+        real = sync.loadJson
+
+        def flaky(path):
+            return None if path.name == service.INFO_FILE and len(self.turns) == 1 else real(path)
+        with mock.patch.object(sync, "loadJson", side_effect=flaky):
+            self.assertEqual(self.loop(loops=30), "loops done")
+        self.assertEqual(len(self.turns), 3)
+
+    def testUnreadableStateIsNotOverwritten(self):
+        sync.updateState(self.brain, lastDrive={"ok": True, "stamp": 5.0})
+        with mock.patch.object(sync, "loadJson", return_value=None):
+            sync.updateState(self.brain, lastSync=1.0)
+        self.assertEqual(sync.state(self.brain)["lastDrive"], {"ok": True, "stamp": 5.0})
+
+    def testOneServicePerBrain(self):
+        self.setOwner(os.getppid())  # a live process, fresh beat
+        self.assertTrue(service.running(self.brain))
+        self.assertEqual(self.loop(), "already running")
+        self.setOwner(os.getppid(), time.time() - service.BEAT_STALE - 1)  # pid alive but silent
+        self.assertFalse(service.running(self.brain))
+        self.setOwner(99999999)  # fresh beat, dead pid
+        self.assertFalse(service.running(self.brain))
+
+    def testWebInAContainerTrustsTheBeat(self):
+        self.setOwner(99999999, hostName="theServerHost")  # pid of the host, page in a container with its own name
+        self.assertTrue(service.running(self.brain))
+        self.setOwner(99999999, time.time() - service.BEAT_STALE - 1, hostName="theServerHost")
+        self.assertFalse(service.running(self.brain))
+
+    def testReplacedServiceLeaves(self):
+        def turn(brain):
+            self.setOwner(os.getpid() + 1)  # another service claimed the brain meanwhile
+            return "ok"
+        self.assertEqual(self.loop(turn=turn), "replaced")
+
+    def testHeartbeatDuringALongTurn(self):
+        with mock.patch.object(service, "BEAT_EVERY", 0.05):
+            def turn(brain):
+                start = service.info(brain)["beat"]
+                time.sleep(0.4)  # a slow push
+                self.assertGreater(service.info(brain)["beat"], start)
+                self.assertTrue(service.running(brain))
+                return "ok"
+            service.run(self.brain, clock=self.clock.time, sleep=self.clock.sleep, turn=turn, loops=1, beat=True)
+
+    def testEnsureInstallsOldBrainsAndStartsDeadOnes(self):
+        with mock.patch.object(service.host, "startService") as start, \
+                mock.patch.object(service.host, "installService") as installed, \
+                mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}):
+            self.assertIsNone(sync.config(self.brain)["service"])  # a 0.13 brain: never decided
+            self.assertEqual(service.ensure(self.brain), "installed")
+            self.assertTrue(sync.config(self.brain)["service"])
+            self.assertEqual(installed.call_count, 1)
+            self.assertEqual(service.ensure(self.brain), "started")
+            self.setOwner(os.getppid())
+            self.assertEqual(service.ensure(self.brain), "running")
+            sync.updateState(self.brain, serviceRev=service.host.SERVICE_REV - 1)  # an older task / unit form
+            self.assertEqual(service.ensure(self.brain), "installed")
+            sync.saveConfig(self.brain, {**sync.config(self.brain), "mode": "manual"})
+            self.assertEqual(service.ensure(self.brain), "off")
+            sync.saveConfig(self.brain, {**sync.config(self.brain), "mode": "live", "service": False})
+            self.assertEqual(service.ensure(self.brain), "off")  # removed by the user: stays removed
+        self.assertEqual(installed.call_count, 2)
+
+    def testEnsureReportsAFailedStart(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "service": True})
+        sync.updateState(self.brain, serviceRev=service.host.SERVICE_REV)
+        with mock.patch.object(service.host, "startService", side_effect=OSError("no user bus")), \
+                mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}):
+            self.assertTrue(service.ensure(self.brain).startswith("failed"))
+        self.assertIn("no user bus", sync.state(self.brain)["lastError"]["message"])
+
+    def testServiceWarning(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "service": True})
+        with mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}):
+            self.assertIn("service", [w["kind"] for w in sync.warnings(self.brain)])
+            self.setOwner(os.getppid())
+            self.assertNotIn("service", [w["kind"] for w in sync.warnings(self.brain)])
+
+    def testHeartbeatSurvivesAFailedRead(self):
+        real = sync.loadJson
+        failures = {"n": 0}
+
+        def flaky(path):
+            if path.name == service.INFO_FILE and failures["n"] < 3:
+                failures["n"] += 1
+                return None
+            return real(path)
+        with mock.patch.object(service, "BEAT_EVERY", 0.05):
+            def turn(brain):
+                start = service.info(brain)["beat"]
+                with mock.patch.object(sync, "loadJson", side_effect=flaky):
+                    time.sleep(0.3)
+                time.sleep(0.3)  # the beat thread is still alive after the failed reads
+                self.assertGreater(service.info(brain)["beat"], start)
+                return "ok"
+            service.run(self.brain, clock=self.clock.time, sleep=self.clock.sleep, turn=turn, loops=1, beat=True)
+        self.assertEqual(failures["n"], 3)
+
+    def testBeatNeverWritesOverAnotherOwner(self):
+        self.setOwner(4242)
+        self.assertFalse(service.setInfo(self.brain, os.getpid(), beat=1.0))
+        self.assertEqual(service.info(self.brain)["pid"], 4242)
+        self.setOwner(None)
+        self.assertTrue(service.setInfo(self.brain, os.getpid(), pid=os.getpid()))
+
+    def testUnreadableVersionIsNotNewCode(self):
+        version = self.brain / ".brain" / "version.txt"
+        version.parent.mkdir()
+        version.write_text("version: 1\n")
+        with mock.patch.object(service, "version", side_effect=["version: 1\n", None, None, None, None, None]):
+            self.assertEqual(self.loop(loops=5), "loops done")
+
+    def testUnreadableConfigNeitherStopsNorIsOverwritten(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "mode": "interval", "intervalMinutes": 7})
+        real = sync.loadJson
+        with mock.patch.object(sync, "loadJson", side_effect=lambda path: None if path.name == "config.json" else real(path)):
+            with self.assertRaises(sync.ConfigUnreadable):
+                sync.config(self.brain)
+            self.assertEqual(self.loop(loops=5), "loops done")  # did not leave as "sync off"
+        cfg = sync.config(self.brain)
+        self.assertEqual((cfg["enabled"], cfg["mode"], cfg["intervalMinutes"]), (True, "interval", 7))
+
+    def testRestartWaitsForALongTurnWithoutStoppingIt(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "service": True})
+        self.setOwner(os.getppid())  # a live service, in a long turn: it never leaves within the wait
+        with mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}), \
+                mock.patch.object(service.host, "installService"), mock.patch.object(service.host, "MANAGED", False), \
+                mock.patch.object(service.host, "startService") as start, mock.patch.object(service.time, "sleep"), \
+                mock.patch.object(service.time, "monotonic", side_effect=[0, 0, 31, 31]):
+            note = service.restart(self.brain)
+        self.assertIn("restarts itself", note)
+        self.assertFalse((sync.home(self.brain) / service.STOP_FILE).exists())  # so it takes the new code path
+        start.assert_not_called()  # install(start=False): no second service next to the old one
+
+    def testRestartOfAStoppedService(self):
+        sync.saveConfig(self.brain, {**sync.config(self.brain), "service": True})
+        with mock.patch.dict(os.environ, {"BRAIN_NO_SERVICE": ""}), \
+                mock.patch.object(service.host, "installService"), mock.patch.object(service.host, "MANAGED", False), \
+                mock.patch.object(service.host, "startService") as start:
+            self.assertEqual(service.restart(self.brain), "brain sync service restarted")
+        start.assert_called_once()
+
+    def testTestsNeverInstall(self):
+        self.assertFalse(service.allowed())
+        self.assertIn("skipped", service.install(self.brain))
+
+
+class TestSafetyUnits(unittest.TestCase):
+    def testLinuxTimerUsesCalendar(self):
+        from host import linux
+        units = linux.unitTexts("brainSync-x", ["-I", "brain.py", "sync", "service", "run"], 4)
+        timer, svc = units["brainSync-x.timer"], units["brainSync-x.service"]
+        self.assertIn("OnCalendar=*-*-* 00/4:00:00", timer)  # wall clock: still fires after a timer restart
+        self.assertIn("Persistent=true", timer)
+        self.assertNotIn("OnUnitActiveSec", timer)  # the 2026-12-18 trap
+        self.assertIn("Restart=on-failure", svc)
+        self.assertIn('"service" "run"', svc)
+
+    @unittest.skipUnless(os.name == "nt", "Windows task XML")
+    def testWindowsTaskEveryFourHoursAndAtLogon(self):
+        from host import windows
+        xml = windows.taskXml(["-I", "C:/b/.brain/brain.py", "sync", "service", "ensure"], 4)
+        self.assertIn("<Interval>PT4H</Interval>", xml)
+        self.assertIn("<LogonTrigger>", xml)
+        self.assertIn("service ensure", xml)
+
+
+class TestDriveSchedule(unittest.TestCase):
+    def at(self, day, hour, minute=0):
+        return datetime(2026, 12, day, hour, minute).timestamp()
+
+    def testDueFromFourEveryDay(self):
+        done = {"stamp": self.at(20, 4, 1), "ok": True}
+        self.assertFalse(drive.due(done, self.at(20, 23)))
+        self.assertFalse(drive.due(done, self.at(21, 3, 59)))
+        self.assertTrue(drive.due(done, self.at(21, 4)))
+        self.assertTrue(drive.due({}, self.at(21, 4, 30)))  # never backed up
+
+    def testLateBackupDoesNotMoveTheTime(self):
+        late = {"stamp": self.at(20, 19), "ok": True}  # the machine was off at 04:00
+        self.assertFalse(drive.due(late, self.at(21, 3)))
+        self.assertTrue(drive.due(late, self.at(21, 4)))  # next day again at 04:00, not at 19:00
+
+    def testFailureRetriedHourly(self):
+        failed = {"stamp": self.at(21, 4), "ok": False}
+        self.assertFalse(drive.due(failed, self.at(21, 4, 30)))
+        self.assertTrue(drive.due(failed, self.at(21, 5)))
+        retried = {"stamp": self.at(21, 9), "ok": True}
+        self.assertFalse(drive.due(retried, self.at(21, 23)))
+        self.assertTrue(drive.due(retried, self.at(22, 4)))
+
+    def testDailyStartsOneBackgroundBackup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp)
+            (brain / ".git").mkdir()
+            now = self.at(21, 4, 5)
+            with mock.patch.object(hooks, "background") as bg:
+                self.assertFalse(drive.daily(brain, now))  # no Drive remote set
+                drive.setRemote(brain, "gdrive:brain")
+                self.assertTrue(drive.daily(brain, now))
+                self.assertFalse(drive.daily(brain, now + 60))  # running: not twice
+            bg.assert_called_once_with(brain, "drive")
+
+
+class TestDriveFailures(unittest.TestCase):
+    def testFailureBeforeTheBackupIsRecorded(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.shutil, "which", return_value=None):
+            brain = Path(tmp)
+            (brain / ".git").mkdir()
+            drive.setRemote(brain, "gdrive:brain")
+            sync.updateState(brain, driveRunning=time.time())
+            with self.assertRaises(drive.DriveError):
+                drive.now(brain)
+            last = sync.state(brain)["lastDrive"]
+            self.assertFalse(last["ok"])
+            self.assertIn("rclone is not installed", last["message"])
+            self.assertIsNone(sync.state(brain)["driveRunning"])
+            self.assertFalse(drive.due(last, time.time() + 60))  # retried an hour later, not every minute
+            self.assertTrue(drive.due(last, time.time() + 3601))
+
+
+class TestLinuxHost(unittest.TestCase):
+    def testStartFailureIsAnError(self):
+        from host import linux
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            unit = Path(tmp) / "systemd" / "user" / "brainSync-x.service"
+            unit.parent.mkdir(parents=True)
+            unit.write_text("x")
+            failed = subprocess.CompletedProcess([], 1, "", "Failed to connect to bus")
+            with mock.patch.object(linux, "systemctl", return_value=failed):
+                with self.assertRaisesRegex(OSError, "Failed to connect to bus"):
+                    linux.startService("brainSync-x", ["run"])
+
+    def testUnitsRestartOnlyOnFailureAndFinishTheTurn(self):
+        from host import linux
+        with mock.patch.dict(os.environ, {"PATH": "/home/u/.local/bin:/usr/bin"}):
+            svc = linux.unitTexts("brainSync-x", ["-I", "/home/u/50%/brain.py", "sync", "service", "run"], 4)["brainSync-x.service"]
+        self.assertIn("Restart=on-failure", svc)  # a normal leave (sync off, manual) is not restarted forever
+        self.assertIn("KillMode=mixed", svc)  # SIGTERM to the service only: its git step finishes
+        self.assertIn('Environment="PATH=/home/u/.local/bin:/usr/bin"', svc)
+        self.assertIn('"/home/u/50%%/brain.py"', svc)  # systemd would expand a bare %
+        self.assertEqual(service.NEW_CODE, 75)
 
 
 class TestDriveAndCli(unittest.TestCase):
@@ -316,7 +804,7 @@ class TestRealHooks(unittest.TestCase):
             self.assertIn("brain sync: took 1 newer", start.stdout)
             write(b, "inbox/fromServer.md", "# from server\n")
             self.assertEqual(hook("stop.py").returncode, 0)
-            self.assertEqual(sync.ahead(b), 1)  # committed locally, not pushed (auto, no one else active)
+            self.assertEqual(sync.ahead(b), 1)  # committed locally; the service's turn or the session end pushes it
             self.assertEqual(hook("sessionEnd.py").returncode, 0)
             for _ in range(100):  # the push runs detached
                 if "inbox/fromServer.md" in git(remote, "ls-tree", "-r", "--name-only", "main"):
@@ -328,3 +816,40 @@ class TestRealHooks(unittest.TestCase):
                     break
                 time.sleep(0.2)
             time.sleep(1)
+
+
+class TestRealService(unittest.TestCase):
+    """The service as a real process on a deployed brain: first turn at once, seen as running, leaves on stop."""
+
+    def testServiceProcessTurnsAndStops(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote, a = root / "remote.git", root / "pc"
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+            self.assertEqual(helpers.run("init", str(a)).returncode, 0)
+            out = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "init", str(remote)],
+                                 capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("service: skipped", out.stdout)  # tests never install a real task
+            write(a, "inbox/beforeStart.md", "x\n")
+            proc = subprocess.Popen([sys.executable, "-I", str(a / ".brain/brain.py"), "sync", "service", "run",
+                                     "--brain", str(a)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                for _ in range(100):
+                    if "inbox/beforeStart.md" in git(remote, "ls-tree", "-r", "--name-only", "main"):
+                        break
+                    time.sleep(0.2)
+                self.assertIn("inbox/beforeStart.md", git(remote, "ls-tree", "-r", "--name-only", "main"))
+                self.assertTrue(service.running(a))
+                self.assertEqual(service.info(a)["pid"], proc.pid)
+                status = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "status"],
+                                        capture_output=True, text=True)
+                self.assertIn("service: running", status.stdout)
+                self.assertTrue(service.stop(a))
+                _, err = proc.communicate(timeout=20)
+                self.assertEqual(proc.returncode, 0, err)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.communicate()

@@ -37,7 +37,6 @@ def restore(store, body: dict) -> dict:
             rel = trash.restoreOne(store.brain, value)
     except trash.TrashError as e:
         raise refusal(e) from None
-    store.written()
     return {**data(store, {}), "restored": rel}
 
 

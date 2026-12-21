@@ -82,7 +82,6 @@ def boardCall(store, fn):
         raise PanelError(400, "needProof" if "proof" in str(e) else "badInput")
     except fsUtil.WriteRefused:
         raise PanelError(403, "notAllowed")
-    store.written()
     return data(store, {})
 
 

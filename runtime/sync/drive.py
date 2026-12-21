@@ -2,7 +2,9 @@
 
   test(brain)  can rclone reach the remote, and what would a backup change (dry run; changes nothing)
   now(brain)   rclone sync brain -> remote; files deleted or changed there first go to <path>Old/<stamp>/
-  daily(brain) from the sync tick: now() once a day when set
+  daily(brain) after a sync turn: when due, now() in a background process (a backup can take minutes)
+Daily at 04:00 (this machine's clock; decision 2026-12-21): the first turn after 04:00 backs up; a failure is
+tried again every hour; the next day starts again at 04:00 (a late or retried backup does not move it).
 The remote must name a folder (`gdrive:brain`, never a bare `gdrive:`): rclone sync makes the target match the brain.
 Only fixed commands run; nothing from the web page reaches the command line except the saved remote.
 """
@@ -11,7 +13,7 @@ import re
 import shutil
 import subprocess
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from core import lock
@@ -20,8 +22,9 @@ from sync import sync
 EXCLUDES = [".git/brain/**", "**/__pycache__/**", ".bt*.tmp"]
 TEST_TIMEOUT = 120
 BACKUP_TIMEOUT = 3600
-DAY = 24 * 3600
+AT_HOUR = 4    # the daily backup is due from 04:00
 RETRY = 3600  # a failed daily backup is tried again after an hour
+RUNNING = 3600  # seconds a driveRunning mark is trusted (a killed backup must not block forever)
 REMOTE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .-]*:[^\s].*$")
 
 
@@ -89,13 +92,24 @@ def test(brain: Path) -> dict:
     return result
 
 
+def failed(brain: Path, message: str) -> None:
+    sync.updateState(brain, lastDrive={"time": f"{datetime.now():%Y-%m-%d %H:%M}", "stamp": time.time(), "ok": False,
+                                       "copied": 0, "deleted": 0, "message": message[:300]}, driveRunning=None)
+
+
 def now(brain: Path) -> dict:
-    remote = configured(brain)
+    remote = configured(brain)  # drive off meanwhile: nothing to record
+    if not shutil.which("rclone"):  # recorded, so the warning says why and the hourly retry is not silent
+        failed(brain, "rclone is not installed (https://rclone.org/install/)")
+        raise DriveError("rclone is not installed (https://rclone.org/install/)")
     with lock.heldPath(sync.home(brain) / "drive.lock", 0, BACKUP_TIMEOUT):
         sync.updateState(brain, driveRunning=time.time())
         try:
             out = rclone("sync", str(brain), remote, "--backup-dir", oldDir(remote), "-v", "--stats-one-line",
                          *excludes(), timeout=BACKUP_TIMEOUT)
+        except DriveError as e:  # timed out
+            failed(brain, str(e))
+            raise
         finally:
             sync.updateState(brain, driveRunning=None)
     ok = out.returncode == 0
@@ -108,13 +122,38 @@ def now(brain: Path) -> dict:
     return result
 
 
-def daily(brain: Path) -> None:
+def slotStart(now: float) -> float:
+    """The 04:00 that the backup due at `now` belongs to: today's, or yesterday's before 04:00."""
+    t = datetime.fromtimestamp(now)
+    start = t.replace(hour=AT_HOUR, minute=0, second=0, microsecond=0)
+    if t < start:
+        start = start - timedelta(days=1)
+    return start.timestamp()
+
+
+def due(last: dict, now: float) -> bool:
+    """Is a backup due: none since this slot's 04:00, and the last failure (if any) is an hour old."""
+    stamp = float(last.get("stamp") or 0)
+    if stamp < slotStart(now):
+        return True
+    return not last.get("ok") and now - stamp >= RETRY
+
+
+def daily(brain: Path, now: float | None = None) -> bool:
+    """Start the backup in the background when due. True if one was started."""
     if not sync.config(brain).get("drive"):
-        return
-    last = sync.state(brain).get("lastDrive") or {}
-    if time.time() - float(last.get("stamp", 0)) < (DAY if last.get("ok") else RETRY):
-        return
+        return False
+    now = now or time.time()
+    st = sync.state(brain)
+    if not due(st.get("lastDrive") or {}, now):
+        return False
+    if st.get("driveRunning") and now - float(st["driveRunning"]) < RUNNING:
+        return False
+    sync.updateState(brain, driveRunning=now)
+    from sync import hooks  # noqa: PLC0415
     try:
-        now(brain)
-    except (DriveError, lock.Busy, OSError):
-        pass  # recorded in lastDrive (or a backup is running)
+        hooks.background(brain, "drive")
+    except OSError:
+        sync.updateState(brain, driveRunning=None)
+        return False
+    return True

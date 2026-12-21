@@ -33,7 +33,6 @@ def add(store, body: dict) -> dict:
             out = capture.capture(store.brain, value.strip(), " ".join(note.split()))
         except SystemExit as e:
             raise PanelError(400, "captureFailed") from e
-        store.written()
         return {"saved": out.split(": ", 1)[-1], **data(store, {})}
     now = store.now()
     rel = f"private/inbox/{now:%Y-%m-%d-%H%M}-{slug(value)}.md"

@@ -1,4 +1,4 @@
-"""brain sync ...: the command line of sync/sync.py, sync/drive.py and the scheduled tick (host layer)."""
+"""brain sync ...: the command line of sync/sync.py, sync/drive.py and the background service (sync/service.py)."""
 
 import hashlib
 import json
@@ -8,13 +8,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import host
-from core import lock, paths
-from sync import drive, sync
+from core import lock
+from sync import drive, service, sync
 from sync.git import GitError
 
-ACTIONS = ["now", "init", "on", "off", "status", "mode", "idle", "tick", "schedule", "drive", "bg"]
-TICK_MINUTES = 15 if os.name == "nt" else 5  # PC / always-on server
+ACTIONS = ["now", "init", "on", "off", "status", "mode", "interval", "service", "tick", "drive", "bg"]
 
 
 def taskName(brain: Path) -> str:
@@ -22,38 +20,45 @@ def taskName(brain: Path) -> str:
     return f"brainSync-{key}"
 
 
-def tickArgs(brain: Path) -> list[str]:
-    return ["-I", str(Path(brain) / paths.RUNTIME_DIR / "brain.py"), "sync", "tick", "--brain", str(brain)]
-
-
 def when(stamp) -> str:
     return f"{datetime.fromtimestamp(stamp):%Y-%m-%d %H:%M}" if stamp else "never"
 
 
+def every(st: dict) -> str:
+    return {"live": "a turn every minute", "interval": f"a turn every {st['intervalMinutes']} min",
+            "manual": "only brain sync now"}[st["mode"]]
+
+
 def printStatus(brain: Path, asJson: bool) -> None:
     st = sync.status(brain)
-    st["scheduled"] = host.scheduled(taskName(brain)) if (brain / ".git").is_dir() else False
+    st["service"] = service.status(brain) if (brain / ".git").is_dir() else {}
     if asJson:
         print(json.dumps(st, indent=1))
         return
     if not st["enabled"]:
         print("sync: off" + ("" if (brain / ".git").is_dir() else " (not a git repo: brain sync init <remote>)"))
         return
-    print(f"sync: on, mode {st['mode']}, machine {st['machine']}, idle push after {st['idleMinutes']} min")
+    print(f"sync: on, mode {st['mode']} ({every(st)}), machine {st['machine']}")
     print(f"remote: {st.get('remote', '?')}")
     print(f"pending local commits: {st.get('pending', '?')}, behind remote: {st.get('behind', '?')} (as last fetched)")
-    print(f"last fetch {when(st['lastFetch'])}, last push {when(st['lastPush'])}, last activity {when(st['lastActivity'])}")
+    print(f"last good sync {when(st['lastSync'])}, last push {when(st['lastPush'])}")
+    if st["mode"] != "manual":
+        sv = st["service"]
+        print(f"service: {'running' if sv.get('running') else 'NOT running'}"
+              + ("" if sv.get("installed") else " (not installed: brain sync service on)"))
     for o in st.get("others", []):
-        print(f"other machine {o['machine']}: {'active' if o['active'] else 'idle'}, last activity {o['minutesAgo']} min ago"
-              + (", has unpushed work" if o["pending"] else ""))
-    print(f"scheduled tick: {'on' if st['scheduled'] else 'off (brain sync schedule on)'}")
+        print(f"other machine {o['machine']}: mode {o['mode']}, last good sync {o['lastSyncTime'] or 'never'}"
+              + (" (old)" if o["stale"] else ""))
     if st["drive"]:
         last = st.get("lastDrive") or {}
-        print(f"drive: {st['drive']}, last backup {last.get('time', 'never')}" + ("" if last.get("ok", True) else " FAILED"))
+        print(f"drive: {st['drive']}, daily at 04:00, last backup {last.get('time', 'never')}"
+              + ("" if last.get("ok", True) else " FAILED"))
     if st["conflicts"]:
         print(f"conflict copies: {', '.join(st['conflicts'])}")
     if st["lastError"]:
         print(f"last error ({st['lastError']['time']}): {st['lastError']['message']}")
+    for w in st["warnings"]:
+        print("warning: " + w["text"].removeprefix("brain sync: "))
 
 
 def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> int:
@@ -69,13 +74,15 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
             if len(values) != 1:
                 sys.exit("usage: brain sync init <remote url> (an empty private repo)")
             machine = sync.init(brain, values[0])
-            print(f"sync on: this brain is pushed to {values[0]} as machine {machine}. "
-                  "Next: brain sync schedule on (idle pushes, also after a restart)")
+            print(f"sync on: this brain is pushed to {values[0]} as machine {machine}")
+            serviceLine(brain)
         elif action == "on":
-            print(f"sync on (machine {sync.turnOn(brain)}); brain sync now to sync at once")
+            print(f"sync on (machine {sync.turnOn(brain)})")
+            serviceLine(brain)
         elif action == "off":
             sync.turnOff(brain)
-            print("sync off: hooks and ticks do nothing; the git repo and remote stay")
+            print(service.remove(brain))
+            print("sync off: hooks do nothing, no service; the git repo and remote stay")
         elif action == "status":
             printStatus(brain, asJson)
         elif action == "mode":
@@ -84,20 +91,25 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
             cfg = sync.config(brain)
             cfg["mode"] = values[0]
             sync.saveConfig(brain, cfg)
-            print(f"sync mode: {values[0]}")
-        elif action == "idle":
-            if len(values) != 1 or not values[0].isdigit() or int(values[0]) < 1:
-                sys.exit("usage: brain sync idle <minutes>")
+            print(f"sync mode: {values[0]} ({every({**cfg})})")
+            if values[0] == "manual":
+                print(service.remove(brain))
+            elif sync.enabled(brain):
+                serviceLine(brain)
+        elif action == "interval":
+            if len(values) != 1 or not values[0].isdigit() or not 1 <= int(values[0]) <= 1440:
+                sys.exit("usage: brain sync interval <minutes 1-1440> (used in interval mode)")
             cfg = sync.config(brain)
-            cfg["idleMinutes"] = int(values[0])
+            cfg["intervalMinutes"] = int(values[0])
             sync.saveConfig(brain, cfg)
-            print(f"idle push after {values[0]} min without a message")
-        elif action == "tick":
+            print(f"interval: a turn every {values[0]} min in interval mode (mode now: {cfg['mode']})")
+        elif action == "service":
+            return service.main(brain, values[0] if values else "status")
+        elif action == "tick":  # one turn (cron without systemd; the old scheduled task) and the service check
             result = sync.tick(brain)
+            service.ensure(brain)
             if sys.stdout and sys.stdout.isatty():
                 print(f"tick: {result}")
-        elif action == "schedule":
-            return schedule(brain, values[0] if values else "status")
         elif action == "drive":
             return driveCommand(brain, values, asJson)
         elif action == "bg":
@@ -115,7 +127,7 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
                     sync.updateState(brain, driveTestError=str(e)[:300])
                 finally:
                     sync.updateState(brain, driveTestRunning=None)
-            elif values and values[0] in ("push", "presence", "end"):
+            elif values and values[0] in ("push", "end"):
                 hooks.runBackground(brain, values[0])
         else:
             sys.exit(f"unknown sync action {action}; use {', '.join(ACTIONS[:-1])}")
@@ -129,21 +141,15 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
     return 0
 
 
-def schedule(brain: Path, what: str) -> int:
-    name = taskName(brain)
-    if what == "on":
-        if not sync.enabled(brain):
-            sys.exit("turn sync on first (brain sync init <remote> or brain sync on)")
-        host.schedule(name, tickArgs(brain), TICK_MINUTES, paths.DATA_DIR / "sync")
-        print(f"scheduled: brain sync tick every {TICK_MINUTES} min and at logon/boot ({', '.join(host.writesOutside(name))}); "
-              "brain sync schedule off removes it")
-    elif what == "off":
-        print("schedule removed" if host.unschedule(name) else "no schedule was set")
-    elif what == "status":
-        print(f"schedule {'on' if host.scheduled(name) else 'off'} ({name})")
-    else:
-        sys.exit("usage: brain sync schedule on|off|status")
-    return 0
+def serviceLine(brain: Path) -> None:
+    """After sync is turned on or the mode changes: install and start the service (never fails the command)."""
+    if sync.config(brain)["mode"] == "manual":
+        print("mode manual: no service; brain sync now when you want")
+        return
+    try:
+        print(service.install(brain))
+    except OSError as e:
+        print(f"warning: the service could not be installed ({e}); brain sync service on", file=sys.stderr)
 
 
 def driveCommand(brain: Path, values: list[str], asJson: bool) -> int:
@@ -152,7 +158,7 @@ def driveCommand(brain: Path, values: list[str], asJson: bool) -> int:
         if len(values) != 2:
             sys.exit("usage: brain sync drive set <rclone remote:folder>, e.g. gdrive:brain")
         drive.setRemote(brain, values[1])
-        print(f"drive backup: {values[1]} (daily with the sync tick; brain sync drive now for one now)")
+        print(f"drive backup: {values[1]} (daily at 04:00 by the sync service; brain sync drive now for one now)")
     elif what == "off":
         drive.setRemote(brain, "")
         print("drive backup off (the copy on the remote stays)")

@@ -15,6 +15,13 @@
     return () => clearInterval(id);
   });
 
+  function warnText(w: any): string {
+    if (w.kind === "self") return w.hours == null ? t("sync.warnSelfNever") : t("sync.warnSelf", { h: w.hours });
+    if (w.kind === "other") return t("sync.warnOther", { m: w.machine, h: w.hours ?? "?" });
+    return w.failed ? t("sync.warnDriveFailed", { m: w.machine, time: w.time })
+                    : t("sync.warnDriveOld", { m: w.machine, time: w.time ?? t("never") });
+  }
+
   async function act(action: string) {
     busy = true;
     try {
@@ -37,19 +44,23 @@
       <div class="card strong">
         <div class="label">{t("sync.machine")}</div>
         <div class="big">{d.machine}</div>
-        <div class="muted small">{t("sync.mode")}: {d.mode} · {t("sync.scheduled")}: {d.scheduled ? t("sync.on") : t("sync.offWord")}</div>
+        <div class="muted small">{t("sync.mode")}: {d.mode}{#if d.mode !== "manual"} ({t("sync.every", { n: Math.round(d.turnSeconds / 60) })}) · {t("sync.service")}: {d.serviceRunning ? t("sync.running") : t("sync.notRunning")}{/if}</div>
       </div>
       <div class="card"><div class="label">{t("sync.pending")}</div><div class="big">{d.pending ?? "?"}</div>
         <div class="muted small">{t("sync.behind")}: {d.behind ?? "?"}</div></div>
-      <div class="card"><div class="label">{t("sync.lastPush")}</div><div class="big small2">{when(d.lastPush)}</div>
-        <div class="muted small">{t("sync.lastFetch")}: {when(d.lastFetch)}</div></div>
+      <div class="card"><div class="label">{t("sync.lastGood")}</div><div class="big small2">{when(d.lastSync)}</div>
+        <div class="muted small">{t("sync.lastPush")}: {when(d.lastPush)}</div></div>
     </div>
+    {#if d.warnings?.length}
+      <section class="card warnCard"><h2>{t("sync.warnings")}</h2>
+        <ul class="list">{#each d.warnings as w}<li class="small">{warnText(w)}</li>{/each}</ul></section>
+    {/if}
     <section class="card">
       <div class="row wrap"><h2 class="grow">{t("sync.others")}</h2><button class="btn" disabled={busy} onclick={() => act("now")}>{t("sync.now")}</button></div>
       {#if d.others?.length}
         <ul class="list">{#each d.others as o}
-          <li class="row"><strong>{o.machine}</strong><span class="tag {o.active ? 'ok' : ''}">{o.active ? t("sync.active") : t("sync.idle")}</span>
-            <span class="muted small grow">{t("minutesAgo", { n: o.minutesAgo })}</span>{#if o.pending}<span class="tag warn">{t("sync.hasPending")}</span>{/if}</li>
+          <li class="row"><strong>{o.machine}</strong><span class="tag">{o.mode}</span>
+            <span class="muted small grow">{t("sync.lastGood")}: {o.lastSyncTime || t("never")}</span>{#if o.stale}<span class="tag warn">{t("sync.old")}</span>{/if}</li>
         {/each}</ul>
       {:else}<p class="muted">{t("empty")}</p>{/if}
       <p class="path">{t("sync.remote")}: {d.remote}</p>

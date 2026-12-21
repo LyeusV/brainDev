@@ -36,8 +36,8 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
                                      web view: notes, tasks, capture, search, sync ... (local: this computer only;
                                      --server: behind Cloudflare Access, brainDev README, server section)
   setup                              write this machine's agent hook files (after copying or cloning a brain)
-  sync [now] | init <remote> | on | off | status [--json] | mode auto|live|manual | idle <min>
-       | schedule on|off|status | drive set <remote:folder>|off|test|now|status | tick
+  sync [now] | init <remote> | on | off | status [--json] | mode live|interval|manual | interval <min>
+       | service on|off|status | drive set <remote:folder>|off|test|now|status
                                      optional git sync with a private repo (+ Drive copy); off by default
 
 Notes and memory are never touched by deploy.

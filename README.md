@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.13.2` · Windows, Linux · Python 3, ek paket yok
+`0.14.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -281,12 +281,13 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
 | `sync` / `sync now` | şimdi çek + gönder |
 | `sync init <repo>` / `sync on` / `sync off` | ilk makine / kopyada aç / kapat |
-| `sync status [--json]` | mod, bekleyen, diğer makineler, son hata, Drive |
-| `sync mode auto\|live\|manual` / `sync idle <dk>` | eşitleme modu / boşta gönderme süresi (varsayılan 60) |
-| `sync schedule on\|off\|status` | zamanlanmış kontrol (Windows 15 dk, Linux 5 dk) |
+| `sync status [--json]` | mod, servis, bekleyen, diğer makineler, uyarılar, son hata, Drive |
+| `sync mode live\|interval\|manual` | `live` (varsayılan): dakikada bir tur; `interval`: N dakikada bir tur; `manual`: yalnız `sync now` |
+| `sync interval <dk>` | `interval` modunun süresi (varsayılan 15) |
+| `sync service on\|off\|status` | arka plan eşitleme servisi (`sync on` ve `sync mode` kendisi kurar/kaldırır) |
 | `sync drive set <remote:klasör>` / `test` / `now` / `status` / `off` | Drive yedeği (rclone) |
 
-Yalnız iç kullanım (zamanlayıcı ve hook'lar çalıştırır): `hotkey run`, `sync tick`, `sync bg`.
+Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `hotkey run`, `sync service run`, `sync service ensure`, `sync tick` (tek tur; systemd olmayan Linux'ta cron için), `sync bg`.
 </details>
 
 ## Ek özellikler
@@ -305,7 +306,7 @@ Yalnız iç kullanım (zamanlayıcı ve hook'lar çalıştırır): `hotkey run`,
 | Yeni sürüm bildirimi | `brain update --notice on` | `... off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Web görünümü (yerel) | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` |
 | Git eşitleme | `brain sync init <repo>` / `on` | `brain sync off` | kapalı | beyinde `.git/` |
-| Zamanlanmış kontrol | `brain sync schedule on` | `... off` | kapalı | Görev Zamanlayıcı / systemd |
+| Eşitleme servisi | `brain sync on` (kendisi kurar) | `brain sync off` / `mode manual` | eşitleme açılınca açık | Görev Zamanlayıcı / systemd |
 | Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
 | Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
 | Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
@@ -331,7 +332,7 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, `.git\info\exclude` içindeki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
 - Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`).
-- Görev Zamanlayıcı `brainSync-<hash>`; Linux'ta `~/.config/systemd/user/brainSync-<hash>.*` (`brain sync schedule off`).
+- Görev Zamanlayıcı `brainSync-<hash>` (oturum açılışında ve 4 saatte bir servisi denetler); Linux'ta `~/.config/systemd/user/brainSync-<hash>.service` ve `.timer` (`brain sync service off`).
 - Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`).
 - Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
 - Codex klasöre güvenince `~\.codex\config.toml`'a kendisi `trust_level` ekler (brain yazmaz).
@@ -346,33 +347,34 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
 <summary><b>Eşitlemeyi açmak</b></summary>
 
 ```
-brain sync init git@github.com:<kullanıcı>/brain.git   # ilk makine (repo boş ve özel)
-brain sync schedule on
+brain sync init git@github.com:<kullanıcı>/brain.git   # ilk makine (repo boş ve özel); servisi de kurar
 
 git clone git@github.com:<kullanıcı>/brain.git ~/brain   # ikinci makine
 python3 ~/brain/.brain/brain.py setup
 python3 ~/brain/.brain/brain.py path on
-brain sync on && brain sync schedule on
+brain sync on
 ```
 
 Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
 </details>
 
 <details>
-<summary><b>Eşitleme nasıl çalışır</b>: zamanlama, modlar, çakışma, Drive</summary>
+<summary><b>Eşitleme nasıl çalışır</b>: servis, modlar, uyarılar, çakışma, Drive</summary>
 
-- **Ne zaman çalışır:**
-  - Oturum başında önce çeker.
-  - Her yanıt sonunda değişiklikleri tek bir bekleyen commit'e ekler.
-  - Oturum kapanınca (Claude, Codex) gönderir.
-  - Zamanlanmış kontrol (PC 15 dk, sunucu 5 dk) 60 dakika boşta kalınca ya da diğer makine aktifken gönderir; günde bir Drive yedeği alır.
-  - Web'den yazılanlar bir sonraki kontrolde gider.
-- **Modlar:** `brain sync mode auto` (varsayılan), `live` (her yanıttan sonra gönderir, her mesajda çeker), `manual`. Boşta süresi: `brain sync idle <dk>`.
+- **Tur:** yerel değişiklikleri commit eder, uzaktakini çeker, kendi işini gönderir. Gönderme ve çekme aynı turda, aynı sıklıkta olur. Değişiklik yoksa bir tur GitHub'a giden tek küçük istektir.
+- **Modlar:**
+  - `live` (varsayılan): dakikada bir tur.
+  - `interval`: N dakikada bir tur (`brain sync interval <dk>`, varsayılan 15).
+  - `manual`: kendiliğinden bir şey olmaz, yalnız `brain sync now`.
+  - `manual` dışında her modda: oturum başında önce çeker, oturum kapanınca (Claude, Codex) gönderir; her yanıt sonunda değişiklikler tek bir bekleyen commit'e eklenir.
+- **Servis:** turları ayrı bir arka plan servisi atar (Ctrl+Alt+B'den bağımsız). Windows'ta penceresiz bir `pythonw` süreci; Linux'ta systemd kullanıcı servisi (`Restart=on-failure`; durdurulunca o anki turu bitirir). Güvenlik görevi oturum açılışında ve 4 saatte bir servisi denetler, durmuşsa başlatır; oturum başı da denetler. Yeni kod gelince (deploy ya da çekilen değişiklik) servis kendini yeniden başlatır.
+- **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
+- **Web'den yazılanlar** bir sonraki turda gider.
 - **Çakışma:**
   - `diary/` ve `plans/` satır satır birleşir.
   - Başka bir notta iki taraf aynı yeri değiştirdiyse senin hâlin yerinde kalır, diğeri `ad.conflict-<makine>-YYYY-MM-DD.md` olarak yanına yazılır. Doctor ve web gösterir.
   - Silme, düzenlemeye karşı kazanmaz.
-- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın.
+- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın.
 - **`private/`:** repoda ve Drive'da düz durur (özel repo); ajanlar sen istemedikçe okumaz.
 </details>
 
@@ -393,9 +395,9 @@ python3 ~/brain/.brain/brain.py setup
 python3 ~/brain/.brain/brain.py path on
 brain sync on && brain doctor
 
-# 3. zamanlanmış kontrol (5 dk)
+# 3. eşitleme servisi (systemd kullanıcı servisi; çıkış yapınca durmasın diye linger)
 sudo loginctl enable-linger $USER
-brain sync schedule on
+brain sync service on
 
 # 4. Google Drive: kendi Google uygulamanla (Drive API + OAuth Desktop client, "Publish app")
 rclone config            # ad gdrive, tür drive, kendi client id/secret, scope 3 (drive.file), auto config: n
@@ -422,7 +424,7 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
       external: true
   ```
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
-- **Güncelleme:** yeni sürüm eşitlemeyle gelir; web kodu değiştiyse `docker compose restart`. 0.10.0'dan beri imajda Python paketi yok (web sunucusu yalnız standart kütüphane): bir kez `docker compose up -d --build` imajı küçültür, yapmasan da çalışır.
+- **Güncelleme:** yeni sürüm eşitlemeyle gelir, eşitleme servisi yeni kodla kendini yeniden başlatır; web kodu değiştiyse `docker compose restart`. 0.10.0'dan beri imajda Python paketi yok (web sunucusu yalnız standart kütüphane): bir kez `docker compose up -d --build` imajı küçültür, yapmasan da çalışır.
 </details>
 
 <details>
@@ -430,7 +432,7 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
 
 ```
 cd ~/brainWeb && docker compose down --rmi local -v
-brain sync schedule off
+brain sync off
 brain path off
 rm -rf ~/brain ~/brainWeb ~/.local/state/brain ~/.ssh/brainDeploy*
 rclone config delete gdrive          # ya da ayarı tut, yalnız yedeği sil: rclone purge gdrive:brain && rclone purge gdrive:brainOld

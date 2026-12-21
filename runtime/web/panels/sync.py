@@ -1,4 +1,4 @@
-"""Sync: git sync status (pending, other machine, conflicts, errors), "sync now", Drive test and backup.
+"""Sync: git sync status (pending, other machines, service, warnings, conflicts, errors), "sync now", Drive.
 Long jobs (Drive) run detached (brain sync bg ...); the page polls this panel for their result."""
 
 import time
@@ -10,11 +10,10 @@ NAME = "sync"
 
 def data(store, query: dict) -> dict:
     from sync import sync  # noqa: PLC0415
-    from sync import cli  # noqa: PLC0415
-    import host  # noqa: PLC0415
+    from sync import service  # noqa: PLC0415
     st = sync.status(store.brain)
     state = sync.state(store.brain)
-    st["scheduled"] = host.scheduled(cli.taskName(store.brain)) if (store.brain / ".git").is_dir() else False
+    st["serviceRunning"] = service.running(store.brain) if (store.brain / ".git").is_dir() else False
     st["driveRunning"] = bool(state.get("driveRunning")) and time.time() - float(state["driveRunning"]) < 3600
     st["driveTestRunning"] = bool(state.get("driveTestRunning")) and time.time() - float(state["driveTestRunning"]) < 600
     st["lastDriveTest"] = state.get("lastDriveTest")

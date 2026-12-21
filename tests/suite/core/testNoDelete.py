@@ -26,9 +26,11 @@ ALLOW = {
     "capture/hotkey.py": (4, "the hotkey shortcut files (Startup, old Start Menu) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
     "core/lock.py": (3, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
-    "sync/sync.py": (1, "its own temp file of a failed state write in .git/brain/"),
+    "sync/sync.py": (4, "its own temp file of a failed state write and its rebase marker in .git/brain/; a git "
+                        "index.lock over 10 min old (left by a killed git step, under the sync lock)"),
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
-    "host/linux.py": (1, "the systemd unit files of brain sync schedule off"),
+    "host/linux.py": (1, "the systemd unit files of brain sync service off"),
+    "sync/service.py": (3, "its own stop file in .git/brain/ (read once, left from an earlier stop, or withdrawn)"),
     "install/pathSetup.py": (1, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),

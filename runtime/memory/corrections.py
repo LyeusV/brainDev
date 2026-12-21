@@ -138,10 +138,5 @@ def main() -> None:
         data = None
     if isinstance(data, dict):
         record(agent, data)
-    try:  # brain sync (optional): live, or last fetch older than 2 min: pull
-        from sync import hooks as syncHooks  # noqa: PLC0415
-        syncHooks.prompt(paths.ROOT)
-    except Exception:  # never break the prompt
-        pass
     if agent == "antigravity":
         print("{}")  # Antigravity: the same empty JSON answer as hookSafe

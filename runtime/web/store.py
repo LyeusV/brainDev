@@ -4,7 +4,7 @@ Never shown: trash/, inbox/.raw/, system folders (.brain, .git, .claude, .codex,
 private/ (any depth) is shown to the user (decided 2026-12-16: the web is the user's own view; agents still never
 read it); Store(showPrivate=False) hides it. Only .md notes. Writes go through fsUtil.atomicWrite (inside the brain
 only) under a lock, are kept for `brain undo` (undo/journal.py: one "web" session per day) and mark the brain for
-the next sync push (sync: pushSoon). Delete = trash/ (K17).
+the sync service's next turn. Delete = trash/ (K17).
 """
 
 import os
@@ -96,15 +96,6 @@ class Store:
             return ""
 
     # --- writing ---
-    def written(self) -> None:
-        """A page write: brain sync (when on) pushes it at the next tick, so the other machine gets it soon."""
-        try:
-            from sync import sync  # noqa: PLC0415
-            if sync.enabled(self.brain):
-                sync.updateState(self.brain, pushSoon=True)
-        except Exception:
-            pass
-
     def journal(self, rels: list[str]) -> None:
         """Before a write: the file's first state of the day for `brain undo` (never stops the write)."""
         try:
@@ -122,7 +113,6 @@ class Store:
                 raise trash.TrashError("notFound", rel)
             self.journal([rel])
             dst = trash.moveOne(self.brain, path)
-        self.written()
         return dst
 
     def write(self, rel: str, text: str, lockName: str) -> None:
@@ -131,7 +121,6 @@ class Store:
             self.journal([rel])
             path.parent.mkdir(parents=True, exist_ok=True)
             fsUtil.atomicWrite(path, text, root=self.brain)
-        self.written()
 
     def update(self, rel: str, change, lockName: str, start: str = "") -> str:
         """Read the note (start if missing), apply change(text) -> text, write it back, all under one lock."""
@@ -143,8 +132,6 @@ class Store:
                 self.journal([rel])
                 path.parent.mkdir(parents=True, exist_ok=True)
                 fsUtil.atomicWrite(path, new, root=self.brain)
-        if new != old:
-            self.written()
         return new
 
     def fromTemplate(self, name: str, day: str) -> str:
