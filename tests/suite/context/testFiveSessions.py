@@ -35,8 +35,8 @@ class TestFiveSessions(unittest.TestCase):
             now = datetime.fromisoformat(f"{day} 21:00")
             card = (f"## {day} 20:00 · topic{i} · abcd000{i}\n- did thing{i}\n"
                     f"**Decision:** decision{i}\n**Open:** open{i}\n**Project:** notesApp\n")
-            self.write(f"lastSessions/{day}-2000-claude-abcd000{i}.md", card)
-            self.write(f"plans/{day}.md", f"# {day}\n\n## Plan\n- [ ] planItem{i}\n")
+            self.write(f"lastSessions/session-{day}-2000-claude-abcd000{i}.md", card)
+            self.write(f"plans/plan-{day}.md", f"# {day}\n\n## Plan\n- [ ] planItem{i}\n")
             if i == 1:  # a rule and a thread appear on day 2
                 self.write("memory/threads.md", "# Open Threads\n\n### syncThread\nStatus: open (2026-12-10)\nNext step: pick a tool\n")
             cards.archive(self.brain, now)
@@ -51,7 +51,7 @@ class TestFiveSessions(unittest.TestCase):
         self.assertIn("topic4", live)  # today's card stays live
         for i in range(0, 3):  # old cards are archived to diary/, not lost
             self.assertNotIn(f"topic{i}", live)
-            diary = (self.brain / "diary" / f"{DAYS[i]}.md").read_text(encoding="utf-8")
+            diary = (self.brain / "diary" / f"diary-{DAYS[i]}.md").read_text(encoding="utf-8")
             self.assertIn(f"did thing{i}", diary)
         decisions = (self.brain / "projects" / "notesApp" / "notesApp.md").read_text(encoding="utf-8")
         self.assertEqual(decisions.count("decision0"), 1)  # archived once, never twice

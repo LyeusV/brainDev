@@ -1,7 +1,7 @@
 """Session cards: one file per session in lastSessions/, kept short without losing anything (session start,
 `brain doctor --fix`, `brain cards`).
 
-File: lastSessions/YYYY-MM-DD-HHmm-<agent>-<session8>.md (name order = time order; agent claude, codex or
+File: lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<session8>.md (core/names.py; name order = time order; agent claude, codex or
 antigravity; `unknown` when the client gives no session id, then `-2`, `-3` ... if the name is taken). Session start
 names the file (cardPath: the session's existing file, else a new name from the start time); each session writes only
 its own file, so parallel sessions never touch each other's card (decision 2026-12-13).
@@ -13,7 +13,7 @@ Which cards move, by the heading's date (never by file order):
   - cap: while all cards together are over CAP characters, the oldest move too, even today's; `[keep]` cards
     move only after all others; the newest card never moves.
 Where a moving card goes, oldest first:
-  - diary/<card date>.md under `## Sessions` as `### HH:mm · topic · <session8>` (file from templates/diary.md
+  - diary/diary-<card date>.md under `## Sessions` as `### HH:mm · topic · <session8>` (file from templates/diary.md
     if missing); an identical entry already there is not added again.
   - each `**Open:**` line -> memory/threads.md: `### <topic>`, `Status: open (<card date>)`, `Next step:`,
     only if no `### <topic>` exists yet.
@@ -29,7 +29,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, lock
+from core import fsUtil, lock, names
 
 DIR = "lastSessions"
 CAP = 3000  # characters of all card files together
@@ -41,7 +41,7 @@ KEEP_MARK = re.compile(r"\s*\[keep\]\s*$", re.I)  # only at the end of the headi
 # hex (all clients give UUID-like ids) or `--------`, so `· website · redesign` stays one topic.
 HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*?)"
                      r"(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?\s*$")
-NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([a-z]+)-([0-9A-Za-z_]{1,8})(?:-(\d+))?\.md$")
+NAME = re.compile(r"^(?:session-)?(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([a-z]+)-([0-9A-Za-z_]{1,8})(?:-(\d+))?\.md$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 OPEN = re.compile(r"^\s*(?:[-*]\s+)?\*\*Open:\*\*\s*(.*?)\s*$", re.M)
 DECISION = re.compile(r"^\s*(?:[-*]\s+)?\*\*Decision:\*\*\s*(.*?)\s*$", re.M)
@@ -98,7 +98,7 @@ def same(decision: str) -> str:
 
 
 def diaryStart(brain: Path, day: str) -> str:
-    """A new diary note: the template, plus `Plan: [[plans/<day>]]` under the heading when that day has a plan
+    """A new diary note: the template, plus `Plan: [[plans/plan-<day>]]` under the heading when that day has a plan
     (the day's two notes link in the graph)."""
     template = brain / "templates" / "diary.md"
     if template.is_file():
@@ -107,9 +107,10 @@ def diaryStart(brain: Path, day: str) -> str:
             text = text.replace(tag, day)
     else:
         text = f"# {day}\n"
-    if (brain / "plans" / f"{day}.md").is_file() and f"[[plans/{day}]]" not in text:
+    link = names.dayLink("plans", day)
+    if names.dayPath(brain, "plans", day).is_file() and link not in text:
         head, sep, rest = text.partition("\n")
-        text = f"{head}\n\nPlan: [[plans/{day}]]\n" + (("\n" + rest.lstrip("\n")) if rest.strip() else "")
+        text = f"{head}\n\nPlan: {link}\n" + (("\n" + rest.lstrip("\n")) if rest.strip() else "")
     return text
 
 
@@ -142,7 +143,7 @@ def cardPath(brain: Path, agent: str, session8: str, when: datetime | None = Non
         mine = sorted(folder.glob(f"*-{agent}-{sid}.md"))
         if mine:
             return mine[-1]
-    base = f"{(when or datetime.now()):%Y-%m-%d-%H%M}-{agent}-{sid}"
+    base = f"{names.SESSION}-{(when or datetime.now()):%Y-%m-%d-%H%M}-{agent}-{sid}"
     path, n = folder / f"{base}.md", 2
     while sid == UNKNOWN_NAME and path.exists():
         path, n = folder / f"{base}-{n}.md", n + 1
@@ -240,7 +241,7 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
         i = c["info"]
         title = " · ".join(x for x in (i["time"], i["topic"], i["session"]) if x)
         content = body(c)
-        diary = brain / "diary" / f"{i['date']}.md"
+        diary = names.dayPath(brain, "diary", i["date"])
         current = text(diary, diaryStart(brain, i["date"]))
         entry = f"### {title}\n{content}\n" if content else f"### {title}\n"
         span = section(current, "Sessions")

@@ -28,7 +28,7 @@ from urllib.parse import unquote
 from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
-from core import fsUtil, hookSafe
+from core import fsUtil, hookSafe, names
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
@@ -62,7 +62,6 @@ MDLINK = re.compile(r"\[[^\]]*\]\((<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")  
 CODE = re.compile(r"^(`{3,}|~{3,}).*?^\1[`~]*[ \t]*$|`[^`\n]*`", re.S | re.M)  # fences (3+ marks), inline code
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
-DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DAY_FOLDERS = ("plans", "diary")
 CONFLICT_NAME = re.compile(r"conflicted copy|\(conflict|\.sync-conflict-|\[conflict\]|\.conflict-[A-Za-z0-9]+-\d{4}-", re.I)
@@ -458,13 +457,18 @@ def checkConflicts(d: Doctor) -> None:
 
 
 def checkNames(d: Doctor) -> None:
+    from install import renameDays  # noqa: PLC0415
+    if old := renameDays.moves(d.brain):  # 0.15.0 names; a machine with older code wrote one
+        d.repair(f"{len(old)} files with the old name (plans/diary/lastSessions before 0.15.0), e.g. {next(iter(old))}",
+                 lambda: renameDays.run(d.brain))
     for n in d.notes():
         if n.private:
             continue
         if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
             d.add("warn", f"name with space or special character: {n.rel}")
-        if n.parts[0] in DAY_FOLDERS and n.path.suffix == ".md" and not DAY_NAME.match(n.path.name):
-            d.add("warn", f"{n.parts[0]} note not named YYYY-MM-DD.md: {n.rel}")
+        if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix == ".md" \
+                and not names.dayOf(n.path.name, n.parts[0]) and not names.OLD_DAY_FILE.match(n.path.name):
+            d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
 
 def checkSecrets(d: Doctor) -> None:

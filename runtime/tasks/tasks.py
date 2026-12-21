@@ -2,7 +2,7 @@
 
 A task note (templates/task.md): frontmatter type, status, owner, due, doneWhen, reviewAt, project; `# title`;
 `## Notes`; when done `## Done` with dated proof lines. Small todos stay checkboxes in plans/ and project notes.
-Where: projects/<p>/<taskName>.md with --project (the project folder must exist), else tasks/<taskName>.md.
+Where: projects/<p>/task-<id>.md with --project (the project folder must exist), else tasks/task-<id>.md (core/names.py; older notes keep their names).
 Found in tasks/, projects/ and areas/ (not private/); only a file whose first HEAD bytes say `type: task` is read
 whole, so session start stays fast.
 
@@ -19,10 +19,11 @@ import shutil
 from datetime import date, datetime
 from pathlib import Path
 
-from core import fsUtil, lock
+from core import fsUtil, lock, names
 
 STATUSES = ("inbox", "active", "waiting", "blocked", "done", "cancelled")
 OPEN = ("inbox", "active", "waiting", "blocked")
+LABEL = 40  # characters of a title in the session start line
 SKIP = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw", "private",
                   "archive", "templates", "node_modules"})
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*\r?\n", re.S)
@@ -89,14 +90,6 @@ def title(text: str, rel: str) -> str:
     return m.group(1).strip() if m else Path(rel).stem
 
 
-def camel(text: str) -> str:
-    words = re.findall(r"[A-Za-z0-9]+", text.translate(str.maketrans("çğıİöşüÇĞÖŞÜ", "cgiIosuCGOSU")))
-    if not words:
-        return "task"
-    name = words[0].lower() + "".join(w[:1].upper() + w[1:] for w in words[1:])
-    return name[:40]
-
-
 def walk(brain: Path):
     for top in WHERE:
         if (brain / top).is_dir():
@@ -120,7 +113,40 @@ def load(brain: Path, path: Path) -> dict | None:
     project = f.get("project") or (rel.split("/")[1] if rel.startswith("projects/") and rel.count("/") >= 2 else "")
     return {"path": rel, "title": title(text, rel), "status": f.get("status") or "inbox", "due": f.get("due", ""),
             "owner": f.get("owner", ""), "doneWhen": f.get("doneWhen", ""), "project": project,
-            "done": f.get("done", ""), "hash": digest(text)}
+            "done": f.get("done", ""), "description": description(text), "hash": digest(text)}
+
+
+NOTES = re.compile(r"(?m)^## Notes[ \t]*$")
+END = re.compile(r"(?m)^## (?:Done|Notes)[ \t]*$")  # the Notes body ends only here: its own `## ` headings stay in it
+
+
+def description(text: str) -> str:
+    """The task's own text: the body of its `## Notes` section (up to `## Done`), without the template comment."""
+    m = NOTES.search(text)
+    if not m:
+        return ""
+    rest = text[m.end():]
+    nxt = END.search(rest)
+    body = rest[:nxt.start()] if nxt else rest
+    return re.sub(r"<!--.*?-->", "", body, flags=re.S).strip("\n").rstrip()
+
+
+def setDescription(text: str, value: str) -> str:
+    """text with the `## Notes` body replaced by value (the section is added if missing, before `## Done`). A
+    `## Done` or `## Notes` line in value becomes `### `: it would end the section."""
+    value = END.sub(lambda h: "#" + h.group(0), value.replace("\r\n", "\n")).strip("\n").rstrip()
+    m = NOTES.search(text)
+    if not m:
+        if not value:
+            return text
+        done = END.search(text)
+        if done:
+            return text[:done.start()].rstrip("\n") + f"\n\n## Notes\n{value}\n\n" + text[done.start():]
+        return text.rstrip("\n") + f"\n\n## Notes\n{value}\n"
+    rest = text[m.end():]
+    nxt = END.search(rest)
+    tail = rest[nxt.start():] if nxt else ""
+    return text[:m.end()] + "\n" + (value + "\n" if value else "") + ("\n" + tail if tail else "")
 
 
 def all(brain: Path) -> list[dict]:  # noqa: A001 (module function, called as tasks.all)
@@ -159,7 +185,7 @@ def today() -> str:
 
 
 def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str = "", status: str = "inbox",
-        owner: str = "") -> str:
+        owner: str = "", notes: str = "") -> str:
     """New task note; returns its rel."""
     text = " ".join(text.split())
     if not text:
@@ -174,17 +200,16 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
             raise TaskError(f"no project folder projects/{project}/")
     else:
         folder = brain / "tasks"
-    stem, n = camel(text), 2
-    path = folder / f"{stem}.md"
-    while path.exists():
-        path, n = folder / f"{stem}{n}.md", n + 1
     template = brain / "templates" / "task.md"
     body = fsUtil.readText(template) if template.is_file() else "---\ntype: task\n---\n# taskName\n\n## Notes\n"
     heading = f"# {text}" + (f"\n\nProject: [[{project}]]" if project else "")
     body = re.sub(r"(?m)^#[ \t]+taskName[ \t]*$", lambda _: heading, body, count=1)
     body = setFields(body, {"type": "task", "status": status, "owner": owner, "due": due, "doneWhen": doneWhen,
                             **({"project": project} if project else {}), "created": today()})
+    if notes.strip():
+        body = setDescription(body, notes)
     with lock.held(brain, LOCK):
+        path = names.fresh(folder, "task")  # tasks/task-<id>.md (core/names.py); the title is in the note
         folder.mkdir(parents=True, exist_ok=True)
         journaled(brain, path)
         fsUtil.atomicWrite(path, body, root=brain)
@@ -238,7 +263,8 @@ def projects(brain: Path) -> list[str]:
 
 
 def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: str | None = None,
-         doneWhen: str | None = None, status: str | None = None, project: str | None = None, proof: str = "") -> dict:
+         doneWhen: str | None = None, status: str | None = None, project: str | None = None, proof: str = "",
+         notes: str | None = None) -> dict:
     """Change a task note's title, due, doneWhen, status and project in one write (version checked against
     expected). A new project moves the file to projects/<p>/ ("" : tasks/); the file name stays. Done follows the
     completion contract (proof when doneWhen)."""
@@ -276,6 +302,8 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
         if closing:
             values["done"] = today()
         text = setFields(text, values)
+        if notes is not None and notes.strip("\n").rstrip() != t["description"]:
+            text = setDescription(text, notes)
         if title is not None and title != t["title"]:
             text, n = re.subn(r"(?m)^#[ \t]+.+$", lambda _: f"# {title}", text, count=1)
             if not n:
@@ -317,6 +345,12 @@ def contextLine(brain: Path, project: str | None = None, limit: int = 4) -> str:
     hot = [t for t in found if due(t)]
     if not hot:
         return ""
-    names = ", ".join(f"{Path(t['path']).stem} ({'late ' + t['due'] if due(t) == 'late' else 'today'})"
+    shown = ", ".join(f"{label(t)} ({'late ' + t['due'] if due(t) == 'late' else 'today'})"
                       for t in hot[:limit]) + (f" +{len(hot) - limit}" if len(hot) > limit else "")
-    return f"Tasks: {len(found)} open; due: {names}. List: brain task list."
+    return f"Tasks: {len(found)} open; due: {shown}. List: brain task list."
+
+
+def label(t: dict) -> str:
+    """A task's short name for the start line: its title when the file name is only an id, else the file name."""
+    name = Path(t["path"]).name
+    return t["title"][:LABEL] if names.ID_NAME.match(name) else Path(name).stem

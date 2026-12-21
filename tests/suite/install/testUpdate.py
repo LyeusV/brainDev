@@ -157,6 +157,7 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual((app["showLineNumber"], app["useMarkdownLinks"]), (True, False))
         daily = json.loads((obs / "daily-notes.json").read_text())  # Obsidian's "today" button opens plans/<today>.md
         self.assertEqual((daily["folder"], daily["template"]), ("plans", "templates/plans"))
+        self.assertEqual(daily["format"], "[plan-]YYYY-MM-DD")
         self.assertEqual((obs / "templates.json").read_text(), "not json")  # broken file left alone
         self.assertIn("-path:memory", json.loads((obs / "graph.json").read_text())["search"])  # hub files filtered
         (obs / "graph.json").write_text('{"search": "tag:#mine", "showTags": true}')

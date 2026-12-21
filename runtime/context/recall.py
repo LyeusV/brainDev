@@ -24,7 +24,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from core import fsUtil, hookSafe, paths
+from core import fsUtil, hookSafe, names, paths
 from memory import cardReminder
 from safety.textClean import neutralize
 from search import index
@@ -82,7 +82,7 @@ def cleanOld() -> None:
 
 def skipped(rel: str, today: str) -> bool:
     top = rel.split("/", 1)[0]
-    return top in SKIP_TOPS or rel in SKIP_FILES or rel == f"plans/{today}.md"
+    return top in SKIP_TOPS or rel in SKIP_FILES or rel == names.dayRel("plans", today)
 
 
 def find(brain: Path, prompt: str, seen=(), today: str | None = None, ix: index.Index | None = None) -> list[dict]:

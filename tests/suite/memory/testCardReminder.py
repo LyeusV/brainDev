@@ -36,7 +36,7 @@ class TestCardReminder(unittest.TestCase):
 
     def writeCard(self, brain, agent, session8, mtime=None):
         """A card file in lastSessions/ named like the hook names it (*-<agent>-<session8>.md)."""
-        card = brain / cards.DIR / f"2026-12-13-1000-{agent}-{session8}.md"
+        card = brain / cards.DIR / f"session-2026-12-13-1000-{agent}-{session8}.md"
         card.parent.mkdir(parents=True, exist_ok=True)
         card.write_text(f"## 2026-12-13 10:00 · work · {session8}\n- x\n", encoding="utf-8")
         if mtime is not None:
@@ -90,7 +90,7 @@ class TestCardReminder(unittest.TestCase):
         start = time.time() - 10
         (brain / "diary" / ".bt1234abcd.tmp").write_text("left over")
         self.assertFalse(cardReminder.brainChangedSince(brain, start))
-        (brain / "diary" / "2026-12-13.md").write_text("note")
+        (brain / "diary" / "diary-2026-12-13.md").write_text("note")
         self.assertTrue(cardReminder.brainChangedSince(brain, start))
 
     def testSessionCardDecidesNotFileTime(self):  # review 3 bug 3: another session's new card is not this one's
@@ -248,8 +248,8 @@ class TestCardReminder(unittest.TestCase):
         brain = self.useBrain("quietBrain")
         data = self.data(self.bashSession(), session_id="d0d0d0d0")
         cardReminder.markStart("claude", data)
-        for rel in ("plans/2026-12-13.md", "inbox/idea.md", "trash/old.md", "private/key.md", ".brain/log.txt",
-                    f"{cards.DIR}/2026-12-13-0900-claude-99999999.md"):  # another session's card
+        for rel in ("plans/plan-2026-12-13.md", "inbox/idea.md", "trash/old.md", "private/key.md", ".brain/log.txt",
+                    f"{cards.DIR}/session-2026-12-13-0900-claude-99999999.md"):  # another session's card
             self.touch(brain / rel)
         self.assertFalse(cardReminder.shouldRemind(data))
         self.assertFalse(cardReminder.brainChangedSince(brain, time.time() - 60, cardReminder.NO_WORK))
@@ -260,12 +260,12 @@ class TestCardReminder(unittest.TestCase):
             return [entry("user", "plan my day"),
                     entry("assistant", [{"type": "text", "text": "w" * cardReminder.MIN_WORK_CHARS}]
                           + [{"type": "tool_use", "name": "Write", "input": {"file_path": p}} for p in paths])]
-        plan = str(brain / "plans" / "2026-12-13.md")
+        plan = str(brain / "plans" / "plan-2026-12-13.md")
         self.assertFalse(cardReminder.shouldRemind(self.data(session(plan, "inbox/idea.md"), cwd=str(brain), session_id="e0e0e0e0")))
         self.assertTrue(cardReminder.shouldRemind(self.data(session(plan, str(brain / "memory" / "rules.md")), session_id="e0e0e0e0")))
         self.assertTrue(cardReminder.shouldRemind(self.data(session(str(Path(self.tmp.name) / "app" / "main.py")), session_id="e0e0e0e0")))
         self.assertTrue(cardReminder.isWork(None))  # unknown target: assume work
-        self.assertFalse(cardReminder.isWork(str(brain / cards.DIR / "2026-12-13-1000-claude-e0e0e0e0.md")))
+        self.assertFalse(cardReminder.isWork(str(brain / cards.DIR / "session-2026-12-13-1000-claude-e0e0e0e0.md")))
 
     # ---- review 6 ----
 
@@ -289,7 +289,7 @@ class TestCardReminder(unittest.TestCase):
         brain = self.useBrain("archiveBrain")
         data = self.data(self.bashSession(), session_id="a1a1a1a1")
         cardReminder.markStart("claude", data)
-        diary, threads = brain / "diary" / "2026-12-12.md", brain / "memory" / "threads.md"
+        diary, threads = brain / "diary" / "diary-2026-12-12.md", brain / "memory" / "threads.md"
         self.touch(diary)
         self.touch(threads)
         cardReminder.recordWrites([diary, threads])
@@ -388,15 +388,15 @@ class TestArchiveBeforeStart(unittest.TestCase):
 
     def testFirstSessionOfDayStillReminded(self):
         for day, topic, sid in (("01", "old", "11111111"), ("02", "older day kept", "22222222"), ("03", "last day", "33333333")):
-            (self.brain / "lastSessions" / f"2020-01-{day}-1000-codex-{sid}.md").write_text(
+            (self.brain / "lastSessions" / f"session-2020-01-{day}-1000-codex-{sid}.md").write_text(
                 f"## 2020-01-{day} 10:00 · {topic} · {sid}\n- x\n", encoding="utf-8")
         sid = "4444aaaa-0000-0000-0000-000000000000"
         r = self.hook("sessionStart.py", sid)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue((self.brain / "diary" / "2020-01-01.md").is_file())  # the archive ran
+        self.assertTrue((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # the archive ran
         self.assertEqual(self.hook("stop.py", sid).stdout.strip(), "")  # no work yet: no reminder
         later = time.time() + 5
-        for rel in ("inbox/idea.md", "plans/2026-12-13.md"):  # a loose idea or a plan alone: no card (6.3 problem 2)
+        for rel in ("inbox/idea.md", "plans/plan-2026-12-13.md"):  # a loose idea or a plan alone: no card (6.3 problem 2)
             note = self.brain / rel
             note.write_text("idea", encoding="utf-8")
             os.utime(note, (later, later))
@@ -420,15 +420,15 @@ class TestArchiveBeforeStart(unittest.TestCase):
         state = data / "brain" / "sessions" / f"codex-{a}.json"
         old = json.loads(state.read_text(encoding="utf-8"))
         state.write_text(json.dumps({**old, "start": old["start"] - 100}), encoding="utf-8")  # A started earlier
-        (self.brain / "lastSessions" / "2020-01-01-1000-codex-11111111.md").write_text(
+        (self.brain / "lastSessions" / "session-2020-01-01-1000-codex-11111111.md").write_text(
             "## 2020-01-01 10:00 · old · 11111111\n- x\n**Open:** finish it\n", encoding="utf-8")
-        (self.brain / "lastSessions" / "2020-01-03-1000-codex-33333333.md").write_text(
+        (self.brain / "lastSessions" / "session-2020-01-03-1000-codex-33333333.md").write_text(
             "## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
         r = hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "compact"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertFalse((self.brain / "diary" / "2020-01-01.md").is_file())  # compact: no archive
+        self.assertFalse((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # compact: no archive
         self.assertEqual(hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "startup"}).returncode, 0)
-        self.assertTrue((self.brain / "diary" / "2020-01-01.md").is_file())  # session B's start archived
+        self.assertTrue((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # session B's start archived
         self.assertEqual(hook("stop.py", {"session_id": a}).stdout.strip(), "")  # A did nothing itself
 
 

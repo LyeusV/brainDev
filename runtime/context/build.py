@@ -28,7 +28,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from core import fsUtil, paths, settings
+from core import fsUtil, names, paths, settings
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
@@ -255,14 +255,15 @@ def middleOut(n: int, keep: int = 2) -> list[int]:
 
 
 def datedFiles(brain: Path, folders: tuple[str, ...]) -> dict[str, Path]:
-    """`YYYY-MM-DD.md` files of the folders by date; a later folder wins on the same date."""
+    """Day notes of the folders (plans/plan-YYYY-MM-DD.md, diary/diary-YYYY-MM-DD.md) by date; a later folder
+    wins on the same date."""
     found = {}
     for folder in folders:
         d = brain / folder
         if d.is_dir():
             for f in d.glob("*.md"):
-                if DAY.fullmatch(f.stem):
-                    found[f.stem] = f
+                if day := names.dayOf(f.name, folder):
+                    found[day] = f
     return found
 
 
@@ -394,7 +395,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     if project:
         projectRules = part(f"projects/{project}/rules.md", False, dropHelp=True)
         projectNote = part(f"projects/{project}/{project}.md")
-    plan = part(f"plans/{today:%Y-%m-%d}.md")
+    plan = part(names.dayRel("plans", f"{today:%Y-%m-%d}"))
     earlier = openPlanItems(brain, today)
     openPlans = Part("plans/", earlier, f"plans/ open items, last {OPEN_PLAN_DAYS} days") if earlier else None
     threads = threadOrder = None

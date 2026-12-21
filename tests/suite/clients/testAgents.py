@@ -74,7 +74,7 @@ class TestStateReminder(unittest.TestCase):
         data = {"session_id": "s1"}
         self.start("codex", data)
         self.note.write_text("changed")
-        (self.brain / "lastSessions" / "2026-01-01-1000-codex-s1.md").write_text("## 2026-01-01 10:00 · x · s1\n")
+        (self.brain / "lastSessions" / "session-2026-01-01-1000-codex-s1.md").write_text("## 2026-01-01 10:00 · x · s1\n")
         self.assertFalse(cardReminder.shouldRemindState("codex", data))
 
     def testCodexStopHookActive(self):

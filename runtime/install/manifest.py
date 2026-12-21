@@ -1,6 +1,6 @@
 """<brain>/.brain/manifest.json: the brain's data format and every file deploy owns, with its sha256.
 
-  {"format": 2, "version": "0.13.2", "files": {"AGENTS.md": "<sha256>", ...}}
+  {"format": 3, "version": "0.15.0", "files": {"AGENTS.md": "<sha256>", ...}}
 
 format is the version of the brain's data (docs/design.md, brain format section); a brain without a manifest has the
 current one (older formats are no longer supported). A managed file whose hash differs
@@ -16,7 +16,7 @@ from pathlib import Path
 from core import fsUtil, paths
 from install import userBlock
 
-FORMAT = 2  # the newest data format this runtime knows (docs/design.md, brain format section)
+FORMAT = 3  # 3: 0.15.0 file names (core/names.py, install/renameDays.py); the newest data format this runtime knows (docs/design.md, brain format section)
 FILE = "manifest.json"  # in <brain>/.brain/
 
 

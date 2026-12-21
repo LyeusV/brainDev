@@ -5,10 +5,10 @@ description: End-of-day review in the brain - compare today's plan with what was
 
 # brain-daily-review
 
-1. Read `plans/<today>.md`, `diary/<today>.md`, today's cards in `lastSessions/` (files named `<today>-*`), and `memory/threads.md`. Find notes whose `reviewAt:` is today or earlier (search frontmatter) and list them for the user.
+1. Read `plans/plan-<today>.md`, `diary/diary-<today>.md`, today's cards in `lastSessions/` (files named `session-<today>-*`), and `memory/threads.md`. Find notes whose `reviewAt:` is today or earlier (search frontmatter) and list them for the user.
 2. Ask in one short message: anything done today that is not in the notes? (skip if the user already told you)
-3. Done plan items: tick `[x]` in `plans/<today>.md` and move them to the diary (step 4). Unfinished items stay unchecked in `plans/` (not copied to other days).
-4. In `diary/<today>.md` (create from `templates/diary.md` if missing): add the done items under `## Done` (no duplicates), and at the end:
+3. Done plan items: tick `[x]` in `plans/plan-<today>.md` and move them to the diary (step 4). Unfinished items stay unchecked in `plans/` (not copied to other days).
+4. In `diary/diary-<today>.md` (create from `templates/diary.md` if missing): add the done items under `## Done` (no duplicates), and at the end:
    ```
    ## Review
    - not done: ...

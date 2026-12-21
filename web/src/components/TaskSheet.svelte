@@ -1,0 +1,198 @@
+<script lang="ts" module>
+  export type Draft = { kind: "item" | "task"; title: string; notes: string; date: string; status: string; project: string;
+    doneWhen: string; proof: string; was?: string };  // was: the task's status on disk (a drag to Done opens as done)
+</script>
+
+<script lang="ts">
+  // Edit one task: a wide panel on the right (PC) or a full page (phone). A plan item (a `- [ ]` line of a day) has
+  // title, notes (the lines under it), day and done; choosing a project or a board status makes it a task note.
+  // A task note has title, notes (its `## Notes`), due date, status, project and done-when (done then needs a proof).
+  import { onMount, tick } from "svelte";
+  import { t } from "../lib/i18n";
+
+  let { start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
+    start: Draft; projects: string[]; today: string; readOnly?: boolean;
+    onSave: (d: Draft) => void; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null;
+  } = $props();
+
+  const BOARD = ["inbox", "active", "waiting", "blocked"];
+  const first = () => ({ ...start });  // the panel edits its own copy
+  let d = $state<Draft>(first());
+  let titleBox: HTMLTextAreaElement | undefined = $state();
+  let sheet: HTMLDivElement | undefined = $state();
+  let proofBox: HTMLInputElement | undefined = $state();
+  let dirty = $derived(JSON.stringify(d) !== JSON.stringify(start));
+  let becomesTask = $derived(d.kind === "item" && (BOARD.includes(d.status) || !!d.project));
+  let needsProof = $derived(d.status === "done" && !!d.doneWhen.trim() && (d.kind === "task" || becomesTask)
+    && (start.was ?? start.status) !== "done");
+
+  function shift(day: string, n: number): string {
+    const x = new Date((day || today) + "T00:00:00Z");
+    x.setUTCDate(x.getUTCDate() + n);
+    return x.toISOString().slice(0, 10);
+  }
+  function grow(el: HTMLTextAreaElement) {  // the box is as tall as its text
+    const fit = () => { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; };
+    fit();
+    el.addEventListener("input", fit);
+    return { destroy: () => el.removeEventListener("input", fit) };
+  }
+
+  function save(e?: Event) {
+    e?.preventDefault();
+    if (readOnly || !d.title.trim()) return;
+    if (needsProof && !d.proof.trim()) { proofBox?.focus(); return; }
+    onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() });
+  }
+  function close() {
+    if (dirty && !confirm(t("taskSheet.discard"))) return;
+    onClose();
+  }
+  function keys(e: KeyboardEvent) {  // on the window: works wherever the focus is; Tab stays inside the panel
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save(e);
+    else if (e.key === "Tab" && sheet) {
+      const all = [...sheet.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+        .filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
+      if (!all.length) return;
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && at <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+      else if (!e.shiftKey && (at === -1 || at === all.length - 1)) { e.preventDefault(); all[0].focus(); }
+    }
+  }
+  function titleKeys(e: KeyboardEvent) {  // the title is one line: Enter saves
+    if (e.key === "Enter" && !e.shiftKey) save(e);
+  }
+
+  onMount(() => {
+    const before = document.activeElement as HTMLElement | null;
+    document.body.classList.add("modalOpen");
+    tick().then(() => {
+      if (needsProof) proofBox?.focus();
+      else { titleBox?.focus(); titleBox?.setSelectionRange(titleBox.value.length, titleBox.value.length); }
+    });
+    return () => { document.body.classList.remove("modalOpen"); if (before?.isConnected) before.focus(); };
+  });
+</script>
+
+<svelte:window onkeydown={keys} />
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="backdrop" onpointerdown={(e) => { if (e.target === e.currentTarget) close(); }}>
+  <div class="sheet" bind:this={sheet} role="dialog" aria-modal="true" aria-label={t("taskSheet.title")}><form class="sheetForm" onsubmit={save}>
+    <header class="top">
+      <button type="button" class="iconBtn" onclick={close} aria-label={t("close")}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span class="kind small muted">{d.kind === "task" ? t("taskSheet.taskNote") : t("taskSheet.planItem")}</span>
+      <span class="grow"></span>
+      {#if !readOnly}<button class="btn" type="submit" disabled={!d.title.trim()}>{t("save")}</button>{/if}
+    </header>
+
+    <div class="body">
+      <textarea class="titleBox" rows="1" maxlength="500" bind:value={d.title} bind:this={titleBox} use:grow onkeydown={titleKeys}
+        placeholder={t("taskSheet.titleHint")} aria-label={t("board.titleLabel")} readonly={readOnly}></textarea>
+
+      <label class="field">
+        <span class="lbl">{t("taskSheet.notes")}</span>
+        <textarea class="notes" rows="4" maxlength="4000" bind:value={d.notes} use:grow placeholder={t("taskSheet.notesHint")} readonly={readOnly}></textarea>
+      </label>
+
+      <div class="grid2">
+        <div class="field">
+          <span class="lbl" id="dateLbl">{d.kind === "item" && !becomesTask ? t("taskSheet.day") : t("board.due")}</span>
+          <div class="dateRow">
+            <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, -1))} aria-label={t("tasks.dayBefore")}>&#8592;</button>
+            <label class="dateShown"><span>{d.date || t("taskSheet.noDate")}</span>
+              <input type="date" bind:value={d.date} aria-labelledby="dateLbl" required={d.kind === "item" && !becomesTask} /></label>
+            <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, 1))} aria-label={t("tasks.dayAfter")}>&#8594;</button>
+          </div>
+          <div class="chips">
+            <button type="button" class="chip" class:on={d.date === today} onclick={() => (d.date = today)}>{t("tasks.today")}</button>
+            <button type="button" class="chip" class:on={d.date === shift(today, 1)} onclick={() => (d.date = shift(today, 1))}>{t("tasks.tomorrow")}</button>
+            {#if d.kind === "task" || becomesTask}<button type="button" class="chip" class:on={!d.date} onclick={() => (d.date = "")}>{t("taskSheet.noDate")}</button>{/if}
+          </div>
+        </div>
+        <label class="field">
+          <span class="lbl">{t("board.status")}</span>
+          <select bind:value={d.status}>
+            {#if d.kind === "item"}
+              <option value="open">{t("taskSheet.open")}</option>
+              <option value="done">{t("board.done")}</option>
+              <optgroup label={t("taskSheet.toBoard")}>
+                {#each BOARD as s}<option value={s}>{t("board." + s)}</option>{/each}
+              </optgroup>
+            {:else}
+              {#each [...BOARD, "done", "cancelled"] as s}<option value={s}>{t("board." + s)}</option>{/each}
+            {/if}
+          </select>
+        </label>
+        <label class="field">
+          <span class="lbl">{t("board.project")}</span>
+          <select bind:value={d.project}>
+            <option value="">{d.kind === "item" ? t("taskSheet.noProjectItem") : t("board.noProject")}</option>
+            {#each projects as pr}<option value={pr}>{pr}</option>{/each}
+          </select>
+        </label>
+        {#if d.kind === "task" || becomesTask}
+          <label class="field">
+            <span class="lbl">{t("board.doneWhenShort")}</span>
+            <input type="text" maxlength="300" bind:value={d.doneWhen} placeholder={t("board.doneWhen")} />
+          </label>
+        {/if}
+      </div>
+
+      {#if needsProof}
+        <label class="field proof">
+          <span class="lbl">{t("taskSheet.proof", { when: d.doneWhen })}</span>
+          <input type="text" maxlength="300" bind:value={d.proof} bind:this={proofBox} required />
+        </label>
+      {/if}
+      {#if becomesTask}<p class="hint small">{t("taskSheet.becomesTask")}</p>{/if}
+
+      <div class="foot">
+        {#if openNote}<button type="button" class="btn ghost small" onclick={openNote}>{t("taskSheet.openNote")}</button>{/if}
+        <span class="grow"></span>
+        {#if !readOnly}<button type="button" class="btn danger small" onclick={onDelete}>{t("tasks.delete")}</button>{/if}
+      </div>
+      <p class="keys small muted">{t("taskSheet.keys")}</p>
+    </div>
+  </form></div>
+</div>
+
+<style>
+  .backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(8, 6, 20, 0.4); display: flex; justify-content: flex-end; }
+  .sheet { width: min(36rem, 100%); height: 100%; background: var(--c-bg); border-left: 1px solid var(--c-border);
+    box-shadow: -12px 0 40px var(--c-shadow); display: flex; flex-direction: column; animation: slide 0.16s ease-out; }
+  @keyframes slide { from { transform: translateX(2rem); opacity: 0.4; } }
+  .sheetForm { display: contents; }
+  .top { display: flex; align-items: center; gap: 0.5rem; padding: calc(0.6rem + env(safe-area-inset-top)) 1rem 0.6rem;
+    border-bottom: 1px solid var(--c-divider); flex-shrink: 0; }
+  .kind { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
+  .body { flex: 1; overflow-y: auto; padding: 1rem 1.2rem calc(1.5rem + env(safe-area-inset-bottom)); display: grid; gap: 1rem; align-content: start; }
+  .titleBox { font-size: 1.3rem; font-weight: 600; border: none !important; box-shadow: none !important; background: transparent !important;
+    padding: 0.2rem 0 !important; resize: none; min-height: 0; overflow: hidden; line-height: 1.35; }
+  .field { display: grid; gap: 0.3rem; min-width: 0; }
+  .lbl { font-size: 0.78rem; font-weight: 600; color: var(--c-textMuted); }
+  .notes { min-height: 6rem; resize: none; overflow: hidden; line-height: 1.55; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.9rem; }
+  .dateRow { display: flex; gap: 0.3rem; align-items: center; }
+  /* the date shows as YYYY-MM-DD; the browser's own picker lies invisibly over it */
+  .dateShown { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; padding: 0.55rem 0.8rem; border-radius: 10px;
+    border: 1px solid var(--c-border); font-variant-numeric: tabular-nums; cursor: pointer; }
+  .dateShown:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px var(--c-primarySoft); }
+  .dateShown input { position: absolute; inset: 0; opacity: 0; width: 100%; padding: 0; cursor: pointer; color-scheme: dark light; }
+  .dateShown input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--c-border); background: none; color: var(--c-textMuted); border-radius: 999px; padding: 0.15rem 0.7rem;
+    font: inherit; font-size: 0.8rem; cursor: pointer; }
+  .chip.on { border-color: var(--c-primary); color: var(--c-primary); background: var(--c-primarySoft); }
+  .proof .lbl { white-space: pre-line; color: var(--c-text); }
+  .hint { margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--c-primarySoft); color: var(--c-text); }
+  .foot { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; padding-top: 0.4rem; border-top: 1px solid var(--c-divider); }
+  .keys { margin: 0; }
+  @media (max-width: 640px) {
+    .backdrop { background: var(--c-bg); }
+    .sheet { width: 100%; border: none; box-shadow: none; animation: none; }
+    .keys { display: none; }
+  }
+</style>

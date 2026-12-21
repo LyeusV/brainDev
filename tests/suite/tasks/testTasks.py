@@ -27,7 +27,7 @@ class TestTasks(unittest.TestCase):
 
     def testAddListDoneWithProof(self):
         rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")
-        self.assertEqual(rel, "projects/shop/shipTheRelease.md")
+        self.assertRegex(rel, r"^projects/shop/task-[a-z0-9]{8}\.md$")
         text = (self.brain / rel).read_text(encoding="utf-8")
         self.assertIn("# Ship the release\n\nProject: [[shop]]", text)
         self.assertIn("status: inbox", text)
@@ -49,13 +49,14 @@ class TestTasks(unittest.TestCase):
 
     def testCli(self):
         r = run("task", "add", "Call the bank", "--due", f"{date.today():%Y-%m-%d}", "--brain", str(self.brain))
-        self.assertEqual(r.stdout.strip(), "saved: tasks/callTheBank.md")
+        self.assertRegex(r.stdout.strip(), r"^saved: tasks/task-[a-z0-9]{8}\.md$")
+        stem = Path(r.stdout.split()[-1]).stem
         r = run("task", "list", "--brain", str(self.brain))
-        self.assertIn("callTheBank: Call the bank due", r.stdout)
+        self.assertIn(f"{stem}: Call the bank due", r.stdout)
         self.assertIn("today", r.stdout)
-        r = run("task", "move", "callTheBank", "waiting", "--brain", str(self.brain))
+        r = run("task", "move", stem, "waiting", "--brain", str(self.brain))
         self.assertIn("(waiting)", r.stdout)
-        r = run("task", "done", "callTheBank", "--brain", str(self.brain))
+        r = run("task", "done", "call the bank", "--brain", str(self.brain))
         self.assertIn("(done)", r.stdout)
         self.assertEqual(run("task", "list", "--brain", str(self.brain)).stdout.strip(), "no open tasks")
         data = json.loads(run("task", "list", "--all", "--json", "--brain", str(self.brain)).stdout)
@@ -67,8 +68,8 @@ class TestTasks(unittest.TestCase):
         tasks.add(self.brain, "Old thing", due=f"{date.today() - timedelta(days=2):%Y-%m-%d}")
         tasks.add(self.brain, "Later thing", due=f"{date.today() + timedelta(days=9):%Y-%m-%d}")
         line = tasks.contextLine(self.brain)
-        self.assertIn("Tasks: 2 open; due: oldThing (late", line)
-        self.assertNotIn("laterThing", line)
+        self.assertIn("Tasks: 2 open; due: Old thing (late", line)
+        self.assertNotIn("Later thing", line)
         self.assertIn("Tasks: 2 open", build.build(self.brain))
         self.assertEqual(tasks.contextLine(self.brain, project="shop"), "")
 

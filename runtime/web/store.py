@@ -61,7 +61,17 @@ class Store:
         return sorted(out)
 
     def hiddenRel(self, rel: str) -> bool:
-        return any(part in self.hidden for part in Path(rel).parts)
+        """Windows ignores case and trailing dots and spaces: "Trash", "trash." and "TRASH " are trash too."""
+        names = {h.casefold() for h in self.hidden}
+        return any(part.rstrip(". ").casefold() in names for part in Path(rel).parts)
+
+    def realHidden(self, path: Path) -> bool:
+        """The real place of path (links and junctions followed) is hidden or outside the brain."""
+        try:
+            real = path.resolve()
+            return not fsUtil.inside(real, self.brain) or self.hiddenRel(real.relative_to(self.brain).as_posix())
+        except (OSError, ValueError):
+            return True
 
     def isPrivate(self, rel: str) -> bool:
         return PRIVATE in Path(rel).parts
@@ -69,12 +79,28 @@ class Store:
     def path(self, rel: str) -> Path:
         """The note at rel, or NotAllowed."""
         rel = (rel or "").replace("\\", "/").strip("/")
-        if not rel or rel.startswith("/") or ":" in rel or any(p in ("", ".", "..") for p in rel.split("/")):
+        if not rel or rel.startswith("/") or ":" in rel or any(p in ("", ".", "..") or p != p.rstrip(". ")
+                                                                for p in rel.split("/")):
             raise NotAllowed("badPath")
         if self.hiddenRel(rel) or not rel.lower().endswith(".md"):
             raise NotAllowed("hidden")
         path = self.brain / rel
-        if not fsUtil.inside(path, self.brain) or fsUtil.isLink(path):
+        if not fsUtil.inside(path, self.brain) or fsUtil.isLink(path) or self.realHidden(path):
+            raise NotAllowed("outside")
+        return path
+
+    def anyPath(self, rel: str) -> Path:
+        """Any visible file or folder at rel (the Files browser), or NotAllowed: no hidden or dot part, inside the
+        brain, no link. '' is the brain itself."""
+        rel = (rel or "").replace("\\", "/").strip("/")
+        if not rel:
+            return self.brain
+        parts = rel.split("/")
+        if ":" in rel or any(p in ("", ".", "..") or p.startswith(".") or p != p.rstrip(". ") for p in parts) \
+                or self.hiddenRel(rel):
+            raise NotAllowed("hidden")
+        path = self.brain / rel
+        if not fsUtil.inside(path, self.brain) or fsUtil.isLink(path) or self.realHidden(path):
             raise NotAllowed("outside")
         return path
 

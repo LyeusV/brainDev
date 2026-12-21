@@ -1,23 +1,258 @@
 <script lang="ts">
-  import Head from "../components/Head.svelte";
-  import { panel } from "../lib/load.svelte";
-  import { t, fmt } from "../lib/i18n";
-  const p = panel("files");
+  // Files: the whole brain as a file browser. PC: folder tree on the left, the open folder or file on the right.
+  // Phone: one column, a path bar to go up. A text file opens; Markdown shows rendered and edits in the editor,
+  // other text files edit as plain text. Saves check the version (never over a newer file).
+  import { untrack } from "svelte";
+  import { api, ApiError } from "../lib/api";
+  import { t, errorText, when, fmt } from "../lib/i18n";
+  import { nav, go } from "../lib/nav.svelte";
+  import { render } from "../lib/markdown";
+  import { show } from "../lib/toast.svelte";
+  import { loadEditor } from "../lib/editorLoad";
+
+  type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; count: number };
+  type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; folders?: any[]; brokenLinks?: string[] };
+  type File = { kind: "file"; path: string; name: string; size: number; modified: number; private: boolean; text: string | null; hash: string;
+    notUtf8?: boolean };
+
+  let view = $state<Dir | File | null>(null);
+  let tree = $state<string[]>([]);
+  let opened = $state<Record<string, boolean>>({});
+  let error = $state("");
+  let draft = $state("");
+  let editing = $state(false);
+  let saving = $state(false);
+  let conflict = $state(false);
+  let readOnly = $derived(!!nav.status?.readOnly);
+  let file = $derived(view?.kind === "file" ? (view as File) : null);
+  let dir = $derived(view?.kind === "dir" ? (view as Dir) : null);
+  let dirty = $derived(!!file && file.text !== null && draft !== file.text);
+  let isMd = $derived(!!file && file.path.toLowerCase().endsWith(".md"));
+  let crumbs = $derived.by(() => {
+    const parts = (view?.path ?? "").split("/").filter(Boolean);
+    return parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join("/") }));
+  });
+
+  // Leaving a changed file (Back, another panel, another file) saves it first, with the version it was opened at.
+  function flush() {
+    if (!file || readOnly || conflict || file.text === null || draft === file.text) return;
+    const { path, hash } = file, text = draft;
+    api.act("files", "save", { path, text, hash }).then(() => show(t("saved"), "ok"), (e) => show(errorText(e), "error"));
+  }
+
+  async function load(path: string) {
+    flush();
+    try {
+      const v = await api.panel<Dir | File>("files", path ? { path } : {});
+      view = v; error = ""; editing = false; conflict = false;
+      if (v.kind === "dir") tree = v.tree;
+      else draft = v.text ?? "";
+      const parts = (v.kind === "dir" ? v.path : v.path.split("/").slice(0, -1).join("/")).split("/").filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) opened[parts.slice(0, i).join("/")] = true;
+      if (!tree.length) { const root = await api.panel<Dir>("files"); tree = root.tree; }
+    } catch (e) { error = errorText(e); view = null; }
+  }
+  function openPath(path: string) { go("files", path); }
+  $effect(() => { const p = nav.arg; untrack(() => load(p)); });  // only the address reruns it, not the draft
+
+  // The folder tree: children of a folder from the flat list of every folder.
+  function children(parent: string): string[] {
+    return tree.filter((f) => (parent ? f.startsWith(parent + "/") && !f.slice(parent.length + 1).includes("/") : !f.includes("/")));
+  }
+  let here = $derived(dir ? dir.path : file ? file.path.split("/").slice(0, -1).join("/") : "");
+
+  async function save() {
+    if (!file || !dirty || saving || conflict) return;
+    saving = true;
+    try {
+      const n = await api.act<File>("files", "save", { path: file.path, text: draft, hash: file.hash });
+      view = n; draft = n.text ?? draft;
+      show(t("saved"), "ok");
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "changedMeanwhile") conflict = true;
+      show(errorText(e), "error");
+    } finally { saving = false; }
+  }
+  async function stopEdit() { if (dirty) await save(); if (!dirty) editing = false; }
+  async function trash() {
+    if (!file || readOnly) return;
+    if (dirty && !confirm(t("notes.leaveUnsaved"))) return;
+    draft = file.text ?? "";
+    const path = file.path, parent = path.split("/").slice(0, -1).join("/");
+    try {
+      const out = await api.act("files", "trash", { path });
+      go("files", parent);
+      show(t("notes.trashed", { name: path }), "info", { label: t("undo"), run: async () => {
+        try { await api.act("trash", "restore", { id: out.trashed }); go("files", path); } catch (err) { show(errorText(err), "error"); }
+      } });
+    } catch (e) { show(errorText(e), "error"); }
+  }
+  function size(n: number): string {
+    return n < 1024 ? `${n} B` : n < 1048576 ? `${fmt(Math.round(n / 102.4) / 10)} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
+  }
+  function keys(e: KeyboardEvent) {
+    if (nav.panel !== "files") return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && editing && !isMd) { e.preventDefault(); save(); }
+    if (e.key === "Escape" && editing && !(e.target as HTMLElement).closest(".cm-editor, textarea")) stopEdit();
+  }
+  $effect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    window.addEventListener("keydown", keys);
+    return () => { window.removeEventListener("beforeunload", warn); window.removeEventListener("keydown", keys); flush(); };
+  });
 </script>
 
-<Head title={t("panel.files")} onRefresh={p.reload} />
-{#if p.error}<div class="card">{p.error}</div>
-{:else if p.data}
-  <section class="card"><h2>{t("files.folders")}</h2>
-    <div class="tableWrap"><table>
-      <thead><tr><th>{t("files.folder")}</th><th class="num">{t("files.notes")}</th><th class="num">{t("files.files")}</th></tr></thead>
-      <tbody>{#each p.data.folders as f}
-        <tr><td>{f.folder}/ {#if f.hidden}<span class="tag">{t("files.hidden")}</span>{/if}</td><td class="num">{fmt(f.notes)}</td><td class="num">{fmt(f.files)}</td></tr>
-      {/each}</tbody>
-    </table></div>
+{#snippet branch(parent: string, depth: number)}
+  {#each children(parent) as f (f)}
+    {@const kids = children(f).length}
+    <div class="node" style:--depth={depth}>
+      <button class="twist" class:shut={!opened[f]} class:none={!kids} aria-label={opened[f] ? t("files.collapse") : t("files.expand")}
+        aria-expanded={kids ? !!opened[f] : undefined} onclick={() => (opened[f] = !opened[f])} tabindex={kids ? 0 : -1}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <a href={"#files/" + f} class="nodeName" class:active={here === f} onclick={(e) => { e.preventDefault(); openPath(f); }}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
+        <span>{f.slice(f.lastIndexOf("/") + 1)}</span>
+      </a>
+    </div>
+    {#if opened[f] && kids}{@render branch(f, depth + 1)}{/if}
+  {/each}
+{/snippet}
+
+<div class="files">
+  <aside class="treeCol">
+    <h1>{t("panel.files")}</h1>
+    <nav class="tree" aria-label={t("files.folders")}>
+      <a href="#files" class="nodeName rootNode" class:active={here === "" && !!dir} onclick={(e) => { e.preventDefault(); openPath(""); }}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 12l9-8 9 8M5 10v10h14V10" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
+        <span>{nav.status?.title || "Brain"}</span>
+      </a>
+      {@render branch("", 0)}
+    </nav>
+  </aside>
+
+  <section class="main">
+    <nav class="crumbs" aria-label={t("files.path")}>
+      <a href="#files" onclick={(e) => { e.preventDefault(); openPath(""); }}>{nav.status?.title || "Brain"}</a>
+      {#each crumbs as c, i}
+        <span class="sep" aria-hidden="true">/</span>
+        {#if i < crumbs.length - 1 || dir}<a href={"#files/" + c.path} onclick={(e) => { e.preventDefault(); openPath(c.path); }}>{c.name}</a>
+        {:else}<span class="cur">{c.name}</span>{/if}
+      {/each}
+    </nav>
+
+    {#if error}<div class="card">{error}</div>
+    {:else if dir}
+      {#if dir.path}
+        <button class="btn ghost small up" onclick={() => openPath(dir!.path.split("/").slice(0, -1).join("/"))}>&#8592; {t("files.up")}</button>
+      {/if}
+      {#if dir.entries.length}
+        <ul class="entries">
+          {#each dir.entries as e (e.path)}
+            <li>
+              <a href={"#files/" + e.path} class="ent" class:dim={!e.dir && !e.text} onclick={(ev) => { ev.preventDefault(); openPath(e.path); }}>
+                {#if e.dir}
+                  <svg class="ico folderIco" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
+                {:else}
+                  <svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>
+                {/if}
+                <span class="entName">{e.name}</span>
+                <span class="entMeta">{e.dir ? t("files.items", { n: e.count }) : size(e.size)}</span>
+                <span class="entDate">{when(e.modified)}</span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {:else}<p class="muted emptyDir">{t("files.empty")}</p>{/if}
+      {#if dir.brokenLinks}
+        <details class="card broken">
+          <summary>{t("files.broken")} <span class="muted">({dir.brokenLinks.length})</span></summary>
+          {#if dir.brokenLinks.length}<ul class="list">{#each dir.brokenLinks as m}<li class="small">{m}</li>{/each}</ul>
+          {:else}<p class="muted">{t("files.noBroken")}</p>{/if}
+        </details>
+      {/if}
+    {:else if file}
+      <div class="fileBar">
+        <div class="grow fileInfo">
+          <strong class="fileName">{file.name}</strong>
+          <span class="muted small">{size(file.size)} · {when(file.modified)}{#if file.private} · {t("notes.private")}{/if}{#if saving} · {t("notes.saving")}{:else if dirty} · {t("notes.unsaved")}{/if}</span>
+        </div>
+        {#if file.text !== null && !readOnly}
+          {#if editing && !isMd}<button class="btn small" onclick={save} disabled={!dirty || saving}>{t("save")}</button>{/if}
+          <button class="btn small" class:ghost={!editing} onclick={() => (editing ? stopEdit() : (editing = true))}>{editing ? t("notes.done") : t("edit")}</button>
+        {/if}
+        {#if isMd}<button class="btn ghost small" onclick={() => go("notes", file!.path)}>{t("files.inNotes")}</button>{/if}
+        {#if !readOnly}
+          <button class="iconBtn" title={t("delete")} aria-label={t("delete")} onclick={trash}>
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+          </button>
+        {/if}
+      </div>
+      {#if conflict}<div class="card conflictBox">{t("files.conflict")}</div>{/if}
+      {#if file.text === null}
+        <div class="card"><p class="muted">{file.notUtf8 ? t("files.notUtf8") : t("files.noPreview")}</p></div>
+      {:else if editing && isMd}
+        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}
+          <Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} />
+        {/await}
+        <p class="muted small">{t("files.mdSaves")}</p>
+      {:else if editing}
+        <textarea class="plain" bind:value={draft} spellcheck="false" aria-label={file.name}></textarea>
+      {:else if isMd}
+        <article class="md paper">{@html render(draft)}</article>
+      {:else}
+        <pre class="paper plainView">{draft}</pre>
+      {/if}
+    {:else}<p class="muted">{t("loading")}</p>{/if}
   </section>
-  <section class="card"><h2>{t("files.broken")} <span class="muted">({p.data.brokenLinks.length})</span></h2>
-    {#if p.data.brokenLinks.length}<ul class="list">{#each p.data.brokenLinks as m}<li class="small">{m}</li>{/each}</ul>
-    {:else}<p class="muted">{t("files.noBroken")}</p>{/if}
-  </section>
-{:else}<p class="muted">{t("loading")}</p>{/if}
+</div>
+
+<style>
+  .files { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: clamp(1rem, 2.5vw, 2rem); align-items: start; }
+  .treeCol { position: sticky; top: calc(var(--headH, 57px) + 1rem); max-height: calc(100dvh - var(--headH, 57px) - 2rem); overflow-y: auto; scrollbar-width: thin; }
+  .treeCol h1 { margin-bottom: 0.8rem; }
+  .tree { display: grid; gap: 1px; }
+  .node { display: flex; align-items: center; padding-left: calc(var(--depth) * 0.9rem); min-width: 0; }
+  .twist { width: 1.5rem; height: 1.8rem; flex: 0 0 auto; background: none; border: none; color: var(--c-textMuted); cursor: pointer; padding: 0;
+    transition: transform 0.12s; font-size: 0.8rem; }
+  .twist.shut { transform: rotate(-90deg); }
+  .twist.none { visibility: hidden; }
+  .nodeName { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.5rem; border-radius: 8px;
+    color: var(--c-text); font-size: 0.9rem; }
+  .nodeName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nodeName svg { flex: 0 0 auto; color: var(--c-textMuted); }
+  .nodeName:hover { background: var(--c-primarySoft); color: var(--c-text); }
+  .nodeName.active { background: var(--c-primarySoft); color: var(--c-primary); font-weight: 600; }
+  .rootNode { margin-bottom: 0.2rem; font-weight: 600; }
+  .main { min-width: 0; }
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-bottom: 0.9rem; font-size: 0.9rem; min-width: 0; }
+  .crumbs a, .crumbs .cur { overflow-wrap: anywhere; }
+  .crumbs .cur { font-weight: 600; }
+  .sep { color: var(--c-textMuted); }
+  .up { margin-bottom: 0.6rem; }
+  .entries { list-style: none; margin: 0; padding: 0; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-bgAlt); overflow: hidden; }
+  .entries li + li { border-top: 1px solid var(--c-divider); }
+  .ent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.3rem 0.8rem; align-items: center; padding: 0.6rem 0.9rem;
+    color: var(--c-text); }
+  .ent:hover { background: var(--c-primarySoft); color: var(--c-text); }
+  .ent.dim .entName { color: var(--c-textMuted); }
+  .ico { color: var(--c-textMuted); }
+  .folderIco { color: var(--c-primary); }
+  .entName { overflow-wrap: anywhere; }
+  .entMeta, .entDate { font-size: 0.8rem; color: var(--c-textMuted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .emptyDir { padding: 1rem; border: 1px dashed var(--c-border); border-radius: 12px; }
+  .broken { margin-top: 1rem; }
+  .fileBar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  .fileInfo { display: grid; min-width: 0; }
+  .fileName { overflow-wrap: anywhere; }
+  .paper { background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; padding: clamp(1rem, 3vw, 2rem); min-height: 40vh; }
+  .plainView { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.86rem; margin: 0; }
+  .plain { min-height: 60vh; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.86rem; line-height: 1.55; }
+  .conflictBox { border-color: var(--c-warning); }
+  @media (max-width: 860px) {
+    .files { grid-template-columns: minmax(0, 1fr); }
+    .treeCol { position: static; max-height: none; }
+    .tree { display: none; }
+    .ent { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .entDate { display: none; }
+  }
+</style>

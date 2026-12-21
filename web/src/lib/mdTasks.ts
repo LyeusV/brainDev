@@ -1,6 +1,7 @@
 // Task boxes of a note: which source line each drawn box belongs to. No DOM here (tested with node --test).
 import { marked } from "marked";
 
+const CODE = /(^(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
 const WIKI = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g;
 
 function escapeHtml(s: string): string {
@@ -10,8 +11,9 @@ function escapeHtml(s: string): string {
 // The text marked sees: frontmatter as a yaml code block (same line count: line numbers stay the note's), [[links]] as anchors (no new lines).
 export function prepare(text: string): string {
   const body = text.replace(/^---\n[\s\S]*?\n---\n/, (fm) => "```yaml\n" + fm.slice(4, -4) + "```\n");
-  return body.replace(WIKI, (_, target: string, label?: string) =>
-    `<a href="#" data-wiki="${escapeHtml(target.trim())}">${escapeHtml((label ?? target).trim())}</a>`);
+  // links only outside code (fences and `inline`): there they stay as written
+  return body.split(CODE).map((part, i) => (i % 2 ? part : part.replace(WIKI, (_, target: string, label?: string) =>
+    `<a href="#" data-wiki="${escapeHtml(target.trim())}">${escapeHtml((label ?? target).trim())}</a>`))).join("");
 }
 
 // Line numbers of the task items, in the order their boxes are drawn (n-th box = n-th entry).

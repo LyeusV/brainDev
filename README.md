@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.14.1` · Windows, Linux · Python 3, ek paket yok
+`0.15.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -79,7 +79,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda açılır:** `brain web`: notlar (solda son değişenler ya da klasörler, başlık ve ilk satır; ad ve metinde arama; metne tıkla yaz, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe; araç çubuğu ve `/` menüsü, Markdown yardımı, önizlemede tıklanan görev kutuları), yakala, her güne görev ve Kanban (madde ve görevleri düzenle, sil, başka güne taşı; silinen hemen "Geri al" ile döner), Çöp ekranı (geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
+- **Tarayıcıda açılır:** `brain web`: Notlar (tek kart listesi: başlık, ilk satırlar, tarih; klasör süzgeci, varsayılan notes + private, tarayıcıda kalır; ad ve metinde arama; `+` ya da `n` hızlı not penceresi: imleç metinde, başlık isteğe bağlı, yazarken kaydeder, yer seçimi hatırlanır; PC'de sağ panel, telefonda tam ekran; metne tıkla yaz, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe), düzenleyici (araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; her araç imleci doğru yere koyar: sarmalar seçimi sarar ya da imleci ortaya koyar, ikinci basış kaldırır; satır başı işaretleri satır başına; kod bloğu ve tabloda imleç içeride; editörde `Ctrl+K` wiki link), Görevler (üstte hep hızlı ekleme satırı; günlerin maddeleri ve pano; tıklayınca PC'de geniş panel, telefonda tam sayfa: başlık, çok satırlı not, tarih, durum, proje; projeye ya da pano durumuna alınan madde kendi görev notu olur; silinen hemen "Geri al" ile döner), Dosyalar (bütün beyin: klasör ağacı, klasör içeriği, metin dosyalarını oku ve düzenle; sürüm kontrollü kaydet, JSON geçerli olmalı), yakala, Çöp ekranı (geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
 </details>
@@ -109,9 +109,9 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı karakter bütçesiyle verilir (Claude 10000, Codex 10000 bayt sınırının altında kalır).
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
   - Ne verildiğini görmek için beyin klasöründe: `python .brain/hooks/sessionStart.py --show`.
-- **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar. Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
+- **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar (`session-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`). Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
 - **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır. AI, brain'in ne yapıp yapmadığını sorunca bu README'yi `.brain/README.md`'den okur (deploy kopyalar).
-- Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-2).
+- Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-3).
 </details>
 
 <details>
@@ -122,7 +122,7 @@ brain/
 ├── AGENTS.md, CLAUDE.md     talimatlar (CLAUDE.md yalnız @AGENTS.md)
 ├── inbox/ (+ .raw/)         yakalananlar; sonra işlenir
 ├── notes/                   senin serbest notların
-├── plans/, diary/           YYYY-MM-DD.md: yapılacaklar / yaşanan gün
+├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: yapılacaklar / yaşanan gün
 ├── projects/<p>/<p>.md      proje notu (+ rules.md)
 ├── tasks/, areas/, knowledge/, resources/, attachments/, archive/
 ├── memory/                  profile, soul, rules, threads, journal
@@ -133,6 +133,8 @@ brain/
 ├── settings.json            beynin adı (`brain title`); senin dosyan, eşitlenir, deploy dokunmaz
 └── .brain/                  deploy'un kodu (elle dokunma); .brain/README.md bu belgenin kopyası, AI gerektiğinde okur
 ```
+
+Dosya adları önce türü söyler: `note-<id>`, `private-<id>`, `task-<id>` (id 8 küçük harf/rakam; başlık dosyanın içinde: ilk `# ` satırı, yoksa ilk satır), `plan-<gün>`, `diary-<gün>`, `session-...`. Tek dosyalı yerler (`profile.md`, proje notu `<p>.md`) adını korur. 0.15.0 deploy'u eski `plans/`, `diary/`, `lastSessions/` adlarını bir kez taşır (önce yedek, tekrar çalışsa da zararsız, `[[link]]`'ler güncellenir); eski kullanıcı notlarının adı değişmez.
 </details>
 
 ## Kullanım

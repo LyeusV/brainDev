@@ -35,10 +35,10 @@ class TestCardHeading(unittest.TestCase):
             brain = Path(t)
             (brain / "lastSessions").mkdir()
             for d in range(9, 3, -1):
-                (brain / "lastSessions" / f"2026-12-{d:02d}-1000-claude-abcd{d:04d}.md").write_text(
+                (brain / "lastSessions" / f"session-2026-12-{d:02d}-1000-claude-abcd{d:04d}.md").write_text(
                     f"## 2026-12-{d:02d} 10:00 · task {d} · abcd{d:04d}\n- x{d}\n**Decision:** d{d}\n", encoding="utf-8")
             self.assertEqual(cards.archive(brain, datetime(2026, 12, 10)), 5)
-            day = (brain / "diary" / "2026-12-04.md").read_text(encoding="utf-8")
+            day = (brain / "diary" / "diary-2026-12-04.md").read_text(encoding="utf-8")
             self.assertIn("### 10:00 · task 4 · abcd0004\n- x4\n**Decision:** d4", day)
 
 
@@ -74,7 +74,7 @@ class TestArchive(unittest.TestCase):
         for n, c in enumerate(cards_):
             m = re.match(r"## (\S+) (\d\d):(\d\d)", c)
             name = f"{m.group(1)}-{m.group(2)}{m.group(3)}" if m else "2026-12-13-0000"
-            (self.folder / f"{name}-unknown-unknown-{n + 2}.md").write_text(c, encoding="utf-8")
+            (self.folder / f"session-{name}-unknown-unknown-{n + 2}.md").write_text(c, encoding="utf-8")
 
     def live(self):
         return cards.liveText(self.brain)[1]
@@ -98,8 +98,8 @@ class TestArchive(unittest.TestCase):
         self.assertLess(text.index("last day b"), text.index("last day a"))  # newest first
         self.assertNotIn("old top", text)
         self.assertNotIn("older", text)
-        self.assertIn("### 10:00 · old top\n- x\n", self.read("diary/2026-12-05.md"))
-        self.assertIn("### 10:00 · older\n- x\n", self.read("diary/2026-12-10.md"))
+        self.assertIn("### 10:00 · old top\n- x\n", self.read("diary/diary-2026-12-05.md"))
+        self.assertIn("### 10:00 · older\n- x\n", self.read("diary/diary-2026-12-10.md"))
         self.assertEqual(cards.archive(self.brain, NOW), 0)
 
     def testAfterBreakLastDayStays(self):
@@ -116,7 +116,7 @@ class TestArchive(unittest.TestCase):
         self.assertGreater(moved, 0)
         self.assertIn("16:00 · t16", text)
         self.assertNotIn("10:00 · t10", text)  # oldest first, even today
-        self.assertIn("### 10:00 · t10", self.read("diary/2026-12-13.md"))
+        self.assertIn("### 10:00 · t10", self.read("diary/diary-2026-12-13.md"))
 
     def testNewestNeverMovesEvenOverCap(self):
         self.write(card("2026-12-13", "huge", "- " + "z" * 4000))
@@ -140,25 +140,25 @@ class TestArchive(unittest.TestCase):
         self.write(card("2026-12-13", "new", big, time="12:00"), card("2026-12-12", "pinned3", big + big, keep=True))
         cards.archive(self.brain, NOW)
         self.assertNotIn("pinned3", self.live())
-        self.assertIn("### 10:00 · pinned3\n", self.read("diary/2026-12-12.md"))  # no [keep] in the diary
+        self.assertIn("### 10:00 · pinned3\n", self.read("diary/diary-2026-12-12.md"))  # no [keep] in the diary
 
     def testOldAndNewHeadings(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "new style", session="ab12cd34"),
                    card("2026-12-01", "old style", "- done: a\n- next: b", time="09:00"))
         cards.archive(self.brain, NOW)
-        day = self.read("diary/2026-12-01.md")
+        day = self.read("diary/diary-2026-12-01.md")
         self.assertIn("## Sessions\n### 09:00 · old style\n- done: a\n- next: b\n### 10:00 · new style · ab12cd34\n- x\n", day)
 
     def testDiaryFromTemplateAndUserTextKept(self):
         (self.brain / "templates").mkdir()
         (self.brain / "templates" / "diary.md").write_text("# {{date:YYYY-MM-DD}}\n\n## Done\n\n## Notes\n", encoding="utf-8")
         (self.brain / "diary").mkdir()
-        (self.brain / "diary" / "2026-12-02.md").write_text("# 2026-12-02\n\n## Notes\nmine\n", encoding="utf-8")
+        (self.brain / "diary" / "diary-2026-12-02.md").write_text("# 2026-12-02\n\n## Notes\nmine\n", encoding="utf-8")
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "a"), card("2026-12-02", "b"))
         cards.archive(self.brain, NOW)
-        self.assertEqual(self.read("diary/2026-12-01.md"),
+        self.assertEqual(self.read("diary/diary-2026-12-01.md"),
                          "# 2026-12-01\n\n## Done\n\n## Notes\n\n## Sessions\n### 10:00 · a\n- x\n")
-        self.assertEqual(self.read("diary/2026-12-02.md"), "# 2026-12-02\n\n## Notes\nmine\n\n## Sessions\n### 10:00 · b\n- x\n")
+        self.assertEqual(self.read("diary/diary-2026-12-02.md"), "# 2026-12-02\n\n## Notes\nmine\n\n## Sessions\n### 10:00 · b\n- x\n")
 
     def testOpenToThreads(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"),
@@ -194,7 +194,7 @@ class TestArchive(unittest.TestCase):
         self.assertTrue(note.endswith("## Decisions\n- 2026-12-01: old one. Why: x.\n- 2026-12-03: LF only\n"
                                       "- 2026-12-04: use SQLite. Why: speed.\n"))
         self.assertFalse((self.brain / "projects" / "ghost").exists())
-        self.assertIn("**Decision:** something", self.read("diary/2026-12-02.md"))  # never lost
+        self.assertIn("**Decision:** something", self.read("diary/diary-2026-12-02.md"))  # never lost
 
     def testCrashBeforeCardRemoved(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** o\n**Project:** notesApp\n**Decision:** d1"))
@@ -208,9 +208,9 @@ class TestArchive(unittest.TestCase):
         with mock.patch.object(Path, "unlink", crash):
             self.assertRaises(OSError, cards.archive, self.brain, NOW)
         self.assertEqual(self.live(), before)  # nothing lost
-        self.assertIn("### 10:00 · t", self.read("diary/2026-12-01.md"))
+        self.assertIn("### 10:00 · t", self.read("diary/diary-2026-12-01.md"))
         self.assertEqual(cards.archive(self.brain, NOW), 1)  # second run finishes, no duplicates
-        self.assertEqual(self.read("diary/2026-12-01.md").count("### 10:00 · t"), 1)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md").count("### 10:00 · t"), 1)
         self.assertEqual(self.read("memory/threads.md").count("### t\n"), 1)
         self.assertEqual(self.read("projects/notesApp/notesApp.md").count("d1"), 1)
         self.assertNotIn("· t\n", self.live())
@@ -228,19 +228,19 @@ class TestArchive(unittest.TestCase):
             self.assertRaises(OSError, cards.archive, self.brain, NOW)
         self.assertEqual(self.live(), before)
         cards.archive(self.brain, NOW)
-        self.assertEqual(self.read("diary/2026-12-01.md").count("### 10:00 · t"), 1)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md").count("### 10:00 · t"), 1)
         self.assertIn("### t\nStatus: open", self.read("memory/threads.md"))
 
     def testSameHeadingDifferentBodyNotLost(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "- first"), card("2026-12-01", "t", "- second"))
         cards.archive(self.brain, NOW)
-        day = self.read("diary/2026-12-01.md")
+        day = self.read("diary/diary-2026-12-01.md")
         self.assertIn("- first", day)
         self.assertIn("- second", day)
 
     def testCardChangedMeanwhile(self):  # its session rewrites the card while the archive runs
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t"))
-        old = next(f for f in self.folder.glob("2026-12-01-*.md"))
+        old = next(f for f in self.folder.glob("session-2026-12-01-*.md"))
         real = cards.fsUtil.atomicWrite
 
         def sessionWrites(path, *a, **k):
@@ -252,11 +252,11 @@ class TestArchive(unittest.TestCase):
         self.assertTrue(old.is_file())  # changed: stays
         self.assertEqual(cards.archive(self.brain, NOW), 1)
         self.assertFalse(old.is_file())
-        self.assertIn("- more", self.read("diary/2026-12-01.md"))
+        self.assertIn("- more", self.read("diary/diary-2026-12-01.md"))
 
     def testOtherSessionsFilesUntouched(self):  # parallel sessions: each writes only its own file
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t"))
-        mine = self.folder / "2026-12-13-0901-claude-aaaaaaaa.md"
+        mine = self.folder / "session-2026-12-13-0901-claude-aaaaaaaa.md"
         mine.write_text(card("2026-12-13", "mine", session="aaaaaaaa", time="09:01"), encoding="utf-8")
         self.assertEqual(cards.archive(self.brain, NOW), 1)
         self.assertIn("mine", mine.read_text(encoding="utf-8"))
@@ -270,11 +270,11 @@ class TestArchive(unittest.TestCase):
 
     def testFenceAndFileWithoutHeading(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "code", "```\n## not a card\n```"))
-        (self.folder / "2026-12-02-0800-codex-unknown.md").write_text("- no heading\n", encoding="utf-8")
+        (self.folder / "session-2026-12-02-0800-codex-unknown.md").write_text("- no heading\n", encoding="utf-8")
         (self.folder / "notes.md").write_text("mine\n", encoding="utf-8")  # no card, no card name: left alone
         cards.archive(self.brain, NOW)
-        self.assertIn("```\n## not a card\n```", self.read("diary/2026-12-01.md"))
-        self.assertIn("### 08:00\n- no heading", self.read("diary/2026-12-02.md"))
+        self.assertIn("```\n## not a card\n```", self.read("diary/diary-2026-12-01.md"))
+        self.assertIn("### 08:00\n- no heading", self.read("diary/diary-2026-12-02.md"))
         self.assertTrue((self.folder / "notes.md").is_file())
 
     def testS09ManyCardsNewestVisible(self):  # s09: order-based archive hid the real newest cards
@@ -295,7 +295,7 @@ class TestArchive(unittest.TestCase):
             cards.run(self.brain, preview=True, now=NOW)
         self.assertEqual(self.snapshot(), before)
         text = out.getvalue()
-        self.assertIn("(older day) -> diary/2026-12-01.md ## Sessions", text)
+        self.assertIn("(older day) -> diary/diary-2026-12-01.md ## Sessions", text)
         self.assertIn("open -> memory/threads.md ### notesApp", text)
         self.assertIn("decision -> projects/notesApp/notesApp.md ## Decisions", text)
         self.assertIn("preview: nothing written", text)
@@ -307,15 +307,15 @@ class TestArchive(unittest.TestCase):
         brain = Path(self.tmp.name) / "b"
         self.assertEqual(run("init", str(brain)).returncode, 0)
         for i, c in enumerate((card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-11-01", "far"))):
-            (brain / "lastSessions" / f"{c[3:13]}-1000-claude-0000000{i}.md").write_text(c, encoding="utf-8")
+            (brain / "lastSessions" / f"session-{c[3:13]}-1000-claude-0000000{i}.md").write_text(c, encoding="utf-8")
         before = {p: p.read_bytes() for p in brain.rglob("*") if p.is_file()}
         r = run("cards", "--preview", "--brain", str(brain))
-        self.assertIn("-> diary/2026-11-01.md", r.stdout)
+        self.assertIn("-> diary/diary-2026-11-01.md", r.stdout)
         self.assertEqual({p: p.read_bytes() for p in brain.rglob("*") if p.is_file()}, before)
         r = run("cards", "--brain", str(brain))
         self.assertIn("done", r.stdout)
         self.assertIn("nothing to move", run("cards", "--brain", str(brain)).stdout)
-        self.assertIn("### 10:00 · far", (brain / "diary" / "2026-11-01.md").read_text(encoding="utf-8"))
+        self.assertIn("### 10:00 · far", (brain / "diary" / "diary-2026-11-01.md").read_text(encoding="utf-8"))
 
 
 class TestSessionId(unittest.TestCase):
@@ -348,15 +348,15 @@ class TestSessionId(unittest.TestCase):
             brain = Path(t)
             (brain / "lastSessions").mkdir()
             when = datetime(2026, 12, 13, 14, 30)
-            self.assertEqual(cards.cardPath(brain, "codex", "ab12cd34", when).name, "2026-12-13-1430-codex-ab12cd34.md")
-            (brain / "lastSessions" / "2026-12-12-0900-codex-ab12cd34.md").write_text("x")
-            self.assertEqual(cards.cardPath(brain, "codex", "ab12cd34", when).name, "2026-12-12-0900-codex-ab12cd34.md")
-            self.assertEqual(cards.cardPath(brain, "claude", "ab12cd34", when).name, "2026-12-13-1430-claude-ab12cd34.md")
+            self.assertEqual(cards.cardPath(brain, "codex", "ab12cd34", when).name, "session-2026-12-13-1430-codex-ab12cd34.md")
+            (brain / "lastSessions" / "session-2026-12-12-0900-codex-ab12cd34.md").write_text("x")
+            self.assertEqual(cards.cardPath(brain, "codex", "ab12cd34", when).name, "session-2026-12-12-0900-codex-ab12cd34.md")
+            self.assertEqual(cards.cardPath(brain, "claude", "ab12cd34", when).name, "session-2026-12-13-1430-claude-ab12cd34.md")
             first = cards.cardPath(brain, "claude", cards.UNKNOWN_SESSION, when)
-            self.assertEqual(first.name, "2026-12-13-1430-claude-unknown.md")
+            self.assertEqual(first.name, "session-2026-12-13-1430-claude-unknown.md")
             first.write_text("x")
             self.assertEqual(cards.cardPath(brain, "claude", cards.UNKNOWN_SESSION, when).name,
-                             "2026-12-13-1430-claude-unknown-2.md")
+                             "session-2026-12-13-1430-claude-unknown-2.md")
 
     def testHookPrintsSession(self):
         with tempfile.TemporaryDirectory() as t:
@@ -367,7 +367,7 @@ class TestSessionId(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", str(brain / ".brain" / "hooks" / "sessionStart.py")], cwd=brain,
                                input=b'{"session_id": "9a8b7c6d-0000"}', capture_output=True, env=env, timeout=60)
             self.assertIn(b"Session: 9a8b7c6d\n", r.stdout)
-            self.assertRegex(r.stdout.decode("utf-8"), r"Card: lastSessions/\d{4}-\d\d-\d\d-\d{4}-claude-9a8b7c6d\.md\n")
+            self.assertRegex(r.stdout.decode("utf-8"), r"Card: lastSessions/session-\d{4}-\d\d-\d\d-\d{4}-claude-9a8b7c6d\.md\n")
 
 
 if __name__ == "__main__":

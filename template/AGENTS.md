@@ -5,8 +5,8 @@ The user's second brain (PARA). Reply in the user's language.
 ## Layout
 - `inbox/`: quick capture, sort later (`inbox/.raw/`: raw text, open only from its card)
 - `notes/`: the user's own free notes: read and search them; change, move or sort them only when the user asks
-- `plans/YYYY-MM-DD.md`: todos and plans of a day
-- `diary/YYYY-MM-DD.md`: what happened that day, old session cards
+- `plans/plan-YYYY-MM-DD.md`: todos and plans of a day
+- `diary/diary-YYYY-MM-DD.md`: what happened that day, old session cards
 - `projects/<name>/<name>.md`: active work with an end (optional `rules.md`; other notes there: unique names, no `README.md`)
 - `areas/`: ongoing (school, career, health ...)
 - `tasks/`: task notes that belong to no project (`brain task`)
@@ -18,7 +18,7 @@ The user's second brain (PARA). Reply in the user's language.
 - `templates/`: note templates
 
 ## Rules
-- Names: English camelCase, no special characters, no emoji.
+- Names: English camelCase, no special characters, no emoji. A new note in a folder of many (notes/, private/, tasks/, a task in a project) is `<kind>-<id>.md` (`note-`, `private-`, `task-`; id: 8 random lowercase letters/digits), its title the first `# ` line; one-of-a-kind notes (project note, profile, index) keep a real name.
 - Dates `YYYY-MM-DD`, times `HH:mm`.
 - Never read, search or quote anything inside a `private/` folder.
 - Write notes and memory in English by default. Keep Turkish sources (CV, job posts ...) in Turkish; never translate them.
@@ -37,14 +37,14 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Fact about the user (who, goals, tools, preferences): `memory/profile.md`.
 - Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`): `- rule. Why: reason.` (`Why: unknown` if not said); same correction again: add ` [permanent]`. Max 35 rules.
 - Unfinished topic: `memory/threads.md`, `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; when done move it under `## Closed`.
-- Plan or todo for a day: `plans/YYYY-MM-DD.md`. What happened: `diary/YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
+- Plan or todo for a day: `plans/plan-YYYY-MM-DD.md`. What happened: `diary/diary-YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
 - Person: one note each, `areas/people/<name>.md`. Never write health, intimate, political or financial details.
 - User says undo a session's changes: `python <brain>/.brain/brain.py undo [<session>]` shows them; after the user's yes add `--apply`.
 - User says archive or trash a project: `python <brain>/.brain/brain.py unlink <name> --archive` (or `--trash`).
 - Task: a checkbox in plans or project notes; a bigger one: `python .brain/brain.py task add "<title>" [--project p] [--due D] [--doneWhen W]`. Close it with `task done <task> --proof "<what shows it>"` (required when it has doneWhen; never close without checking).
-- Link notes with `[[noteName]]` (no folder, no `.md`; day notes with folder: `[[diary/YYYY-MM-DD]]`, `[[plans/YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
+- Link notes with `[[noteName]]` (no folder, no `.md`; day notes: `[[plan-YYYY-MM-DD]]`, `[[diary-YYYY-MM-DD]]`); templates: replace `{{date:YYYY-MM-DD}}` with the date.
 - "Look at this again on X": frontmatter `reviewAt: YYYY-MM-DD`.
-- After meaningful work: write your session card to the file named `Card:` in the context (`lastSessions/YYYY-MM-DD-HHmm-<agent>-<session>.md`; none given: make that name yourself): `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** [[<p>]]` for a project decision; link notes you wrote or used with `[[noteName]]`. A session that only made a plan gets none. Write only your own card file, never another session's; rewrite it when the session goes on. Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
+- After meaningful work: write your session card to the file named `Card:` in the context (`lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<session>.md`; none given: make that name yourself): `## YYYY-MM-DD HH:mm · topic · <Session from context>`, 1-3 short `- ` lines, `**Decision:** ...` / `**Open:** ...` only if any (open work for a later session: also a thread now, `### <card topic>`), `**Project:** [[<p>]]` for a project decision; link notes you wrote or used with `[[noteName]]`. A session that only made a plan gets none. Write only your own card file, never another session's; rewrite it when the session goes on. Never delete cards; they move to `diary/` by themselves; ` [keep]` at the heading end keeps one.
 - If a missing fact about the user matters for the task, ask one short question and save the answer. "get to know me" / "beni tanı": interview briefly.
 - What the user says: save right away. Your own inference: mark `(guess)` or ask; for `rules.md` and `profile.md` propose first, write after the user's yes.
 - Before adding a rule, look for a similar one: merge it, keep conditions and exceptions; a conflicting old rule: strike it (`~~old~~`), add the new one. Keep memory short.

@@ -1,119 +1,221 @@
 <script lang="ts">
-  // CodeMirror 6 markdown editor. Colors come from the theme's CSS variables.
+  // CodeMirror 6 markdown editor. Colors come from the theme's CSS variables; the tool logic is in lib/editTools.ts.
   import { onMount } from "svelte";
-  import { EditorView, basicSetup } from "codemirror";
-  import { markdown } from "@codemirror/lang-markdown";
-  import { keymap } from "@codemirror/view";
-  import { EditorState } from "@codemirror/state";
-  import type { CompletionContext, Completion } from "@codemirror/autocomplete";
+  import { EditorView, keymap, drawSelection, highlightSpecialChars, placeholder as cmPlaceholder } from "@codemirror/view";
+  import { EditorState, Prec, type Extension } from "@codemirror/state";
+  import { history, historyKeymap, defaultKeymap, indentWithTab } from "@codemirror/commands";
+  import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+  import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
+  import { autocompletion, completionKeymap, type CompletionContext, type Completion } from "@codemirror/autocomplete";
+  import { tags } from "@lezer/highlight";
   import { t } from "../lib/i18n";
+  import { applyTool, applySlash, type ToolId, type Edit } from "../lib/editTools";
 
-  let { value, onChange, onSave, focus = false }: { value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean } = $props();
+  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, startAt = -1, onSubmit = null }: {
+    value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; autofocusEnd?: boolean;
+    startAt?: number; onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)  // where the cursor starts (a click in the preview); -1: the end (autofocusEnd) or the start
+    compact?: boolean;  // in a popup: smaller, toolbar at the top of the popup
+  } = $props();
   let host: HTMLDivElement;
+  let bar: HTMLDivElement;
   let view: EditorView | null = null;
+  let focused = $state(false);
+  let dock = $state<number | null>(null);   // px from the layout bottom while docked above the on-screen keyboard
+  let active = $state(0);                   // roving tabindex in the toolbar
 
+  const MONO = "ui-monospace, 'Cascadia Code', Consolas, monospace";
+  const BAR_H = 52;
   const theme = EditorView.theme({
-    "&": { backgroundColor: "var(--c-bg)", color: "var(--c-text)", fontSize: "14px", borderRadius: "12px",
-      border: "1px solid var(--c-border)", height: "100%" },
+    "&": { backgroundColor: "var(--c-bg)", color: "var(--c-text)", fontSize: "15px", borderRadius: "12px", border: "1px solid var(--c-border)" },
     "&.cm-focused": { outline: "none", borderColor: "var(--c-primary)" },
-    ".cm-content": { fontFamily: "ui-monospace, 'Cascadia Code', Consolas, monospace", padding: "12px 4px", caretColor: "var(--c-primary)" },
-    ".cm-gutters": { backgroundColor: "var(--c-bgAlt)", color: "var(--c-textMuted)", border: "none", borderRadius: "12px 0 0 12px" },
-    ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--c-primarySoft) 55%, transparent)" },
-    ".cm-activeLineGutter": { backgroundColor: "var(--c-primarySoft)" },
+    ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.65" },
+    ".cm-content": { padding: "14px 10px", minHeight: "50vh", caretColor: "var(--c-primary)" },
+    ".cm-line": { padding: "0 6px" },
+    ".cm-placeholder": { color: "var(--c-textMuted)" },
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "var(--c-primarySoft) !important" },
-    ".cm-cursor": { borderLeftColor: "var(--c-primary)" },
-    ".cm-scroller": { overflow: "auto", lineHeight: "1.6" },
+    ".cm-cursor": { borderLeftColor: "var(--c-primary)", borderLeftWidth: "2px" },
     ".cm-tooltip": { backgroundColor: "var(--c-bgAlt) !important", color: "var(--c-text) !important", border: "1px solid var(--c-border)",
       borderRadius: "10px", boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)", overflow: "hidden" },
     ".cm-tooltip-autocomplete > ul": { fontFamily: "inherit", maxHeight: "16rem" },
-    ".cm-tooltip-autocomplete > ul > li": { padding: "0.35rem 0.7rem !important", color: "var(--c-text)" },
+    ".cm-tooltip-autocomplete > ul > li": { padding: "0.45rem 0.8rem !important", color: "var(--c-text)" },
     ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--c-primarySoft) !important", color: "var(--c-primary) !important" },
-    ".cm-completionLabel": { fontFamily: "ui-monospace, 'Cascadia Code', Consolas, monospace", fontWeight: "600" },
+    ".cm-completionLabel": { fontFamily: MONO, fontWeight: "600" },
     ".cm-completionDetail": { color: "var(--c-textMuted)", fontStyle: "normal", marginLeft: "0.8rem" },
     ".cm-completionMatchedText": { textDecoration: "none", color: "var(--c-primary)" },
     ".cm-completionIcon": { display: "none" },
   });
+  const style = HighlightStyle.define([
+    { tag: tags.heading1, fontSize: "1.45em", fontWeight: "700" },
+    { tag: tags.heading2, fontSize: "1.25em", fontWeight: "700" },
+    { tag: tags.heading3, fontSize: "1.1em", fontWeight: "700" },
+    { tag: [tags.heading4, tags.heading5, tags.heading6], fontWeight: "700" },
+    { tag: tags.strong, fontWeight: "700" },
+    { tag: tags.emphasis, fontStyle: "italic" },
+    { tag: tags.strikethrough, textDecoration: "line-through" },
+    { tag: tags.monospace, fontFamily: MONO, fontSize: "0.9em" },
+    { tag: [tags.link, tags.url], color: "var(--c-primary)" },
+    { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator, tags.quote], color: "var(--c-textMuted)" },
+  ]);
 
-  // Line starts (put at the start of the line) and wraps (around the selection, cursor inside when none).
-  type Tool = { label: string; title: string; line?: string; wrap?: [string, string] };
-  const TOOLS: Tool[] = [
-    { label: "H1", title: "md.h1", line: "# " }, { label: "H2", title: "md.h2", line: "## " },
-    { label: "B", title: "md.bold", wrap: ["**", "**"] }, { label: "I", title: "md.italic", wrap: ["*", "*"] },
-    { label: "[ ]", title: "md.task", line: "- [ ] " }, { label: "-", title: "md.list", line: "- " },
-    { label: "1.", title: "md.numbered", line: "1. " }, { label: ">", title: "md.quote", line: "> " },
-    { label: "[[ ]]", title: "md.wiki", wrap: ["[[", "]]"] }, { label: "</>", title: "md.code", wrap: ["`", "`"] },
+  // Toolbar: groups split by a thin line. Labels stay plain text (no icons, no special characters).
+  type Btn = { id: ToolId; label: string; key: string; short?: string };
+  const GROUPS: Btn[][] = [
+    [{ id: "h1", label: "H1", key: "md.h1" }, { id: "h2", label: "H2", key: "md.h2" }, { id: "h3", label: "H3", key: "md.h3" }],
+    [{ id: "bold", label: "B", key: "md.bold", short: "B" }, { id: "italic", label: "I", key: "md.italic", short: "I" },
+      { id: "strike", label: "S", key: "md.strike" }, { id: "code", label: "</>", key: "md.code", short: "E" }, { id: "wiki", label: "[[ ]]", key: "md.wiki", short: "K" }],
+    [{ id: "task", label: "[ ]", key: "md.task" }, { id: "bullet", label: "-", key: "md.list" }, { id: "numbered", label: "1.", key: "md.numbered" },
+      { id: "quote", label: ">", key: "md.quote" }],
+    [{ id: "codeBlock", label: "```", key: "md.codeBlock" }, { id: "table", label: "|#|", key: "md.insertTable" }, { id: "rule", label: "---", key: "md.rule" }],
   ];
+  const BUTTONS = GROUPS.flat();
+  const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "Cmd" : "Ctrl";
+  const title = (b: Btn) => t(b.key) + (b.short ? ` (${MOD}+${b.short})` : "");
 
-  function use(tool: Tool) {
-    if (!view) return;
-    const { from, to } = view.state.selection.main;
-    if (tool.line) {
-      const line = view.state.doc.lineAt(from);
-      const old = line.text.match(/^(#{1,6} |- \[[ xX]\] |[-*+] |\d+[.)] |> )/)?.[0] ?? "";
-      view.dispatch({ changes: { from: line.from, to: line.from + old.length, insert: old === tool.line ? "" : tool.line } });
-    } else if (tool.wrap) {
-      const [a, b] = tool.wrap;
-      view.dispatch({ changes: [{ from, insert: a }, { from: to, insert: b }],
-        selection: { anchor: from + a.length, head: to + a.length } });
-    }
-    view.focus();
+  function apply(v: EditorView, e: Edit, userEvent = "input") {
+    v.dispatch({ changes: e.changes, selection: e.selection, scrollIntoView: true, userEvent });
+  }
+  function run(id: ToolId, v: EditorView | null = view): boolean {
+    if (!v) return false;
+    const { from, to } = v.state.selection.main;
+    apply(v, applyTool(id, v.state.doc.toString(), from, to, { tableHead: t("md.tableHead") }));
+    v.focus();
+    return true;
   }
 
-  // Notion-like: "/" at the start of a line lists the same blocks; picking one replaces the "/word".
-  const SLASH: [string, string, string][] = [
-    ["h1", "md.h1", "# "], ["h2", "md.h2", "## "], ["task", "md.task", "- [ ] "], ["list", "md.list", "- "],
-    ["numbered", "md.numbered", "1. "], ["quote", "md.quote", "> "], ["link", "md.wiki", "[[]]"],
-    ["code", "md.codeBlock", "```\n\n```"], ["table", "md.table", "| a | b |\n| --- | --- |\n|  |  |"], ["divider", "md.rule", "---\n"],
+  // Notion-like: "/" at the start of a line lists the blocks; picking one replaces the "/word" and runs the same tool.
+  const SLASH: [string, ToolId, string][] = [
+    ["h1", "h1", "md.h1"], ["h2", "h2", "md.h2"], ["h3", "h3", "md.h3"], ["task", "task", "md.task"], ["list", "bullet", "md.list"],
+    ["numbered", "numbered", "md.numbered"], ["quote", "quote", "md.quote"], ["link", "wiki", "md.wiki"],
+    ["code", "codeBlock", "md.codeBlock"], ["table", "table", "md.insertTable"], ["divider", "rule", "md.rule"],
   ];
   function slash(ctx: CompletionContext) {
     const word = ctx.matchBefore(/\/\w*/);
     if (!word) return null;
-    const before = ctx.state.doc.lineAt(word.from);
-    if (before.text.slice(0, word.from - before.from).trim()) return null;  // only at the start of a line
-    const options: Completion[] = SLASH.map(([name, key, insert]) => ({
-      label: "/" + name, detail: t(key), apply: (v: EditorView, _c: Completion, from: number, to: number) => {
-        const cursor = insert === "[[]]" ? 2 : insert.startsWith("```") ? 4 : insert.length;
-        v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + cursor } });
-      },
+    const line = ctx.state.doc.lineAt(word.from);
+    if (line.text.slice(0, word.from - line.from).trim()) return null;  // only at the start of a line
+    const options: Completion[] = SLASH.map(([name, id, key]) => ({
+      label: "/" + name, detail: t(key),
+      apply: (v: EditorView, _c: Completion, from: number, to: number) =>
+        apply(v, applySlash(id, v.state.doc.toString(), from, to, { tableHead: t("md.tableHead") }), "input.complete"),
     }));
     return { from: word.from, options, validFor: /^\/\w*$/ };
   }
 
+  // Mobile: dock the toolbar on top of the on-screen keyboard. The keyboard shows as a visual viewport much lower
+  // than the tallest one seen at this width (a width change means rotation or zoom, so the baseline restarts).
+  let baseH = 0, baseW = 0;
+  const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  function place() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = vv.height; }
+    baseH = Math.max(baseH, vv.height);
+    const keyboard = coarse && focused && Math.abs(vv.scale - 1) < 0.05 && vv.height < baseH * 0.8;
+    dock = keyboard ? Math.max(0, window.innerHeight - (vv.offsetTop + vv.height)) : null;
+  }
+
+  function barKeys(e: KeyboardEvent) {
+    const n = BUTTONS.length;
+    const next = e.key === "ArrowRight" ? active + 1 : e.key === "ArrowLeft" ? active - 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    if (next === null) { if (e.key === "Escape") { e.preventDefault(); view?.focus(); } return; }
+    e.preventDefault();
+    active = (next + n) % n;
+    bar.querySelectorAll<HTMLButtonElement>("button")[active]?.focus();
+  }
+
   onMount(() => {
-    view = new EditorView({
-      parent: host,
-      doc: value,
-      extensions: [
-        basicSetup, markdown(), theme, EditorView.lineWrapping,
-        EditorState.languageData.of(() => [{ autocomplete: slash }]),
-        keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; } }]),
-        EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
-      ],
-    });
-    if (focus) { view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); }
-    return () => view?.destroy();
+    const extensions: Extension[] = [
+      Prec.high(keymap.of([
+        { key: "Mod-b", run: (v) => run("bold", v) }, { key: "Mod-i", run: (v) => run("italic", v) },
+        { key: "Mod-e", run: (v) => run("code", v) }, { key: "Mod-k", run: (v) => run("wiki", v) },
+        { key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; } },
+        { key: "Mod-Enter", preventDefault: true, run: () => { if (!onSubmit) return false; onSubmit(); return true; } },
+      ])),
+      history(), drawSelection(), highlightSpecialChars(), EditorState.allowMultipleSelections.of(false),
+      markdown({ base: markdownLanguage }),   // GFM; its keymap continues lists on Enter and ends them on an empty item
+      syntaxHighlighting(style), theme, EditorView.lineWrapping,
+      autocompletion({ icons: false }),
+      EditorState.languageData.of(() => [{ autocomplete: slash }]),
+      keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+      EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences" }),
+      EditorView.scrollMargins.of(() => (dock !== null ? { bottom: BAR_H + 8 } : null)),
+      EditorView.domEventHandlers({   // Ctrl+K here is the wiki link, not the page's search shortcut
+        keydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") e.stopPropagation(); return false; },
+      }),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged && !outside) onChange(u.state.doc.toString());
+        if (u.focusChanged) { focused = u.view.hasFocus; place(); }
+      }),
+    ];
+    if (placeholder) extensions.push(cmPlaceholder(placeholder));
+    view = new EditorView({ parent: host, doc: value, extensions });
+    if (focus) {
+      view.focus();
+      const at = startAt >= 0 ? Math.min(startAt, view.state.doc.length) : autofocusEnd ? view.state.doc.length : -1;
+      if (at >= 0) view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    }
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", place); vv?.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
+    place();
+    return () => {
+      vv?.removeEventListener("resize", place); vv?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+      view?.destroy();
+    };
   });
 
-  $effect(() => {  // a reload from outside (another version of the note)
-    if (view && value !== view.state.doc.toString()) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
+  // A reload from outside (another version of the note). CodeMirror keeps "\n" only: a CRLF file is the same text,
+  // and the reload itself is no edit (outside: no onChange, so opening never marks the note changed).
+  let outside = false;
+  $effect(() => {
+    const text = value.replace(/\r\n?/g, "\n");
+    if (view && text !== view.state.doc.toString()) {
+      outside = true;
+      try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); } finally { outside = false; }
     }
   });
 </script>
 
-<div class="toolbar" role="toolbar" aria-label={t("md.help")}>
-  {#each TOOLS as tool}
-    <button type="button" title={t(tool.title)} aria-label={t(tool.title)} onmousedown={(e) => e.preventDefault()} onclick={() => use(tool)}>{tool.label}</button>
-  {/each}
+<div class="wrap" class:compact>
+<div class="slot" style:height={dock !== null ? `${BAR_H}px` : null}>
+  <!-- pointerdown/mousedown preventDefault: a tap never moves focus or the selection out of the editor -->
+  <div class="toolRow" class:docked={dock !== null} style:bottom={dock !== null ? `${dock}px` : null} style:--barH={`${BAR_H}px`}
+    role="toolbar" aria-label={t("md.toolbar")} tabindex="-1" bind:this={bar} onkeydown={barKeys}
+    onpointerdown={(e) => { if (e.pointerType === "mouse") e.preventDefault(); }} onmousedown={(e) => e.preventDefault()}>
+    {#each GROUPS as group, g}
+      {#if g > 0}<span class="sep" aria-hidden="true"></span>{/if}
+      {#each group as b}
+        {@const i = BUTTONS.indexOf(b)}
+        <button type="button" class={b.id} title={title(b)} aria-label={title(b)} tabindex={i === active ? 0 : -1}
+          onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()}
+          onclick={() => { active = i; run(b.id); }}>{b.label}</button>
+      {/each}
+    {/each}
+  </div>
 </div>
 <div class="editor" bind:this={host}></div>
+</div>
 
 <style>
-  .toolbar { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; position: sticky; top: 60px; z-index: 2;
-    background: var(--c-bgAlt); padding: 0.35rem; border-radius: 10px; border: 1px solid var(--c-border); }
-  .toolbar button { min-width: 2.4rem; height: 2.2rem; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-bg);
-    color: var(--c-text); font: 600 0.85rem ui-monospace, Consolas, monospace; cursor: pointer; }
-  .toolbar button:active, .toolbar button:hover { border-color: var(--c-primary); color: var(--c-primary); }
-  .editor { height: 100%; min-height: 60vh; }
-  .editor :global(.cm-editor) { min-height: 60vh; }
+  .slot { position: sticky; top: calc(var(--headH, 57px) + var(--barH, 0px) + 0.2rem); z-index: 3; margin-bottom: 0.5rem; }
+  .toolRow { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem; overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: thin; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: 12px;
+    background: var(--c-bgAlt); border: 1px solid var(--c-border); }
+  .toolRow.docked { position: fixed; left: 0; right: 0; border-radius: 0; border-width: 1px 0 0; z-index: 50;
+    padding-left: max(0.3rem, env(safe-area-inset-left)); padding-right: max(0.3rem, env(safe-area-inset-right)); }
+  .toolRow button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 0.55rem; border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: var(--c-text); font: 600 0.9rem ui-monospace, Consolas, monospace; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .toolRow button:hover { background: var(--c-bg); border-color: var(--c-border); }
+  .toolRow button:active { background: var(--c-primarySoft); color: var(--c-primary); }
+  .toolRow button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+  .toolRow .bold { font-weight: 800; }
+  .toolRow .italic { font-style: italic; }
+  .toolRow .strike { text-decoration: line-through; }
+  .sep { flex: 0 0 1px; align-self: stretch; margin: 0.35rem 0.15rem; background: var(--c-border); }
+  .editor :global(.cm-editor) { min-height: 50vh; }
+  .compact .slot { top: 0; }
+  .compact .editor :global(.cm-editor) { min-height: 9rem; }
+  .compact .editor :global(.cm-content) { min-height: 9rem !important; }
 </style>

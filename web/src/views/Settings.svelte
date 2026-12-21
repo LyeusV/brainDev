@@ -56,6 +56,7 @@
 
 <style>
   form { gap: 0.6rem; margin: 0.4rem 0 0.5rem; }
+  form .grow { min-width: min(12rem, 100%); flex-basis: 12rem; }
   input { min-width: 12rem; }
   .row { gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .lbl { min-width: 5.5rem; }

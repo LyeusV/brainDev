@@ -3,8 +3,9 @@
 import re
 from datetime import timedelta
 
+from core import names
 from memory import cards
-from web.panels.base import cut, day
+from web.panels.base import cut
 
 NAME = "sessions"
 DAYS = 14
@@ -29,7 +30,8 @@ def diary(store) -> list[dict]:
     since = f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
     out = []
     for rel, path in store.notes("diary"):
-        if rel.count("/") != 1 or not day(path.stem) or path.stem < since:
+        when = names.dayOf(path.name, "diary")
+        if rel.count("/") != 1 or not when or when < since:
             continue
         text = store.text(path)
         span = cards.section(text, "Sessions")
@@ -40,7 +42,7 @@ def diary(store) -> list[dict]:
         for i, m in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(part)
             body, short = cut(part[m.end():end].strip(), CARD_CHARS)
-            out.append({"date": path.stem, "heading": m.group(1).strip(), "path": rel, "text": body,
+            out.append({"date": when, "heading": m.group(1).strip(), "path": rel, "text": body,
                         "truncated": short})
     out.sort(key=lambda e: (e["date"], e["heading"]), reverse=True)
     return out[:LIMIT]

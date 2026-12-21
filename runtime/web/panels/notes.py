@@ -5,7 +5,9 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 """
 
 import hashlib
+import re
 
+from core import names
 from web.panels.base import PanelError, frontmatter
 from web.store import NotAllowed
 
@@ -15,6 +17,9 @@ MAX_NOTE = 1_000_000  # characters of a note saved from the page
 MAX_TITLE = 120
 HEAD = 2048  # bytes read per note for the list's title and preview
 PREVIEW = 140  # characters of the preview line
+MARKS = re.compile(r"^(?:#{1,6}\s+|>\s*|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)")  # line starts not shown
+# [[a|b]] -> b, [[a]] -> a, [t](url) -> t, `x` -> x, ** and ~~ dropped: the preview is plain text
+INLINE = re.compile(r"\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]|\[([^\]]*)\]\([^)]*\)|`([^`]*)`|\*\*|~~")
 
 
 def digest(text: str) -> str:
@@ -47,24 +52,32 @@ def head(path) -> tuple[str, str]:
     except OSError:
         return "", ""
     fm = frontmatter(text)
-    if text.startswith("---") and (end := text.find("\n---", 3)) != -1:
-        text = text[end + 4:]
+    if text.startswith("---"):  # frontmatter longer than HEAD: nothing of the text was read
+        end = text.find("\n---", 3)
+        text = text[end + 4:] if end != -1 else ""
     title = fm.get("title", "").strip("\"'")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not title:  # the first `# ` line, else the first line (core/names.py: the title is in the text)
+        at = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+        if at is None and lines:
+            title = MARKS.sub("", lines[0]).strip()
+            lines = lines[1:]
+        elif at is not None:
+            title = lines.pop(at)[2:].strip()
     words = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if not title and line.startswith("# "):
-            title = line[2:].strip()
-            continue
-        if line.startswith("#"):
-            line = line.lstrip("#").strip()
-        words.append(line)
+    for line in lines:
+        line = plain(MARKS.sub("", line))
+        if line:
+            words.append(line)
         if sum(len(w) for w in words) > PREVIEW:
             break
     preview = " ".join(" ".join(words).split())
-    return title[:MAX_TITLE], preview[:PREVIEW]
+    return plain(title)[:MAX_TITLE], preview[:PREVIEW]
+
+
+def plain(line: str) -> str:
+    """A line without its inline Markdown: [[a|b]] -> b, [t](u) -> t, `x` -> x, no ** or ~~."""
+    return INLINE.sub(lambda m: m.group(2) or m.group(1) or m.group(3) or m.group(4) or "", line).strip()
 
 
 def note(store, rel: str) -> dict:
@@ -109,32 +122,26 @@ def save(store, body: dict) -> dict:
 
 
 def create(store, body: dict) -> dict:
-    """New note from a title typed in any form ("phone test"): the title stays as `# phone test`, the file name
-    is camelCase (phoneTest.md, phoneTest2.md if taken), never spaces or emoji. Optional first text under it."""
-    from capture.capture import camelName  # noqa: PLC0415
-    folder, title = body.get("folder", ""), body.get("title", body.get("name"))
-    first = body.get("text", "")
+    """New note in folder: name <kind>-<id>.md (core/names.py: note, private under private/, task in tasks/), never
+    from the title. Title optional: given, the note starts `# title`; text optional (the quick note's first words)."""
+    folder, title, first = body.get("folder", "notes"), body.get("title", ""), body.get("text", "")
     if not isinstance(folder, str) or not isinstance(title, str) or not isinstance(first, str):
         raise PanelError(400, "badInput")
     title = " ".join(title.split())
-    title = title[:-3].rstrip() if title.lower().endswith(".md") else title
-    if not title or len(title) > MAX_TITLE:
+    if len(title) > MAX_TITLE:
         raise PanelError(400, "badName")
     if len(first) > MAX_NOTE:
         raise PanelError(400, "tooLong")
-    folder, stem = folder.strip("/"), camelName(title, "note")
+    folder = folder.strip("/")
+    first = first.replace("\r\n", "\n")
+    text = (f"# {title}\n" + (f"\n{first.strip(chr(10))}\n" if first.strip() else "")) if title else first
     try:
-        for n in range(1, 1000):
-            name = f"{stem}{n if n > 1 else ''}.md"
-            rel = f"{folder}/{name}" if folder else name
-            if not store.path(rel).exists():
-                break
-        else:
-            raise PanelError(409, "exists")
+        store.path((f"{folder}/" if folder else "") + "x.md")  # a folder the web may write to
+        path = names.fresh(store.brain / folder if folder else store.brain, names.kindFor(folder))
+        rel = store.rel(path)
     except NotAllowed:
         raise PanelError(403, "notAllowed")
-    first = first.replace("\r\n", "\n").strip()
-    store.write(rel, f"# {title}\n" + (f"\n{first}\n" if first else ""), LOCK)
+    store.write(rel, text, LOCK)
     return note(store, rel)
 
 

@@ -93,5 +93,7 @@ details > summary { cursor: pointer; color: var(--c-primary); }
 .md table { margin: 0.6rem 0; }
 .md hr { border: none; border-top: 1px solid var(--c-divider); margin: 1.2rem 0; }
 .md input[type="checkbox"] { accent-color: var(--c-primary); }
+.md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.3rem; }
+.md li > input[type="checkbox"] { margin: 0 0.45rem 0 0; vertical-align: -0.12em; }
 .md a[data-wiki] { border-bottom: 1px dashed var(--c-accent); }
 input[type="checkbox"] { accent-color: var(--c-primary); width: 1.05rem; height: 1.05rem; }

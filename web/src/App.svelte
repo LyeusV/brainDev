@@ -37,6 +37,9 @@
   let error = $state("");
   let stopped = $state(false);
   let moreOpen = $state(false);
+  // The header's real height (it grows with large fonts): every sticky bar below it uses --headH.
+  let headH = $state(0);
+  $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${headH}px`); });
   let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]));
   let View = $derived(VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
@@ -84,7 +87,7 @@
 <svelte:head><title>{nav.status ? `${t("panel." + nav.panel)} · ${brainTitle}` : brainTitle}</title></svelte:head>
 
 <div class="shell">
-  <header class="top">
+  <header class="top" bind:offsetHeight={headH}>
     <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={() => (moreOpen = !moreOpen)}>
       <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
     </button>
@@ -160,15 +163,15 @@
   .brand b { font-weight: 600; }
   .name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signature {
-    position: fixed; right: 0.8rem; bottom: 0.5rem; z-index: 15; font-size: 0.72rem; color: var(--c-textMuted);
+    grid-column: 1 / -1; justify-self: end; padding: 0.4rem 0.8rem 0.6rem; font-size: 0.72rem; color: var(--c-textMuted);
     opacity: 0.75; letter-spacing: 0.02em;
   }
   .signature:hover { color: var(--c-primary); opacity: 1; }
-  .logo { width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
+  .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
   .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
   .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menuBtn { display: none; }
-  .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: 53px; height: calc(100vh - 53px); overflow-y: auto; }
+  .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: var(--headH, 57px); height: calc(100vh - var(--headH, 57px)); overflow-y: auto; }
   .side a {
     display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--c-textMuted);
     font-weight: 500; margin-bottom: 2px; transition: background 0.15s, color 0.15s;
@@ -194,12 +197,12 @@
     .menuBtn { display: inline-flex; }
     .meta { display: none; }
     .side {
-      position: fixed; top: 53px; left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);
+      position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);
       transform: translateX(-105%); transition: transform 0.2s; height: auto; box-shadow: 4px 0 24px var(--c-shadow);
     }
     .side.open { transform: none; }
-    .scrim { display: block; position: fixed; inset: 53px 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
-    main { padding: 1rem 0.9rem calc(5.5rem + env(safe-area-inset-bottom)); }
+    .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
+    main { padding: 1rem 0.9rem 1rem; }
     .bottom {
       display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;
       background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
@@ -208,7 +211,13 @@
     .bottom a { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.68rem; color: var(--c-textMuted); padding: 0.2rem 0.4rem; }
     .bottom a.active { color: var(--c-primary); }
     .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
-    .name { max-width: 52vw; }
-    .signature { bottom: calc(4.3rem + env(safe-area-inset-bottom)); right: 0.6rem; font-size: 0.66rem; }
+    /* large fonts: the title shrinks (ellipsis), the buttons keep their size and stay on screen */
+    .top { gap: 0.3rem; padding-inline: 0.6rem; }
+    .brand { min-width: 0; flex: 0 1 auto; }
+    .top > :not(.brand):not(.grow) { flex-shrink: 0; }
+    .name { max-width: none; min-width: 1.8em; }
+    /* in the page flow under the content: never over a card; the space below clears the bottom menu */
+    .signature { font-size: 0.66rem;
+      padding: 0 0.9rem calc(5.2rem + env(safe-area-inset-bottom)); }
   }
 </style>

@@ -41,7 +41,7 @@ class SyncCase(unittest.TestCase):
         self.a.mkdir()
         write(self.a, "AGENTS.md", "# brain\n")
         write(self.a, "memory/profile.md", "# Profile\nname: test\n")
-        write(self.a, "diary/2026-12-16.md", "# 2026-12-16\n")
+        write(self.a, "diary/diary-2026-12-16.md", "# 2026-12-16\n")
         write(self.a, ".claude/settings.json", "{}\n")  # machine-local: never synced
         self.setMachine(self.a, "pc")
         sync.init(self.a, str(self.remote))
@@ -119,16 +119,16 @@ class TestBasics(SyncCase):
 class TestMerges(SyncCase):
     def testAppendsOnBothSidesKeepBothLines(self):
         hooks.start(self.b)
-        write(self.a, "diary/2026-12-16.md", "# 2026-12-16\n- pc line\n")
-        write(self.b, "diary/2026-12-16.md", "# 2026-12-16\n- server line\n")
+        write(self.a, "diary/diary-2026-12-16.md", "# 2026-12-16\n- pc line\n")
+        write(self.b, "diary/diary-2026-12-16.md", "# 2026-12-16\n- server line\n")
         sync.syncNow(self.a)
         r = sync.syncNow(self.b)
         self.assertEqual(r["conflicts"], [])
-        text = read(self.b, "diary/2026-12-16.md")
+        text = read(self.b, "diary/diary-2026-12-16.md")
         self.assertIn("- pc line", text)
         self.assertIn("- server line", text)
         sync.syncNow(self.a)
-        self.assertEqual(read(self.a, "diary/2026-12-16.md"), text)
+        self.assertEqual(read(self.a, "diary/diary-2026-12-16.md"), text)
 
     def testRealConflictKeepsOursAndCopiesTheirs(self):
         write(self.a, "memory/profile.md", "# Profile\nname: from pc\n")

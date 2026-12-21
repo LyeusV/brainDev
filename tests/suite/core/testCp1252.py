@@ -18,7 +18,7 @@ class TestCp1252(unittest.TestCase):
         run("init", str(cls.brain), data=str(cls.data))
         m = cls.brain / "memory"
         (m / "profile.md").write_text("# Profile\n- Türkçe: ğüşiöçİ ı Ğ\n- name: Lye\n- dev\n- likes order\n", encoding="utf-8")
-        (cls.brain / "lastSessions" / "2026-12-12-1000-claude-abcd1234.md").write_text(
+        (cls.brain / "lastSessions" / "session-2026-12-12-1000-claude-abcd1234.md").write_text(
             "## 2026-12-12 10:00 · yazılım · abcd1234\n- zzKart ğüşiöç\n**Open:** yarın\n", encoding="utf-8")
 
     @classmethod

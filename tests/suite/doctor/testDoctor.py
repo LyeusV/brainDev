@@ -94,7 +94,7 @@ class TestDoctor(Base):
             "---\nreviewAt: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")
         (self.brain / "resources" / "c.md").write_text("x")
         (self.brain / "plans" / "today.md").write_text("x")
-        (self.brain / "diary" / "2026-12-01.md").write_text("x")
+        (self.brain / "diary" / "diary-2026-12-01.md").write_text("x")
         (self.brain / "attachments" / "Pasted image 1.png").write_bytes(b"x")
         (self.brain / "inbox" / ".raw" / "old.md").write_text("raw text")
         (self.brain / "inbox" / "old.md").write_text("---\ncaptured: 2026-11-01 10:00\n---\n")
@@ -104,8 +104,8 @@ class TestDoctor(Base):
         self.assertFalse(self.has(found, "warn", "[[c]]"))
         self.assertFalse(self.has(found, "warn", "example"))
         self.assertTrue(self.has(found, "warn", "1 broken links in 1 notes: resources/a b.md: (nope.md)"))
-        self.assertTrue(self.has(found, "warn", "plans note not named YYYY-MM-DD.md: plans/today.md"))
-        self.assertFalse(self.has(found, "warn", "diary/2026-12-01.md"))
+        self.assertTrue(self.has(found, "warn", "plans note not named plan-YYYY-MM-DD.md: plans/today.md"))
+        self.assertFalse(self.has(found, "warn", "diary/diary-2026-12-01.md"))
         self.assertFalse(self.has(found, "warn", "Pasted image"))
         self.assertTrue(self.has(found, "remind", "review due (reviewAt reached) for 1 notes: resources/a b.md (2026-12-01)"))
         self.assertTrue(self.has(found, "warn", "inbox: 1 waiting, oldest from 2026-11-01"))
@@ -127,12 +127,12 @@ class TestDoctor(Base):
     def testBudgetAndCards(self):
         (self.brain / "memory" / "profile.md").write_text("- fact\n" * 2000)
         for i in range(7, 0, -1):
-            (self.brain / "lastSessions" / f"2026-12-0{i}-1000-claude-unknown.md").write_text(f"## 2026-12-0{i} 10:00 · c{i}\n", encoding="utf-8")
+            (self.brain / "lastSessions" / f"session-2026-12-0{i}-1000-claude-unknown.md").write_text(f"## 2026-12-0{i} 10:00 · c{i}\n", encoding="utf-8")
         found = self.levels()
         self.assertTrue(self.has(found, "warn", "memory/profile.md: 1"))  # never cut: only a warning
         self.assertTrue(self.has(found, "fixable", "6 cards due"))  # 2026-12-07 is the last working day
         self.levels(fix=True)
-        self.assertTrue((self.brain / "diary" / "2026-12-01.md").is_file())
+        self.assertTrue((self.brain / "diary" / "diary-2026-12-01.md").is_file())
         self.assertFalse(self.has(self.levels(), "fixable", "cards due"))
 
     def testGoneLinkRemovedOnFix(self):

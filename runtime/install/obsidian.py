@@ -11,7 +11,7 @@ from core import fsUtil
 
 FOLDER = ".obsidian"
 SETTINGS = {
-    "daily-notes.json": {"folder": "plans", "format": "YYYY-MM-DD", "template": "templates/plans"},  # "today" button: plans/<today>.md
+    "daily-notes.json": {"folder": "plans", "format": "[plan-]YYYY-MM-DD", "template": "templates/plans"},  # "today": plans/plan-<today>.md
     "templates.json": {"folder": "templates"},
     "app.json": {"useMarkdownLinks": False, "newLinkFormat": "shortest"},  # [[wikilinks]]
     "graph.json": {"search": "-path:memory -path:templates -path:private -path:trash"},  # hub files out of the graph

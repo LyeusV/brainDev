@@ -117,10 +117,41 @@ class TestStore(Brain):
         self.write("notes/b.md", "---\ntitle: \"From front\"\n---\n# Other\ntext\n")
         self.write("notes/c.md", "just text\n" + "x" * 5000)
         got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
-        self.assertEqual((got["notes/a.md"]["title"], got["notes/a.md"]["preview"]), ("Tea plan", "Buy **green** tea. Later more"))
+        self.assertEqual((got["notes/a.md"]["title"], got["notes/a.md"]["preview"]), ("Tea plan", "Buy green tea. Later more"))
         self.assertEqual(got["notes/b.md"]["title"], "From front")
-        self.assertEqual(got["notes/c.md"]["title"], "c")  # no heading: the file name
+        self.assertEqual(got["notes/c.md"]["title"], "just text")  # no heading: the first line
         self.assertEqual(len(got["notes/c.md"]["preview"]), notes.PREVIEW)
+
+    def testCreateWithoutTitle(self):
+        got = notes.create(self.store, {"text": "buy tea\r\nand cups\n"})  # no folder: notes/
+        self.assertRegex(got["path"], r"^notes/note-[a-z0-9]{8}\.md$")
+        self.assertEqual((self.brain / got["path"]).read_bytes(), b"buy tea\nand cups\n")  # no heading added
+        self.assertRegex(notes.create(self.store, {"folder": "tasks"})["path"], r"^tasks/task-[a-z0-9]{8}\.md$")
+
+    def testCreateWithTitle(self):
+        got = notes.create(self.store, {"folder": "notes", "title": "  Tea   plan ", "text": "green"})
+        self.assertRegex(got["path"], r"^notes/note-[a-z0-9]{8}\.md$")
+        self.assertEqual(got["text"], "# Tea plan\n\ngreen\n")
+        again = notes.create(self.store, {"folder": "notes", "title": "Tea plan"})
+        self.assertEqual(again["text"], "# Tea plan\n")
+        self.assertNotEqual(again["path"], got["path"])
+
+    def testCreatePrivate(self):
+        for folder in ("private", "projects/web/private"):
+            (self.brain / folder).mkdir(parents=True, exist_ok=True)
+            got = notes.create(self.store, {"folder": folder, "title": "secret"})
+            self.assertRegex(got["path"], rf"^{folder}/private-[a-z0-9]{{8}}\.md$")
+            self.assertTrue(got["private"])
+
+    def testListTitleFallback(self):
+        self.write("notes/note-aaaaaaaa.md", "- [ ] call the bank\nmore words\n")
+        self.write("notes/note-bbbbbbbb.md", "first line\n# Real title\nrest\n")
+        self.write("notes/note-cccccccc.md", "")
+        got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
+        a, b, c = (got[f"notes/note-{x * 8}.md"] for x in "abc")
+        self.assertEqual((a["title"], a["preview"]), ("call the bank", "more words"))
+        self.assertEqual((b["title"], b["preview"]), ("Real title", "first line rest"))
+        self.assertEqual(c["title"], "note-cccccccc")  # empty: the file name
 
     def testHiddenPaths(self):
         self.write("private/secret.md", "x")
@@ -146,8 +177,8 @@ class TestStore(Brain):
 
 class TestTasks(Brain):
     def testListAddToggle(self):
-        self.write("plans/2026-12-10.md", "# 2026-12-10\n\n## Plan\n- [ ] old open\n- [x] old done\n")
-        self.write("plans/2026-11-01.md", "## Plan\n- [ ] too old\n")
+        self.write("plans/plan-2026-12-10.md", "# 2026-12-10\n\n## Plan\n- [ ] old open\n- [x] old done\n")
+        self.write("plans/plan-2026-11-01.md", "## Plan\n- [ ] too old\n")
         d = tasks.data(self.store, {})
         self.assertEqual(d["days"][0]["day"], "2026-12-16")
         self.assertEqual([i["text"] for day in d["days"] for i in day["items"]], ["old open", "old done"])
@@ -157,13 +188,13 @@ class TestTasks(Brain):
         d = tasks.data(self.store, {})
         self.assertEqual([x["day"] for x in d["days"]], ["2026-12-16", "2026-12-17", "2026-12-20", "2026-12-10"])
         self.assertTrue(d["days"][1]["later"])
-        self.assertIn("- [ ] later", (self.brain / "plans/2026-12-20.md").read_text(encoding="utf-8"))
+        self.assertIn("- [ ] later", (self.brain / "plans/plan-2026-12-20.md").read_text(encoding="utf-8"))
         tasks.add(self.store, {"text": "big one", "day": "2026-12-18", "doneWhen": "shipped"})
         self.assertEqual([(x["title"], x["due"]) for x in tasks.data(self.store, {})["board"]["tasks"]], [("big one", "2026-12-18")])
-        for p in ("plans/2026-12-20.md", "plans/2026-12-17.md"):
+        for p in ("plans/plan-2026-12-20.md", "plans/plan-2026-12-17.md"):
             (self.brain / p).unlink()
         d = tasks.add(self.store, {"text": "  new   task "})
-        today = self.brain / "plans" / "2026-12-16.md"
+        today = self.brain / "plans" / "plan-2026-12-16.md"
         text = today.read_text(encoding="utf-8")
         self.assertIn("## Plan\n- [ ] new task\n", text)
         self.assertEqual(text.count("- [ ]"), 1)  # the template's empty item was replaced
@@ -181,7 +212,7 @@ class TestTasks(Brain):
         for body in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {}, {"text": "a", "day": "../x"}, {"text": "a", "day": "2026-13-01"}):
             with self.assertRaises(PanelError):
                 tasks.add(self.store, body)
-        self.write("plans/2026-12-16.md", "## Plan\n- [ ] a\n")
+        self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n")
         with self.assertRaises(PanelError) as e:
             tasks.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "changed", "done": True})
         self.assertEqual(e.exception.code, "changedMeanwhile")
@@ -196,8 +227,8 @@ class TestTasks(Brain):
         return next(i for i in d["items"] if i["text"] == text)
 
     def testEditMoveDeleteRestoreItem(self):
-        self.write("plans/2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n- [ ] b\n- [x] c\n\n## Notes\nkeep\n")
-        plan = self.brain / "plans/2026-12-16.md"
+        self.write("plans/plan-2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n- [ ] b\n- [x] c\n\n## Notes\nkeep\n")
+        plan = self.brain / "plans/plan-2026-12-16.md"
         i = self.itemAt("2026-12-16", "a")
         tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "  a  better "})
         self.assertIn("- [ ] a better\n", plan.read_text(encoding="utf-8"))
@@ -207,7 +238,7 @@ class TestTasks(Brain):
         i = self.itemAt("2026-12-16", "c")
         tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "c", "newDay": "2026-12-18"})
         self.assertNotIn("- [x] c", plan.read_text(encoding="utf-8"))
-        self.assertIn("- [x] c", (self.brain / "plans/2026-12-18.md").read_text(encoding="utf-8"))  # done mark kept
+        self.assertIn("- [x] c", (self.brain / "plans/plan-2026-12-18.md").read_text(encoding="utf-8"))  # done mark kept
         i = self.itemAt("2026-12-16", "b")
         tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b", "done": True})
         self.assertIn("- [x] b", plan.read_text(encoding="utf-8"))
@@ -224,7 +255,7 @@ class TestTasks(Brain):
             with self.assertRaises(PanelError):
                 tasks.restoreItem(self.store, bad)
         tasks.restoreItem(self.store, {"day": "2026-12-20", "line": 99, "raw": "- [ ] new day"})  # no file: made
-        self.assertIn("- [ ] new day", (self.brain / "plans/2026-12-20.md").read_text(encoding="utf-8"))
+        self.assertIn("- [ ] new day", (self.brain / "plans/plan-2026-12-20.md").read_text(encoding="utf-8"))
 
     def testBoardEditAndTrash(self):
         (self.brain / "projects" / "web").mkdir(parents=True)
@@ -243,8 +274,10 @@ class TestTasks(Brain):
         self.assertEqual(e.exception.code, "needProof")
         d = tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "project": "web"})
         t3 = d["board"]["tasks"][0]
-        self.assertEqual((t3["path"], t3["project"]), ("projects/web/shipIt.md", "web"))
-        self.assertFalse((self.brain / "tasks/shipIt.md").exists())
+        name = Path(t["path"]).name
+        self.assertRegex(name, r"^task-[a-z0-9]{8}\.md$")
+        self.assertEqual((t3["path"], t3["project"]), (f"projects/web/{name}", "web"))
+        self.assertFalse((self.brain / "tasks" / name).exists())
         self.assertFalse((self.brain / "trash").exists())  # a move is a rename, not a delete
         self.assertIn("Project: [[web]]", (self.brain / t3["path"]).read_text(encoding="utf-8"))
         with self.assertRaises(PanelError):
@@ -257,31 +290,31 @@ class TestTasks(Brain):
             tasks.trashTask(self.store, {"path": t4["path"], "hash": "old"})
         d = tasks.trashTask(self.store, {"path": t4["path"], "hash": t4["hash"]})
         self.assertEqual(d["board"]["tasks"], [])
-        self.assertTrue(list((self.brain / "trash").rglob("shipIt.md")))
+        self.assertTrue(list((self.brain / "trash").rglob(name)))
 
     def testWebWritesAreUndoable(self):
         from undo import journal  # noqa: PLC0415
         old = journal.WRITER
         journal.WRITER = "web"
         try:
-            self.write("plans/2026-12-16.md", "## Plan\n- [ ] a\n")
+            self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n")
             tasks.add(self.store, {"text": "b"})
             s = journal.find(self.brain, f"{datetime.now():%Y%m%d}")
-            self.assertEqual((s["agent"], list(s["files"])), ("web", ["plans/2026-12-16.md"]))
+            self.assertEqual((s["agent"], list(s["files"])), ("web", ["plans/plan-2026-12-16.md"]))
             journal.apply(self.brain, s, journal.plan(self.brain, s))
-            self.assertEqual((self.brain / "plans/2026-12-16.md").read_text(encoding="utf-8"), "## Plan\n- [ ] a\n")
+            self.assertEqual((self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8"), "## Plan\n- [ ] a\n")
         finally:
             journal.WRITER = old
 
     def testCrlfKept(self):
-        self.write("plans/2026-12-16.md", "## Plan\r\n- [ ] a\r\n")
+        self.write("plans/plan-2026-12-16.md", "## Plan\r\n- [ ] a\r\n")
         tasks.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "a", "done": True})
-        self.assertEqual((self.brain / "plans/2026-12-16.md").read_bytes(), b"## Plan\r\n- [x] a\r\n")
+        self.assertEqual((self.brain / "plans/plan-2026-12-16.md").read_bytes(), b"## Plan\r\n- [x] a\r\n")
 
     def testParallelAdds(self):
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda n: tasks.add(self.store, {"text": f"task {n}"}), range(16)))
-        text = (self.brain / "plans" / "2026-12-16.md").read_text(encoding="utf-8")
+        text = (self.brain / "plans" / "plan-2026-12-16.md").read_text(encoding="utf-8")
         self.assertEqual(sorted(l for l in text.splitlines() if l.startswith("- [ ] task")),
                          sorted(f"- [ ] task {n}" for n in range(16)))
 
@@ -370,9 +403,9 @@ class TestReadPanels(Brain):
             search.data(self.store, {"path": "trash/python.md"})
 
     def testSessions(self):
-        self.write("lastSessions/2026-12-15-0900-claude-abcd1234.md",
+        self.write("lastSessions/session-2026-12-15-0900-claude-abcd1234.md",
                    "## 2026-12-15 09:00 · web work · abcd1234\n- Done: panels\n")
-        self.write("diary/2026-12-14.md", "# 2026-12-14\n\n## Sessions\n### 10:00 · old · 11112222\n- Done: x\n")
+        self.write("diary/diary-2026-12-14.md", "# 2026-12-14\n\n## Sessions\n### 10:00 · old · 11112222\n- Done: x\n")
         d = sessions.data(self.store, {})
         self.assertEqual([(c["topic"], c["agent"]) for c in d["live"]], [("web work", "claude")])
         self.assertIn("panels", d["live"][0]["text"])
@@ -526,28 +559,27 @@ class TestServer(Brain):
         status, _, body = self.call("POST", "/api/tasks/add", {"text": "from web"}, **ok)
         self.assertEqual(status, 200, body)
         today = f"{datetime.now():%Y-%m-%d}"
-        self.assertIn("from web", (self.brain / "plans" / f"{today}.md").read_text(encoding="utf-8"))
+        self.assertIn("from web", (self.brain / "plans" / f"plan-{today}.md").read_text(encoding="utf-8"))
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X-Brain-CSRF": "bad"})[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, Cookie=cookie, X_Brain_CSRF=csrf)[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Origin": "http://evil.com"})[0], 403)
         self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.call("POST", "/api/review/nothing", {}, **ok)[0], 404)
-        status, _, body = self.call("POST", "/api/notes/create", {"folder": "private", "name": "diary"}, **ok)
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "private"}, **ok)
         self.assertEqual(status, 200, body)
         note = json.loads(body)
         status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "new", "hash": note["hash"]}, **ok)
         self.assertEqual(status, 200, body)
         status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "x", "hash": note["hash"]}, **ok)
         self.assertEqual((status, json.loads(body)["error"]), (409, "changedMeanwhile"))
-        self.assertEqual((self.brain / "private" / "diary.md").read_text(encoding="utf-8"), "new")
+        self.assertEqual((self.brain / note["path"]).read_text(encoding="utf-8"), "new")
+        self.assertRegex(note["path"], r"^private/private-[a-z0-9]{8}\.md$")
         status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "phone  test", "text": "hi"}, **ok)
-        self.assertEqual((status, json.loads(body)["path"]), (200, "inbox/phoneTest.md"))
-        self.assertEqual((self.brain / "inbox" / "phoneTest.md").read_text(encoding="utf-8"), "# phone test\n\nhi\n")
-        status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "Phone Test"}, **ok)
-        self.assertEqual(json.loads(body)["path"], "inbox/phoneTest2.md")
-        status, _, body = self.call("POST", "/api/notes/create", {"folder": "", "title": "Çay ölçüsü notu"}, **ok)
-        self.assertEqual(json.loads(body)["path"], "cayOlcusuNotu.md")
-        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "   "}, **ok)[0], 400)
+        path = json.loads(body)["path"]
+        self.assertEqual(status, 200, body)
+        self.assertRegex(path, r"^inbox/note-[a-z0-9]{8}\.md$")
+        self.assertEqual((self.brain / path).read_text(encoding="utf-8"), "# phone test\n\nhi\n")
+        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "x" * 121}, **ok)[0], 400)
         self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "../x", "title": "a"}, **ok)[0], 403)
 
     def testHttpDetails(self):

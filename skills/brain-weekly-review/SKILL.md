@@ -6,7 +6,7 @@ description: Weekly review of the user's work (plans, diary, unfinished items, t
 # brain-weekly-review
 
 1. Read `diary/` and `plans/` notes of the last 7 days (unchecked plan items are not done), the cards in `lastSessions/`, `memory/threads.md`, and active project notes `projects/<p>/<p>.md` (only the status and next parts).
-2. Write a section in `diary/<today>.md` (create from `templates/diary.md` if missing):
+2. Write a section in `diary/diary-<today>.md` (create from `templates/diary.md` if missing):
    ```
    ## Weekly Review (YYYY-MM-DD to YYYY-MM-DD)
    - done: main results, grouped by project or area

@@ -26,7 +26,7 @@ class TestReadOnlyCommands(unittest.TestCase):
         cls.data = Path(cls.tmp.name) / "data"
         run("init", str(cls.brain), data=str(cls.data))
         card = "## 2026-11-01 10:00 · old topic · abcd1234\n- did x\n**Open:** call bank\n\n"
-        (cls.brain / "lastSessions" / "2026-11-01-1000-claude-abcd1234.md").write_text(card, encoding="utf-8")  # due
+        (cls.brain / "lastSessions" / "session-2026-11-01-1000-claude-abcd1234.md").write_text(card, encoding="utf-8")  # due
         (cls.brain / "trash" / "2026-12-01_1000").mkdir(parents=True)
         (cls.brain / "trash" / "2026-12-01_1000" / "a.md").write_text("a", encoding="utf-8")
 
