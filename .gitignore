@@ -1,6 +1,9 @@
 # machine-specific snapshots (contain local paths and file hashes)
 tools/snapshot*.txt
 
+# session log lives in the brain (projects/brainDev/sessionLog.md)
+docs/sessionLog.md
+
 # python
 __pycache__/
 *.pyc

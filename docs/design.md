@@ -6,7 +6,7 @@
 
 - **Kapsam:** her şey: kod ve projeler (ana), okul, kişisel notlar, todo'lar, gün planlama, iş arama.
 - **Token dostu:** kısa talimatlar, bütçeli bağlam.
-- **Sade:** reference'in özü, kodunun çok küçük bir kısmıyla.
+- **Sade:** küçük, anlaşılır kod.
 - **Çoklu ajan:** Claude Code (ana), Codex, Antigravity.
 - **Otomatik bağlam ve oturum hafızası:** AI her oturumda kullanıcıyı ve son durumu bilir.
 - **Taşınabilir, yedekli, kalıntısız:** beyin klasörü tek başına yeter; her dış yazma belgeli ve geri alınabilir.
@@ -107,7 +107,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Biçim yalnız nu
 ```
 brainDev/
 ├── README.md, AGENTS.md, CLAUDE.md, VERSION
-├── docs/          design.md (bu dosya), candidates.md, sessionLog.md
+├── docs/          design.md (bu dosya), candidates.md (oturum günlüğü beyinde: projects/brainDev/sessionLog.md)
 ├── runtime/       beynin .brain/'ine kurulan Python kodu: brain.py (CLI), hooks/, core/, context/, memory/,
 │                  safety/, capture/, trash/, doctor/, clients/, install/, sync/, host/, search/, links/,
 │                  undo/, tasks/, web/
@@ -123,7 +123,7 @@ brainDev/
 **Bitenler (0.1-0.9):**
 - Temel: iskelet, `init`/`deploy`, SessionStart bağlamı (3 ajan), oturum kartları ve hatırlatıcı, `link`.
 - Bakım: doctor, Obsidian ayarları, skill'ler, yakalama (v2), hafıza kontrolü, recap, hafıza aktarımı, gizli bilgi taraması, çöp, güvenli güncelleme (yedek, `--trial`, rollback, update).
-- Talimatlar ve biçimler: talimat güvenliği, kişi ve görev notları, `reviewAt`, `private/`, reference kararları (soul, journal, knowledge, `inbox/.raw`).
+- Talimatlar ve biçimler: talimat güvenliği, kişi ve görev notları, `reviewAt`, `private/`, eski kararlar (soul, journal, knowledge, `inbox/.raw`).
 - Sync, sunucu, web: sync + sunucu + web v2 (0.7.0), arama/recall/linkler/undo/extract/görevler (0.8.0).
 - 0.9.0: tam silme ve sadeleştirme. Ayrıntı git geçmişinde.
 - 0.9.1: Notes boş klasörleri de gösterir; README her beyne `.brain/README.md` olarak kurulur, AGENTS.md tek satırla gösterir (kullanıcı, 2026-12-18).

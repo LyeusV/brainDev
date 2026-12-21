@@ -11,7 +11,7 @@ projects/*/rules.md) changed after its last cue was saved and is dropped; the re
 cleared. Flags older than MAX_AGE_DAYS are dropped unseen. STATE_DIR is disposable (K6).
 Parallel sessions (known limit, no parallel-session check, 9.8): a session started while another is still open
 shows and clears that one's flag too; a rule the open session saves later no longer cancels the line.
-Narrow on purpose (reference measured: a broad word list flagged 142 of 702 sessions, a narrow one 25).
+Narrow on purpose (measured: a broad word list flagged 142 of 702 sessions, a narrow one 25).
 """
 
 import argparse

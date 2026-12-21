@@ -1,5 +1,5 @@
 param([string]$Out)
-# Snapshot of every place outside the vault that reference could touch.
+# Snapshot of every place outside the vault that an agent tool could touch.
 $h = $env:USERPROFILE
 $lines = New-Object System.Collections.Generic.List[string]
 function Add-Dir($label, $path, $depth = 0) {

@@ -5,7 +5,6 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 ## Locations
 - `C:\LyeusV\code\brainDev`: this project (source, templates, docs, tests).
 - `C:\LyeusV\brain`: the user's brain. Removed 2026-12-18; reinstalled from scratch on the user's "hadi kuralım" (nextSteps 6). Never develop code in it; runtime arrives via `brain deploy`.
-- trialBrain (reference trial) and all its traces were removed 2026-12-18.
 - `%LOCALAPPDATA%\brain\`: only data that can be lost without harm (index, cache, logs, machine paths). Anything worth keeping goes in the brain (K6).
 
 ## Rules
@@ -24,11 +23,11 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 
 ## Testing
 - Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
-- Before creating a test brain, list it under "Open test traces" in `docs/sessionLog.md` and commit; remove the line once cleaned.
+- Before creating a test brain, list it under "Open test traces" in the session log (`projects/brainDev/sessionLog.md` in the brain, not in git; `brain sync` backs it up); remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.
 - Long runs: `tools/snapshot.ps1` at start and end; explain or clean every difference.
 - A choice that is the user's: never guess; write it down as a question, skip that part, go on.
 
 ## Docs
 - `README.md` is the project's front page; keep it current and organized as a task, not an afterthought. Anyone (or any agent) must learn from it alone: what brain does and does not do, how it works, the file structure, every command, and links to the docs. Update it in the same commit as any change to behaviour, commands, structure or scope.
-- Add a short entry to `docs/sessionLog.md` per session.
+- Add a short entry per session to the session log in the brain: `projects/brainDev/sessionLog.md` (brainDev is linked to the brain; the log is not in git).

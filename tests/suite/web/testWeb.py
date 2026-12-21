@@ -509,7 +509,6 @@ class TestServer(Brain):
         status, _, body = self.call("GET", "/", Cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn(b"<title>Brain</title>", body)  # no title set: the default
-        self.assertNotIn(b"reference", body.lower())
         settings.setTitle(self.brain, "Ali's <b>Brain</b>")
         body = self.call("GET", "/", Cookie=cookie)[2]
         self.assertIn(b"<title>Ali&#x27;s &lt;b&gt;Brain&lt;/b&gt;</title>", body)

@@ -4,7 +4,7 @@ Ctrl+F switches to Recall (search the brain, Enter opens the note).
 Opened by the hotkey listener (listener.py: a warm, hidden Tk root, so the window shows at once) or by
 `brain capture --ask` (cold). The tab link and the window picture are read in background threads and fill their
 cards when ready. Look: LyeusV colors (the web's src/lib/colors.ts), light or dark as Windows apps are.
-Drawing ideas (anti-aliased rounded shapes, source cards, key caps) adapted from the reference trial.
+Drawing ideas: anti-aliased rounded shapes, source cards, key caps.
 """
 
 import base64

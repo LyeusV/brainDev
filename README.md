@@ -19,8 +19,8 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 ## Kurulum
 
 ```
-python runtime/brain.py init C:\LyeusV\brain     # yeni beyin kur
-python C:\LyeusV\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağlı)
+python runtime/brain.py init C:\brain     # yeni beyin kur
+python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağlı)
 brain hotkey on                                  # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı)
 ```
 
@@ -444,7 +444,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 
 ## Geliştirme
 
-**brainDev** (bu depo) kodun yazıldığı yer; **beyin** (ör. `C:\LyeusV\brain`) yalnız notlardır ve kodu `brain deploy` ile alır. Yollar örnektir, hiçbiri sabit değil (K12).
+**brainDev** (bu depo) kodun yazıldığı yer; **beyin** (ör. `C:\brain`) yalnız notlardır ve kodu `brain deploy` ile alır. Yollar örnektir, hiçbiri sabit değil (K12).
 
 <details>
 <summary><b>Klasörler, testler, web derlemesi</b></summary>
@@ -466,7 +466,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 - **Belgeler:**
   - [docs/design.md](docs/design.md): kararlar K1-K23, veri biçimi, yol haritası
   - [docs/candidates.md](docs/candidates.md): aday ve reddedilen özellikler, açık konular
-  - [docs/sessionLog.md](docs/sessionLog.md): oturum özetleri
+  - Oturum özetleri git'te değil, beyinde: `projects/brainDev/sessionLog.md` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; bu README davranış değişince aynı commit'te güncellenir.
 - **Sürümler:** 1.0.0'dan sonra `MAJOR.MINOR.PATCH` (K23): düzeltme PATCH, yeni özellik MINOR, uyumu bozan değişiklik MAJOR.
 </details>

@@ -2,7 +2,7 @@
 (text, files, picture), a picture of a window (Windows Graphics Capture, then PrintWindow), the address of a
 Chromium browser tab (UI Automation), and the popup's own window (DWM corners, dark caption, placement).
 
-Adapted from the reference trial (yakala). Every function fails quietly (None or {}): a missing source never
+Every function fails quietly (None or {}): a missing source never
 stops a capture. PNG helpers (pngInfo, dibToPng) are pure and work on every system.
 """
 

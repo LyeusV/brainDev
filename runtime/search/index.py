@@ -63,7 +63,7 @@ def available() -> bool:
 
 
 def splitName(name: str) -> str:
-    """brainVsTrialBrainReport -> brain Vs Trial Brain Report (search finds a note by any part of its name)."""
+    """brainVsWebReport -> brain Vs Web Report (search finds a note by any part of its name)."""
     return CAMEL.sub(" ", re.sub(r"[-_.]+", " ", name))
 
 
