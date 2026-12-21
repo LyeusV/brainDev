@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.14.0` · Windows, Linux · Python 3, ek paket yok
+`0.14.1` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -281,7 +281,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
 | `sync` / `sync now` | şimdi çek + gönder |
 | `sync init <repo>` / `sync on` / `sync off` | ilk makine / kopyada aç / kapat |
-| `sync status [--json]` | mod, servis, bekleyen, diğer makineler, uyarılar, son hata, Drive |
+| `sync status [--json]` | mod, servis (son tur ve sonucu), bekleyen, diğer makineler, uyarılar, son hata, Drive |
 | `sync mode live\|interval\|manual` | `live` (varsayılan): dakikada bir tur; `interval`: N dakikada bir tur; `manual`: yalnız `sync now` |
 | `sync interval <dk>` | `interval` modunun süresi (varsayılan 15) |
 | `sync service on\|off\|status` | arka plan eşitleme servisi (`sync on` ve `sync mode` kendisi kurar/kaldırır) |
@@ -369,6 +369,7 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
   - `manual` dışında her modda: oturum başında önce çeker, oturum kapanınca (Claude, Codex) gönderir; her yanıt sonunda değişiklikler tek bir bekleyen commit'e eklenir.
 - **Servis:** turları ayrı bir arka plan servisi atar (Ctrl+Alt+B'den bağımsız). Windows'ta penceresiz bir `pythonw` süreci; Linux'ta systemd kullanıcı servisi (`Restart=on-failure`; durdurulunca o anki turu bitirir). Güvenlik görevi oturum açılışında ve 4 saatte bir servisi denetler, durmuşsa başlatır; oturum başı da denetler. Yeni kod gelince (deploy ya da çekilen değişiklik) servis kendini yeniden başlatır.
 - **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
+- **Kilit:** aynı anda tek git işlemi (`.git/brain/sync.lock`). Sahibi ölmüşse (makine tur ortasında kapandı, süreç öldürüldü) bir sonraki turda hemen kırılır; başka host'un kilidi (web container) 15 dakika sonra.
 - **Web'den yazılanlar** bir sonraki turda gider.
 - **Çakışma:**
   - `diary/` ve `plans/` satır satır birleşir.

@@ -263,7 +263,8 @@ class Popup:
             self.win.attributes("-topmost", True)
         except tk.TclError:
             pass
-        self.win.geometry(f"{WIDTH}x{self.height}+{x}+{y}")
+        if not (os.name == "nt" and self.styled):  # a styled window is placed by SetWindowPos only (see resize)
+            self.win.geometry(f"{WIDTH}x{self.height}+{x}+{y}")
         self.win.deiconify()
         if os.name == "nt":
             try:
@@ -341,10 +342,17 @@ class Popup:
         c.configure(height=y)
         c.create_rectangle(0, 0, W - 1, y - 1, outline=P["line"])
         if self.isOpen:
-            try:
-                self.win.geometry(f"{WIDTH}x{y}")
-            except self.tk.TclError:
-                pass
+            self.resize(y)
+
+    def resize(self, height: int) -> None:
+        """New height, same place. Windows: SetWindowPos, since Tk's geometry adds the removed frame (16 px)."""
+        try:
+            if os.name == "nt" and self.styled:
+                winApi.place(self.win, self.win.winfo_rootx(), self.win.winfo_rooty(), WIDTH, height)
+            else:
+                self.win.geometry(f"{WIDTH}x{height}")
+        except Exception:
+            pass
 
     def drawSources(self, y: int) -> int:
         c, P, W, pad = self.canvas, self.P, WIDTH, PAD
@@ -501,6 +509,10 @@ class Popup:
 
         def start(event):
             if self.canvas.find_withtag("current") and self.canvas.tag_bind(self.canvas.find_withtag("current")[0]):
+                return
+            if os.name == "nt" and self.styled:
+                winApi.dragMove(self.hwnd)  # Windows moves it (smooth); returns when the button is up
+                self.entry.focus_set()
                 return
             drag.update(x=event.x_root - self.win.winfo_x(), y=event.y_root - self.win.winfo_y())
 

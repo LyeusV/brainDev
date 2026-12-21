@@ -44,7 +44,8 @@ def printStatus(brain: Path, asJson: bool) -> None:
     print(f"last good sync {when(st['lastSync'])}, last push {when(st['lastPush'])}")
     if st["mode"] != "manual":
         sv = st["service"]
-        print(f"service: {'running' if sv.get('running') else 'NOT running'}"
+        last = f", last turn {when(sv['lastTurn'])} {sv.get('lastTurnResult') or ''}".rstrip() if sv.get("lastTurn") else ""
+        print(f"service: {'running' if sv.get('running') else 'NOT running'}" + (last if sv.get("running") else "")
               + ("" if sv.get("installed") else " (not installed: brain sync service on)"))
     for o in st.get("others", []):
         print(f"other machine {o['machine']}: mode {o['mode']}, last good sync {o['lastSyncTime'] or 'never'}"

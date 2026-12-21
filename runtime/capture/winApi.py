@@ -808,6 +808,15 @@ def place(root, x: int, y: int, width: int | None = None, height: int | None = N
     user.SetWindowPos(frameHandle(root), None, int(x), int(y), width or 0, height or 0, flags)
 
 
+def dragMove(hwnd: int) -> None:
+    """Move the window the way Windows moves a title bar: smooth, no Tk geometry (which adds a stale frame)."""
+    import ctypes as C
+    user = C.WinDLL("user32")
+    user.SendMessageW.argtypes = [C.c_void_p, C.c_uint, C.c_size_t, C.c_ssize_t]
+    user.ReleaseCapture()
+    user.SendMessageW(C.c_void_p(hwnd), 0x00A1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION: returns when the drag ends
+
+
 def workArea(hwnd: int) -> tuple[int, int, int, int] | None:
     """(left, top, right, bottom) of the work area of the monitor showing hwnd."""
     if not WINDOWS:
