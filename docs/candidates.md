@@ -19,6 +19,8 @@
 - **`history` ve `logs`** (2026-12-13, kullanıcının fikri): beyinde böyle dosya/klasörler olabilir. Kullanıcı açınca konuşulur.
 - **Mobil uygulama** (2026-12-21, kullanıcının fikri; muhtemelen kullanıcının kız arkadaşı yapacak): web'in yanında telefon uygulaması. Konuşulacak: eşitleme yapısına uyumu (önerim: uygulama git kullanmaz, web gibi sunucunun API'sine yazar ve sunucudan bildirim alır), sunucusu olmayan kullanım.
 - **Her yerde Obsidian** (2026-12-21, kullanıcının fikri; köşede dursun, belki denenir): web/uygulama yazmak yerine sunucu ve telefonda da Obsidian. Bilinenler: Obsidian açık kaynak değil (ücretsiz ama kapalı); telefonda uygulaması var ama kasaya erişim için eşitleme lazım (Obsidian Sync ücretli; git eklentisi telefonda kendi wiki'sine göre kararsız); sunucuda arayüz yok, yalnız Obsidian Headless (2026-02, Sync aboneliğiyle, yalnız eşitleme). Aynı klasörde iki eşitleme (git + Obsidian Sync) çakışma riski.
+- **Tarihli Drive yedekleri** (2026-12-21, kullanıcının fikri, sonra): bugün Drive'da beynin son hali durur, değişen/silinen dosyaların eski hali `<yol>Old/<zaman>/` altına gider. İkinci seçenek: belirli bir süre (ör. 30 gün) her gün ayrı tam yedek, süresi geçen silinir. Küçük bir ayar olarak eklenir.
+- **push modu** (2026-12-21, kullanıcı onayladı, live modundan sonra): sunucusu olanlar için; sunucu "değişti" deyince çekme (WebSocket ya da long-poll, Cloudflare üzerinden). Bağlantı koparsa kendiliğinden live gibi dakikada bir bakmaya düşer ve uyarı verir (oturum açılışı, web, doctor).
 - **Kartı ajana gönderme** (2026-12-09; 2026-12-21: kullanıcı yapmak istiyor): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Ayrıntılar başlamadan önce konuşulur.
 
 ## Denenmemiş / eksik kalanlar
