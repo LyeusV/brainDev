@@ -173,9 +173,14 @@ class TestSecretScan(unittest.TestCase):
                  "x://a:" * 70_000, "token_a" * 60_000, "bearer " * 60_000,
                  "data:image/png;base64," + base64.urlsafe_b64encode(bytes(range(256)) * 1200).decode()]
         for text in cases:
-            start = time.perf_counter()
-            secretScan.scan(text)
-            self.assertLess(time.perf_counter() - start, 0.5, text[:12])
+            best = 9.0
+            for _ in range(3):  # CPU time, best of 3: a busy machine must not fail it, a quadratic regex still does
+                start = time.process_time()
+                secretScan.scan(text)
+                best = min(best, time.process_time() - start)
+                if best < 0.5:
+                    break
+            self.assertLess(best, 0.5, text[:12])
         self.assertEqual(secretScan.scan("x" * 5000 + f" {FAKE_GH} " + "y" * 5000), ["GitHub token"])
         cut = secretScan.CHUNK - 10  # a token across the first piece's end is still found whole in the next one
         self.assertEqual(secretScan.scan(" " * cut + FAKE_GH + " " * secretScan.CHUNK), ["GitHub token"])
@@ -196,7 +201,8 @@ class TestSecretScan(unittest.TestCase):
         self.assertIn("warning: possible GitHub token", r.stderr)
         self.assertNotIn(FAKE_GH, r.stderr + r.stdout)
         self.assertIn("captured text", r.stdout)
-        self.assertTrue((self.brain / "inbox" / "textWithPossibleSecret.md").is_file())
+        card = next((self.brain / "inbox").glob("capture-*.md"))
+        self.assertIn("# Text with possible secret", card.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
