@@ -465,6 +465,30 @@ class TestContent(Brain):
         items = self.plan("sessVVVV")[1]
         self.assertEqual({rel: i["action"] for rel, i in items.items()}, {"private/keys.md": "skip", "private/made.md": "trash"})
 
+    def testPathsLongerThanWindowsLikes(self):
+        near = "knowledge/" + "n" * (236 - len(str(self.brain))) + ".md"  # fits, its copy in trash/<stamp>/ does not
+        deep = "knowledge/" + "/".join(["d" * 60] * 4) + "/x.md"
+        full = lambda rel: Path(store.fsUtil.longPath(self.brain / rel))  # noqa: E731
+        for rel in (near, deep):
+            full(rel).parent.mkdir(parents=True, exist_ok=True)
+            full(rel).write_bytes(b"old\r\n")
+
+        def work():
+            full(near).write_bytes(b"changed")
+            full(deep).unlink()
+            full(deep.replace("x.md", "new.md")).write_bytes(b"new")
+        self.turn("sessDEEP", work)
+        try:
+            self.assertEqual(self.undo("sessDEEP", "--apply").returncode, 0)
+            self.assertEqual([full(r).read_bytes() for r in (near, deep)], [b"old\r\n"] * 2)
+            self.assertFalse(full(deep.replace("x.md", "new.md")).exists())
+            kept = [p.read_bytes() for p in full("trash").rglob("*") if p.is_file()]
+            self.assertEqual(sorted(kept), [b"changed", b"new"])
+        finally:
+            for top in ("knowledge", "trash"):
+                shutil.rmtree(full(top))
+                (self.brain / top).mkdir()
+
     def testNoTextIsNotCompared(self):
         self.put("projects/long.md", "a\n" * (cli.LINES + 1))
         self.put("projects/x.bin", b"\0\1")

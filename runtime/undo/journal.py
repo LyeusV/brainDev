@@ -427,24 +427,31 @@ def stateNow(st: Store, rel: str) -> str:
     return st.read(rel, found) if found else ""
 
 
+def place(brain: Path, rel: str) -> Path:
+    """The path of a file in the brain (WriteRefused: it leads out of it), spelled so that Windows takes any length."""
+    fsUtil.check(brain / rel, brain)
+    return Path(fsUtil.longPath(brain / rel))
+
+
 def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:
     from trash import trash  # noqa: PLC0415
-    dst = trash.freePlace(brain, rel, stamp)  # never over an earlier undo's copy
-    fsUtil.check(dst, brain)
+    base = Path(fsUtil.longPath(brain))
+    kept = trash.freePlace(base, rel, stamp).relative_to(base).as_posix()  # never over an earlier undo's copy
+    dst = place(brain, kept)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if move:
-        fsUtil.replace(brain / rel, dst)
+        fsUtil.replace(place(brain, rel), dst)
         dropEmpty(brain, rel)
     else:
-        shutil.copy2(brain / rel, dst)
-    return dst.relative_to(brain).as_posix()
+        shutil.copy2(place(brain, rel), dst)
+    return kept
 
 
 def dropEmpty(brain: Path, rel: str) -> None:
     """Folders left empty by taking a file away, but not the brain's own top folders."""
     for folder in list(Path(rel).parents)[:-2]:
         try:
-            (brain / folder).rmdir()
+            Path(fsUtil.longPath(brain / folder)).rmdir()
         except OSError:
             return  # not empty
 
@@ -475,20 +482,25 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
         olds = {it["old"]: st.content(it["old"]) for it in todo if it["action"] in ("restore", "recreate")}
         changed = {it["rel"] for it in todo if stateNow(st, it["rel"]) != it["now"]}
     order = {"trash": 0, "move": 1, "restore": 2, "recreate": 2}  # a new file may stand where an old one belongs
-    for it in sorted(todo, key=lambda it: order[it["action"]]):
-        rel, path = it["rel"], brain / it["rel"]
+    queue, waited = sorted(todo, key=lambda it: order[it["action"]]), []
+    for it in queue:
+        rel = it["rel"]
         try:
+            path = place(brain, rel)
             if rel in changed:
                 report.append(f"skipped {rel}: it was changed just now; run brain undo again")
             elif it["action"] == "trash":
                 report.append(f"{rel}: made by the session, moved to {toTrash(brain, rel, stamp, True)}")
             elif it["action"] == "move":
-                to = brain / it["to"]
+                to = place(brain, it["to"])
                 dropEmptyTree(to)
                 if to.exists() and not to.samefile(path):  # samefile: only upper and lower case differ
-                    report.append(f"skipped {rel}: there is a new file at its old place {it['to']}")
+                    if it not in waited:  # another move may free the place
+                        waited.append(it)
+                        queue.append(it)
+                    else:
+                        report.append(f"skipped {rel}: there is a new file at its old place {it['to']}")
                     continue
-                fsUtil.check(to, brain)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 fsUtil.replace(path, to)
                 dropEmpty(brain, rel)
@@ -501,7 +513,7 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
                     report.append(f"skipped {rel}: there is a new file at its place")
                     continue
                 kept = toTrash(brain, rel, stamp, False) if path.exists() else None
-                fsUtil.atomicWrite(path, olds[it["old"]], root=brain)
+                fsUtil.atomicWrite(path, olds[it["old"]])
                 report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))
         except (OSError, fsUtil.WriteRefused) as e:
             report.append(f"failed {rel}: {e}")

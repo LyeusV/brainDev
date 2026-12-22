@@ -18,7 +18,7 @@ HINT = {"restore": "changed", "trash": "new", "recreate": "it was deleted", "mov
 def texts(brain: Path, st: Store, it: dict) -> tuple[list[str], list[str]] | None:
     """The file's lines before the session and now; None: no text, or too long to compare."""
     try:
-        path = brain / it["rel"]
+        path = Path(fsUtil.longPath(brain / it["rel"]))
         now = path.read_bytes() if path.is_file() else b""
     except OSError:
         now = b""
