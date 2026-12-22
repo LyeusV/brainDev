@@ -25,7 +25,7 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 ```
 python runtime/brain.py init C:\brain     # yeni beyin kur
 python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağlı)
-brain hotkey on                           # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı, Windows)
+brain hotkey on                           # yeni bir terminalde: Ctrl+Alt+B, yakalama penceresi (isteğe bağlı, Windows)
 ```
 
 Linux'ta `python3` ve `~/brain` gibi bir yol. Aynı komut sonra yeni bir terminalde de çalışmalı (`python`, Linux'ta `python3`): hook'lar onu kullanır, çalışmıyorsa kurulum uyarır. İndirilen klasör sonra gerekmez; beyin kendini `brain update` ile günceller.
@@ -63,7 +63,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 
 | | |
 |---|---|
-| **Hatırlar** | oturum başında kısa hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı), en çok ~2000 token |
+| **Hatırlar** | oturum başında kısa hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı), en çok 8000 karakter (~2000-2500 token) |
 | **Hatırlatır** | her mesajda uyan en çok 3 notun yolu ve tek satırı (Recall) |
 | **Kendisi kaydeder** | karar, bilgi, plan, fikir doğru dosyaya; iş bitince oturum kartı |
 | **Bağlar** | aynı konudaki notlara otomatik `## Related`, proje notuna `## Contents` |
@@ -80,7 +80,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 <details>
 <summary><b>Ayrıntılı açıklama</b></summary>
 
-- **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı) en çok ~2000 token. → [Nasıl çalışır](#nasıl-çalışır)
+- **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı), en çok 8000 karakter (~2000-2500 token); beynin talimatları ve beceri listesiyle bir oturum ~4000 token ile başlar. `[permanent]` işaretli kurallar hiç kesilmez. → [Nasıl çalışır](#nasıl-çalışır)
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez).
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
@@ -89,7 +89,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
-- **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
+- **Korur:** Claude yazmadan önce şifre, anahtar, giriş linki, çerez ve "şifrem ..." gibi cümleleri yakalar; onun yazdığı `brain capture` ve `brain task add` komutlarında da. İyi bir tahmindir, garanti değildir. `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: Notlar (sade liste, zamana göre gruplu: dosya adı, ilk satır, saat; klasörler etiket olarak seçilir, varsayılan notes + private, tarayıcıda kalır; not bir sayfa gibi açılır, üstünde dosya adı, boş satırlar yazıldığı gibi; ad ve metinde arama; `+` ya da `n` hızlı not penceresi: imleç metinde, yazarken kaydeder, yer seçimi hatırlanır; PC'de sağ panel, telefonda tam ekran; metin okumak ve kopyalamak için durur, `Düzenle` ile yazılır, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe), düzenleyici (araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; her araç imleci doğru yere koyar: sarmalar seçimi sarar ya da imleci ortaya koyar, ikinci basış kaldırır; satır başı işaretleri satır başına; kod bloğu ve tabloda imleç içeride; editörde `Ctrl+K` wiki link), Planlar (günün `- [ ]` maddeleri: hızlı ekleme satırı ve gün seçilen hafta şeridi; geciken maddeler tek yerde, "Bugüne al" ile taşınır; maddeye tıkla: başlık, not, gün, "Göreve çevir"), Görevler (büyük işler, her biri kendi notu: Yapılacak, Aktif, Bekliyor, Engelli, Bitti sütunları, telefonda alt alta; tarih, proje, bitiş ölçütü; PC'de sürükle), Dosyalar (bütün beyin: klasör ağacı, klasör içeriği, metin dosyalarını oku ve düzenle; sürüm kontrollü kaydet, JSON geçerli olmalı; fotoğraf yerinde, PDF yeni sekmede açılır), Yakala (link, metin ya da dosya: PDF, fotoğraf, ne olursa, her biri en çok 20 MB; telefondan da; `inbox/` ya da `private/inbox/`), Çöp ekranı (silinen her şey: not, görev, plan maddesi, dosya; geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun (geri tuşu açık pencereyi kapatır, sayfadan çıkmaz). **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur; bağlantı yokken sayfa yine açılır (sunucudaki web), yazılanlar bekler ve bağlantı gelince bir kez gönderilir; aynı not başka yerde değiştiyse hangisinin kalacağını sorar. Bağlantısızken seçilen dosya (PDF, fotoğraf) ise sayfa kapanırsa beklemez. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında. Nota yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) kaydedilir ve notta görünür; `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır. Planlar'da bugünün bitmeyenleri tek düğmeyle yarına aktarılır.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
@@ -102,7 +102,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - Notlar tek kaynaktır; arama indeksi yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe kök bulma ya da çeviri yok.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
-- Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
+- AI sen "hard delete" demedikçe kalıcı silmez; çöpü yalnız sen boşaltırsın. Eski oturum kartları arşivlenirken metinleri günlüğe taşınır.
 - Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
 - Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#eşitleme-ve-sunucu) olarak verilir.
 </details>
@@ -118,7 +118,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
   - `Stop`: kart hatırlatıcısı.
   - `PreToolUse` (yalnız Claude): gizli bilgi engeli ve undo kaydı.
   - `SessionEnd` (Claude, Codex): link turu ve eşitleme.
-- **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı karakter bütçesiyle verilir (Claude 10000, Codex 10000 bayt sınırının altında kalır).
+- **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı en çok 8000 karakterle verilir (programların sınırı 10000). Her parçanın kendi bütçesi var; birikmiş eski plan maddeleri ya da uzun bir konu kuralları dışarı itemez: eski maddeler sayıya döner, uzun Status kısaltılır (`brain doctor` da söyler), profil, soul ve `[permanent]` kurallar hiç kesilmez.
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
   - Ne verildiğini görmek için beyin klasöründe: `python .brain/hooks/sessionStart.py --show`.
 - **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar (`session-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`). Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
@@ -375,7 +375,7 @@ brain sync init git@github.com:<kullanıcı>/brain.git   # ilk makine (repo boş
 git clone git@github.com:<kullanıcı>/brain.git ~/brain   # ikinci makine
 python3 ~/brain/.brain/brain.py setup
 python3 ~/brain/.brain/brain.py path on
-brain sync on
+brain sync on                                          # yeni bir terminalde
 ```
 
 Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).

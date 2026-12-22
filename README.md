@@ -25,7 +25,7 @@ Download `LyeusV-brainDev-<version>.zip` from the [latest release](https://githu
 ```
 python runtime/brain.py init C:\brain     # make a new brain
 python C:\brain\.brain\brain.py path on   # short "brain" command (optional)
-brain hotkey on                           # Ctrl+Alt+B: capture window (optional, Windows)
+brain hotkey on                           # in a new terminal: Ctrl+Alt+B, the capture window (optional, Windows)
 ```
 
 On Linux: `python3`, and a path like `~/brain`. The same command must also work later in a new terminal (`python`, on Linux `python3`): the hooks use it, and the install warns when it does not. The downloaded folder is not needed afterwards; the brain updates itself with `brain update`. Then open Claude Code (or `codex` / `agy`) in the brain folder and talk.
@@ -61,7 +61,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 
 | | |
 |---|---|
-| **Remembers** | a short memory at session start (profile, rules, open topics, last sessions, today's plan), about 2000 tokens at most |
+| **Remembers** | a short memory at session start (profile, rules, open topics, last sessions, today's plan), at most 8000 characters (about 2000-2500 tokens) |
 | **Reminds** | the path and one line of up to 3 notes that match your message (Recall) |
 | **Saves by itself** | decisions, facts, plans and ideas go to the right file; a session card when work is done |
 | **Connects** | an automatic `## Related` in notes on the same topic, `## Contents` in project notes |
@@ -78,7 +78,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 <details>
 <summary><b>In detail</b></summary>
 
-- **Remembers:** a short memory at session start, about 2000 tokens at most. → [How it works](#how-it-works)
+- **Remembers:** a short memory at session start, at most 8000 characters (about 2000-2500 tokens); with the brain's instructions and its skill list a session starts with about 4000 tokens. Rules marked `[permanent]` are never cut. → [How it works](#how-it-works)
 - **Reminds:** with each message the AI gets the path and one short line of up to 3 matching notes (`brain recall off` switches it off; no match, nothing added).
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
@@ -87,7 +87,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows everything an agent session changed in the brain and takes it back. Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`).
-- **Protects:** catches passwords and keys before they are written; the AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
+- **Protects:** catches passwords, keys, login links, cookies and sentences like "my password is ..." before Claude writes them, also in `brain capture` and `brain task add` typed by it. It is a good guess, not a guarantee. The AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
@@ -110,8 +110,8 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - The notes are the only source; the search index is a cache you can delete. The brain is written in English: no Turkish word forms, no translation.
 - No AI runs in the background and the inbox is not processed by itself. The only scheduled job, if you switch it on, is the sync check (git + rclone, no AI).
 - No global settings: everything is per folder and can be undone. What is written outside the brain: [the list](#written-outside-the-brain).
-- Nothing is deleted for good; only you empty the trash.
-- Codex and Antigravity have no secret check before a write (only Claude has the hook for it).
+- The AI deletes nothing for good unless you say "hard delete"; only you empty the trash. The archive of old session cards moves their text into the diary.
+- Codex and Antigravity have no secret check before a write (only Claude has the hook for it). In Claude it does not see what a program copies to the clipboard or a commit message.
 - It does not connect to your server: the steps are given as [commands to run](#sync-and-server).
 </details>
 
@@ -126,7 +126,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
   - `Stop`: reminds the agent of its card.
   - `PreToolUse` (Claude only): the secret check and the undo record.
   - `SessionEnd` (Claude, Codex): the link pass and the sync.
-- **Context:** the `memory/` files, today's plan, the last session cards and the task line, within a character budget (Claude 10000 characters, Codex 10000 bytes).
+- **Context:** the `memory/` files, today's plan, the last session cards and the task line, within 8000 characters (the clients cut at 10000). Each part has its own budget, so many old open plan items or one long topic cannot push the rules out: old open items become a number, a long Status is shortened (and `brain doctor` names it), profile, soul and `[permanent]` rules are never cut.
   - Old cards and open topics are cut first; `profile` and `soul` never.
   - To see it, in the brain folder: `python .brain/hooks/sessionStart.py --show`.
 - **Cards:** after meaningful work the AI writes its own card to `lastSessions/` (`session-YYYY-MM-DD-HHmm-<agent>-<session>.md`). Old cards move to `diary/`; a `**Open:**` line goes to `threads.md`, a `**Decision:**` line to the project note.
@@ -370,7 +370,7 @@ brain sync init git@github.com:<user>/brain.git      # first machine (an empty, 
 git clone git@github.com:<user>/brain.git ~/brain    # second machine
 python3 ~/brain/.brain/brain.py setup
 python3 ~/brain/.brain/brain.py path on
-brain sync on
+brain sync on                                        # in a new terminal
 ```
 
 Hook files belong to one machine and are not in the repo (`brain setup` writes them).

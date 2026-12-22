@@ -21,6 +21,12 @@ Fixed:
 - `## Related` blocks no longer cause conflict copies.
 - The first Drive backup refuses a folder that holds other files.
 - Locks are held by the system: no waiting after a crash, and a slow program never loses its lock.
+- Session start: rules marked `[permanent]` are never cut; many old open plan items or one long topic no longer push the rules out.
+- Search finds a note by its own name (`howBackupsRotate`), and a damaged search index repairs itself.
+- Old session cards: text above a card's heading is kept when the card moves to the diary.
+- The links pass takes seconds instead of minutes on 3000 notes, and a note that is not UTF-8 no longer stops it.
+- The secret check finds far more (webhooks, login links, cookies, "my password is ...") and blocks fewer harmless texts; it also covers `brain capture` and `brain task add` typed by Claude.
+- Capture: many captures at once lose nothing, a broken link in one note no longer stops link captures, titles are fetched only from public addresses, and a captured `CLAUDE.md` or `AGENTS.md` gets another name.
 
 ## 0.24.1 (2026-12-22)
 

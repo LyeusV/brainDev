@@ -89,6 +89,9 @@ class Days:
                 self.write(m, rel, f"text {self.word(rel)}\n")
             return
         found = self.notes(m)
+        inUse = [rel for name, rel in sorted(self.open) if name == m.name and rel in found]
+        if inUse and self.rnd.random() < 0.6:  # the program that holds it is the one that writes it
+            found = inUse
         rel = PLAN if what in ("item", "tick") and PLAN in found else self.rnd.choice(found or [""])
         if not rel:
             return
