@@ -180,10 +180,18 @@ def using(brain: Path, work, wait: float | None = None):
         return work(ix)
 
 
+def noteText(path: str) -> str | None:
+    try:
+        return fsUtil.readNote(path)
+    except OSError:
+        return None
+
+
 class Index:
     def __init__(self, brain: Path, file: Path | str | None = None, wait: float = WAIT):
         self.brain = Path(brain).resolve()
         self.file = file or indexFile(self.brain)
+        self.sets: dict[str, set[int]] = {}  # having()
         self.con = self.open(wait)
 
     def open(self, wait: float) -> sqlite3.Connection:
@@ -228,6 +236,7 @@ class Index:
     def sync(self) -> dict:
         """Read changed notes, drop removed ones. Returns counts (also in self.counts)."""
         self.counts = self.update()
+        self.sets.clear()
         return self.counts
 
     def update(self) -> dict:
@@ -255,14 +264,14 @@ class Index:
     def write(self, notes: list, known: dict) -> dict:
         seen, changed, added = set(), 0, 0
         cur = self.con.cursor()
+        new = []
         for rel, path, st in notes:
             seen.add(rel)
             old = known.get(rel)
-            if old and old[1] == st.st_mtime_ns and old[2] == st.st_size:
-                continue
-            try:
-                text = fsUtil.readNote(path)
-            except OSError:
+            if not (old and old[1] == st.st_mtime_ns and old[2] == st.st_size):
+                new.append((rel, path, st, old))
+        for (rel, path, st, old), text in zip(new, fsUtil.sideBySide(noteText, [n[1] for n in new])):
+            if text is None:
                 continue
             title, body = parts(rel, text)
             top = rel.split("/", 1)[0] if "/" in rel else ""
@@ -286,14 +295,27 @@ class Index:
     def count(self) -> int:
         return self.con.execute("SELECT count(*) FROM files").fetchone()[0]
 
+    def having(self, word: str) -> set[int]:
+        """The notes (row ids) with this word; kept, the links pass asks for the same words again and again."""
+        if word not in self.sets:
+            self.sets[word] = {i for (i,) in self.con.execute("SELECT rowid FROM notes WHERE notes MATCH ?", (quote(word),))}
+        return self.sets[word]
+
     def docFreq(self, word: str) -> int:
-        return self.con.execute("SELECT count(*) FROM notes WHERE notes MATCH ?", (quote(word),)).fetchone()[0]
+        return len(self.having(word))
 
-    def holds(self, rel: str, word: str) -> bool:
-        return self.con.execute("SELECT count(*) FROM notes WHERE rel=? AND notes MATCH ?",
-                                (rel, quote(word))).fetchone()[0] > 0
+    def shared(self, rel: str, words: list[str]) -> int:
+        """How many of the words the note has."""
+        row = self.con.execute("SELECT id FROM files WHERE rel=?", (rel,)).fetchone()
+        return sum(row[0] in self.having(w) for w in words) if row else 0
 
-    def query(self, expr: str, limit: int, private: bool, skip=(), tops=None) -> list[dict]:
+    def content(self, rel: str) -> tuple[str, str] | None:
+        """(title, body) as indexed. By row id: the notes table has no index on rel."""
+        return self.con.execute("SELECT title, body FROM notes WHERE rowid=(SELECT id FROM files WHERE rel=?)",
+                                (rel,)).fetchone()
+
+    def query(self, expr: str, limit: int, private: bool, skip=(), tops=None, quick: bool = False) -> list[dict]:
+        """quick (the links pass, thousands of queries): no snippet, no look whether the file is still there."""
         where, args = ["notes MATCH ?"], [expr]
         if not private:
             where.append("private = 0")
@@ -305,7 +327,8 @@ class Index:
             where.append("rel NOT IN (%s)" % ",".join("?" * len(skip)))
             args += skip
         sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS}) AS score, "
-               "snippet(notes, 5, '', '', '...', 28), title FROM notes WHERE " + " AND ".join(where) +
+               + ("snippet(notes, 5, '', '', '...', 28)" if not quick else "''") +
+               ", title FROM notes WHERE " + " AND ".join(where) +
                " ORDER BY score LIMIT ?")
         try:
             rows = self.con.execute(sql, (*args, limit)).fetchall()
@@ -314,7 +337,7 @@ class Index:
                 return []
             raise
         return [{"path": r, "score": round(-s, 3), "snippet": " ".join(sn.split()), "title": t}
-                for r, s, sn, t in rows if (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
+                for r, s, sn, t in rows if quick or (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
 
 
 def plainWords(text: str) -> str:
@@ -388,7 +411,7 @@ def keywords(ix: Index, text: str, n: int = 8) -> list[tuple[str, float]]:
 def related(brain: Path, rel: str, limit: int = 5) -> list[dict]:
     """Notes that share this note's most telling words; private/ never (related links go into notes)."""
     def work(own: Index) -> list[dict]:
-        row = own.con.execute("SELECT title, body FROM notes WHERE rel=?", (rel,)).fetchone()
+        row = own.content(rel)
         if not row:
             return []
         keys = keywords(own, row[0] + "\n" + row[0] + "\n" + row[1], 10)

@@ -135,7 +135,7 @@ def find(brain: Path, prompt: str, seen=(), today: str | None = None) -> list[di
         for h in hits:
             if h["score"] < best * RELATIVE:
                 break
-            shared = sum(1 for w in terms if ix.holds(h["path"], w))
+            shared = ix.shared(h["path"], terms)
             if shared >= min(MIN_SHARED, len(terms)):
                 found.append({**h, "shared": shared, "outside": fromOutside(brain / h["path"])})
             if len(found) == MAX_NOTES:

@@ -1,10 +1,12 @@
 """Safe file writes for the brain: one place for atomic writes, BOM-tolerant reads and the write boundary.
 
-  atomicWrite(path, text|bytes, root=None, keepNewlines=False)
+  atomicWrite(path, text|bytes, root=None, keepNewlines=False, expect=ANY)
                                   temp file in the same folder + os.replace; with root: refuse paths outside
                                   root (also through a symlink/junction) and bad names. A symlinked file is
                                   always refused (os.replace would replace the link, not its target).
                                   keepNewlines: for files the user owns (project settings): keep their CRLF and BOM
+                                  expect: the text the new one was made from (None: no file); another by now, by a
+                                  parallel edit: ChangedMeanwhile, nothing written
   copyFile(src, dst, root=None)   the same for a file copy
   readText(path)                  utf-8, a BOM (PowerShell 5.1 writes one) is dropped
   readNote(path)                  a note's text whatever program wrote it (UTF-8, UTF-16, Turkish Windows code page): for
@@ -12,6 +14,7 @@
   isPrivate(rel)                  a file in some private/ folder (any case: Windows opens Private/ as private/)
   badName(name)                   why a file name is not portable to Windows, or None
   staleTemps(root)                temp files of a write that was killed (TEMP_PREFIX, older than TEMP_MAX_AGE)
+  sideBySide(work, items)         work(item) for each, many at once when there are many: file work mostly waits
   walkFiles(root, skip)           files under root; folders named in skip, symlinks and junctions are not entered
 Brain notes are written as given: LF stays LF.
 """
@@ -40,8 +43,16 @@ if os.name == "posix":
 BOM = b"\xef\xbb\xbf"
 
 
+ANY = object()  # atomicWrite: whatever the file holds now
+SIDE_BY_SIDE = 8
+
+
 class WriteRefused(ValueError):
     """The path is outside the brain, its name is not allowed, or it is a link."""
+
+
+class ChangedMeanwhile(OSError):
+    """Somebody else wrote the file since it was read: read it again."""
 
 
 def badName(name: str) -> str | None:
@@ -135,7 +146,17 @@ def modeFor(path: Path) -> int:
         return 0o666 & ~UMASK
 
 
-def _atomic(path: Path, fill, root: Path | None) -> None:
+def holds(path: Path, text: str | None) -> bool:
+    """The file has this text (None: there is no file)."""
+    try:
+        return readText(path) == text
+    except FileNotFoundError:
+        return text is None
+    except UnicodeDecodeError:
+        return False
+
+
+def _atomic(path: Path, fill, root: Path | None, expect=ANY) -> None:
     path = Path(path)
     if root is not None:
         check(path, root)
@@ -150,6 +171,8 @@ def _atomic(path: Path, fill, root: Path | None) -> None:
             os.fsync(f.fileno())
         if UMASK is not None:
             os.chmod(tmp, modeFor(path))
+        if expect is not ANY and not holds(path, expect):  # as late as can be
+            raise ChangedMeanwhile(f"changed meanwhile: {path}")
         replace(Path(tmp), path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -170,13 +193,14 @@ def sameStyle(path: Path, raw: bytes) -> bytes:
 
 
 def atomicWrite(path: Path, data: str | bytes, root: Path | None = None, encoding: str = "utf-8",
-                keepNewlines: bool = False) -> None:
+                keepNewlines: bool = False, expect=ANY) -> None:
     """Write the whole file or nothing. root: the brain; writes outside it are refused.
-    keepNewlines: keep the existing file's CRLF and BOM (files the user owns, outside the brain)."""
+    keepNewlines: keep the existing file's CRLF and BOM (files the user owns).
+    expect: the text data was made from (readText; None: no file): if it is another by now, ChangedMeanwhile."""
     raw = data.encode(encoding) if isinstance(data, str) else data
     if keepNewlines:
         raw = sameStyle(path, raw)
-    _atomic(path, lambda f: f.write(raw), root)
+    _atomic(path, lambda f: f.write(raw), root, expect)
 
 
 def copyFile(src: Path, dst: Path, root: Path | None = None) -> None:
@@ -200,6 +224,18 @@ def staleTemps(root: Path, now: float | None = None) -> list[Path]:
             continue
     return out
 
+
+
+def sideBySide(work, items: list):
+    """work(item) for each item, results in order. Only many items are worth threads: opening or writing a file waits
+    for the disk and the virus scanner, milliseconds each."""
+    if len(items) < 2 * SIDE_BY_SIDE:
+        yield from map(work, items)
+        return
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415  (hooks seldom need it: 10 ms to import)
+    with ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
+        for i in range(0, len(items), 500):  # not all results in memory at once
+            yield from pool.map(work, items[i:i + 500])
 
 
 def longPath(path: Path) -> str:
