@@ -115,6 +115,7 @@ brainDev/
 ├── template/      boş beyin iskeleti
 ├── skills/        brain-* becerileri
 ├── tests/         suite/<özellik>/ (runtime'ı yansıtır), helpers.py
+├── CHANGELOG.md   sürümlerde kullanıcı için ne değişti (release metni)
 └── tools/         test.py (paralel test), release.py (release), updateCheck.py (K24), snapshot.ps1 (dış iz kontrolü)
 ```
 
@@ -150,6 +151,7 @@ brainDev/
 - 0.22.0 (2026-12-22): sistem incelemesinin düzeltmeleri. Eşitleme: iki makinede değişen aynı not madde madde birleşir (`sync/merge.py`, `merge=union` kalktı), üst üste başarısız olunca uyarı. Undo kaydı kilitli; private içeriği kaydedilmez. Arama ve bağlantılar bozuk ya da UTF-8 olmayan notta durmaz. Web: taslaklar, bağlantısız yazma ve tek sefer gönderme (`web/once.py`, `web/src/lib/drafts.ts`, `queue.ts`, `sw.js`), uzun süren işler diğer istekleri bekletmez. Kilit dosyası Windows'ta takılı kalmaz (`core/lock.py` `release`).
 - 0.23.0 (2026-12-22, kullanıcı: "güncellemeler release'lerle"): `brain update`in tek kaynağı son release, dosyaları GitHub'ın o etiket için yaptığı kaynak arşivi; `--source` ve kendi zip'imiz kalktı. Manifest not şablonlarının da hash'ini tutar (`templates`), değişmemiş şablon git geçmişi olmadan da yenilenir ya da kalkar. `updateCheck` eski beynin kendi `brain update`ini GitHub gibi cevap veren yerel bir sunucuyla koşar. Yedek yarımken adını almaz, link'leri izlemez, uzun yolları kopyalar. `rollback` yalnız manifest'tekileri geri alır. `--trial` kopyasında `.git` yok. `brain delete` çözülemeyen projede silmeden durur. Eski git (2.50 öncesi, sunucular) `merge.renames=false` dinlemiyor: rebase `-s recursive -Xno-renames` ile. `brain link` worktree ve alt klasörde de ekip dosyasını tanır. README İngilizce (beyne o kurulur), Türkçesi `README.tr.md`; testler her push'ta GitHub Actions'ta Windows ve Linux'ta.
 - 0.23.1 (2026-12-22): bağımsız incelemenin bulguları. Plan birleştirme maddeyi üstündeki maddeyle birlikte tanır (iki maddenin altındaki aynı metin karışmaz); kod bloğu, tablo ve alt satırlı madde bölünmez. Repodayken 95 MB'ı aşan dosya gönderilmez. "Taşındı" sayılmak için notun satırlarının en az yarısı aynı olmalı; `private/`dan dışarı taşınma sayılmaz. Tek bozuk byte notun kalanını bozmaz. `brain update` eski sürüme dönmez (`--force` ile de). Obsidian ayarlarını `brain setup` da yazar. Web: kaydederken yazılan silinmez; başka sekmede açık metni gönderen sekme olmaz (`navigator.locks`).
+- 0.23.2 (2026-12-22): kurulum, `brain setup` ve doctor hook'ların `python` komutunu gerçekten çalıştırıp bakar (`core/pythonCheck.py`; Windows'ta PATH'teki Microsoft Store yer tutucusu Python sayılmaz); 3.10'dan eski Python'da açık hata. Release metni `CHANGELOG.md`'den gelir; indirilecek dosya `LyeusV-brainDev-<sürüm>.zip` (kullanıcı; `brain update` yine GitHub'ın kaynak arşivini okur). README'de hata bildirme.
 
 **Sıradaki:**
 1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.

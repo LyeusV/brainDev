@@ -4,6 +4,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from core import pythonCheck
 from install.deploy import TEMPLATE, deploy
 
 
@@ -13,3 +14,5 @@ def init(target: Path) -> None:
     shutil.copytree(TEMPLATE, target, dirs_exist_ok=True)
     print(f"created brain at {target}")
     deploy(target, makeBackup=False)
+    if text := pythonCheck.warning():
+        print(text)

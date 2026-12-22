@@ -20,7 +20,6 @@ import json
 import os
 import posixpath
 import re
-import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote
@@ -28,7 +27,7 @@ from urllib.parse import unquote
 from clients import agents, link as linkTool
 from clients.link import LINKS_FILE, readJson, writeJson
 from context import build as context
-from core import fsUtil, hookSafe, names
+from core import fsUtil, hookSafe, names, pythonCheck
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
@@ -251,7 +250,7 @@ def hookCommands(path: Path, agy: bool = False) -> list[tuple[str, str]]:
 def hookProblems(folder: Path, brain: Path) -> dict:
     """Brain hook commands (scripts in some .brain/ folder) of a folder: problems by kind.
     unreadable: [file]; gone: [script] (other brains' paths; this brain's old paths: link.staleFound);
-    python: [exe]; noIsolate: [agent]; twice: [(event, script)]."""
+    python: [(exe, what is wrong)]; noIsolate: [agent]; twice: [(event, script)]."""
     out = {"unreadable": [], "gone": [], "python": [], "noIsolate": [], "twice": []}
     files = {"claude": CLAUDE_FILES, "codex": [linkTool.CODEX_HOOKS], "antigravity": [linkTool.AGY_HOOKS]}
     ownRuntime = f"{(brain / '.brain').as_posix()}/".lower()
@@ -275,8 +274,8 @@ def hookProblems(folder: Path, brain: Path) -> dict:
                 if not script.lower().startswith(ownRuntime) and not Path(script).is_file():
                     out["gone"].append(script)
                 exe = cmd[1:].split('"', 1)[0] if cmd.startswith('"') else cmd.split(" ", 1)[0]
-                if not (Path(exe).is_file() if "/" in exe or "\\" in exe else shutil.which(exe)):
-                    out["python"].append(exe)
+                if wrong := pythonCheck.problem(exe):
+                    out["python"].append((exe, wrong))
                 if not ISOLATED.search(cmd[:m.start()] + " ") and linkTool.isOurs(cmd, brain):
                     out["noIsolate"].append(agent)  # only this brain's handlers: --fix can rewrite only those
         out["twice"] += [(e, name) for (e, _), (n, name) in seen.items() if n > 1]
@@ -288,8 +287,8 @@ def reportHooks(d: Doctor, problems: dict, where: str) -> None:
         d.add("warn", f"{where}: hook file {rel} could not be read ({error}); its hooks do not run")
     for s in problems["gone"]:
         d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? run brain link again)")
-    for exe in problems["python"]:
-        d.add("warn", f"{where}: hook command starts {exe}, which is not found; brain hooks do not run")
+    for exe, wrong in problems["python"]:
+        d.add("warn", f"{where}: hook command starts {exe}, {wrong}; brain hooks do not run")
     for event, script in problems["twice"]:
         d.add("warn", f"{where}: hook {event} {script} is registered twice (it runs twice); remove one")
 

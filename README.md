@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.1` · Windows, Linux · Python 3.10+, no extra packages
+`0.23.2` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -20,7 +20,7 @@ Your notes are plain Markdown in one folder. The AI remembers you in every sessi
 
 ## Install
 
-Download the source code of the [latest release](https://github.com/LyeusV/brainDev/releases/latest) (or clone this repo). In its folder:
+Download `LyeusV-brainDev-<version>.zip` from the [latest release](https://github.com/LyeusV/brainDev/releases/latest) and unpack it (or clone this repo). In its folder:
 
 ```
 python runtime/brain.py init C:\brain     # make a new brain
@@ -28,7 +28,7 @@ python C:\brain\.brain\brain.py path on   # short "brain" command (optional)
 brain hotkey on                           # Ctrl+Alt+B: capture window (optional, Windows)
 ```
 
-On Linux: `python3`, and a path like `~/brain`. The downloaded folder is not needed afterwards; the brain updates itself with `brain update`. Then open Claude Code (or `codex` / `agy`) in the brain folder and talk.
+On Linux: `python3`, and a path like `~/brain`. The same command must also work later in a new terminal (`python`, on Linux `python3`): the hooks use it, and the install warns when it does not. The downloaded folder is not needed afterwards; the brain updates itself with `brain update`. Then open Claude Code (or `codex` / `agy`) in the brain folder and talk.
 
 <details>
 <summary><b>The first 5 minutes</b>: try these in order</summary>
@@ -47,6 +47,14 @@ On Linux: `python3`, and a path like `~/brain`. The downloaded folder is not nee
 - Codex asks you to trust the folder and the hooks the first time (`/hooks`); do so.
 - Moving to another computer: copy or clone the brain folder, then run `brain setup` there once.
 - Without the `brain` command on the PATH, the long form works: `python <brain>\.brain\brain.py ...`.
+</details>
+
+<details>
+<summary><b>Something does not work?</b></summary>
+
+1. Run `brain doctor`: it names most problems and how to fix them (`brain doctor --fix` repairs what is safe).
+2. Run `brain update`: the problem may be solved already.
+3. Still there: open an [issue](https://github.com/LyeusV/brainDev/issues/new) with what you did, what you expected, what happened, the output of `brain doctor --all`, your system (Windows or Linux) and the AI tool. Issues are public: take out names, folder paths and note text first.
 </details>
 
 ## What it does
@@ -468,7 +476,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
   - `tools/`: `test.py` (runs the tests in parallel), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
 - **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).
 - **Web page:** `cd web && npm install && npm run build` (written to `runtime/web/static/` and committed; a brain needs no Node).
-- **Release:** raise `VERSION`, commit, push, `python tools/release.py --publish` (checks first, then makes the release `v<version>`; needs `gh`; GitHub packs the files). Without `--publish` it only checks.
+- **Release:** raise `VERSION`, write what changed for users in [CHANGELOG.md](CHANGELOG.md) (the release's text), commit, push, `python tools/release.py --publish` (checks first, then makes the release `v<version>` with `LyeusV-brainDev-<version>.zip`; needs `gh`). Without `--publish` it only checks.
 </details>
 
 <details>

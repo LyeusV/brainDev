@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.1` · Windows, Linux · Python 3.10+, ek paket yok
+`0.23.2` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -20,7 +20,7 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 
 ## Kurulum
 
-[Son release'in](https://github.com/LyeusV/brainDev/releases/latest) kaynak kodunu indir (ya da bu depoyu klonla), klasöründe:
+[Son release'ten](https://github.com/LyeusV/brainDev/releases/latest) `LyeusV-brainDev-<sürüm>.zip` dosyasını indirip aç (ya da bu depoyu klonla), klasöründe:
 
 ```
 python runtime/brain.py init C:\brain     # yeni beyin kur
@@ -28,7 +28,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 brain hotkey on                           # Ctrl+Alt+B: yakalama penceresi (isteğe bağlı, Windows)
 ```
 
-Linux'ta `python3` ve `~/brain` gibi bir yol. İndirilen klasör sonra gerekmez; beyin kendini `brain update` ile günceller.
+Linux'ta `python3` ve `~/brain` gibi bir yol. Aynı komut sonra yeni bir terminalde de çalışmalı (`python`, Linux'ta `python3`): hook'lar onu kullanır, çalışmıyorsa kurulum uyarır. İndirilen klasör sonra gerekmez; beyin kendini `brain update` ile günceller.
 
 Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 
@@ -49,6 +49,14 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - Codex ilk açılışta klasöre ve hook'lara güvenmeni ister (`/hooks`); ver.
 - Başka bir bilgisayara taşırken: beyin klasörünü kopyala ya da klonla, orada bir kez `brain setup`.
 - `brain` komutu PATH'te değilse uzun hâli: `python <beyin>\.brain\brain.py ...`.
+</details>
+
+<details>
+<summary><b>Bir şey çalışmıyor mu?</b></summary>
+
+1. `brain doctor` çalıştır: çoğu sorunu ve çözümünü söyler (`brain doctor --fix` güvenli olanları onarır).
+2. `brain update` çalıştır: sorun çoktan çözülmüş olabilir.
+3. Sürüyorsa bir [issue](https://github.com/LyeusV/brainDev/issues/new) aç: ne yaptın, ne bekledin, ne oldu, `brain doctor --all` çıktısı, sistemin (Windows ya da Linux) ve kullandığın AI aracı. Issue'lar herkese açık: önce adları, klasör yollarını ve not metinlerini çıkar.
 </details>
 
 ## Ne yapar
@@ -478,7 +486,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `tools/`: `test.py` (testleri paralel koşar), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
 - **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
-- **Sürüm yayınlama:** `VERSION`'ı artır, commit ve push et, `python tools/release.py --publish` (önce denetler, sonra `v<sürüm>` release'ini açar; `gh` ister; dosyaları GitHub paketler). `--publish`'siz: yalnız denetler. Repo public değilse beyinler release'i göremez.
+- **Sürüm yayınlama:** `VERSION`'ı artır, kullanıcı için neyin değiştiğini [CHANGELOG.md](CHANGELOG.md)'ye yaz (release'in metni olur), commit ve push et, `python tools/release.py --publish` (önce denetler, sonra `v<sürüm>` release'ini `LyeusV-brainDev-<sürüm>.zip` ile açar; `gh` ister). `--publish`'siz: yalnız denetler. Repo public değilse beyinler release'i göremez.
 </details>
 
 <details>

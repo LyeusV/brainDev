@@ -47,11 +47,13 @@ import argparse
 import sys
 from pathlib import Path
 
+if sys.version_info < (3, 10):  # before the imports below, which an older Python cannot read
+    sys.exit("error: brain needs Python 3.10 or newer; this is " + sys.version.split()[0])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runtime folder; also under python -I
 
 from capture import capture, hotkey  # noqa: E402
 from clients import agents, link as links  # noqa: E402
-from core import fsUtil, paths  # noqa: E402
+from core import fsUtil, paths, pythonCheck  # noqa: E402
 from doctor import doctor, tokenReport  # noqa: E402
 from install import deploy, init, obsidian, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
@@ -233,6 +235,8 @@ def main() -> None:
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         if done := obsidian.apply(brain):
             print(f"Obsidian settings: {', '.join(done)}")
+        if text := pythonCheck.warning():
+            print(text)
         return
 
     if args.command == "title":
