@@ -18,7 +18,8 @@ a value named secret, token, key ... from 10 characters that look random. Placeh
 changeme), references in code (os.environ[...], config.api_key) and paths do not count.
 Known limits (a guess from the text, not a proof): a password made only of words (correcthorsebatterystaple) or
 under 7 characters; a password with no word such as "password" or "şifre" next to it ("kedi1234 is the one");
-recovery codes and seed phrases; .pgpass lines; a secret split over two lines, encoded, or in a picture or a PDF.
+recovery codes and seed phrases; .pgpass lines; a secret split over two lines or two edits (an edit that adds only the
+value), encoded, or in a picture or a PDF.
 """
 
 import base64
@@ -38,7 +39,7 @@ RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is
 # class, not just letters), lookaheads are bounded and nested repeats are capped. A lazy prefix that could restart
 # after every - . _ made the scan quadratic (review 6 bug 11: 400 KB of "-" took minutes).
 # The name of a group says how the value in it is judged: p password, k key, w word after "password" in a sentence,
-# b base64 of a Basic login, v only the placeholder check (none: the whole match).
+# b base64 of a Basic login, g a bare "token <value>", v only the placeholder check (none: the whole match).
 START = r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?"  # the name may have a prefix: DB_PASSWORD, app.client_secret
 PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|şifre|sifre|parola|psk|wpa[_ -]?key|_pass|(?<![A-Za-z])(?:pass|pw))"
 KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_-]?key)?|token|api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key|"
@@ -109,7 +110,7 @@ PATTERNS = [  # (kind, regex)
                         r"\bkey=[\"'][A-Za-z]{0,30}(?:password|secret|token|apikey)[\"'][ \t]{1,5}value=[\"'](?P<kq>[^\"'\n]{10,200})"),
     ("password or key", SENTENCE),
     ("password or key", r"(?i)(?<![\w.-])(?:token|api[ _-]?key|secret)(?:[ \t]{1,3}(?:is|şu))?:?[ \t]{1,5}"
-                        r"(?P<k>(?=[A-Za-z0-9_-]{0,100}\d)[A-Za-z0-9_-]{24,100})"),
+                        r"(?P<g>(?=[A-Za-z0-9_-]{0,100}\d)[A-Za-z0-9_-]{24,100})"),  # g: only when nothing else said it
 ]
 COMPILED = [(name, re.compile(p)) for name, p in PATTERNS]
 CHUNK, OVERLAP = 4000, 400  # scan(): piece size and overlap
@@ -232,6 +233,8 @@ def scan(text: str) -> list[str]:
     text = textClean.clean(text)
     found = []
     for name, rx in COMPILED:
+        if "g" in rx.groupindex and found:
+            continue
         if name not in found and any(secretMatch(m, name) for piece in chunks(text) for m in rx.finditer(piece)):
             found.append(name)
     return found

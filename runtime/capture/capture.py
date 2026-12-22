@@ -621,7 +621,11 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
     more = [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
     for f in files:
         src = Path(f)
-        copy = copyIn(brain, inbox, src)
+        try:
+            copy = copyIn(brain, inbox, src)
+        except (OSError, fsUtil.WriteRefused) as e:  # one file that cannot be read must not drop the others
+            more.append(f"- not copied: `{oneLine(str(src))}` ({oneLine(str(e))})")
+            continue
         more.append(f"- [[{copy.name}]] (from `{oneLine(str(src))}`)")
     for image in images:
         png = saveImage(brain, inbox, image, app)

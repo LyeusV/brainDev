@@ -536,6 +536,20 @@ class TestOddInput(unittest.TestCase):
         self.assertIn("GitHub token", " ".join(warns))
         self.assertNotIn(FAKE_GH, " ".join(warns))
 
+    def testLoneSurrogate(self):  # half an emoji from a page: no write may fail on it (the web queue would stick)
+        capture.capture(self.brain, "half \ud83d emoji", why="w \udc00", files=False)
+        self.assertIn("half \ufffd emoji", "".join(p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("*.md")))
+
+    def testOneUnreadableFileInTheWindow(self):
+        (self.brain / "private").mkdir()
+        (self.brain / "private" / "bank.md").write_text("iban", encoding="utf-8")
+        msg = capture.captureSelection(self.brain, [], "note", [str(self.brain / "private" / "bank.md"), self.made("b.txt")], [])
+        self.assertIn("captured text", msg)
+        self.assertIn("b.txt", self.inbox())
+        card = next((self.brain / "inbox").glob("capture-*.md")).read_text(encoding="utf-8")
+        self.assertIn("not copied", card)
+        self.assertNotIn("iban", card)
+
     def testParallelCapturesLoseNothing(self):
         files = [self.made(f"d{i}/same.txt", f"content {i}") for i in range(12)]
         env = dict(os.environ)
