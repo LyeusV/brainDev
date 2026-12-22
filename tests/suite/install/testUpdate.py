@@ -1,11 +1,17 @@
 """Safe update: deploy --check, backups, rollback, trial, update check and notice."""
 
+import hashlib
 import json
+import os
 import sys
 import tempfile
+import threading
 import unittest
-from datetime import datetime
+import zipfile
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 from tests.helpers import BRAIN, ROOT, run
 
 
@@ -45,18 +51,6 @@ class TestUpdate(unittest.TestCase):
         info = update.installed(self.brain)
         self.assertEqual(info["version"], (DEV / "VERSION").read_text().strip())
         self.assertNotIn("source", info)  # a machine path: never in the synced brain (K12)
-        state = json.loads((Path(self.data) / "brain" / "update.json").read_text(encoding="utf-8"))
-        self.assertEqual(Path(state["source"]), DEV)
-
-    def testOtherMachinesSourceIsIgnored(self):
-        update.STATE_FILE = self.root / "state.json"  # this machine knows no source
-        vfile = self.brain / ".brain" / "version.txt"
-        vfile.write_text(vfile.read_text() + "source: C:\\Other\\brainDev\n")  # an old deploy on another PC
-        self.assertEqual(update.sourceFor(self.brain), "")
-        state, _, _ = update.compare(self.brain)
-        self.assertIn("no update source on this machine", state)
-        vfile.write_text(vfile.read_text() + f"source: {DEV}\n")  # old line, path exists here: still used
-        self.assertEqual(update.sourceFor(self.brain), str(DEV))
 
     def testNoChangeNoBackup(self):
         r = self.cli("deploy", str(self.brain))
@@ -238,16 +232,88 @@ class TestUpdate(unittest.TestCase):
         self.assertTrue((foreign / "keep.md").is_file())
 
     def testUpdateCheck(self):
-        r = self.cli("update", "--check", "--brain", str(self.brain))
+        r = self.cli("update", "--check", "--source", str(DEV), "--brain", str(self.brain))
         self.assertIn("up to date", r.stdout)
-        newer = self.root / "newer"
-        newer.mkdir()
-        (newer / "VERSION").write_text("99.0.0")
-        r = self.cli("update", "--check", "--source", str(newer), "--brain", str(self.brain))
-        self.assertIn("new version available", r.stdout)
         r = self.cli("update", "--check", "--source", str(self.root / "missing"), "--brain", str(self.brain))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("could not check", r.stderr)
+        r = self.cli("update", "--check", "--source", str(self.root), "--brain", str(self.brain))
+        self.assertIn("not a brainDev folder", r.stderr)
+
+    def makeZip(self, version="99.0.0", extra=()):
+        """An update zip like tools/release.py makes, from this brainDev, with another version."""
+        path = self.root / f"brainUpdate{version}.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for part in ("runtime", "template", "skills"):
+                for f in (DEV / part).rglob("*"):
+                    if f.is_file() and "__pycache__" not in f.parts:
+                        z.write(f, f.relative_to(DEV).as_posix())
+            z.write(DEV / "README.md", "README.md")
+            z.writestr("VERSION", version + "\n")
+            for name in extra:
+                z.writestr(name, "x")
+        return path
+
+    def left(self):
+        return (Path(self.data) / "brain" / "update").exists()
+
+    def testUpdateFromZip(self):
+        note = self.brain / "notes" / "mine.md"
+        note.write_text("mine")
+        r = self.cli("update", "--source", str(self.makeZip()), "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
+        self.assertEqual(note.read_text(), "mine")
+        self.assertFalse(self.left())
+        self.assertFalse((self.brain.parent / "evil.txt").exists())
+        r = self.cli("update", "--source", str(self.makeZip("99.0.1", ["../evil.txt"])), "--brain", str(self.brain))
+        self.assertIn("unsafe name", r.stderr)
+        self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
+        self.assertFalse(self.left())
+
+    def testUpdateFromRelease(self):
+        archive = self.makeZip()
+        good = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+        answers = {}
+
+        class Site(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = answers.get(self.path)
+                self.send_response(200 if body is not None else 404)
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def offer(version="99.0.0", digest=good):
+            answers["/latest"] = json.dumps({"tag_name": f"v{version}", "assets": [
+                {"name": f"brainUpdate{version}.zip", "browser_download_url": f"{base}/zip", "digest": digest}]}).encode()
+        go = lambda *a: self.cli("update", *a, "--brain", str(self.brain))  # noqa: E731
+        have = update.installed(self.brain)["version"]
+        with mock.patch.dict(os.environ, {"BRAIN_RELEASE_API": f"{base}/latest"}):
+            try:
+                self.assertIn("no release is published", go().stderr)
+                offer("0.0.1")
+                self.assertIn("up to date", go().stdout)
+                answers["/zip"] = archive.read_bytes()
+                offer(digest="sha256:" + "0" * 64)
+                self.assertIn("does not match", go().stderr)
+                offer("98.0.0")
+                self.assertIn("holds version 99.0.0", go().stderr)
+                offer()
+                self.assertIn("new version available", go("--check").stdout)
+                self.assertEqual(update.installed(self.brain)["version"], have)
+                r = go()
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
+                self.assertFalse(self.left())
+            finally:
+                server.shutdown()
+                server.server_close()
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def testCmdKeepsExitCode(self):
@@ -258,16 +324,28 @@ class TestUpdate(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
     def testNoticeOncePerDayAndOff(self):
-        update.STATE_FILE = self.root / "state.json"
-        newer = self.root / "newer"
-        newer.mkdir()
-        (newer / "VERSION").write_text("99.0.0")
-        update.rememberSource(str(newer))
-        day = datetime(2026, 12, 10, 9, 0)
-        self.assertIn("99.0.0", update.notice(self.brain, day))
-        self.assertEqual(update.notice(self.brain, day), "")
-        update.setNotice(False)
-        self.assertEqual(update.notice(self.brain, datetime(2026, 12, 11, 9, 0)), "")
+        with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"), \
+                mock.patch.object(update, "release", return_value={"version": "99.0.0"}):
+            day = datetime(2026, 12, 10, 9, 0)
+            self.assertIn("99.0.0", update.notice(self.brain, day))
+            self.assertEqual(update.notice(self.brain, day), "")
+            self.assertEqual(update.health(self.brain, day.date())[0], "remind")
+            update.setNotice(False)
+            self.assertEqual(update.notice(self.brain, datetime(2026, 12, 11, 9, 0)), "")
+            self.assertIsNone(update.health(self.brain, day.date()))
+
+    def testFailingCheckReachesTheDoctorAfterDays(self):
+        with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"):
+            (self.root / "state.json").write_text(json.dumps({"source": "C:/gone"}))
+            with mock.patch.object(update, "release", side_effect=update.UpdateError("no network")):
+                self.assertEqual(update.notice(self.brain), "")
+            self.assertNotIn("source", update.loadState())  # the remembered path of older versions goes
+            self.assertIsNone(update.health(self.brain, date.today()))
+            level, text = update.health(self.brain, date.today() + timedelta(days=3))
+            self.assertEqual(level, "warn")
+            self.assertIn("no network", text)
+            update.noteCheck(error=update.NO_RELEASE)  # nothing published yet: no failure
+            self.assertIsNone(update.health(self.brain, date.today() + timedelta(days=9)))
 
     def testVersionCompare(self):
         self.assertGreater(update.parse("0.10.0"), update.parse("0.9.1"))

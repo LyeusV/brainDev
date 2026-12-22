@@ -16,12 +16,13 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Portable (K12): nothing tied to this one computer; every path is a parameter or comes from the environment, with an overridable default. Moving to another PC should take one command. Other operating systems only when worth the cost.
 - No residue: anything written outside the brain/brainDev folders must be documented and reversible. Use `tools/snapshot.ps1` to verify.
 - Commit and push brainDev (origin main) on your own, regularly: after each finished, tested piece of work (user, 2026-12-17).
-- Ask before anything else outward-facing (new GitHub repos, other pushes, server access) or touching global configs.
+- Ask before anything else outward-facing (new GitHub repos, releases, repo visibility, other pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
-- Private project, never published (K14): code may be copied verbatim from other projects; no license files, copyright lines or attributions in the repo.
+- The repo becomes public (K14, user 2026-12-22): no personal data, machine or host names, secrets; no code copied from other projects without a license that allows it. New versions reach brains only as a GitHub release (`tools/release.py --publish`): publish only when the user says so.
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
 
 ## Testing
+- Whole suite: `python tools/test.py` (parallel, ~1-2 min); web: `cd web && npm run check && npm test`.
 - Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
 - Before creating a test brain, list it under "Open test traces" in the session log (`projects/brainDev/sessionLog.md` in the brain, not in git; `brain sync` backs it up); remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.

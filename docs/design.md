@@ -1,6 +1,6 @@
 # brain: Tasarım
 
-*Son güncelleme: 2026-12-21 · Sürüm 0.14.1: sahibi ölmüş kilit hemen kırılır, Ctrl+Alt+B penceresi düzeltmeleri. 0.14.0: yeni eşitleme (live / interval / manual, arka plan servisi, durum kaydı ve uyarılar, Drive 04:00). Gece planı: 0.10.0-0.13.1 (web: başlık, görevler, Trash, notlar). Sıradaki: 1.0. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
+*Son güncelleme: 2026-12-22 · Güncel sürüm `VERSION` dosyasında; sürüm sürüm ne değiştiği aşağıda [Durum ve yol haritası](#durum-ve-yol-haritası)'nda. Aday özellikler ve açık konular: [candidates.md](candidates.md).*
 
 ## Hedefler
 
@@ -27,7 +27,7 @@
 | K10 | Önce en sade çalışan sürüm; yeni özellik yalnız gerçek ihtiyaçta. |
 | K11 | Not ve hafıza içeriği yalnız İngilizce (Türkçe arama, çeviri yok; K22). Türkçe kaynaklar orijinal dilinde saklanır. |
 | K12 | Bu bilgisayara bağlı hiçbir şey yok: her yol parametre ya da ortamdan, değiştirilebilir varsayılanla. Belgelerdeki `C:\LyeusV\...` yolları örnektir. |
-| K14 | Proje yayımlanmaz. Başka projelerden kod birebir alınabilir; lisans, telif, atıf yok. |
+| K14 | 2026-12-22 (kullanıcı): repo public olacak (kullanıcı açar); beyinler yeni sürümü GitHub release'inden alır, release yayınlanmadan kimseye gitmez. Lisans kararı açık (candidates). Önceki karar: proje yayımlanmaz, başka projelerden kod atıfsız alınabilir; public olunca bu geçerli değil. |
 | K15 | Test için gerçek ajanlar (`claude -p`, `codex exec`, `agy -p`) test beyinlerinde ya da beyinde çalıştırılır. Çöp kalmaz, her iz kaydedilir; global ayar yazan komut önce sorulur. |
 | K16 | Kalite maliyetten önce gelir. |
 | K17 | Kalıcı silme yok, yalnız `trash/`. "Sil" denince de trash; kalıcı silme yalnız kullanıcı açıkça "hard delete" derse. Dosya adı önce türü söyler (0.15.0): `note-<id>`, `private-<id>`, `task-<id>` (id 8 rastgele küçük harf/rakam), `plan-YYYY-MM-DD`, `diary-YYYY-MM-DD`, `session-YYYY-MM-DD-HHmm-<ajan>-<oturum>`; başlık dosyanın içinde (ilk `# ` satırı, yoksa ilk satır). Tek dosyalı yerler (`profile.md`, `<p>.md`, `rules.md`) ve eski kullanıcı notları adını korur. Ad kuralı `runtime/core/names.py`. |
@@ -115,7 +115,7 @@ brainDev/
 ├── template/      boş beyin iskeleti
 ├── skills/        brain-* becerileri
 ├── tests/         suite/<özellik>/ (runtime'ı yansıtır), helpers.py
-└── tools/         snapshot.ps1 (dış iz kontrolü)
+└── tools/         test.py (paralel test), release.py (güncelleme zip'i, release), snapshot.ps1 (dış iz kontrolü)
 ```
 
 ## Durum ve yol haritası
@@ -138,9 +138,12 @@ brainDev/
 
 - 0.15.0 (2026-12-21/22): dosya adı kuralı (K17) ve web'in Notlar, Görevler, Dosyalar ekranları ile düzenleyici baştan. Notlar: tek kart listesi + klasör süzgeci (varsayılan notes + private, tarayıcıda kalır), hızlı not penceresi (`+`/`n`; başlık isteğe bağlı, yazarken kaydeder, yer seçimi hatırlanır; boşaltılan not çöpe), PC'de sağ panel, telefonda tam ekran; başlık ve önizleme Markdown işaretlerinden arınmış. Düzenleyici: araç başına imleç kuralı (`web/src/lib/editTools.ts`, birim testli), araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; editör içinde `Ctrl+K` wiki link. Görevler: üstte hep hızlı ekleme; madde ya da görev tıklanınca PC'de geniş panel, telefonda tam sayfa (başlık, çok satırlı not, tarih, durum, proje, doneWhen); plan maddesinin notu altındaki girintili satırlar; projeye ya da pano durumuna alınan madde `task-<id>.md` görev notu olur (`promote`), görevin notu `## Notes` bölümü. Dosyalar: bütün görünür beyin (gizli ve sistem klasörleri hariç), ağaç, klasör içeriği, metin dosyası (md, txt, json, csv, yml, log, ini, toml; 1 MB'a kadar; yalnız UTF-8, başka kodlama yalnız listelenir) oku/düzenle, sürüm kontrolü, CRLF ve BOM korunur, JSON geçerli olmalı, sil = çöp; gizli klasör kontrolü Windows'ta büyük/küçük harf ve sondaki nokta/boşluğu da yakalar, bağlantının gerçek yeri de denetlenir. Bir nottan ya da dosyadan ayrılınca (başka not, Geri, başka ekran) yazılan son metin hemen kaydedilir. Graph ve telefon alt menüsü değişmedi. `manifest` format 3.
 
+- 0.16.0 (2026-12-22): güncelleme kaynağı GitHub release'i. Sebep: her deploy (test beynine yapılan bile) makinenin tek "kaynak" kaydını eziyordu; kayıt silinmiş bir geçici klasörü gösterdi, `brain update` hata verdi, günlük kontrol sustu. Artık kaynak hatırlanmaz: `brain update` son release'in `brainUpdate<sürüm>.zip`'ini indirir (sha256 GitHub'dan, güvensiz adlı zip reddedilir, sonda silinir), `--source` tek seferlik klasör ya da zip. `tools/release.py` zip'i commit'ten yapar. Doctor: günlük kontrol 3 gündür başarısızsa, yeni sürüm varsa, yakalama kısayolu açık ama dinleyicisi çalışmıyor ya da Windows başlangıçta kapatmışsa söyler (`--fix` onarır). `brain hotkey on/off` Windows'un "kapalı" işaretini siler.
+
 **Sıradaki:**
-1. Temiz kurulum (kullanıcı "hadi kuralım" deyince): sıfırdan beyin, Obsidian ayarları, projelerin bağlanması, sync ve sunucu yeniden.
-2. 1.0.0: her şey istendiği gibi çalışınca. Sonra aktif geliştirme ihtiyaç olana kadar durur.
+1. Kullanıcı web'i dener, düzeltmeler biter; arkadaşlara tek seferlik güncelleme zip'i, repo public, ilk release.
+2. Arkadaşlar güncelledikten sonra eski web venv temizliği kalkar (candidates).
+3. 1.0.0: her şey istendiği gibi çalışınca. Sonra aktif geliştirme ihtiyaç olana kadar durur.
 
 ## Vizyon (uzun vade, 2026-12-09)
 

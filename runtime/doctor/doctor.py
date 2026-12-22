@@ -695,12 +695,24 @@ def checkSync(d: Doctor) -> None:
         d.add("warn", w["text"])
 
 
+def checkUpdate(d: Doctor) -> None:
+    if found := update.health(d.brain, d.today):
+        d.add(*found)
+
+
+def checkHotkey(d: Doctor) -> None:
+    from capture import hotkey  # noqa: PLC0415
+    for message, fix in hotkey.problems(d.brain):
+        d.repair(message, fix)
+
+
 CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable", checkUnreadable),
           ("hooks", checkHooks), ("manifest", checkManifest), ("temps", checkTemps), ("links", checkLinks),
           ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
           ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),
           ("noteFields", checkNoteFields), ("inbox", checkInbox), ("knowledge", checkKnowledge),
-          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("graph", checkGraph), ("private", checkPrivate), ("sync", checkSync)]
+          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("graph", checkGraph), ("private", checkPrivate), ("sync", checkSync),
+          ("update", checkUpdate), ("hotkey", checkHotkey)]
 
 
 def collect(brain: Path, fix: bool = False, today: date | None = None) -> list[dict]:

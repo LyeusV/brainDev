@@ -6,7 +6,8 @@ starts it now. off: stops it and removes the shortcut. Decision 2026-12-17: a ba
 
 Writes outside the brain (brainDev README, outside writes section): %APPDATA%/Microsoft/Windows/Start Menu/Programs/Startup/
 brainCapture.lnk, and losable status files in the data folder. The old Start Menu shortcut (Programs/
-brainCapture.lnk, the hotkey before 2026-12-17) is removed by on and off.
+brainCapture.lnk, the hotkey before 2026-12-17) is removed by on and off. Windows keeps "start-up app disabled" by
+the shortcut's name in the registry (APPROVED), even after the shortcut is removed: on and off clear that mark.
 """
 
 import json
@@ -22,6 +23,7 @@ PROGRAMS = Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows
 STARTUP = PROGRAMS / "Startup" / "brainCapture.lnk"
 OLD_LNK = PROGRAMS / "brainCapture.lnk"
 DEFAULT_KEY = "ctrl+alt+b"
+APPROVED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"  # HKCU
 SETTINGS = "captureListener.json"  # brain and key of the running listener (deploy restarts it)
 
 
@@ -91,6 +93,61 @@ def remember(brain: Path, spec: str) -> None:
     (paths.DATA_DIR / SETTINGS).write_text(json.dumps({"brain": str(brain), "key": spec}), encoding="utf-8")
 
 
+def writeStartup(brain: Path, spec: str) -> None:
+    program, args = command(brain, spec)
+    quoted = subprocess.list2cmdline  # Windows quoting of the argv list for the shortcut's Arguments
+    writeShortcut(STARTUP, program, quoted(args), brain)
+
+
+def startupDisabled() -> bool:
+    """Windows has the shortcut switched off (Task Manager, Startup apps): it does not run at sign-in."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED) as key:
+            value = winreg.QueryValueEx(key, STARTUP.name)[0]
+    except OSError:
+        return False  # no mark: it runs
+    return isinstance(value, bytes) and bool(value) and bool(value[0] & 1)
+
+
+def clearStartupMark() -> None:
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, STARTUP.name)
+    except OSError:
+        pass  # no mark
+
+
+def problems(brain: Path) -> list[tuple[str, object]]:
+    """For the doctor: (message, repair) when the key is on for this brain but would not work."""
+    if sys.platform != "win32":
+        return []
+    from capture import listener
+    try:
+        saved = json.loads((paths.DATA_DIR / SETTINGS).read_text(encoding="utf-8"))
+        if Path(saved["brain"]).resolve() != Path(brain).resolve():
+            return []
+        key = saved.get("key", DEFAULT_KEY)
+    except (OSError, ValueError, KeyError, TypeError):
+        return []  # the hotkey is off
+
+    def begin():
+        status = start(Path(brain), key)
+        if not status.startswith("ready"):
+            raise RuntimeError(status)
+    out = []
+    if not STARTUP.exists():
+        out.append((f"capture key: its start-up shortcut is missing, {keyText(key)} stops after the next sign-in",
+                    lambda: writeStartup(Path(brain), key)))
+    elif startupDisabled():
+        out.append((f"capture key: Windows has its start-up entry switched off, so {keyText(key)} does not start at "
+                    "sign-in (not wanted any more: brain hotkey off)", clearStartupMark))
+    if not listener.running():
+        out.append((f"capture key: {keyText(key)} is on, but its listener is not running", begin))
+    return out
+
+
 def restartIfRunning(brain: Path) -> str | None:
     """After a deploy: a running listener for this brain restarts, so it runs the new code."""
     if sys.platform != "win32":
@@ -124,7 +181,8 @@ def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
         print(f"hotkey is {'on' if on else 'off'}; listener {state}" + (f" ({listener.readStatus()})"
                                                                         if listener.running() else ""))
         if on:
-            print(f"start at sign-in: {STARTUP}")
+            print(f"start at sign-in: {STARTUP}" + (" (switched off in Windows; brain hotkey on switches it on)"
+                                                    if startupDisabled() else ""))
         return
     if action == "off":
         stopped = listener.stop()
@@ -132,6 +190,7 @@ def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
             if lnk.exists():
                 lnk.unlink()
                 print(f"removed {lnk}")
+        clearStartupMark()
         try:
             (paths.DATA_DIR / SETTINGS).unlink()
         except OSError:
@@ -151,9 +210,8 @@ def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
     if OLD_LNK.exists():
         OLD_LNK.unlink()
         print(f"removed the old shortcut {OLD_LNK}")
-    program, args = command(brain, key)
-    quoted = subprocess.list2cmdline  # Windows quoting of the argv list for the shortcut's Arguments
-    writeShortcut(STARTUP, program, quoted(args), brain)
+    writeStartup(brain, key)
+    clearStartupMark()
     remember(brain, key)
     status = start(brain, key)
     if not status.startswith("ready"):

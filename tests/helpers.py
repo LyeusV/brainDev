@@ -11,6 +11,7 @@ RUNTIME = ROOT / "runtime"
 BRAIN = RUNTIME / "brain.py"
 REAL_DATA = os.environ.get("LOCALAPPDATA", "")  # before the override: the web venv lives there
 DATA = tempfile.TemporaryDirectory()  # backups and state go here, never to the real %LOCALAPPDATA%
+os.environ["BRAIN_RELEASE_API"] = ""  # no test asks GitHub
 os.environ["LOCALAPPDATA"] = DATA.name  # also for runtime modules imported in-process (core/paths.py)
 os.environ.pop("BRAIN_SKIP", None)  # a nested run must still test the hooks
 os.environ["BRAIN_NO_BACKGROUND"] = "1"  # no background index build that keeps temp brains in use (tests clear it)

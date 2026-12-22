@@ -9,3 +9,6 @@ __pycache__/
 *.pyc
 .venv/
 node_modules/
+
+# built update zips (tools/release.py)
+dist/

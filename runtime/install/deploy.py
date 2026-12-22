@@ -336,7 +336,6 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)  # before version.txt: a
     fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,  # crash between them leaves "not up to date"
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\n", root=target)
-    update.rememberSource(str(DEV_ROOT))  # this machine's brainDev: kept in DATA_DIR, not in the synced brain (K12)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
     from capture import hotkey  # noqa: PLC0415  a running capture listener keeps old code until restarted
     if note := hotkey.restartIfRunning(target):

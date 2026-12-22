@@ -18,7 +18,7 @@ ALLOW = {
     "install/deploy.py": (7, "deploy's own files, __pycache__, empty runtime folders, trial copy; "
                              "0.10.x only: the old web venv (packages) in %LOCALAPPDATA% and its empty web/ folder"),
     "install/rollback.py": (2, "system files it puts back (never notes; --whole moves notes to trash/)"),
-    "install/update.py": (1, "old backups in %LOCALAPPDATA%"),
+    "install/update.py": (3, "old backups in %LOCALAPPDATA%, its own unpacked release folder there"),
     "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),

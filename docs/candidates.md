@@ -4,21 +4,13 @@
 
 ## Aday (sıralanmadı)
 
-- **Web tam todo + not uygulaması** (2026-12-20, kullanıcının fikri; başlangıç amacından biraz sapıyor, kullanıcı bunu biliyor ve istiyor): web daha profesyonel ve işlevsel olsun. Görev ekle, düzenle, sil; notlar için de aynısı. Bugün olan: görevde ekle, tamamla/geri al, panoda taşı (düzenleme ve silme yok); notta oluştur, kaydet, çöpe at. Konuşulacak: hangi görevler (plan maddeleri mi, pano görevleri mi, ikisi mi), silme = trash (K17), düzenlemede neler değişir (metin, tarih, durum, proje), arayüz nasıl görünmeli, maliyet (Svelte + Python panel kodu, testler).
-  - 2026-12-20 konuşma (kullanıcı sırayı onayladı; ayrıntılar başlamadan önce plan olarak gösterilir):
-    1. Sunucu tarafı yalnız standart kütüphane: FastAPI/uvicorn/PyJWT ve venv kurulumu kalkar (ilk `brain web` beklemesi bundan). Cloudflare Access imza kontrolü (RS256) kendimiz yazılır, dikkatle test edilir. Svelte kalır (önceden derleniyor, bekletmiyor).
-    2. Başlık ayarlanabilir: web ayarlarından, beyinde bir ayar dosyasında; web, kilit sayfası, yakalama penceresi aynı adı gösterir.
-    3. Görevler: plan maddeleri ve pano görevlerinde düzenle + sil (sil = trash, K17).
-    4. Not arayüzü iyileşir.
-    Tasarım ilkeleri (kullanıcı Notion'u hantal, Keep'i yetersiz buluyor; örnek uygulama yok): her tık anında görünür, kaydetme arkada; klavyeyle her şey; az menü, az tık; kendi tarzımız.
-- **Güncelleme zip'i** (2026-12-18, kullanıcı onayladı, ihtiyaç olunca yapılacak): brainDev'i olmayan beyinler (demo zip alanlar) için her sürümde `brainUpdate<sürüm>.zip` (yalnız sistem dosyaları: runtime, template, skills, README, VERSION; not yok). Kullanıcı açar, `brain update --source <klasör>`; mevcut `brain update` yeterli, kod değişmez. İlk yapılışta bir kez denenir, KURULUM.txt'ye eklenir. Kullanıcıya verilen her zip'in adında sürüm olur (kullanıcı, 2026-12-21; ör. `brain0.13.2.zip`, `brainUpdate0.13.2.zip`). 2026-12-21: kullanıcı mantıklı buldu, web işinden sonra yapılacak (arkadaşların gece sürümlerini alması için). Ek fikir (kullanıcı, 2026-12-21): repo kısa süre public yapılır, arkadaş `brain update` ile GitHub'dan alır, repo yeniden private olur. Bugün `brain update` URL'de yalnız sürümü kontrol eder, indirmez; ikisi için de ortak iş: `--source` zip dosyası ya da zip URL'si alabilsin.
 - **Arka plan yakalama kuyruğu** (2026-12-17): yakalanan kartları bir ajan arka planda, kullanıcı söylemeden işler. 0.8.0'da bilerek yok (K22). Kurulursa şunlar konuşulur: hangi ajan/model, maliyet sınırı, onaysız ne yapabilir, nasıl kapatılır.
 - **Makbuz defteri** (2026-12-17): her işin değiştirilemez kaydı (kim, ne zaman, neyi neden; hash zinciri). Bugün buna yakın işi undo günlüğü, oturum kartları ve git geçmişi görüyor.
 - **Çift yönlü tablolar** (2026-12-17): notların frontmatter'ından tablo (ana sayfa, proje panosu); tabloda yapılan değişiklik notlara geri yazılır. Bugün yakın olanlar: `brain moc` (tek yönlü) ve web görev panosu.
 - **`history` ve `logs`** (2026-12-13, kullanıcının fikri): beyinde böyle dosya/klasörler olabilir. Kullanıcı açınca konuşulur.
 - **Mobil uygulama** (2026-12-21, kullanıcının fikri; muhtemelen kullanıcının kız arkadaşı yapacak): web'in yanında telefon uygulaması. Konuşulacak: eşitleme yapısına uyumu (önerim: uygulama git kullanmaz, web gibi sunucunun API'sine yazar ve sunucudan bildirim alır), sunucusu olmayan kullanım.
 - **Her yerde Obsidian** (2026-12-21, kullanıcının fikri; köşede dursun, belki denenir): web/uygulama yazmak yerine sunucu ve telefonda da Obsidian. Bilinenler: Obsidian açık kaynak değil (ücretsiz ama kapalı); telefonda uygulaması var ama kasaya erişim için eşitleme lazım (Obsidian Sync ücretli; git eklentisi telefonda kendi wiki'sine göre kararsız); sunucuda arayüz yok, yalnız Obsidian Headless (2026-02, Sync aboneliğiyle, yalnız eşitleme). Aynı klasörde iki eşitleme (git + Obsidian Sync) çakışma riski.
-- **Drive yedek seçenekleri** (2026-12-21, kullanıcının fikri, sonra): iki seçenek: 1) anlık: Drive'da beynin son hali (bugünkü); 2) günlük: her gün (değiştiyse) ayrı, tarihli tam yedek. Bugün kod değişen/silinen dosyanın eski halini `<yol>Old/<zaman>/` altına taşır; kullanıcının Drive'ında böyle bir klasör yok (sunucudaki son başarılı yedek 2026-12-18 16:47, ondan sonra çalışmamış; incelenecek).
+- **Drive yedek seçenekleri** (2026-12-21, kullanıcının fikri, 1.0'dan sonra): iki seçenek: 1) anlık: Drive'da beynin son hali (bugünkü; değişen/silinen dosyanın eski hali `<yol>Old/<zaman>/` altında); 2) günlük: her gün (değiştiyse) ayrı, tarihli tam yedek.
 - **push modu** (2026-12-21, kullanıcı onayladı, live modundan sonra): sunucusu olanlar için; sunucu "değişti" deyince çekme (WebSocket ya da long-poll, Cloudflare üzerinden). Bağlantı koparsa kendiliğinden live gibi dakikada bir bakmaya düşer ve uyarı verir (oturum açılışı, web, doctor).
 - **Kartı ajana gönderme** (2026-12-09; 2026-12-21: kullanıcı yapmak istiyor): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Ayrıntılar başlamadan önce konuşulur.
 
@@ -27,11 +19,11 @@
 - `brain extract` gerçek yardımcı programlarla (yt-dlp, whisper, ffmpeg) denenmedi; bu makinede yalnız pdftotext var. Kurulumdan önce kullanıcıya sorulur.
 - Codex ve Antigravity: gerçek beyinde uzun kullanım testi; Codex SessionEnd'in sunucuda gönderdiği doğrulanmadı.
 - Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Antigravity'de düzeltme ipucu doğrulanmadı.
-- `Ctrl+Alt+B` gerçek tuşla ve Web Clipper içe aktarma elle denenmedi. 2026-12-21: kullanıcı bunu, `brain extract`'ı ve Codex/Antigravity uzun kullanımını bugün deneyecek.
+- `Ctrl+Alt+B` gerçek tuşla ile pencerenin Edge'den sürüklenmesi ve Web Clipper içe aktarma elle denenmedi.
 
 ## 1.0.0'dan önce yapılacak (unutulmasın)
 
-- **Eski web venv temizliği kalkar** (2026-12-21, 0.10.0): `runtime/install/deploy.py` `dropOldWebVenv` ve `OLD_WEB_VENV`, testi `tests/suite/install/testOldWebVenv.py`. Yalnız 0.10.x güncellemelerinde gerekli.
+- **Eski web venv temizliği kalkar** (2026-12-21, 0.10.0): `runtime/install/deploy.py` `dropOldWebVenv` ve `OLD_WEB_VENV`, testi `tests/suite/install/testOldWebVenv.py`. Yalnız 0.10.x öncesinden güncellemede gerekli; arkadaşlar 0.9.x'te, onlar güncelledikten sonra kalkar (kullanıcı, 2026-12-22).
 
 ## 1.0'dan sonra (unutulmasın)
 
@@ -50,4 +42,4 @@
 ## Açık sorular
 
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian ayarları zaten var).
-- Arkadaşlara verilirse nasıl (zip, repo değil; K14).
+- **Public repo öncesi** (2026-12-22): (1) lisans: dosyası yoksa başkası yasal olarak kullanamaz, MIT gibi biri seçilir; (2) K14 döneminde başka projelerden birebir alınan kod var mı: varsa kaynağının lisansı atıf ister ya da o parça yeniden yazılır; (3) git geçmişi ve belgelerde kişisel bilgi taraması.

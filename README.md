@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.15.0` · Windows, Linux · Python 3, ek paket yok
+`0.16.0` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -32,7 +32,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 1. Beyin klasöründe Claude Code'u (veya `codex` / `agy`) aç. Profil boşsa tanışma soruları gelir.
 2. Bir karar söyle: "X projesinde Python kullanacağım çünkü ekip biliyor." AI sormadan kaydetmeli, `saved: ...` yazmalı.
 3. **Yeni** oturumda sor: "X'te hangi dili seçmiştik, neden?" Hatırlamalı.
-4. "Yarın için plan yap: ..." de; `plans/<yarın>.md`'ye yazılmalı.
+4. "Yarın için plan yap: ..." de; `plans/plan-<yarın>.md`'ye yazılmalı.
 5. Bir proje klasöründe `brain link`, orada yeni oturum aç, projeyle ilgili bir şey söyle.
 6. Bir link kopyala, `Ctrl+Alt+B`, bir not yaz, Enter. Sonra "inbox'ı işle".
 </details>
@@ -78,7 +78,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
-- **Kendini kontrol eder:** `brain doctor` (kırık link, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
+- **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`: Notlar (tek kart listesi: başlık, ilk satırlar, tarih; klasör süzgeci, varsayılan notes + private, tarayıcıda kalır; ad ve metinde arama; `+` ya da `n` hızlı not penceresi: imleç metinde, başlık isteğe bağlı, yazarken kaydeder, yer seçimi hatırlanır; PC'de sağ panel, telefonda tam ekran; metne tıkla yaz, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe), düzenleyici (araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; her araç imleci doğru yere koyar: sarmalar seçimi sarar ya da imleci ortaya koyar, ikinci basış kaldırır; satır başı işaretleri satır başına; kod bloğu ve tabloda imleç içeride; editörde `Ctrl+K` wiki link), Görevler (üstte hep hızlı ekleme satırı; günlerin maddeleri ve pano; tıklayınca PC'de geniş panel, telefonda tam sayfa: başlık, çok satırlı not, tarih, durum, proje; projeye ya da pano durumuna alınan madde kendi görev notu olur; silinen hemen "Geri al" ile döner), Dosyalar (bütün beyin: klasör ağacı, klasör içeriği, metin dosyalarını oku ve düzenle; sürüm kontrollü kaydet, JSON geçerli olmalı), yakala, Çöp ekranı (geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
@@ -171,10 +171,10 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 <summary><b>Obsidian</b>: zorunlu değil, beyni görmek ve elle düzenlemek için</summary>
 
 - **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain deploy`.
-- **Deploy'un yazdığı ayarlar:** günlük not → `plans/<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
+- **Deploy'un yazdığı ayarlar:** günlük not → `plans/plan-<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
 - **Kısayollar:** `Ctrl+O` not aç, `Ctrl+P` komutlar, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` ara.
 - **Günlük kullanım:**
-  - Bugünün planı: sol şeritteki takvim düğmesi ya da `Ctrl+P` → "Open today's daily note" (`plans/<bugün>.md`, yoksa şablondan açılır).
+  - Bugünün planı: sol şeritteki takvim düğmesi ya da `Ctrl+P` → "Open today's daily note" (`plans/plan-<bugün>.md`, yoksa şablondan açılır).
   - Not bul: `Ctrl+O`, adın birkaç harfini yaz, Enter. Yoksa aynı kutuda Shift+Enter yeni not açar.
   - Bağla: notta `[[` yaz, not adını seç. Link verilen not yoksa, tıklayınca oluşur.
   - Ne neye bağlı: `Ctrl+G` graph; bir notun bağlantıları için `Ctrl+P` → "Open local graph".
@@ -190,6 +190,8 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 - Her deploy'dan önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3).
 - Deploy notlara dokunmaz; yalnız eksik iskelet klasörünü, eksik `memory/` dosyasını ve şablonu ekler. Beyinde değiştirdiğin bir sistem dosyasını üzerine yazmadan önce `trash/`'e kopyalar.
 - Güvenli sıra: `deploy --trial` → `deploy --check` → `deploy` → sorun varsa `brain rollback`.
+- `brain update` GitHub'da **yayınlanan son sürümü** (release) kurar: indirir, GitHub'ın sağlama değeriyle karşılaştırır, yedekler, kurar, indirdiğini siler. Yayınlanmamış kod hiç gelmez.
+- Release'e erişemeyen ya da eski (0.16.0 öncesi) beyin: sürüm zip'ini aç, `brain update --source <açılan klasör>`; bundan sonrası düz `brain update`.
 - Ajana "beynimi güncelle" demek de olur.
 </details>
 
@@ -206,8 +208,8 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/` ve içindeki bu README) günceller; önce tam yedek, notlara dokunmaz |
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; `--keep`: kopya kalır |
-| `update [--check] [--source <brainDev\|URL>] [--force]` | yeni sürüme bakar, yedekleyip deploy eder; `--check`: yalnız bakar; `--force`: sürüm aynı olsa da. Kaynak (brainDev yolu) makineye özeldir, `update.json`'da durur, beyinle eşitlenmez; deploy eden makinede kendiliğinden bilinir, başka makinede bir kez `--source` ver. Eşitlenen makineye yeni kod zaten `brain sync` ile gelir. |
-| `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık) |
+| `update [--check] [--source <klasör\|zip>] [--force]` | GitHub'daki son release'i yedekleyip kurar; `--check`: yalnız gösterir; `--source`: bir kez brainDev klasöründen ya da `brainUpdate<sürüm>.zip`'ten (hatırlanmaz); `--force`: sürüm aynı olsa da. Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
+| `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık; GitHub'a günde bir isimsiz istek) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
 | `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
@@ -328,14 +330,14 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
   - `recall\`, `recall.json`
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`
-  - `update.json` (bu makinenin güncelleme kaynağı, bildirim günü), `hookError.json`
+  - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı (0.10.0 öncesinin `web\venv` klasörünü güncelleme bir kez siler)
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, `.git\info\exclude` içindeki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
 - Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`).
 - Görev Zamanlayıcı `brainSync-<hash>` (oturum açılışında ve 4 saatte bir servisi denetler); Linux'ta `~/.config/systemd/user/brainSync-<hash>.service` ve `.timer` (`brain sync service off`).
-- Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`).
+- Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`; Windows'un bu kısayol için tuttuğu "kapalı" işaretini de siler).
 - Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
 - Codex klasöre güvenince `~\.codex\config.toml`'a kendisi `trust_level` ekler (brain yazmaz).
 - Kontrol: brainDev'de `tools/snapshot.ps1` önce ve sonra, fark karşılaştırılır.
@@ -459,9 +461,10 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `template/`: boş beyin.
   - `skills/`: `brain-*` becerileri.
   - `tests/suite/<özellik>/`: testler.
-  - `tools/snapshot.ps1`: dış iz kontrolü.
-- **Testler:** `python -m unittest discover -s tests -t .` (geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri de aynı Python'la çalışır (ek paket yok). Linux'ta WSL'de `python3 -m unittest ...`. Web: `cd web && npm test`.
+  - `tools/`: `test.py` (testleri paralel koşar), `release.py` (güncelleme zip'i ve release), `snapshot.ps1` (dış iz kontrolü).
+- **Testler:** `python tools/test.py` (paralel; tek tek: `python -m unittest discover -s tests -t .`; geçici klasörde, gerçek beyne dokunmaz). Web sunucu testleri de aynı Python'la çalışır (ek paket yok). Linux'ta WSL'de `python3 -m unittest ...`. Web: `cd web && npm test`.
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
+- **Sürüm yayınlama:** `VERSION`'ı artır, commit ve push et, `python tools/release.py --publish` (zip'i yapar, `v<sürüm>` release'ini açar; `gh` ister). `--publish`'siz: yalnız `dist/brainUpdate<sürüm>.zip`. Repo public değilse beyinler release'i göremez.
 </details>
 
 <details>
