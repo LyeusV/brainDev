@@ -1,8 +1,8 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
 hotkey), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
-from core import names
-from web.panels.base import PanelError, titleOf
+from web.panels.base import PanelError, firstLine
+from web.panels.notes import fresh
 
 NAME = "capture"
 LOCK = "capture"
@@ -17,7 +17,7 @@ def newest(store, folder: str) -> list[dict]:
             found.append((path.stat().st_mtime, rel, path))
         except OSError:
             pass
-    return [{"path": rel, "title": titleOf(path)} for _, rel, path in sorted(found, reverse=True)[:SHOW]]
+    return [{"path": rel, "first": firstLine(path)} for _, rel, path in sorted(found, reverse=True)[:SHOW]]
 
 
 def data(store, query: dict) -> dict:
@@ -37,10 +37,8 @@ def add(store, body: dict) -> dict:
         except SystemExit as e:
             raise PanelError(400, "captureFailed") from e
         return {"saved": out.split(": ", 1)[-1], **data(store, {})}
-    now = store.now()
-    rel = store.rel(names.fresh(store.brain / "private" / "inbox", "private"))
-    head = f"# {value.strip().splitlines()[0][:80]}\n\ndate: {now:%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
-    store.write(rel, head + "\n" + value.strip() + "\n", LOCK)
+    text = f"date: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
+    rel = fresh(store, "private/inbox", f"{value.strip()}\n\n{text}")
     return {"saved": rel, **data(store, {})}
 
 

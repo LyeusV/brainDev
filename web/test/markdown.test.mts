@@ -1,7 +1,8 @@
 // node --test test/  (Node 22.6+: runs TypeScript directly). The n-th drawn task box must map to the n-th task line.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { taskLines, flipTask, prepare, pageOf, withTitle } from "../src/lib/mdTasks.ts";
+import { marked } from "marked";
+import { taskLines, flipTask, prepare, pageOf, keepGaps } from "../src/lib/mdTasks.ts";
 
 test("three tasks in a row", () => {
   assert.deepEqual(taskLines("# t\n\n- [ ] a\n- [ ] b\n- [ ] c\n"), [2, 3, 4]);
@@ -38,10 +39,14 @@ test("a note's page: properties apart, the title's own line not drawn twice", ()
   assert.deepEqual(pageOf("", "note-abcd1234"), { props: [], body: "", heading: false });
 });
 
-test("the title line is set, replaced and taken away; the rest stays", () => {
-  assert.equal(withTitle("buy tea\n", " Tea  plan "), "# Tea plan\n\nbuy tea\n");
-  assert.equal(withTitle("---\na: 1\n---\n# Old\n\ntext\n", "New"), "---\na: 1\n---\n# New\n\ntext\n");
-  assert.equal(withTitle("# Old\n\ntext\n", ""), "text\n");
-  assert.equal(withTitle("#tag first\n", "T"), "# T\n\n#tag first\n");
-  assert.equal(withTitle("", "T"), "# T\n");
+test("empty lines between blocks are drawn as written; one stays a normal paragraph gap", () => {
+  const gaps = (text: string) => marked.parser(keepGaps(marked.lexer(text))).split('class="gap"').length - 1;
+  assert.equal(gaps("a\n\nb"), 0);
+  assert.equal(gaps("a\n\n\n\nb"), 2);
+  assert.equal(gaps("a\n  \n\t\n\nb"), 2);
+  assert.equal(gaps("# h\ntext"), 0);
+  assert.equal(gaps("# h\n\n\ntext"), 1);
+  assert.equal(gaps("- a\n\n\n\nb"), 2);
+  assert.equal(gaps("```\nx\n\n\n\ny\n```\n\nb\n\n\n"), 0);
+  assert.match(marked.parser(keepGaps(marked.lexer("[t][r]\n\n\nb\n\n[r]: https://e.org"))), /href="https:\/\/e.org"/);
 });

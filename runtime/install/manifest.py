@@ -16,7 +16,7 @@ from pathlib import Path
 from core import fsUtil, paths
 from install import userBlock
 
-FORMAT = 3  # 3: 0.15.0 file names (core/names.py, install/renameDays.py); the newest data format this runtime knows (docs/design.md, brain format section)
+FORMAT = 4  # 3: 0.15.0 file names, 4: 0.19.0 dates in them (core/names.py, install/renameDays.py); the newest data format this runtime knows (docs/design.md, brain format section)
 FILE = "manifest.json"  # in <brain>/.brain/
 
 

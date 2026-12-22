@@ -1,13 +1,13 @@
 <script lang="ts">
   // Notes: one plain list, newest first, grouped by when it changed, with folder choices on top (default notes +
-  // private, remembered on this device) and search in names, titles and text. The note is a page on the right (PC) or
-  // full screen (phone): its title once, large; a click on the text writes, and it saves by itself. New note: a quick
+  // private, remembered on this device) and search in names and text. The note is a page on the right (PC) or
+  // full screen (phone): its file name on top (it never changes); a click on the text writes, and it saves by itself. New note: a quick
   // popup (+ or n).
   import { untrack } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go, backCloses } from "../lib/nav.svelte";
-  import { render, taskLines, flipTask, pageOf, withTitle } from "../lib/markdown";
+  import { render, taskLines, flipTask, pageOf } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
@@ -86,28 +86,7 @@
     return out;
   });
   let quickTops = $derived(tops.filter(([f]) => DEFAULT_FILTER.includes(f) || chosen.includes(f)));
-  const ID_NAME = /^(note|private|task|capture)-[a-z0-9]{8}$/;  // core/names.py: only such a note takes its title from its text
-  const stem = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
   let page = $derived(note ? pageOf(draft, note.title) : null);
-  let canTitle = $derived(!!note && !readOnly && !conflict && ID_NAME.test(stem(note.path)) && !/^---\n(?:.*\n)*?title:[ \t]*\S/.test(draft));
-  let named = $derived(!!note && note.title !== stem(note.path));
-  async function setTitle(box: HTMLTextAreaElement) {
-    if (!note || box.value.trim() === (named ? note.title : "")) return;
-    draft = withTitle(draft, box.value);
-    await save();
-  }
-  function grow(el: HTMLTextAreaElement, _title: string) {  // a long title wraps: the box is as tall as its text
-    const fit = () => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
-    fit();
-    el.addEventListener("input", fit);
-    window.addEventListener("resize", fit);
-    return { update: () => queueMicrotask(fit), destroy: () => { el.removeEventListener("input", fit); window.removeEventListener("resize", fit); } };
-  }
-  function titleKeys(e: KeyboardEvent) {
-    const box = e.target as HTMLTextAreaElement;
-    if (e.key === "Enter") { e.preventDefault(); box.blur(); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); box.value = named ? note!.title : ""; box.blur(); }
-  }
   let inText = $derived.by(() => {  // full-text hits (in the filter) the list does not show already
     const shown = new Set(list.map((n) => n.path));
     const byPath = new Map(inFilter.map((n) => [n.path, n]));
@@ -332,7 +311,7 @@
 {#snippet card(n: Entry, snippet: string = "")}
   <a href={"#notes/" + n.path} class="item" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
     <span class="itemTop">
-      <span class="itemTitle" class:idName={n.title === n.name && ID_NAME.test(n.name)}>{n.title}</span>
+      <span class="itemTitle">{n.title}</span>
       <span class="itemWhen">{short(n.modified)}</span>
     </span>
     {#if snippet || n.preview}<span class="itemText">{snippet || n.preview}</span>{/if}
@@ -402,7 +381,7 @@
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="grow where">
-          <span class="muted small meta"><span class="metaPath">{note.path}</span> · <span class="state" class:warn={failed || conflict}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
+          <span class="muted small meta"><span class="metaPath">{note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : t("notes.root")}</span> · <span class="state" class:warn={failed || conflict}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
         </div>
         {#if !readOnly}
           <button class="btn small" class:ghost={!editing} onclick={() => (editing ? stopEdit() : startEdit())} title={editing ? "Esc" : "e"}>{editing ? t("notes.done") : t("edit")}</button>
@@ -415,16 +394,11 @@
         <div class="card conflict"><span class="grow">{t("notes.conflict")}</span><button class="btn small" onclick={reload}>{t("notes.reload")}</button></div>
       {/if}
       <div class="page">
-      {#if !editing || !page?.heading}
-        {#if canTitle}
-          <textarea class="pageTitle" rows="1" maxlength="120" value={named ? note.title : ""} placeholder={note.title} use:grow={note.title}
-            title={t("notes.setTitle")} aria-label={t("notes.newTitle")} onchange={(e) => setTitle(e.currentTarget)} onkeydown={titleKeys}></textarea>
-        {:else}<h1 class="pageTitle">{note.title}</h1>{/if}
+        <h1 class="pageTitle">{note.title}</h1>
         <p class="facts muted small">
           <span>{t("notes.modified", { d: when(note.modified) })}</span>
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
         </p>
-      {/if}
       {#if editing}
         {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} {startAt} />{/await}
       {:else}
@@ -469,11 +443,8 @@
   .item.active { background: var(--c-primarySoft); }
   .itemTop { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
   .itemTitle { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .itemTitle.idName { font-weight: 400; color: var(--c-textMuted); }  /* no title written: the file name, and the text says what it is */
-  .item:has(.idName) .itemText { color: var(--c-text); }
   .itemWhen { flex: 0 0 auto; font-size: 0.75rem; color: var(--c-textMuted); font-variant-numeric: tabular-nums; }
-  .itemText { font-size: 0.86rem; color: var(--c-textMuted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
-    -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .itemText { font-size: 0.86rem; color: var(--c-textMuted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .itemFolder { justify-self: start; max-width: 100%; font-size: 0.75rem; color: var(--c-primaryText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .more { justify-content: center; width: 100%; margin-top: 0.6rem; }
   .empty { padding: 1.2rem 0.7rem; display: grid; gap: 0.6rem; justify-items: start; }
@@ -487,11 +458,9 @@
   .state.warn { color: var(--c-danger); }
   .back { display: none; }
   .page { max-width: 46rem; margin: 0 auto; }
-  .pageTitle { display: block; width: 100%; margin: 0; padding: 0 !important; border: none !important; box-shadow: none !important; background: none !important;
-    font-size: clamp(1.55rem, 1.2rem + 1.6vw, 2.1rem); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; overflow-wrap: anywhere;
-    min-height: 0; resize: none; overflow: hidden; }
-  .pageTitle::placeholder { color: var(--c-textMuted); font-weight: 400; opacity: 0.75; }
-  .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.35rem 0 1.3rem; }
+  /* the file name: apart from the note's own headings by size, color and the line under it */
+  .pageTitle { font-size: 1.1rem; line-height: 1.3; letter-spacing: 0; color: var(--c-primaryText); overflow-wrap: anywhere; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.15rem 0 1.2rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--c-divider); }
   .factKey { opacity: 0.75; }
   .paper { min-height: 50vh; font-size: 1.06rem; line-height: 1.75; padding-bottom: 4rem; }
   .paper :global(> :first-child) { margin-top: 0; }

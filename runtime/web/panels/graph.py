@@ -3,10 +3,9 @@
 Links resolve the way Obsidian (and doctor) does: exact path from the brain root, then a unique path suffix (a bare
 name = the file name anywhere; on a tie the shortest path), then relative to the linking note; no extension means
 .md; case-insensitive. A [[link]] to a note that does not exist yet is a "ghost" node (the page can hide them).
-Links in code are examples, not links. Read only: no actions. A node shows the note's title (core/names.py title()).
+Links in code are examples, not links. Read only: no actions. A node shows the note's file name.
 """
 
-from web.panels.base import titleOf
 from links.parse import links, resolver  # noqa: F401  (resolver, links: also used by tests)
 
 NAME = "graph"
@@ -16,7 +15,7 @@ GHOST = "?"  # id prefix of a note that does not exist yet
 def data(store, query: dict) -> dict:
     notes = list(store.notes())
     resolve = resolver([rel for rel, _ in notes])
-    nodes = {rel: {"id": rel, "name": titleOf(path), "folder": rel.split("/", 1)[0] if "/" in rel else "",
+    nodes = {rel: {"id": rel, "name": path.stem, "folder": rel.split("/", 1)[0] if "/" in rel else "",
                    "private": store.isPrivate(rel), "links": 0} for rel, path in notes}
     edges: set[tuple[str, str]] = set()
     for rel, path in notes:

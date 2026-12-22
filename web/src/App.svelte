@@ -201,9 +201,9 @@
     .meta { display: none; }
     .side {
       position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);
-      transform: translateX(-105%); transition: transform 0.2s; height: auto; box-shadow: 4px 0 24px var(--c-shadow);
+      transform: translateX(-105%); transition: transform 0.2s; height: auto;
     }
-    .side.open { transform: none; }
+    .side.open { transform: none; box-shadow: 4px 0 24px var(--c-shadow); }
     .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
     main { padding: 1rem 0.9rem 1rem; }
     .bottom {

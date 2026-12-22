@@ -280,7 +280,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     fmt = manifest.brainFormat(target)
     if fmt > manifest.FORMAT:
         print(f"warning: brain data format {fmt} is newer than this brainDev knows ({manifest.FORMAT}); update brainDev first")
-    renames = renameDays.plan(target)
+    renames = renameDays.plan(target, fmt == 3)
     if check:
         print("\n".join(plan + renames) if plan or renames else "no file changes")
         return []
@@ -289,7 +289,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         return []
     if makeBackup:
         print(f"backup: {update.backup(target)}")
-    for line in renameDays.run(target):  # 0.15.0 names (after the backup; a second run does nothing)
+    for line in renameDays.run(target, fmt == 3):  # 0.15.0 and 0.19.0 names (after the backup; a second run does nothing)
         print(line)
     fmt = max(fmt, manifest.FORMAT)
     files = wanted(target)

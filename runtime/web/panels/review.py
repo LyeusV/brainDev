@@ -5,7 +5,7 @@ import re
 from datetime import date
 
 from doctor.doctor import threadList
-from web.panels.base import day, frontmatter, head, titleOf
+from web.panels.base import day, frontmatter, firstLine, head
 
 NAME = "review"
 STALE_DAYS = 14
@@ -26,7 +26,7 @@ def inbox(store) -> list[dict]:
         text = head(path)
         m = CAPTURED.search(text)
         captured = day(m.group(1)) if m else mtimeDay(path)
-        out.append({"path": rel, "title": titleOf(path),
+        out.append({"path": rel, "first": firstLine(path),
                     "captured": f"{captured:%Y-%m-%d}" if captured else "",
                     "age": (today - captured).days if captured else None})
     return sorted(out, key=lambda i: i["captured"])
@@ -56,7 +56,7 @@ def due(store) -> list[dict]:
         fm = frontmatter(head(path))
         d = day(fm.get("reviewat", ""))
         if d and d <= today:
-            out.append({"path": rel, "title": titleOf(path), "reviewAt": f"{d:%Y-%m-%d}",
+            out.append({"path": rel, "first": firstLine(path), "reviewAt": f"{d:%Y-%m-%d}",
                         "late": (today - d).days})
     return sorted(out, key=lambda i: i["reviewAt"])
 
@@ -69,7 +69,7 @@ def stale(store) -> list[dict]:
             continue
         changed = mtimeDay(path)
         if changed and (today - changed).days > STALE_DAYS:
-            out.append({"path": rel, "title": titleOf(path), "changed": f"{changed:%Y-%m-%d}",
+            out.append({"path": rel, "first": firstLine(path), "changed": f"{changed:%Y-%m-%d}",
                         "days": (today - changed).days})
     return sorted(out, key=lambda i: -i["days"])
 

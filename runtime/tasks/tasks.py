@@ -2,7 +2,7 @@
 
 A task note (templates/task.md): frontmatter type, status, owner, due, doneWhen, reviewAt, project; `# title`;
 `## Notes`; when done `## Done` with dated proof lines. Small todos stay checkboxes in plans/ and project notes.
-Where: projects/<p>/task-<id>.md with --project (the project folder must exist), else tasks/task-<id>.md (core/names.py; older notes keep their names).
+Where: projects/<p>/task-<date>.md with --project (the project folder must exist), else tasks/task-<date>.md (core/names.py; older notes keep their names).
 Found in tasks/, projects/ and areas/ (not private/); only a file whose first HEAD bytes say `type: task` is read
 whole, so session start stays fast.
 
@@ -209,7 +209,7 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
     if notes.strip():
         body = setDescription(body, notes)
     with lock.held(brain, LOCK):
-        path = names.fresh(folder, "task")  # tasks/task-<id>.md (core/names.py); the title is in the note
+        path = names.fresh(folder, "task", brain)  # tasks/task-<date>.md (core/names.py); the title is in the note
         folder.mkdir(parents=True, exist_ok=True)
         journaled(brain, path)
         fsUtil.atomicWrite(path, body, root=brain)
@@ -290,7 +290,7 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
         folder = brain / "projects" / project if project else brain / "tasks"
         target, n = folder / path.name, 2
         while target.exists():
-            target, n = folder / f"{path.stem}{n}.md", n + 1
+            target, n = folder / f"{path.stem}-{n}.md", n + 1
 
     def change(text: str) -> str:
         values = {k: v for k, v in (("due", due), ("doneWhen", doneWhen), ("status", status)) if v is not None}
@@ -351,6 +351,6 @@ def contextLine(brain: Path, project: str | None = None, limit: int = 4) -> str:
 
 
 def label(t: dict) -> str:
-    """A task's short name for the start line: its title when the file name is only an id, else the file name."""
+    """A task's short name for the start line: its title when the file name only says when it was made, else the file name."""
     name = Path(t["path"]).name
-    return t["title"][:LABEL] if names.ID_NAME.match(name) else Path(name).stem
+    return t["title"][:LABEL] if names.MADE_NAME.match(name) else Path(name).stem

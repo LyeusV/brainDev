@@ -1,6 +1,9 @@
 """One-time move to the 0.15.0 file names (core/names.py): plans/YYYY-MM-DD.md -> plans/plan-YYYY-MM-DD.md,
 diary/YYYY-MM-DD.md -> diary/diary-YYYY-MM-DD.md, lastSessions/YYYY-MM-DD-HHmm-<agent>-<s>.md ->
 lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<s>.md. Other notes keep their names (Lye, 2026-12-21).
+And to the 0.19.0 names (ids=True): note-/private-/task-<8 random> -> the day it was made (Lye, 2026-12-22). Only
+deploy asks for it, and only for a brain of data format 3: just those versions made random names, anywhere else such
+a name is the user's own word (note-shopping).
 
 Safe to run again: a file already named the new way is left alone, so a second run finds nothing to do.
 Deploy runs it after its full backup; `brain doctor --fix` runs it for a stray old name (written by an older
@@ -11,11 +14,13 @@ links inside code are left as they are.
 """
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
 from doctor.doctor import CODE
 from links import parse
+from sync import git
 
 FOLDERS = ("plans", "diary")
 CARDS = "lastSessions"
@@ -24,9 +29,33 @@ SKIP = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian",
 LINK = re.compile(r"(!?\[\[)([^\]]+)(\]\])|(\[[^\]]*\]\()(<[^>\n]+>|[^)\s]+)((?:\s+[\"'(][^)\n]*)?\))")
 
 
-def moves(brain: Path) -> dict[str, str]:
-    """{old rel: new rel} of every file with an old name."""
-    out = {}
+def madeAt(brain: Path, rel: str) -> datetime:
+    """When a note was made: its first commit (a synced brain; on the other machine the file is younger), else the
+    file's own oldest time."""
+    try:
+        out = git.run(brain, "log", "--diff-filter=A", "--format=%at", "--", rel, check=False).stdout.split()
+        if out:
+            return datetime.fromtimestamp(int(out[-1]))
+    except (git.GitError, OSError, ValueError):
+        pass
+    st = (brain / rel).stat()
+    return datetime.fromtimestamp(min(st.st_mtime, st.st_ctime, getattr(st, "st_birthtime", st.st_mtime)))
+
+
+def randomMoves(brain: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    old = [rel for rel in notes(brain) if names.RANDOM_NAME.match(rel.rsplit("/", 1)[-1])]
+    for made, rel in sorted((madeAt(brain, rel), rel) for rel in old):
+        path = brain / rel
+        taken = {new.rsplit("/", 1)[-1] for new in out.values()}
+        new = names.fresh(path.parent, path.name.split("-", 1)[0], brain, made, taken)
+        out[rel] = new.relative_to(brain).as_posix()
+    return out
+
+
+def moves(brain: Path, ids: bool = False) -> dict[str, str]:
+    """{old rel: new rel} of every file with an old name (ids: the random names too)."""
+    out = randomMoves(brain) if ids else {}
     for folder in FOLDERS:
         d = brain / folder
         for f in sorted(d.glob("*.md")) if d.is_dir() else []:
@@ -110,19 +139,19 @@ def merged(new: str, old: str) -> str:
     return new if not extra else new.rstrip("\n") + "\n\n" + "\n".join(extra) + "\n"
 
 
-def plan(brain: Path) -> list[str]:
+def plan(brain: Path, ids: bool = False) -> list[str]:
     """What run() would do, one line each (deploy --check)."""
-    return [f"rename {a} -> {b}" for a, b in moves(brain).items()]
+    return [f"rename {a} -> {b}" for a, b in moves(brain, ids).items()]
 
 
-def run(brain: Path) -> list[str]:
-    """Rename the old files and fix the links; report lines. Holds the "cards" and "plans" locks."""
+def run(brain: Path, ids: bool = False) -> list[str]:
+    """Rename the old files and fix the links; report lines. Holds the locks of what it renames."""
     brain = Path(brain).resolve()
-    mapping = moves(brain)
+    mapping = moves(brain, ids)
     if not mapping:
         return []
     out = []
-    with lock.held(brain, "cards"), lock.held(brain, "plans"):
+    with lock.held(brain, "cards"), lock.held(brain, "plans"), lock.held(brain, "notes"), lock.held(brain, "tasks"):
         rels = notes(brain)
         resolve = dayFirst(parse.resolver(rels), rels)
         for rel in rels:  # links first, while the old names still resolve

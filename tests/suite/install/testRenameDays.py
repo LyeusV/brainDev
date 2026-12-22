@@ -1,13 +1,16 @@
 """install/renameDays.py: the 0.15.0 file names, their links, deploy and doctor on an old-layout brain."""
 
 import json
+import os
+import subprocess
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from tests.helpers import run
 
 
+from core import names  # noqa: E402
 from doctor import doctor  # noqa: E402
 from install import manifest, renameDays  # noqa: E402
 
@@ -116,6 +119,52 @@ class TestRenameDays(Base):
             self.assertTrue(self.has(rel), rel)
 
 
+class TestRandomNames(Base):
+    def random(self):
+        for rel, day in (("notes/note-rdfmmzoi.md", 21), ("notes/note-6kfp6ndu.md", 22), ("notes/note-abcd1234.md", 22),
+                         ("private/private-aaaa1111.md", 20), ("projects/web/task-dddd4444.md", 22), ("tasks/task-eeee5555.md", 22)):
+            self.write(rel, f"{rel}\n")
+            at = datetime(2026, 12, day, 9 + len(rel) % 7, 30).timestamp()
+            os.utime(self.brain / rel, (at, at))
+        self.write("notes/links.md", "[[note-rdfmmzoi]] [[tasks/task-eeee5555|t]] [x](note-6kfp6ndu.md)\n")
+
+    def testByTheDayTheyWereMade(self):
+        self.random()
+        before = sorted(p.read_text(encoding="utf-8") for p in self.brain.rglob("*.md") if names.RANDOM_NAME.match(p.name))
+        renameDays.run(self.brain, ids=True)
+        self.assertTrue(self.has("notes/note-2026-12-21.md"))
+        self.assertTrue(self.has("notes/note-2026-12-22.md"))
+        self.assertTrue(self.has("private/private-2026-12-20.md"))
+        after = [p for p in self.brain.rglob("*.md") if names.MADE_NAME.match(p.name)]
+        self.assertEqual(sorted(p.read_text(encoding="utf-8") for p in after), before)  # every text is still there
+        self.assertEqual(len({p.name for p in after}), len(before))  # and every name is used once
+        self.assertFalse([p for p in after if names.RANDOM_NAME.match(p.name)])
+        links = self.read("notes/links.md")
+        self.assertIn("[[note-2026-12-21]]", links)
+        self.assertRegex(links, r"\[\[tasks/task-2026-12-22(-\d{4})?\|t\]\] \[x\]\(note-2026-12-22(-\d{4})?\.md\)")
+        self.assertEqual(renameDays.run(self.brain, ids=True), [])
+
+    def testDateFromGit(self):  # on the other machine the file is as young as its pull
+        self.write("notes/note-rdfmmzoi.md", "x\n")
+        env = {**os.environ, "GIT_AUTHOR_DATE": "2026-12-19T12:00:00", "GIT_COMMITTER_DATE": "2026-12-19T12:00:00"}
+        for args in (["init", "-q"], ["add", "notes"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"]):
+            subprocess.run(["git", "-C", str(self.brain), *args], check=True, env=env, capture_output=True)
+        renameDays.run(self.brain, ids=True)
+        self.assertTrue(self.has("notes/note-2026-12-19.md"))
+
+    def testOnlyBrainsThatMadeThem(self):
+        self.write("notes/note-shopping.md", "mine\n")
+        meta = self.brain / ".brain" / manifest.FILE
+        for fmt, kept in ((2, True), (manifest.FORMAT, True), (3, False)):
+            data = json.loads(meta.read_text(encoding="utf-8"))
+            data["format"] = fmt
+            meta.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual("note-shopping" not in run("deploy", str(self.brain), "--check", data=self.data).stdout, kept, fmt)
+            if kept:
+                self.assertEqual(run("deploy", str(self.brain), data=self.data).returncode, 0)
+                self.assertTrue(self.has("notes/note-shopping.md"))
+
+
 class TestOldBrain(Base):
     def testDeployRenamesAndWritesFormat(self):
         self.oldFiles()
@@ -134,7 +183,7 @@ class TestOldBrain(Base):
         self.assertTrue(self.has("diary/diary-2026-12-22.md"))
         self.assertTrue(self.has(f"lastSessions/session-{CARD}"))
         self.assertEqual(self.read("notes/links.md"), "[[plans/plan-2026-12-21]]\n")
-        self.assertEqual(manifest.brainFormat(self.brain), 3)
+        self.assertEqual(manifest.brainFormat(self.brain), manifest.FORMAT)
         self.assertIn("already up to date", run("deploy", str(self.brain), data=self.data).stdout)
 
     def testDoctorReportsAndFixes(self):

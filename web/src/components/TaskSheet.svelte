@@ -91,8 +91,11 @@
     </header>
 
     <div class="body">
+      <label class="field">
+        <span class="lbl">{t("board.titleLabel")}</span>
       <textarea class="titleBox" rows="1" maxlength="500" bind:value={d.title} bind:this={titleBox} use:grow onkeydown={titleKeys}
-        placeholder={t("taskSheet.titleHint")} aria-label={t("board.titleLabel")} readonly={readOnly}></textarea>
+        placeholder={t("taskSheet.titleHint")} readonly={readOnly}></textarea>
+      </label>
 
       <label class="field">
         <span class="lbl">{t("taskSheet.notes")}</span>
@@ -171,8 +174,7 @@
     border-bottom: 1px solid var(--c-divider); flex-shrink: 0; }
   .kind { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
   .body { flex: 1; overflow-y: auto; padding: 1rem 1.2rem calc(1.5rem + env(safe-area-inset-bottom)); display: grid; gap: 1rem; align-content: start; }
-  .titleBox { font-size: 1.3rem; font-weight: 600; border: none !important; box-shadow: none !important; background: transparent !important;
-    padding: 0.2rem 0 !important; resize: none; min-height: 0; overflow: hidden; line-height: 1.35; }
+  .titleBox { font-size: 1.08rem; font-weight: 600; resize: none; min-height: 0; overflow: hidden; line-height: 1.4; }
   .field { display: grid; gap: 0.3rem; min-width: 0; align-content: start; }
   .lbl { font-size: 0.78rem; font-weight: 600; color: var(--c-textMuted); }
   .notes { min-height: 6rem; resize: none; overflow: hidden; line-height: 1.55; }

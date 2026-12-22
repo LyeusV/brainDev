@@ -241,7 +241,7 @@ class TestSources(unittest.TestCase):
 
 
 def readableCards(test):
-    """Cards named after their title, so the tests below can find them; the real names (capture-<id>) have their own
+    """Cards named after their title, so the tests below can find them; the real names (capture-<date>) have their own
     test, testCardNames."""
     def path(inbox, title=""):
         stem, n = capture.camelName(title, "note"), 1
@@ -264,7 +264,7 @@ class TestCardNames(unittest.TestCase):
             cards = sorted(p.name for p in (brain / "inbox").glob("*.md"))
             self.assertEqual(len(cards), 2)
             for name in cards:
-                self.assertRegex(name, r"^capture-[a-z0-9]{8}\.md$")
+                self.assertRegex(name, r"^capture-\d{4}-\d\d-\d\d(-\d+)*\.md$")
             raw = [p.name for p in (brain / "inbox" / ".raw").glob("*.md")]
             self.assertEqual(len(raw), 1)
             self.assertIn(raw[0], cards)  # the raw text has its card's name

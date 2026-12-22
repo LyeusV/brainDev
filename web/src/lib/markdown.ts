@@ -2,13 +2,13 @@
 // A line end is a line end (breaks), as in the editor and in Obsidian.
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { prepare } from "./mdTasks";
-export { taskLines, flipTask, pageOf, withTitle } from "./mdTasks";
+import { prepare, keepGaps } from "./mdTasks";
+export { taskLines, flipTask, pageOf } from "./mdTasks";
 
 marked.setOptions({ gfm: true, breaks: true });
 
 export function render(text: string): string {
-  const html = marked.parse(prepare(text), { async: false }) as string;
+  const html = marked.parser(keepGaps(marked.lexer(prepare(text))));
   return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"] });
 }
 

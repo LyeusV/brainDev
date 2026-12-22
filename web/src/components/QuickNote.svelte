@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Quick note: a popup with the cursor already in the text, an optional title, and a place picker that remembers
-  // the last choice. Nothing is made until something is typed; then it saves while you write (note-<id>.md).
+  // Quick note: a popup with the cursor already in the text and a place picker that remembers
+  // the last choice. Nothing is made until something is typed; then it saves while you write (note-<today>.md).
   import { onMount, tick } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
@@ -15,8 +15,7 @@
   const saved = recall("quickPlace") ?? "notes";
   const known = () => places.some((p) => p.value === saved);  // the remembered place, if it still exists
   let place = $state(known() ? saved : "notes");
-  let title = $state("");
-  let body = $state("");
+  let text = $state("");
   let path = $state("");
   let hash = "";
   let sent = "";  // the text the server has
@@ -25,9 +24,7 @@
   let closing = false;
   let timer = 0;
   let dialog: HTMLDivElement | undefined = $state();
-  let titleBox: HTMLInputElement | undefined = $state();
 
-  let text = $derived(title.trim() ? `# ${title.trim()}\n\n${body}` : body);
   let status = $derived(busy ? t("notes.saving") : failed ? t("notes.notSaved") : path && text === sent ? t("notes.allSaved") : "");
 
   function schedule() { clearTimeout(timer); timer = window.setTimeout(save, SAVE_MS); }
@@ -78,13 +75,6 @@
     if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(); }
   }
-  function titleKeys(e: KeyboardEvent) {  // Enter or Down in the title: on to the text
-    if (e.key === "Enter" || e.key === "ArrowDown") {
-      e.preventDefault();
-      (dialog?.querySelector(".cm-content") as HTMLElement | null)?.focus();
-    }
-  }
-
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
     document.body.classList.add("modalOpen");
@@ -106,13 +96,11 @@
       <span class="grow"></span>
       <button class="btn small" onclick={close}>{t("notes.done")}</button>
     </div>
-    <input class="title" type="text" placeholder={t("notes.titleOptional")} maxlength="120" bind:value={title} bind:this={titleBox}
-      onkeydown={titleKeys} aria-label={t("notes.newTitle")} />
     <div class="body">
       {#await loadEditor()}
         <p class="muted small">{t("loading")}</p>
       {:then Editor}
-        <Editor value={body} onChange={(v: string) => (body = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close} />
+        <Editor value={text} onChange={(v: string) => (text = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close} />
       {/await}
     </div>
     <p class="hint small muted">{t("notes.quickHint")}</p>
@@ -125,13 +113,11 @@
   .sheet { width: min(680px, 100%); background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 16px;
     box-shadow: 0 24px 60px var(--c-shadow); padding: 0.8rem 1rem 0.6rem; display: flex; flex-direction: column; gap: 0.4rem;
     max-height: calc(100dvh - 2rem); min-height: min(22rem, calc(100dvh - 2rem)); }
-  .topRow, .title, .hint { flex-shrink: 0; }
+  .topRow, .hint { flex-shrink: 0; }
   .sheet, .body, .topRow { min-width: 0; }  /* the editor's toolbar scrolls inside; it never widens the popup */
   .topRow { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
   .place select { width: auto; max-width: 14rem; padding: 0.3rem 0.6rem; border-radius: 999px; font-size: 0.85rem; background: var(--c-bg); }
   .state.warn { color: var(--c-danger); }
-  .title { border: none !important; box-shadow: none !important; background: transparent !important; font-size: 1.25rem; font-weight: 600;
-    padding: 0.3rem 0.1rem !important; }
   .body { flex: 1; min-height: 10rem; overflow: auto; display: flex; flex-direction: column; }
   .hint { margin: 0; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

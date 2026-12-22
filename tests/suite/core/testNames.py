@@ -1,10 +1,10 @@
 """core/names.py: day note names, the kind of a new note, unused names."""
 
-import re
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
-from unittest import mock
 
 from tests import helpers  # noqa: F401  (runtime/ on the path)
 
@@ -35,30 +35,39 @@ class TestNames(unittest.TestCase):
             self.assertEqual(names.kindFor(folder), kind, folder)
 
     def testFresh(self):
+        made = datetime(2026, 12, 23, 14, 5)
         with tempfile.TemporaryDirectory() as tmp:
-            path = names.fresh(Path(tmp), "note")
-            self.assertEqual(path.parent, Path(tmp))
-            self.assertTrue(names.ID_NAME.match(path.name), path.name)
-            self.assertFalse(path.exists())  # only a name
-            (Path(tmp) / "task-aaaaaaaa.md").write_text("x")
-            with mock.patch.object(names, "newId", side_effect=["aaaaaaaa", "bbbbbbbb", "cccccccc"]):
-                got = names.fresh(Path(tmp), "task", taken=lambda p: "bbbbbbbb" in p.name)
-            self.assertEqual(got.name, "task-cccccccc.md")
-            with mock.patch.object(names, "newId", return_value="aaaaaaaa"), self.assertRaises(RuntimeError):
-                names.fresh(Path(tmp), "task")
-            self.assertTrue(re.fullmatch(r"[a-z0-9]{8}", names.newId()))
+            brain = Path(tmp)
+            folder = brain / "notes"
+            for d in ("notes", "tasks", "projects/web", "inbox/.raw"):
+                (brain / d).mkdir(parents=True)
+            got = []
+            for _ in range(4):
+                path = names.fresh(folder, "note", brain, made)
+                self.assertFalse(path.exists())  # only a name
+                self.assertTrue(names.MADE_NAME.match(path.name), path.name)
+                path.write_text("x")
+                got.append(path.name)
+            self.assertEqual(got, ["note-2026-12-23.md", "note-2026-12-23-1405.md", "note-2026-12-23-1405-2.md", "note-2026-12-23-1405-3.md"])
+            # one name in the whole brain: a [[link]] means one note, and a task can move between projects
+            (brain / "projects/web/task-2026-12-23.md").write_text("x")
+            self.assertEqual(names.fresh(brain / "tasks", "task", brain, made).name, "task-2026-12-23-1405.md")
+            (brain / "inbox/.raw/capture-2026-12-23.md").write_text("x")
+            self.assertEqual(names.fresh(brain / "inbox", "capture", brain, made).name, "capture-2026-12-23-1405.md")
 
+    def testClaimAtTheSameMoment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp)
+            (brain / "inbox").mkdir()
+            with ThreadPoolExecutor(8) as pool:
+                got = list(pool.map(lambda _: names.claim(brain / "inbox", "capture", brain).name, range(24)))
+            self.assertEqual(len(set(got)), 24)
 
-class TestTitle(unittest.TestCase):
-    def testRule(self):
-        t = names.title
-        self.assertEqual(t("plan-2026-12-22", "# 2026-12-22\n"), "plan-2026-12-22")
-        self.assertEqual(t("threads", "# Open Threads\n"), "threads")
-        self.assertEqual(t("note-abcd1234", "text\n# Real\n"), "Real")
-        self.assertEqual(t("capture-abcd1234", "---\r\ntype: capture\r\n---\r\n# A link\r\n"), "A link")
-        self.assertEqual(t("note-abcd1234", "---\ntitle: 'Front'\n---\n# Other\n"), "Front")
-        self.assertEqual(t("note-abcd1234", "```\n# comment\n```\ntext"), "note-abcd1234")
-        self.assertEqual(t("note-abcd1234", "#tag\n#\n"), "note-abcd1234")
+    def testMadeName(self):
+        for name in ("note-2026-12-23.md", "task-2026-12-23-1405.md", "capture-2026-12-23-1405-2.md", "note-rdfmmzoi.md"):
+            self.assertTrue(names.MADE_NAME.match(name), name)
+        for name in ("plan-2026-12-23.md", "note-tea.md", "tryMobile.md", "note-2026-12-23-tea.md"):
+            self.assertFalse(names.MADE_NAME.match(name), name)
 
 
 if __name__ == "__main__":

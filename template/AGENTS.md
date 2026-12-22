@@ -18,7 +18,7 @@ The user's second brain (PARA). Reply in the user's language.
 - `templates/`: note templates
 
 ## Rules
-- Names: English camelCase, no special characters, no emoji. A new note in a folder of many (notes/, private/, tasks/, a task in a project) is `<kind>-<id>.md` (`note-`, `private-`, `task-`; id: 8 random lowercase letters/digits), its title the first `# ` line; one-of-a-kind notes (project note, profile, index) keep a real name.
+- Names: English camelCase, no special characters, no emoji. A new note in a folder of many (notes/, private/, tasks/, a task in a project) is `<kind>-YYYY-MM-DD.md` by the day it is made (`note-`, `private-`, `task-`; name taken: add `-HHmm`) and is never renamed; it needs no title, only a task has one (first `# ` line); one-of-a-kind notes (project note, profile, index) keep a real name.
 - Dates `YYYY-MM-DD`, times `HH:mm`.
 - Never read, search or quote anything inside a `private/` folder.
 - Write notes and memory in English by default. Keep Turkish sources (CV, job posts ...) in Turkish; never translate them.

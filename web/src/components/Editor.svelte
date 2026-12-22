@@ -178,7 +178,7 @@
 </script>
 
 <div class="wrap" class:compact>
-<div class="slot" style:height={dock !== null ? `${BAR_H}px` : null}>
+<div class="slot" class:away={dock !== null}>
   <!-- pointerdown/mousedown preventDefault: a tap never moves focus or the selection out of the editor -->
   <div class="toolRow" class:docked={dock !== null} style:bottom={dock !== null ? `${dock}px` : null} style:--barH={`${BAR_H}px`}
     role="toolbar" aria-label={t("md.toolbar")} tabindex="-1" bind:this={bar} onkeydown={barKeys}
@@ -199,10 +199,12 @@
 
 <style>
   .slot { position: sticky; top: calc(var(--headH, 57px) + var(--barH, 0px) + 0.2rem); z-index: 3; margin-bottom: 0.5rem; }
+  .slot.away { height: 0; margin: 0; }  /* the bar is at the keyboard: no empty strip where it was */
   .toolRow { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem; overflow-x: auto; overscroll-behavior-x: contain;
     scrollbar-width: none; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: 12px;
     background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
   .toolRow.docked { position: fixed; left: 0; right: 0; border-radius: 0; border-width: 1px 0 0; z-index: 50;
+    box-shadow: 0 4rem 0 var(--c-bgAlt);  /* some phones leave a strip between the page and the keyboard: the bar fills it */
     padding-left: max(0.3rem, env(safe-area-inset-left)); padding-right: max(0.3rem, env(safe-area-inset-right)); }
   .toolRow button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 0.55rem; border: 1px solid transparent; border-radius: 8px;
     background: transparent; color: var(--c-text); font: 600 0.9rem ui-monospace, Consolas, monospace; cursor: pointer;

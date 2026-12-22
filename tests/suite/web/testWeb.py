@@ -112,61 +112,48 @@ class TestStore(Brain):
         self.assertFalse([f for f in folders if f.startswith(".") or "trash" in f or ".raw" in f])
         self.assertNotIn("private", notes.tree(Store(self.brain, showPrivate=False))["folders"])
 
-    def testListTitleAndPreview(self):
-        self.write("notes/note-aaaaaaa1.md", "---\ntype: idea\n---\n# Tea plan\n\nBuy **green** tea.\n## Later\nmore\n")
-        self.write("notes/note-aaaaaaa2.md", "---\ntitle: \"From front\"\n---\n# Other\ntext\n")
-        self.write("notes/note-aaaaaaa3.md", "just text\n" + "x" * 5000)
-        self.write("notes/tryMobile.md", "# try Mobile\nok\n")  # a name that says something is the title
-        self.write("plans/plan-2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n")
-        self.write("memory/threads.md", "# Open Threads\n\ntext\n")
-        got = {n["path"]: (n["title"], n["preview"]) for n in notes.tree(self.store)["notes"]}
-        self.assertEqual(got["notes/note-aaaaaaa1.md"], ("Tea plan", "Buy green tea. Later more"))
-        self.assertEqual(got["notes/note-aaaaaaa2.md"][0], "From front")
-        self.assertEqual(got["notes/note-aaaaaaa3.md"][0], "note-aaaaaaa3")  # the first line is content, no title
-        self.assertEqual(len(got["notes/note-aaaaaaa3.md"][1]), notes.PREVIEW)
-        self.assertEqual(got["notes/tryMobile.md"], ("tryMobile", "ok"))
-        self.assertEqual(got["plans/plan-2026-12-16.md"], ("plan-2026-12-16", "Plan a"))
-        self.assertEqual(got["memory/threads.md"], ("threads", "Open Threads text"))
+    def testListNameAndFirstLine(self):
+        for rel, text, first in (
+                ("notes/note-2026-12-16.md", "# mesela\n# more\ntryNotes\n\n\nk\n", "mesela"),  # one line, never the next ones
+                ("notes/note-2026-12-15.md", "---\ntype: idea\n---\n\n\nBuy **green** [[tea|cha]].\nmore\n", "Buy green cha."),
+                ("notes/note-2026-12-14.md", "- [ ]\n```\n- [ ] call the bank\n", "call the bank"),
+                ("notes/note-2026-12-13.md", "\n \n", ""),
+                ("notes/note-2026-12-12.md", "x" * 5000, "x" * 140),
+                ("notes/tryMobile.md", "# try Mobile\nok\n", "ok"),  # the heading only repeats the name
+                ("plans/plan-2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n- [ ] b\n", "a"),
+                ("plans/plan-2026-12-17.md", "# 2026-12-17\n\n## Plan\n\n## Notes\n", ""),
+                ("memory/threads.md", "# Open Threads\n\ntext\n", "Open Threads")):
+            self.write(rel, text)
+            got = {n["path"]: n for n in notes.tree(self.store)["notes"]}[rel]
+            self.assertEqual((got["title"], got["preview"]), (Path(rel).stem, first), rel)
 
-    def testSameTitleOnEveryScreen(self):
-        from web.panels import files, graph  # noqa: PLC0415
-        rel = "notes/note-aaaaaaa1.md"
+    def testSameNameOnEveryScreen(self):
+        from web.panels import graph  # noqa: PLC0415
+        rel = "notes/note-2026-12-16.md"
         self.write(rel, "# Tea plan\n\nzebra\n")
-        self.assertEqual(notes.data(self.store, {"path": rel})["title"], "Tea plan")
-        self.assertEqual(next(n["name"] for n in graph.data(self.store, {})["nodes"] if n["id"] == rel), "Tea plan")
-        self.assertEqual(next(e["title"] for e in files.data(self.store, {"path": "notes"})["entries"] if e["path"] == rel), "Tea plan")
-        self.assertEqual([r["title"] for r in search.data(self.store, {"q": "zebra"})["results"]], ["Tea plan"])
+        self.assertEqual(notes.data(self.store, {"path": rel})["title"], "note-2026-12-16")
+        self.assertEqual(next(n["name"] for n in graph.data(self.store, {})["nodes"] if n["id"] == rel), "note-2026-12-16")
 
-    def testCreateWithoutTitle(self):
+    def testCreate(self):
+        day = f"{self.store.now():%Y-%m-%d}"
         got = notes.create(self.store, {"text": "buy tea\r\nand cups\n"})  # no folder: notes/
-        self.assertRegex(got["path"], r"^notes/note-[a-z0-9]{8}\.md$")
-        self.assertEqual((self.brain / got["path"]).read_bytes(), b"buy tea\nand cups\n")  # no heading added
-        self.assertRegex(notes.create(self.store, {"folder": "tasks"})["path"], r"^tasks/task-[a-z0-9]{8}\.md$")
+        self.assertEqual(got["path"], f"notes/note-{day}.md")
+        self.assertEqual((self.brain / got["path"]).read_bytes(), b"buy tea\nand cups\n")  # nothing added
+        self.assertRegex(notes.create(self.store, {})["path"], rf"^notes/note-{day}-\d{{4}}\.md$")
+        self.assertEqual(notes.create(self.store, {"folder": "tasks"})["path"], f"tasks/task-{day}.md")
 
-    def testCreateWithTitle(self):
-        got = notes.create(self.store, {"folder": "notes", "title": "  Tea   plan ", "text": "green"})
-        self.assertRegex(got["path"], r"^notes/note-[a-z0-9]{8}\.md$")
-        self.assertEqual(got["text"], "# Tea plan\n\ngreen\n")
-        again = notes.create(self.store, {"folder": "notes", "title": "Tea plan"})
-        self.assertEqual(again["text"], "# Tea plan\n")
-        self.assertNotEqual(again["path"], got["path"])
+    def testCreateAtTheSameMoment(self):
+        with ThreadPoolExecutor(6) as pool:
+            got = list(pool.map(lambda n: notes.create(self.store, {"text": f"text {n}"}), range(6)))
+        self.assertEqual(len({g["path"] for g in got}), 6)
+        self.assertEqual(sorted((self.brain / g["path"]).read_text(encoding="utf-8") for g in got), [f"text {n}" for n in range(6)])
 
     def testCreatePrivate(self):
         for folder in ("private", "projects/web/private"):
             (self.brain / folder).mkdir(parents=True, exist_ok=True)
-            got = notes.create(self.store, {"folder": folder, "title": "secret"})
-            self.assertRegex(got["path"], rf"^{folder}/private-[a-z0-9]{{8}}\.md$")
+            got = notes.create(self.store, {"folder": folder})
+            self.assertRegex(got["path"], rf"^{folder}/private-\d{{4}}-\d\d-\d\d(-\d{{4}})?\.md$")
             self.assertTrue(got["private"])
-
-    def testListTitleFallback(self):
-        self.write("notes/note-aaaaaaaa.md", "- [ ] call the bank\nmore words\n")
-        self.write("notes/note-bbbbbbbb.md", "first line\n# Real title\nrest\n")
-        self.write("notes/note-cccccccc.md", "")
-        got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
-        a, b, c = (got[f"notes/note-{x * 8}.md"] for x in "abc")
-        self.assertEqual((a["title"], a["preview"]), ("note-aaaaaaaa", "call the bank more words"))
-        self.assertEqual((b["title"], b["preview"]), ("Real title", "first line rest"))
-        self.assertEqual(c["title"], "note-cccccccc")  # empty: the file name
 
     def testHiddenPaths(self):
         self.write("private/secret.md", "x")
@@ -290,7 +277,7 @@ class TestTasks(Brain):
         d = tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "project": "web"})
         t3 = d["board"]["tasks"][0]
         name = Path(t["path"]).name
-        self.assertRegex(name, r"^task-[a-z0-9]{8}\.md$")
+        self.assertRegex(name, r"^task-\d{4}-\d\d-\d\d(-\d+)*\.md$")
         self.assertEqual((t3["path"], t3["project"]), (f"projects/web/{name}", "web"))
         self.assertFalse((self.brain / "tasks" / name).exists())
         self.assertFalse((self.brain / "trash").exists())  # a move is a rename, not a delete
@@ -398,11 +385,11 @@ class TestReadPanels(Brain):
         import os
         os.utime(p, (0, datetime(2026, 11, 1).timestamp()))
         d = review.data(self.store, {})
-        self.assertEqual([(i["title"], i["captured"]) for i in d["inbox"]], [("link", "2026-12-01")])
+        self.assertEqual([(i["first"], i["captured"]) for i in d["inbox"]], [("A link", "2026-12-01")])
         self.assertEqual([(t["topic"], t["stale"], t["next"]) for t in d["threads"]],
                          [("web", True, "code"), ("fresh", False, "")])
         self.assertEqual([n["path"] for n in d["due"]], ["knowledge/due.md", "private/due.md"])
-        self.assertEqual([p["title"] for p in d["stale"]], ["README"])
+        self.assertEqual([p["path"].rsplit("/", 1)[-1] for p in d["stale"]], ["README.md"])
 
     def testSearch(self):
         self.write("knowledge/python.md", "# Python\nLists and Dicts in Python.\n")
@@ -588,14 +575,13 @@ class TestServer(Brain):
         status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "x", "hash": note["hash"]}, **ok)
         self.assertEqual((status, json.loads(body)["error"]), (409, "changedMeanwhile"))
         self.assertEqual((self.brain / note["path"]).read_text(encoding="utf-8"), "new")
-        self.assertRegex(note["path"], r"^private/private-[a-z0-9]{8}\.md$")
-        status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "phone  test", "text": "hi"}, **ok)
+        self.assertRegex(note["path"], r"^private/private-\d{4}-\d\d-\d\d\.md$")
+        status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "text": "hi"}, **ok)
         path = json.loads(body)["path"]
         self.assertEqual(status, 200, body)
-        self.assertRegex(path, r"^inbox/note-[a-z0-9]{8}\.md$")
-        self.assertEqual((self.brain / path).read_text(encoding="utf-8"), "# phone test\n\nhi\n")
-        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "inbox", "title": "x" * 121}, **ok)[0], 400)
-        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "../x", "title": "a"}, **ok)[0], 403)
+        self.assertRegex(path, r"^inbox/note-\d{4}-\d\d-\d\d\.md$")
+        self.assertEqual((self.brain / path).read_text(encoding="utf-8"), "hi")
+        self.assertEqual(self.call("POST", "/api/notes/create", {"folder": "../x"}, **ok)[0], 403)
 
     def testHttpDetails(self):
         """The stdlib server: keep-alive, HEAD, body limits, no Server/Date header, a bad request does not kill it."""

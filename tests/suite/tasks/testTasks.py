@@ -27,7 +27,7 @@ class TestTasks(unittest.TestCase):
 
     def testAddListDoneWithProof(self):
         rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")
-        self.assertRegex(rel, r"^projects/shop/task-[a-z0-9]{8}\.md$")
+        self.assertRegex(rel, r"^projects/shop/task-\d{4}-\d\d-\d\d(-\d+)*\.md$")
         text = (self.brain / rel).read_text(encoding="utf-8")
         self.assertIn("# Ship the release\n\nProject: [[shop]]", text)
         self.assertIn("status: inbox", text)
@@ -49,7 +49,7 @@ class TestTasks(unittest.TestCase):
 
     def testCli(self):
         r = run("task", "add", "Call the bank", "--due", f"{date.today():%Y-%m-%d}", "--brain", str(self.brain))
-        self.assertRegex(r.stdout.strip(), r"^saved: tasks/task-[a-z0-9]{8}\.md$")
+        self.assertRegex(r.stdout.strip(), r"^saved: tasks/task-\d{4}-\d\d-\d\d(-\d+)*\.md$")
         stem = Path(r.stdout.split()[-1]).stem
         r = run("task", "list", "--brain", str(self.brain))
         self.assertIn(f"{stem}: Call the bank due", r.stdout)

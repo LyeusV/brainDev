@@ -5,21 +5,14 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 """
 
 import hashlib
-import re
 
-from core import names
-from web.panels.base import PanelError, head
+from core import lock, names
+from web.panels.base import PanelError, firstLine
 from web.store import NotAllowed
 
 NAME = "notes"
 LOCK = "notes"
 MAX_NOTE = 1_000_000  # characters of a note saved from the page
-MAX_TITLE = 120
-HEAD = 2048  # bytes read per note for the list's title and preview
-PREVIEW = 140  # characters of the preview line
-MARKS = re.compile(r"^(?:#{1,6}\s+|>\s*|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)")  # line starts not shown
-# [[a|b]] -> b, [[a]] -> a, [t](url) -> t, `x` -> x, ** and ~~ dropped: the preview is plain text
-INLINE = re.compile(r"\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]|\[([^\]]*)\]\([^)]*\)|`([^`]*)`|\*\*|~~")
 
 
 def digest(text: str) -> str:
@@ -38,42 +31,9 @@ def tree(store) -> dict:
             modified = path.stat().st_mtime
         except OSError:
             modified = 0
-        title, preview = summary(path)
-        notes.append({"path": rel, "folder": folder, "name": path.stem, "title": title,
-                      "preview": preview, "modified": modified, "private": store.isPrivate(rel)})
+        notes.append({"path": rel, "folder": folder, "name": path.stem, "title": path.stem,
+                      "preview": firstLine(path), "modified": modified, "private": store.isPrivate(rel)})
     return {"folders": sorted(folders), "notes": notes}
-
-
-def summary(path) -> tuple[str, str]:
-    """(title, preview) from the note's first HEAD bytes: core/names.py title(), and the first words of the text. The
-    heading that only repeats the title is not in the preview."""
-    text = head(path, HEAD)
-    title = names.title(path.stem, text)
-    if text.startswith("---"):  # frontmatter longer than HEAD: nothing of the text was read
-        end = text.find("\n---", 3)
-        text = text[end + 4:] if end != -1 else ""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    same = {squash(title), squash(names.dayOf(path.name) or title)}
-    if (at := next((i for i, x in enumerate(lines) if x.startswith("# ") and squash(x) in same), None)) is not None:
-        del lines[at]
-    words = []
-    for line in lines:
-        line = plain(MARKS.sub("", line))
-        if line:
-            words.append(line)
-        if sum(len(w) for w in words) > PREVIEW:
-            break
-    preview = " ".join(" ".join(words).split())
-    return plain(title)[:MAX_TITLE] or path.stem, preview[:PREVIEW]
-
-
-def squash(text: str) -> str:
-    return "".join(c for c in text.casefold() if c.isalnum())
-
-
-def plain(line: str) -> str:
-    """A line without its inline Markdown: [[a|b]] -> b, [t](u) -> t, `x` -> x, no ** or ~~."""
-    return INLINE.sub(lambda m: m.group(2) or m.group(1) or m.group(3) or m.group(4) or "", line).strip()
 
 
 def note(store, rel: str) -> dict:
@@ -82,8 +42,7 @@ def note(store, rel: str) -> dict:
         modified = store.path(rel).stat().st_mtime
     except NotAllowed as e:
         raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
-    stem = rel.rsplit("/", 1)[-1][:-3]
-    return {"path": rel, "title": names.title(stem, text), "text": text, "hash": digest(text), "modified": modified,
+    return {"path": rel, "title": rel.rsplit("/", 1)[-1][:-3], "text": text, "hash": digest(text), "modified": modified,
             "private": store.isPrivate(rel)}
 
 
@@ -120,27 +79,27 @@ def save(store, body: dict) -> dict:
 
 
 def create(store, body: dict) -> dict:
-    """New note in folder: name <kind>-<id>.md (core/names.py: note, private under private/, task in tasks/), never
-    from the title. Title optional: given, the note starts `# title`; text optional (the quick note's first words)."""
-    folder, title, first = body.get("folder", "notes"), body.get("title", ""), body.get("text", "")
-    if not isinstance(folder, str) or not isinstance(title, str) or not isinstance(first, str):
+    """New note in folder, named by its kind and today (core/names.py: note, private under private/, task in tasks/),
+    with the text given (the quick note's first words) or empty."""
+    folder, first = body.get("folder", "notes"), body.get("text", "")
+    if not isinstance(folder, str) or not isinstance(first, str):
         raise PanelError(400, "badInput")
-    title = " ".join(title.split())
-    if len(title) > MAX_TITLE:
-        raise PanelError(400, "badName")
     if len(first) > MAX_NOTE:
         raise PanelError(400, "tooLong")
-    folder = folder.strip("/")
-    first = first.replace("\r\n", "\n")
-    text = (f"# {title}\n" + (f"\n{first.strip(chr(10))}\n" if first.strip() else "")) if title else first
+    return note(store, fresh(store, folder.strip("/"), first.replace("\r\n", "\n")))
+
+
+def fresh(store, folder: str, text: str) -> str:
+    """Write text to a new note in folder; its path. One at a time: two pages never get the same name."""
     try:
         store.path((f"{folder}/" if folder else "") + "x.md")  # a folder the web may write to
-        path = names.fresh(store.brain / folder if folder else store.brain, names.kindFor(folder))
-        rel = store.rel(path)
+        with lock.held(store.brain, "newNote"):
+            made = store.now()
+            rel = store.rel(names.fresh(store.brain / folder if folder else store.brain, names.kindFor(folder), store.brain, made))
+            store.write(rel, text, LOCK)
     except NotAllowed:
         raise PanelError(403, "notAllowed")
-    store.write(rel, text, LOCK)
-    return note(store, rel)
+    return rel
 
 
 def trashNote(store, body: dict) -> dict:

@@ -1,13 +1,19 @@
 <script lang="ts">
-  // A link to a note: its title (core/names.py title()) and, when that is not the file name, the path under it.
+  // A link to a note: its file name, the folder it is in and, when given, its first line.
   import { go } from "../lib/nav.svelte";
-  let { path, label = "" }: { path: string; label?: string } = $props();
+  let { path, first = "" }: { path: string; first?: string } = $props();
+  let cut = $derived(path.lastIndexOf("/"));
 </script>
 
-<a class="noteLink" href={"#notes/" + path} onclick={(e) => { e.preventDefault(); go("notes", path); }}>{#if label}<span class="linkTitle">{label}</span>{/if}<span class="path">{path}</span></a>
+<a class="noteLink" href={"#notes/" + path} onclick={(e) => { e.preventDefault(); go("notes", path); }}>
+  <span><span class="name">{path.slice(cut + 1).replace(/\.md$/, "")}</span>{#if cut > 0}<span class="folder muted small">{path.slice(0, cut)}</span>{/if}</span>
+  {#if first}<span class="first muted small">{first}</span>{/if}
+</a>
 
 <style>
-  .noteLink { display: inline-grid; min-width: 0; }
-  .linkTitle { font-weight: 600; color: var(--c-text); overflow-wrap: anywhere; }
-  .noteLink:hover .linkTitle { color: var(--c-primary); }
+  .noteLink { display: inline-grid; min-width: 0; max-width: 100%; }
+  .name { font-weight: 600; color: var(--c-text); overflow-wrap: anywhere; }
+  .folder { margin-left: 0.5rem; }
+  .noteLink:hover .name { color: var(--c-primary); }
+  .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

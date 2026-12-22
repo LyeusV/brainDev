@@ -69,8 +69,9 @@ def camelName(text: str, fallback: str = "capture") -> str:
 
 
 def cardPath(inbox: Path, title: str = "") -> Path:
-    """A new card: inbox/capture-<id>.md, its name free in inbox/.raw/ too. The title is in the card (core/names.py)."""
-    return names.fresh(inbox, "capture", taken=lambda p: (inbox / ".raw" / p.name).exists())
+    """A new card: inbox/capture-<date>.md (core/names.py), the name free in inbox/.raw/ too. What it is about
+    is in the card."""
+    return names.claim(inbox, "capture", inbox.parent)
 
 
 def uniquePath(folder: Path, stem: str, ext: str) -> Path:

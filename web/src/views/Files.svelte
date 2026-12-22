@@ -10,7 +10,7 @@
   import { show } from "../lib/toast.svelte";
   import { loadEditor } from "../lib/editorLoad";
 
-  type Entry = { name: string; title: string; path: string; dir: boolean; size: number; modified: number; text: boolean; count: number };
+  type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; count: number };
   type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; folders?: any[]; brokenLinks?: string[] };
   type File = { kind: "file"; path: string; name: string; size: number; modified: number; private: boolean; text: string | null; hash: string;
     notUtf8?: boolean };
@@ -155,7 +155,7 @@
                 {:else}
                   <svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>
                 {/if}
-                <span class="entName">{e.name}{#if e.title} <span class="muted">· {e.title}</span>{/if}</span>
+                <span class="entName">{e.name}</span>
                 <span class="entMeta">{e.dir ? t("files.items", { n: e.count }) : size(e.size)}</span>
                 <span class="entDate">{when(e.modified)}</span>
               </a>
