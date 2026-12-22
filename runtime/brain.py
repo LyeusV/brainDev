@@ -11,8 +11,6 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   links                              list linked folders
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
   capture [<url|file|text>] [--note N] [--ask]  put it into inbox/ (no value: clipboard; --ask: the window)
-  extract <card>... | --all [--force]  pull the text out of captures (YouTube, audio/video, PDF, DOCX, web page)
-  extras                             which helper programs extract can use (yt-dlp, whisper, pdftotext ...)
   hotkey on|off|status [--key K]     Ctrl+Alt+B opens the capture window (Windows, background listener)
   update [--check]                   install the newest GitHub release
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
@@ -192,14 +190,7 @@ def main() -> None:
     p.add_argument("--note", "--why", dest="note", default="", help="one line: why you keep it")
     p.add_argument("--ask", action="store_true", help="the capture window: sources, note, Enter saves, Esc closes")
     p.add_argument("--yes", action="store_true", help="capture files over 20 MB")
-    p.add_argument("--extract", action="store_true", help="also pull the text out (brain extract)")
     p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("extract", help="pull the text out of captures into inbox/.raw/ (helpers: brain extras)")
-    p.add_argument("cards", nargs="*", help="inbox cards")
-    p.add_argument("--all", dest="everything", action="store_true", help="every capture card in inbox/ without text")
-    p.add_argument("--force", action="store_true", help="again, also when the card has its text")
-    p.add_argument("--brain", type=Path, help="brain folder")
-    sub.add_parser("extras", help="helper programs for extract: installed or not, how to install")
     p = sub.add_parser("hotkey", help="Ctrl+Alt+B opens the capture window (Windows)")
     p.add_argument("action", choices=["on", "off", "status", "run"], help="run: the listener itself (internal)")
     p.add_argument("--key", default=hotkey.DEFAULT_KEY, help="e.g. ctrl+alt+b")
@@ -315,14 +306,8 @@ def main() -> None:
         update.run(resolveBrain(args.brain), args.check, args.force, args.notice)
         return
     if args.command == "capture":
-        capture.run(resolveBrain(args.brain), args.value, args.note, args.ask, args.yes, args.extract)
+        capture.run(resolveBrain(args.brain), args.value, args.note, args.ask, args.yes)
         return
-    if args.command == "extract":
-        from capture import extract  # noqa: PLC0415
-        sys.exit(extract.run(resolveBrain(args.brain), args.cards, args.everything, args.force))
-    if args.command == "extras":
-        from capture import extract  # noqa: PLC0415
-        sys.exit(extract.extras())
     if args.command == "hotkey":
         hotkey.run(args.action, resolveBrain(args.brain), args.key)
         return

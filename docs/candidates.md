@@ -13,10 +13,11 @@
 - **Drive yedek seçenekleri** (2026-12-21, kullanıcının fikri, 1.0'dan sonra): iki seçenek: 1) anlık: Drive'da beynin son hali (bugünkü; değişen/silinen dosyanın eski hali `<yol>Old/<zaman>/` altında); 2) günlük: her gün (değiştiyse) ayrı, tarihli tam yedek.
 - **push modu** (2026-12-21, kullanıcı onayladı, live modundan sonra): sunucusu olanlar için; sunucu "değişti" deyince çekme (WebSocket ya da long-poll, Cloudflare üzerinden). Bağlantı koparsa kendiliğinden live gibi dakikada bir bakmaya düşer ve uyarı verir (oturum açılışı, web, doctor).
 - **Kartı ajana gönderme** (2026-12-09; 2026-12-21: kullanıcı yapmak istiyor): yakalama penceresinden kartı doğrudan bir ajan oturumuna vermek. Ayrıntılar başlamadan önce konuşulur.
+- **YouTube altyazısı** (2026-12-22, kullanıcı: sonra düşünülür): yakalanan videonun altyazısı karta. Ucuz: yt-dlp + deno (Windows'ta `winget install yt-dlp.yt-dlp` deno ve ffmpeg'i de getirir, pip getirmez), whisper gerekmez. Geri gelirse önce bu. Eski kod: `runtime/capture/extract.py`, commit `e1ef7a7` (0.23.3); gerçek yt-dlp ile hiç denenmedi.
+- **Ses ve video konuşması** (2026-12-22, kullanıcı: sonra düşünülür): konuşmayı metne çevirmek. Pahalı: whisper (torch), ffmpeg ve model indirir, CPU'da yavaş; eski koddaki `base` modeli Türkçede zayıf kalabilir. Eski kod aynı commit'te, denenmedi. Bilinen tuzak: Windows'ta çıktısı yakalanan Python UTF-8 yazmıyor, whisper `ş ğ ı` basarken hata alıp yine 0 ile çıkar; alt sürece `PYTHONUTF8=1` verilmeli.
 
 ## Denenmemiş / eksik kalanlar
 
-- `brain extract` gerçek yardımcı programlarla (yt-dlp, whisper, ffmpeg) denenmedi; bu makinede yalnız pdftotext var. Kurulumdan önce kullanıcıya sorulur.
 - Codex ve Antigravity: gerçek beyinde uzun kullanım testi; Codex SessionEnd'in sunucuda gönderdiği doğrulanmadı.
 - Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Antigravity'de düzeltme ipucu doğrulanmadı.
 - `Ctrl+Alt+B` gerçek tuşla ile pencerenin Edge'den sürüklenmesi ve Web Clipper içe aktarma elle denenmedi.

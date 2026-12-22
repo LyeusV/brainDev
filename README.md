@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.3` · Windows, Linux · Python 3.10+, no extra packages
+`0.24.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -68,7 +68,6 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 | **Searches** | `brain search`: ranked full-text search; the web page and `Ctrl+F` use the same engine |
 | **Tracks tasks** | task notes, closed with proof, columns by status on the web page |
 | **Captures** | `Ctrl+Alt+B`: tab, link, text, picture, file, window picture → `inbox/` |
-| **Extracts** | YouTube subtitles, speech, PDF, DOCX, article text |
 | **Works in every project** | `brain link` brings the same brain to another folder |
 | **Loses nothing** | delete = `trash/`, a backup before every update, `brain undo` |
 | **Protects** | stops passwords and keys before they are written; `private/` is hidden from the AI |
@@ -86,7 +85,6 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way).
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project.
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
-- **Extracts:** `brain extract <card>`: YouTube subtitles (yt-dlp), speech in audio and video (whisper), PDF (pdftotext), DOCX and web articles go to `inbox/.raw/`. A missing helper program is skipped and named (`brain extras`); nothing is ever installed for you.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows everything an agent session changed in the brain and takes it back. Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`).
 - **Protects:** catches passwords and keys before they are written; the AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
@@ -170,7 +168,7 @@ Tell the AI in your own words (or type `/brain` and choose). Most used: **"proce
 |---|---|---|
 | "get to know me" | (AGENTS.md) | asks questions and writes `memory/profile.md`; with an empty profile it starts by itself |
 | (the brain's name) | (session start) | asked once if there is none, then `brain title "<name>"`; to skip: `brain title ""` |
-| "process the inbox" | `brain-process-inbox` | reads captures, gets their text if needed (`brain extract`), summarizes them and files them; marks a suspicious card `suspicious` and shows it to you |
+| "process the inbox" | `brain-process-inbox` | reads captures (web pages, PDF, DOCX, pictures; not audio or video), summarizes them and files them; marks a suspicious card `suspicious` and shows it to you |
 | "review my day" | `brain-daily-review` | compares today's plan with what was done, writes the day to `diary/`, updates open topics |
 | "review my week" | `brain-weekly-review` | the week's plans, diary and unfinished items; suggests a focus for the next one |
 | "recap the last 10 days" / "what did I forget" | `brain-recap` | what was done in the last N days (default 7); topics without progress for 14+ days |
@@ -255,13 +253,11 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 </details>
 
 <details>
-<summary><b>Capture</b>: capture, extract, extras, hotkey</summary>
+<summary><b>Capture</b>: capture, hotkey</summary>
 
 | Command | What it does |
 |---|---|
-| `capture [<link\|file\|"text">] [--note "..."] [--ask] [--extract] [--yes]` | into `inbox/` (nothing given: the clipboard; on Linux it needs `wl-clipboard`, `xclip` or `xsel`); `--ask`: the window; `--yes`: a file over 20 MB |
-| `extract <card>... \| --all [--force]` | the text of a capture into `inbox/.raw/`; `--force`: again |
-| `extras` | helper programs of extract (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): installed or how to install |
+| `capture [<link\|file\|"text">] [--note "..."] [--ask] [--yes]` | into `inbox/` (nothing given: the clipboard; on Linux it needs `wl-clipboard`, `xclip` or `xsel`); `--ask`: the window; `--yes`: a file over 20 MB |
 | `hotkey on\|off\|status [--key ctrl+alt+b]` | the capture key (Windows): a background listener and a start-up shortcut |
 </details>
 

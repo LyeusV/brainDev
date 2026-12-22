@@ -2,6 +2,12 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.24.0 (2026-12-22)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.24.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+- Removed: `brain extract`, `brain extras` and `brain capture --extract`. When you say "process the inbox", the AI reads web pages, PDF, DOCX and pictures itself. YouTube subtitles and speech in audio and video are not read for now. Texts extracted before stay where they are.
+
 ## 0.23.3 (2026-12-22)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.23.3.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

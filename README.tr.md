@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.3` · Windows, Linux · Python 3.10+, ek paket yok
+`0.24.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -70,7 +70,6 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 | **Arar** | `brain search`: sıralı tam metin arama, web ve `Ctrl+F` aynı motor |
 | **Görevleri izler** | görev notları, kanıtla kapanış, web'de duruma göre sütunlar |
 | **Yakalar** | `Ctrl+Alt+B`: sekme, link, metin, resim, dosya, pencere görüntüsü → `inbox/` |
-| **İçini çıkarır** | YouTube altyazısı, konuşma, PDF, DOCX, makale metni |
 | **Her projede çalışır** | `brain link` ile başka klasörde de aynı beyin |
 | **Kaybetmez** | silme = `trash/`, güncellemeden önce yedek, `brain undo` |
 | **Korur** | şifre ve anahtar yazılmadan yakalanır, `private/` AI'dan saklı |
@@ -88,7 +87,6 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da bulunur); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
 - **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
-- **İçini çıkarır:** `brain extract <kart>`: YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
@@ -162,7 +160,7 @@ AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç). En sık: **"
 |---|---|---|
 | "beni tanı" | (AGENTS.md) | profil boşsa kendisi de sorar; sorular sorar, `memory/profile.md`'ye yazar |
 | (beynin adı) | (oturum başı) | ad yoksa AI bir kez sorar ve `brain title "<ad>"` çalıştırır; istemezsen `brain title ""` (Brain) |
-| "inbox'ı işle" | `brain-process-inbox` | yakalananları okur, gerekirse metnini çıkarır (`brain extract`), özetler, projects / areas / knowledge / resources / plans'a taşır; şüpheli kartı `suspicious` yapıp sana gösterir |
+| "inbox'ı işle" | `brain-process-inbox` | yakalananları okur (web sayfası, PDF, DOCX, resim; ses ve video değil), özetler, projects / areas / knowledge / resources / plans'a taşır; şüpheli kartı `suspicious` yapıp sana gösterir |
 | "günü değerlendir" | `brain-daily-review` | bugünün planını yapılanlarla karşılaştırır, günü `diary/`'ye yazar, threads'i günceller |
 | "haftayı değerlendir" | `brain-weekly-review` | haftanın planları, günlükleri, bitmeyenler; gelecek hafta için odak önerir |
 | "son 10 günü özetle" / "neyi unuttum" | `brain-recap` | son N gün (varsayılan 7) ne yapıldı; 14+ gündür ilerlemeyen konular |
@@ -257,13 +255,11 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 </details>
 
 <details>
-<summary><b>Yakalama</b>: capture, extract, extras, hotkey</summary>
+<summary><b>Yakalama</b>: capture, hotkey</summary>
 
 | Komut | Ne yapar |
 |---|---|
-| `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--extract] [--yes]` | `inbox/`'a yakalar (argümansız: pano; Linux'ta `wl-clipboard`, `xclip` ya da `xsel` ister); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
-| `extract <kart>... \| --all [--force]` | yakalananın metnini `inbox/.raw/`'a çıkarır; `--force`: yeniden |
-| `extras` | extract'in yardımcı programları (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): kurulu mu, nasıl kurulur |
+| `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--yes]` | `inbox/`'a yakalar (argümansız: pano; Linux'ta `wl-clipboard`, `xclip` ya da `xsel` ister); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
 | `hotkey on\|off\|status [--key ctrl+alt+b]` | yakalama kısayolu (Windows): arka plan dinleyicisi + Başlangıç kısayolu |
 </details>
 
