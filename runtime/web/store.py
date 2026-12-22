@@ -74,7 +74,7 @@ class Store:
             return True
 
     def isPrivate(self, rel: str) -> bool:
-        return PRIVATE in Path(rel).parts
+        return PRIVATE in (p.lower() for p in Path(rel).parts)
 
     def path(self, rel: str) -> Path:
         """The note at rel, or NotAllowed."""
@@ -110,14 +110,14 @@ class Store:
             raise NotAllowed("missing")
         if path.stat().st_size > MAX_READ:
             raise NotAllowed("tooBig")
-        return path.read_bytes().decode("utf-8-sig", errors="replace")
+        return fsUtil.decode(path.read_bytes())
 
     def text(self, path: Path) -> str:
         """A file the server itself chose (already visible); empty when missing or unreadable."""
         try:
             if path.stat().st_size > MAX_READ:
                 return ""
-            return path.read_bytes().decode("utf-8-sig", errors="replace")
+            return fsUtil.decode(path.read_bytes())
         except OSError:
             return ""
 
@@ -152,7 +152,7 @@ class Store:
         """Read the note (start if missing), apply change(text) -> text, write it back, all under one lock."""
         path = self.path(rel)
         with lock.held(self.brain, lockName):
-            old = path.read_bytes().decode("utf-8-sig") if path.is_file() else start
+            old = fsUtil.decode(path.read_bytes()) if path.is_file() else start
             new = change(old)
             if new != old:
                 self.journal([rel])

@@ -7,6 +7,7 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 import hashlib
 
 from core import lock, names
+from web import once
 from web.panels.base import PanelError, firstLine
 from web.store import NotAllowed
 
@@ -42,7 +43,7 @@ def note(store, rel: str) -> dict:
         modified = store.path(rel).stat().st_mtime
     except NotAllowed as e:
         raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
-    return {"path": rel, "title": rel.rsplit("/", 1)[-1][:-3], "text": text, "hash": digest(text), "modified": modified,
+    return {"path": rel, "title": rel.rsplit("/", 1)[-1][:-3], "text": text.replace("\r\n", "\n"), "hash": digest(text), "modified": modified,
             "private": store.isPrivate(rel)}
 
 
@@ -86,7 +87,11 @@ def create(store, body: dict) -> dict:
         raise PanelError(400, "badInput")
     if len(first) > MAX_NOTE:
         raise PanelError(400, "tooLong")
-    return note(store, fresh(store, folder.strip("/"), first.replace("\r\n", "\n")))
+    made = once.before(store, body.get("id"))  # sent again: the note it made, as it is now
+    if not made or not (store.brain / made).is_file():
+        made = fresh(store, folder.strip("/"), first.replace("\r\n", "\n"))
+        once.done(store, body.get("id"), made)
+    return note(store, made)
 
 
 def fresh(store, folder: str, text: str) -> str:

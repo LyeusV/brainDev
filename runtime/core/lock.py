@@ -123,6 +123,19 @@ def acquire(path: Path, wait: float = WAIT, stale: float = STALE) -> None:
         time.sleep(STEP)
 
 
+def release(path: Path) -> None:
+    """Remove our lock file. Windows refuses while another process that waits for it reads it: try again, or the lock
+    of a process that goes on running would stay until STALE."""
+    for _ in range(100):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.01)
+
+
 def readText(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -137,10 +150,7 @@ def held(brain: Path, name: str, wait: float = WAIT):
     try:
         yield
     finally:
-        try:
-            path.unlink()
-        except OSError:
-            pass  # gone already or locked by a reader: STALE breaks it later
+        release(path)
 
 
 @contextmanager
@@ -150,7 +160,4 @@ def heldPath(path: Path, wait: float = WAIT, stale: float = STALE):
     try:
         yield
     finally:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        release(path)

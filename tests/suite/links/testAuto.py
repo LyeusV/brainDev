@@ -135,6 +135,34 @@ class TestAuto(unittest.TestCase):
         r = run("moc", "projects/shop", "--brain", str(self.brain))
         self.assertIn("contents: projects/shop/shop.md", r.stdout)
 
+    def testStartMarkWithoutEndIsUserText(self):
+        start, end = auto.BLOCKS["related"]
+        for text in (f"# A\n\n{start}\n## Related\n- [[x]]\n\nmine, written below\n",
+                     f"# A\n\nThe mark is `{start}` here.\n\nmine\n\n{start}\n- [[x]]\n{end}\n",
+                     f"# A\n\nmine\n{end}\nmore of mine\n"):
+            for lines in ([], ["- [[new]]"]):
+                new = auto.withBlock(text, "related", "Related", lines)
+                new = auto.withBlock(new, "related", "Related", lines)  # the next pass
+                self.assertIn("mine", new)
+                self.assertIn("# A", new)
+
+    def testNoteChangedDuringThePassIsSeenNext(self):
+        auto.afterSession(self.brain)
+        real = auto.run
+
+        def slow(brain, notes):
+            report = real(brain, notes)
+            write(self.brain, "knowledge/late.md", body("pg", 9))
+            time.sleep(0.05)
+            return report
+        auto.run = slow
+        try:
+            write(self.brain, "knowledge/pg1.md", body("pg", 1) + "\nmore\n")
+            auto.afterSession(self.brain)
+        finally:
+            auto.run = real
+        self.assertIn("knowledge/late.md", auto.changedNotes(self.brain, auto.readState(self.brain)["lastPass"]))
+
 
 if __name__ == "__main__":
     unittest.main()

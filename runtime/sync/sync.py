@@ -3,9 +3,10 @@
 How it stays safe with two machines (PC and server) writing at the same time (brainDev README, sync section):
 1. pull before write: SessionStart pulls before the agent writes anything (sync/hooks.py).
 2. push is compare-and-swap: the remote takes a push only if it did not move; else fetch, rebase, retry.
-3. a merge never blocks and never loses data: append-only folders merge line by line (.gitattributes
-   merge=union); any other conflict keeps this machine's version in place and saves the other side's
-   version next to it as `<name>.conflict-<machine>-YYYY-MM-DD<ext>` (brain doctor lists it).
+3. a merge never blocks and never loses data: plans/ and diary/ merge item by item (sync/merge.py); any other
+   conflict keeps this machine's version in place and saves the other side's version next to it as
+   `<name>.conflict-<machine>-YYYY-MM-DD<ext>` (brain doctor lists it). A note one side trashed and the other
+   changed stays; one side moved and the other changed goes to the new place with the change (movedTo).
 4. one git operation at a time per clone: file lock in .git/brain/.
 Local work is one pending commit, amended after each answer and pushed as one commit (small history).
 
@@ -18,7 +19,8 @@ Status: each machine keeps a ref refs/brain/status/<machine> (outside main histo
 Drive backup, so every machine can warn when another one (a server) has stopped syncing.
 
 Per-clone files in .git/brain/ (never synced, never lost with the disposable data folder):
-  config.json  enabled, mode, intervalMinutes, machine, drive, service (the background service is installed)
+  config.json  enabled, mode, intervalMinutes, machine, drive, service (the background service is installed);
+               config.backup.json is its last good copy, used when a power cut broke the file
   state.json   last good turn / fetch / push, last error, last Drive backup, the service's pid and heartbeat
   sync.lock    the lock
 """
@@ -26,13 +28,14 @@ Per-clone files in .git/brain/ (never synced, never lost with the disposable dat
 import json
 import os
 import re
+import shutil
 import socket
 import time
 from datetime import datetime
 from pathlib import Path
 
 from core import lock
-from sync import git
+from sync import git, merge
 from sync.git import GitError
 
 REMOTE, BRANCH = "origin", "main"
@@ -47,8 +50,11 @@ LOCK_STALE = 900
 STATUS_REF = "refs/brain/status/"
 STATUS_BRANCH = "brainStatus-"  # fallback when a remote refuses refs outside heads/tags
 SEEN = "refs/brainSeen/"
+CONFIG_BACKUP = "config.backup.json"
+LATE = "lateEdits"  # .git/brain/: notes written while a killed rebase was open
 REBASE_MARK = "rebasing"  # .git/brain/: a sync rebase is running (or was killed midway)
-UNION_LINES = ["diary/** merge=union", "plans/** merge=union"]  # append-only notes: both sides' lines are kept
+FAILS = 3                  # failed turns in a row: a warning, without waiting for STALE
+MAX_FILE = 95 * 1024 * 1024  # GitHub refuses a push with a file over 100 MB, and then every later one
 IGNORE_LINES = [".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json",
                 ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp"]  # machine-local or temporary files
 CONFLICT = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(?=\.[^.]+$|$)")
@@ -97,7 +103,10 @@ def readJson(path: Path) -> dict:
 def writeJson(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=1) + "\n")
+        f.flush()
+        os.fsync(f.fileno())  # else a power cut can leave the new name with an empty file
     for attempt in range(5):
         try:
             os.replace(tmp, path)
@@ -110,9 +119,17 @@ def writeJson(path: Path, data: dict) -> None:
 def config(brain: Path) -> dict:
     """This clone's sync settings. Raises ConfigUnreadable when config.json exists but cannot be read right now:
     defaults would read as "sync off" and a writer would save them over the real settings."""
-    data = loadJson(home(brain) / "config.json")
+    path = home(brain) / "config.json"
+    data = loadJson(path)
     if data is None:
         raise ConfigUnreadable("config.json cannot be read right now")
+    if not data and (path.exists() or (home(brain) / CONFIG_BACKUP).exists()):  # empty or broken: never "sync is off"
+        data = loadJson(home(brain) / CONFIG_BACKUP)
+        if not data:
+            raise ConfigUnreadable(f"the sync settings are broken ({path}); brain sync on writes them again")
+        writeJson(path, data)
+    elif data and not (home(brain) / CONFIG_BACKUP).exists():
+        writeJson(home(brain) / CONFIG_BACKUP, data)
     cfg = {"enabled": False, "mode": DEFAULT_MODE, "intervalMinutes": DEFAULT_INTERVAL, "machine": machineName(),
            "drive": "", "service": None}  # service: True installed, False removed, None not decided yet
     cfg.update(data)
@@ -131,6 +148,7 @@ def turnSeconds(cfg: dict) -> int:
 
 def saveConfig(brain: Path, cfg: dict) -> None:
     writeJson(home(brain) / "config.json", cfg)
+    writeJson(home(brain) / CONFIG_BACKUP, cfg)
 
 
 def state(brain: Path) -> dict:
@@ -193,7 +211,10 @@ def message(cfg: dict) -> str:
 
 def commitLocal(brain: Path, cfg: dict) -> bool:
     """Commit every change as this machine's one pending commit (amends the pending one). True if anything changed."""
+    if state(brain).get("tooBig"):
+        leaveOutBig(brain)  # one that got smaller or went away counts again
     git.run(brain, "add", "-A", author=cfg["machine"])
+    leaveOutBig(brain)
     if git.ok(brain, "diff", "--cached", "--quiet"):
         return False
     if ahead(brain) > 0:
@@ -201,6 +222,35 @@ def commitLocal(brain: Path, cfg: dict) -> bool:
     else:
         git.run(brain, "commit", "-q", "--no-verify", "-m", message(cfg), author=cfg["machine"])
     return True
+
+
+def leaveOutBig(brain: Path) -> None:
+    """A staged file over MAX_FILE stays on this machine (and is warned about): GitHub would refuse every push."""
+    exclude = Path(brain) / ".git" / "info" / "exclude"
+    st = state(brain)
+    old = [rel for rel in st.get("tooBig", []) if isinstance(rel, str)]
+    big = [rel for rel in old if sizeOf(Path(brain) / rel) > MAX_FILE]
+    names = git.text(brain, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AM", "-z").split("\0")
+    for rel in [n for n in names if n and n not in big and sizeOf(Path(brain) / n) > MAX_FILE]:
+        git.run(brain, "reset", "-q", "--", rel) if hasHead(brain) else git.run(brain, "rm", "-q", "--cached", "--", rel)
+        big.append(rel)
+    if big == old:
+        return
+    line = lambda rel: "/" + re.sub(r"([\\*?\[\]!# ])", r"\\\1", rel)  # noqa: E731
+    text = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    gone = {line(rel) for rel in old if rel not in big}
+    kept = [x for x in text.splitlines() if x not in gone]
+    kept += [line(rel) for rel in big if line(rel) not in kept]  # not staged (and hashed) again every minute
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_bytes(("\n".join(kept) + "\n").encode("utf-8"))
+    updateState(brain, tooBig=big)
+
+
+def sizeOf(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
 
 
 def squash(brain: Path, cfg: dict, force: bool = False) -> None:
@@ -240,26 +290,64 @@ def stageBlob(brain: Path, stage: int, rel: str) -> bytes | None:
     return out.stdout if out.returncode == 0 else None
 
 
+def saveCopy(brain: Path, rel: str, machine: str, data: bytes) -> str:
+    copy = conflictName(rel, machine, lambda p: (brain / p).exists())
+    (brain / copy).parent.mkdir(parents=True, exist_ok=True)
+    (brain / copy).write_bytes(data)
+    git.run(brain, "add", "--", copy)
+    return copy
+
+
+def remoteMachine(brain: Path) -> str:
+    name = git.text(brain, "log", "-1", "--format=%an", remoteRef(), check=False)
+    return "".join(re.findall(r"[A-Za-z0-9]+", name)) or "remote"
+
+
+def movedTo(brain: Path, rel: str) -> str | None:
+    """Where the side that no longer has rel moved it: a note of the same name (names are unique in a brain) that was
+    not there before. A move to trash/ is a delete."""
+    name = rel.rsplit("/", 1)[-1]
+    before = set(git.text(brain, "ls-tree", "-r", "-z", "--name-only", "REBASE_HEAD^", check=False).split("\0"))
+    now = git.text(brain, "ls-files", "-z").split("\0")
+    found = {n for n in now if n.rsplit("/", 1)[-1] == name and n != rel and n not in before and not n.startswith("trash/")}
+    return found.pop() if len(found) == 1 else None
+
+
 def resolveConflicts(brain: Path, cfg: dict) -> list[str]:
-    """During a rebase of our pending commit onto the remote: stage 2 is the remote, stage 3 is ours.
-    Ours stays in place; the remote's version goes next to it as a conflict copy. A delete never wins over an edit."""
+    """During a rebase of our pending commit onto the remote: stage 1 is the common version, 2 the remote, 3 ours.
+    What cannot be put together (sync/merge.py) keeps ours in place, the remote's version goes next to it as a
+    conflict copy. A delete never wins over an edit."""
     copies = []
     names = git.text(brain, "diff", "--name-only", "--diff-filter=U", "-z").split("\0")
-    other = git.text(brain, "log", "-1", "--format=%an", remoteRef(), check=False) or "remote"
-    other = "".join(re.findall(r"[A-Za-z0-9]+", other)) or "remote"
+    other = remoteMachine(brain)
     for rel in [n for n in names if n]:
-        remote, ours = stageBlob(brain, 2, rel), stageBlob(brain, 3, rel)
+        base, remote, ours = (stageBlob(brain, stage, rel) for stage in (1, 2, 3))
         target = brain / rel
+        if remote is None and ours is None:  # gone on both sides
+            git.run(brain, "rm", "-q", "--cached", "--ignore-unmatch", "--", rel)
+            continue
+        if remote is None or ours is None:
+            edited = ours if ours is not None else remote
+            place = movedTo(brain, rel) if base is not None else None
+            if place is None:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(edited)
+                git.run(brain, "add", "--", rel)
+                continue
+            text, left = merge.combine(place, base, (brain / place).read_bytes(), edited)  # the edit follows the move
+            (brain / place).write_bytes(text)
+            git.run(brain, "add", "--", place)
+            git.run(brain, "rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", rel)
+            target.unlink(missing_ok=True)
+            if left is not None:
+                copies.append(saveCopy(brain, place, other if ours is None else cfg["machine"], left))
+            continue
+        text, left = merge.combine(rel, base, ours, remote)
         target.parent.mkdir(parents=True, exist_ok=True)
-        keep = ours if ours is not None else remote
-        if keep is not None:
-            target.write_bytes(keep)
-            git.run(brain, "add", "--", rel)
-        if ours is not None and remote is not None and remote != ours:
-            copy = conflictName(rel, other, lambda p: (brain / p).exists())
-            (brain / copy).write_bytes(remote)
-            git.run(brain, "add", "--", copy)
-            copies.append(copy)
+        target.write_bytes(text)
+        git.run(brain, "add", "--", rel)
+        if left is not None:
+            copies.append(saveCopy(brain, rel, other, left))
     return copies
 
 
@@ -270,9 +358,10 @@ def rebase(brain: Path, cfg: dict) -> tuple[int, list[str]]:
     new = behind(brain)
     if new == 0:
         return 0, []
+    commitLocal(brain, cfg)  # what was written while the network was asked
     if not hasHead(brain) or git.ok(brain, "merge-base", "--is-ancestor", "HEAD", remoteRef()):
         git.run(brain, "merge", "-q", "--ff-only", "--autostash", remoteRef(), author=cfg["machine"])
-        return new, []
+        return new, unstash(brain, cfg)
     squash(brain, cfg)
     copies: list[str] = []
     marker = home(brain) / REBASE_MARK
@@ -281,6 +370,34 @@ def rebase(brain: Path, cfg: dict) -> tuple[int, list[str]]:
         return rebaseMarked(brain, cfg, new, copies)
     finally:
         marker.unlink(missing_ok=True)
+
+
+def unstash(brain: Path, cfg: dict) -> list[str]:
+    """A note written during a merge step that git could not put back by itself: git left it in the stash as
+    "autostash". Put it back here. Returns conflict copies."""
+    if git.text(brain, "stash", "list", "-1", "--format=%gs", check=False) != "autostash":
+        return []
+    copies = []
+    for rel in git.text(brain, "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", "stash^1", "stash").split("\0"):
+        if not rel:
+            continue
+        mine = git.run(brain, "show", f"stash:{rel}").stdout
+        was = git.run(brain, "show", f"stash^1:{rel}", check=False)
+        now = git.run(brain, "show", f"HEAD:{rel}", check=False)
+        text, left = merge.combine(rel, was.stdout if was.returncode == 0 else None, mine,
+                                   now.stdout if now.returncode == 0 else mine)
+        (brain / rel).parent.mkdir(parents=True, exist_ok=True)
+        (brain / rel).write_bytes(text)
+        git.run(brain, "add", "--", rel)
+        if left is not None:
+            copies.append(saveCopy(brain, rel, remoteMachine(brain), left))
+    git.run(brain, "stash", "drop", "-q")
+    return copies
+
+
+def stuck(brain: Path) -> str:
+    names = [n for n in git.text(brain, "diff", "--name-only", "--diff-filter=U", "-z", check=False).split("\0") if n]
+    return f" (stuck on: {', '.join(names[:3])}{' ...' if len(names) > 3 else ''})" if names else ""
 
 
 def rebaseMarked(brain: Path, cfg: dict, new: int, copies: list[str]) -> tuple[int, list[str]]:
@@ -295,11 +412,14 @@ def rebaseMarked(brain: Path, cfg: dict, new: int, copies: list[str]) -> tuple[i
         if out.returncode != 0 and b"nothing to commit" in out.stdout + out.stderr:
             out = git.run(brain, "rebase", "--skip", check=False, author=cfg["machine"])
     else:
+        names = stuck(brain)
         git.run(brain, "rebase", "--abort", check=False)
-        raise SyncError("rebase did not finish; it was undone, nothing changed")
+        raise SyncError(f"rebase did not finish{names}; it was undone, nothing changed")
     if out.returncode != 0:
+        names = stuck(brain)
         git.run(brain, "rebase", "--abort", check=False)
-        raise SyncError("rebase did not finish; it was undone, nothing changed")
+        raise SyncError(f"rebase did not finish{names}; it was undone, nothing changed")
+    copies += unstash(brain, cfg)
     if copies:
         st = state(brain)
         updateState(brain, conflicts=sorted(set(st.get("conflicts", [])) | set(copies)))
@@ -321,6 +441,9 @@ def pushNow(brain: Path, cfg: dict) -> bool:
         err = out.stderr.decode("utf-8", "replace")
         if "rejected" not in err and "fetch first" not in err and "non-fast-forward" not in err:
             raise SyncError("push failed: " + (err.strip().splitlines() or ["?"])[-1])
+        if "GH0" in err or "hook declined" in err or "exceeds" in err:  # refused for its content: trying again is no use
+            said = [x.removeprefix("remote:").strip() for x in err.splitlines() if x.startswith("remote:")]
+            raise SyncError("the remote refused the push: " + " ".join(x for x in said if x)[:240])
         fetch(brain, cfg)
         rebase(brain, cfg)
     raise SyncError("push rejected 3 times (the other machine keeps pushing); try again")
@@ -409,10 +532,22 @@ def warnings(brain: Path, now: float | None = None, others: list[dict] | None = 
     kind: service (should run here and does not), self (this machine's last good turn is old), other (another
     machine's), drive (backup failed, or old on a machine that syncs by itself)."""
     now = now or time.time()
-    cfg, st = config(brain), state(brain)
+    if not (Path(brain) / ".git").is_dir():
+        return []
+    try:
+        cfg, st = config(brain), state(brain)
+    except ConfigUnreadable as e:
+        return [{"kind": "config", "machine": machineName(), "text": f"brain sync: {e}"}]
     if not enabled(brain):
         return []
     found = []
+    if int(st.get("failures") or 0) >= FAILS and cfg["mode"] != "manual":
+        why = (st.get("lastError") or {}).get("message", "?")
+        found.append({"kind": "failing", "machine": cfg["machine"], "times": st["failures"], "error": why,
+                      "text": f"brain sync: the last {st['failures']} turns failed: {why} (brain sync status)"})
+    for rel in [r for r in st.get("tooBig", []) if (Path(brain) / r).is_file()]:
+        found.append({"kind": "big", "machine": cfg["machine"], "path": rel,
+                      "text": f"brain sync: {rel} is over 95 MB, GitHub takes no such file; it stays only on this machine"})
     from sync import service  # noqa: PLC0415
     if serviceCheck and service.allowed() and service.wanted(brain) and not service.running(brain):
         found.append({"kind": "service", "machine": cfg["machine"],
@@ -462,7 +597,6 @@ def mergeLines(path: Path, lines: list[str]) -> None:
 
 def prepare(brain: Path) -> None:
     mergeLines(brain / ".gitignore", IGNORE_LINES)
-    mergeLines(brain / ".gitattributes", UNION_LINES)
 
 
 def init(brain: Path, remote: str) -> str:
@@ -500,7 +634,12 @@ def turnOn(brain: Path) -> str:
     if not (Path(brain) / ".git").is_dir() or not git.ok(brain, "remote", "get-url", REMOTE):
         raise SyncError("this brain is not a git clone yet: brain sync init <remote> (first machine) or git clone")
     prepare(Path(brain))
-    cfg = config(brain)
+    try:
+        cfg = config(brain)
+    except ConfigUnreadable:  # broken and no good copy: start from the defaults
+        for name in ("config.json", CONFIG_BACKUP):
+            (home(brain) / name).unlink(missing_ok=True)
+        cfg = config(brain)
     cfg["enabled"] = True
     saveConfig(brain, cfg)
     updateState(brain, enabledAt=time.time())
@@ -524,7 +663,7 @@ def turnLocked(brain: Path, cfg: dict, timeout: float = git.NET_TIMEOUT) -> tupl
     new, copies = rebase(brain, cfg)
     pushed = pushNow(brain, cfg)
     now = time.time()
-    updateState(brain, lastSync=now, lastError=None)
+    updateState(brain, lastSync=now, lastError=None, failures=0)
     if statusDue(cfg, state(brain), now):
         try:
             publishStatus(brain, cfg)
@@ -548,8 +687,54 @@ def recoverLeftovers(brain: Path) -> None:
     marker = home(brain) / REBASE_MARK
     if marker.exists():
         if (g / "rebase-merge").is_dir() or (g / "rebase-apply").is_dir():
+            saveLateEdits(brain)
             git.run(brain, "rebase", "--abort", check=False)
+            if (g / "rebase-merge").is_dir() or (g / "rebase-apply").is_dir():
+                raise SyncError("a half-done merge could not be undone; look at `git status` in the brain")
+        putLateEdits(brain)
         marker.unlink(missing_ok=True)
+
+
+def saveLateEdits(brain: Path) -> None:
+    """The user went on writing while a killed rebase was still open (the machine went off mid-turn): undoing it would
+    throw those notes away. Keep them in .git/brain/lateEdits/ first; only what git itself did not write counts."""
+    orig = git.text(brain, "rev-parse", "-q", "--verify", "ORIG_HEAD", check=False)
+    for d in ("rebase-merge", "rebase-apply"):
+        head = Path(brain) / ".git" / d / "orig-head"
+        if head.is_file():
+            orig = head.read_text(encoding="utf-8").strip()
+    unmerged = {n for n in git.text(brain, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if n}
+    changed = {n for n in git.text(brain, "diff", "--name-only", "--no-renames", "--diff-filter=AMU", "-z").split("\0") if n}
+    for rel in changed | unmerged:
+        path = Path(brain) / rel
+        if not path.is_file():
+            continue
+        now = path.read_bytes()
+        known = [git.run(brain, "show", f"{rev}:{rel}", check=False) for rev in (orig, remoteRef())]
+        if any(k.returncode == 0 and k.stdout == now for k in known):
+            continue
+        if rel in unmerged:
+            base, remote, ours = (stageBlob(brain, stage, rel) for stage in (1, 2, 3))
+            if remote is not None and ours is not None and merge.sameButMarkers(now, merge.byLine(base or b"", remote, ours)[0]):
+                continue  # git's own half-done text
+        kept = home(brain) / LATE / rel
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_bytes(now)
+
+
+def putLateEdits(brain: Path) -> None:
+    """Put the notes saveLateEdits kept back in place (also after a second power cut in between)."""
+    root = home(brain) / LATE
+    if not root.is_dir():
+        return
+    for f in [f for f in root.rglob("*") if f.is_file()]:
+        target = Path(brain) / f.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if any(x.startswith(merge.MARKERS[0]) for x in f.read_bytes().split(b"\n")):  # written between conflict marks
+            saveCopy(Path(brain), f.relative_to(root).as_posix(), "unfinished", f.read_bytes())
+        else:
+            target.write_bytes(f.read_bytes())
+    shutil.rmtree(root)
 
 
 def syncNow(brain: Path) -> dict:
@@ -577,18 +762,23 @@ def tick(brain: Path) -> str:
     try:
         with held(brain, 0):
             _, pushed, _ = turnLocked(brain, cfg)
+        result = "pushed" if pushed else "ok"
     except lock.Busy:
         return "busy"
-    except (GitError, SyncError) as e:
+    except (GitError, SyncError, OSError) as e:
         recordError(brain, e)
-        return f"error: {e}"
-    from sync import drive  # noqa: PLC0415 (only when a turn really ran)
-    drive.daily(brain)
-    return "pushed" if pushed else "ok"
+        updateState(brain, failures=int(state(brain).get("failures") or 0) + 1)
+        result = f"error: {e}"
+    from sync import drive  # noqa: PLC0415
+    drive.daily(brain)  # also after a failed turn: then the second backup matters most
+    return result
 
 
 def status(brain: Path) -> dict:
-    cfg, st = config(brain), state(brain)
+    try:
+        cfg, st = config(brain), state(brain)
+    except ConfigUnreadable:
+        return {"enabled": False, "mode": DEFAULT_MODE, "drive": "", "conflicts": [], "warnings": warnings(brain)}
     out = {"enabled": enabled(brain), "mode": cfg["mode"], "intervalMinutes": cfg["intervalMinutes"],
            "turnSeconds": turnSeconds(cfg), "machine": cfg["machine"], "drive": cfg.get("drive") or "",
            "lastSync": lastGood(st) or None, "lastFetch": st.get("lastFetch"), "lastPush": st.get("lastPush"),

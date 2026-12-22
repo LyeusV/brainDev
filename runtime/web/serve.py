@@ -122,6 +122,7 @@ def main() -> int:
     gate = security.Gate(port)
     web = Web(store, overview.version(store), args.readOnly, gate, access, port)
     server = makeServer(web, sock)
+    web.lock = LOCK
     web.onStop = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     folder = control.stateDir(brain)
     stopped = threading.Event()

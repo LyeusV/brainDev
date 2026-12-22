@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from core import fsUtil
 from tasks import tasks as taskNotes
+from web import once
 from web.panels.base import PanelError, day, oneLine
 
 NAME = "tasks"
@@ -55,8 +56,10 @@ def addTask(store, body: dict) -> dict:
     notes = body.get("notes") or ""
     if not isinstance(project, str) or not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "badInput")
-    return boardCall(store, lambda: taskNotes.add(store.brain, title, due=due, doneWhen=doneWhen, notes=notes,
-                                                      project=project))
+    if once.before(store, body.get("id")) is None:
+        taskCall(lambda: taskNotes.add(store.brain, title, due=due, doneWhen=doneWhen, notes=notes, project=project))
+        once.done(store, body.get("id"))
+    return data(store, {})
 
 
 def moveTask(store, body: dict) -> dict:

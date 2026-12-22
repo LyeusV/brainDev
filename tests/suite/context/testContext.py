@@ -371,5 +371,14 @@ class TestContext(unittest.TestCase):
         self.assertIn("[truncated: read memory/threads.md]", out)  # threads go before the profile
         self.assertIn("- 59 ", out)
 
+    def testOtherEncodingsDoNotLoseTheContext(self):  # a file saved by an old editor
+        self.write("memory/profile.md", "likes Python")
+        (self.brain / "memory" / "rules.md").write_bytes("- k\u0131sa yaz\n".encode("cp1254"))
+        (self.brain / "plans" / "plan-2026-12-06.md").write_bytes("- [ ] \u00e7al\u0131\u015f\n".encode("utf-16"))
+        out = context.build(self.brain, NOW)
+        for text in ("likes Python", "k\u0131sa yaz", "\u00e7al\u0131\u015f"):
+            self.assertIn(text, out)
+
+
 if __name__ == "__main__":
     unittest.main()

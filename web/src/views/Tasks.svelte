@@ -7,10 +7,14 @@
   import { nav, go } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
+  import { keep, kept, forget, newId } from "../lib/drafts";
   import TaskSheet, { type Draft } from "../components/TaskSheet.svelte";
 
   const p = panel("tasks");
-  let text = $state("");
+  const FORM = "form:task";
+  let text = $state(kept(FORM)?.text ?? "");
+  let addId = kept(FORM)?.id ?? newId();  // one id until it is added: sent twice, added once
+  $effect(() => { if (text.trim()) keep(FORM, { text, id: addId }); else forget(FORM); });
   let readOnly = $derived(!!nav.status?.readOnly);
   let today = $derived(p.data?.today ?? "");
 
@@ -32,8 +36,9 @@
     e.preventDefault();
     const title = text.trim();
     if (!title) return;
-    text = "";
-    if (!(await send("addTask", { title }))) text = title;
+    const id = addId;
+    text = ""; addId = newId();
+    if (!(await send("addTask", { title, id })) && !text) { text = title; addId = id; }
   }
 
   // --- task notes ---
@@ -60,20 +65,23 @@
     sheet = { task, start: { kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
       status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status } };
   }
-  async function saveSheet(d: Draft) {
-    const { task } = sheet!;
-    sheet = null;
+  async function saveSheet(d: Draft): Promise<boolean> {
+    const { task, start } = sheet!;
     const body: any = { path: task.path, hash: task.hash };
     const now: Record<string, string> = { title: d.title, due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, notes: d.notes };
-    const was: Record<string, string> = { title: task.title, due: task.due || "", status: task.status, project: task.project || "",
-      doneWhen: task.doneWhen || "", notes: task.description || "" };
+    const was: Record<string, string> = { title: start.title, due: start.date, status: start.was ?? start.status, project: start.project,
+      doneWhen: start.doneWhen, notes: start.notes };  // only what was changed here is sent
     for (const k of Object.keys(now)) if (now[k] !== was[k]) body[k] = now[k];
     if (d.proof.trim()) body.proof = d.proof.trim();
-    if (Object.keys(body).length === 2) return;
-    const before = { ...task };
-    Object.assign(task, { title: d.title, due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, description: d.notes });
-    const out = await send("editTask", body, () => Object.assign(task, before));
+    if (Object.keys(body).length === 2) return true;
+    const out = await send("editTask", body);
     if (out) show(t("board.saved"), "ok");
+    else {  // refused: the task as it is now; the next Save goes to that version
+      await p.reload();
+      const now = p.data?.tasks.find((x: any) => x.path === task.path);
+      if (sheet && now) sheet.task = now;
+    }
+    return !!out;
   }
   function deleteSheet() {
     const { task } = sheet!;
@@ -135,7 +143,7 @@
 {:else}<p class="muted">{t("loading")}</p>{/if}
 
 {#if sheet}
-  <TaskSheet start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
+  <TaskSheet name={sheet.task.path} start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
     onClose={() => (sheet = null)}
 openNote={() => { const path = sheet!.task.path; sheet = null; go("notes", path); }} />
 {/if}

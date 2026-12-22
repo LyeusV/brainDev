@@ -25,7 +25,8 @@ def env(author: str) -> dict:
 def run(brain: Path, *args: str, timeout: float = LOCAL_TIMEOUT, check: bool = True, author: str = "brain",
         data: bytes | None = None) -> subprocess.CompletedProcess:
     """git -C brain args; stdout/stderr as bytes. check: raise GitError on a non-zero exit."""
-    cmd = ["git", "-C", str(brain), "-c", "core.quotepath=false", "-c", "core.autocrlf=false", *args]
+    cmd = ["git", "-C", str(brain), "-c", "core.quotepath=false", "-c", "core.autocrlf=false",
+           "-c", "merge.renames=false", *args]  # a note trashed on one side is a delete, not a rename (0.22.0)
     kw = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console window from pythonw
     try:
         out = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env(author), input=data, **kw)

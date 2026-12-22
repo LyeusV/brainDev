@@ -6,7 +6,7 @@ body {
   font-size: 15px; line-height: 1.55; background: var(--c-bg); color: var(--c-text);
   -webkit-font-smoothing: antialiased; transition: background 0.2s, color 0.2s;
 }
-a { color: var(--c-primary); text-decoration: none; }
+a { color: var(--c-primaryText); text-decoration: none; }
 a:hover { color: var(--c-primaryHover); }
 h1 { font-size: 1.45rem; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
 h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.6rem; }
@@ -46,7 +46,7 @@ textarea { resize: vertical; min-height: 7rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .grid .card { margin: 0; }
 .big { font-size: 1.6rem; font-weight: 600; line-height: 1.2; }
-.label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-primary); }
+.label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-primaryText); }
 .card.strong .label { color: var(--c-accent); }
 .muted { color: var(--c-textMuted); }
 .small { font-size: 0.85rem; }
@@ -76,7 +76,7 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
 th { font-weight: 600; color: var(--c-textMuted); font-size: 0.8rem; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tableWrap { overflow-x: auto; }
-details > summary { cursor: pointer; color: var(--c-primary); }
+details > summary { cursor: pointer; color: var(--c-primaryText); }
 
 /* a task's round box; the note page keeps square ones */
 input[type="checkbox"].tick { appearance: none; flex: 0 0 auto; width: 1.3rem; height: 1.3rem; margin: 0; border-radius: 50%; cursor: pointer;

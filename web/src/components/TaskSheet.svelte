@@ -10,19 +10,28 @@
   import { onMount, tick } from "svelte";
   import { t } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
+  import { keep, kept, forget } from "../lib/drafts";
 
-  let { start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
-    start: Draft; projects: string[]; today: string; readOnly?: boolean;
-    onSave: (d: Draft) => void; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null;
+  let { name, start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
+    name: string; start: Draft; projects: string[]; today: string; readOnly?: boolean;
+    onSave: (d: Draft) => Promise<boolean>; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null;
   } = $props();
 
   const BOARD = ["inbox", "active", "waiting", "blocked"];
-  const first = () => ({ ...start });  // the panel edits its own copy
+  // The panel edits its own copy, kept in this browser until it is saved: a closed tab loses nothing.
+  const FORM = () => "form:" + name;
+  function first(): Draft {
+    const d = kept(FORM());
+    try { if (d && d.hash === JSON.stringify(start)) return { ...start, ...JSON.parse(d.text) }; } catch { /* old value */ }
+    return { ...start };
+  }
   let d = $state<Draft>(first());
+  let sending = $state(false);
   let titleBox: HTMLTextAreaElement | undefined = $state();
   let sheet: HTMLDivElement | undefined = $state();
   let proofBox: HTMLInputElement | undefined = $state();
   let dirty = $derived(JSON.stringify(d) !== JSON.stringify(start));
+  $effect(() => { if (dirty) keep(FORM(), { text: JSON.stringify(d), hash: JSON.stringify(start) }); else forget(FORM()); });
   let becomesTask = $derived(start.kind === "item" && d.kind === "task");
   function makeTask(on: boolean) {
     Object.assign(d, on ? { kind: "task", status: "inbox" } : { kind: "item", status: "open", project: "", doneWhen: "", date: d.date || start.date });
@@ -42,14 +51,18 @@
     return { destroy: () => el.removeEventListener("input", fit) };
   }
 
-  function save(e?: Event) {
+  async function save(e?: Event) {
     e?.preventDefault();
-    if (readOnly || !d.title.trim()) return;
+    if (sending || readOnly || !d.title.trim()) return;
     if (needsProof && !d.proof.trim()) { proofBox?.focus(); return; }
-    onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() });
+    sending = true;
+    try {  // the panel closes when it is saved; refused or no answer: the text stays here
+      if (await onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() })) { forget(FORM()); onClose(); }
+    } finally { sending = false; }
   }
   function close() {
     if (dirty && !confirm(t("taskSheet.discard"))) return false;
+    forget(FORM());
     onClose();
   }
   backCloses(() => true, close);
@@ -90,7 +103,7 @@
       </button>
       <span class="kind small muted">{start.kind === "task" ? t("taskSheet.taskNote") : t("taskSheet.planItem")}</span>
       <span class="grow"></span>
-      {#if !readOnly}<button class="btn" type="submit" disabled={!d.title.trim()}>{t("save")}</button>{/if}
+      {#if !readOnly}<button class="btn" type="submit" disabled={sending || !d.title.trim()}>{sending ? t("notes.saving") : t("save")}</button>{/if}
     </header>
 
     <div class="body">

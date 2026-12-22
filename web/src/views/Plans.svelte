@@ -7,14 +7,19 @@
   import { nav, go } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
+  import { keep, kept, forget, newId } from "../lib/drafts";
   import TaskSheet, { type Draft } from "../components/TaskSheet.svelte";
 
   const p = panel("plans");
-  let text = $state("");
+  const FORM = "form:planItem";
+  let text = $state(kept(FORM)?.text ?? "");
+  let addId = kept(FORM)?.id ?? newId();  // one id until it is added: sent twice, added once
+  $effect(() => { if (text.trim()) keep(FORM, { text, id: addId }); else forget(FORM); });
   let when = $state("");
+  let shownDay = "";
   let readOnly = $derived(!!nav.status?.readOnly);
   let today = $derived(p.data?.today ?? "");
-  $effect(() => { if (today && !when) when = today; });
+  $effect(() => { if (today && (!when || when === shownDay)) when = today; shownDay = today; });  // after midnight: the new day
 
   function shift(d: string, n: number): string {
     const x = new Date(d + "T00:00:00Z");
@@ -49,8 +54,10 @@
     const entry = text.trim(), day = when;
     const card = p.data?.days.find((d: any) => d.day === day);
     if (card) card.items.push({ line: -1, text: entry, done: false, notes: "", pending: true });
-    text = "";
-    const out = await send("add", { text: entry, day });
+    const id = addId;
+    text = ""; addId = newId();
+    const out = await send("add", { text: entry, day, id });
+    if (!out && !text) { text = entry; addId = id; }
     if (out && day !== today) show(t("tasks.added", { day: `${dayName(day)} · ${day}` }), "ok");
   }
   function addKeys(e: KeyboardEvent) {  // Alt + up/down: day after/before without leaving the text
@@ -76,26 +83,32 @@
     sheet = { day, item: i, start: { kind: "item", title: i.text, notes: i.notes ?? "", date: day.day, status: i.done ? "done" : "open",
       project: "", doneWhen: "", proof: "" } };
   }
-  async function saveSheet(d: Draft) {
-    const { day, item: i } = sheet!;
-    sheet = null;
+  async function saveSheet(d: Draft): Promise<boolean> {
+    const { day, item: i, start } = sheet!;
     if (d.kind === "task") {
       const out = await send("promote", { day: day.day, line: i.line, text: i.text, title: d.title, notes: d.notes,
         due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen });
+      if (!out) await findAgain();
       if (out) show(t("taskSheet.promoted"), "ok", { label: t("open"), run: () => go("tasks") });
-      return;
+      return !!out;
     }
     const body: any = { day: day.day, line: i.line, text: i.text };
-    if (d.title !== i.text) body.newText = d.title;
-    if ((d.status === "done") !== i.done) body.done = d.status === "done";
-    if (d.notes !== (i.notes ?? "")) body.notes = d.notes;
+    if (d.title !== start.title) body.newText = d.title;  // only what was changed here
+    if (d.status !== start.status) body.done = d.status === "done";
+    if (d.notes !== start.notes) body.notes = d.notes;
     if (d.date && d.date !== day.day) body.newDay = d.date;
-    if (Object.keys(body).length === 3) return;
-    const old = { text: i.text, done: i.done, notes: i.notes };
-    Object.assign(i, { text: d.title, done: d.status === "done", notes: d.notes });
-    if (body.newDay) day.items = day.items.filter((x: any) => x !== i);
-    const out = await send("editItem", body, () => Object.assign(i, old));
+    if (Object.keys(body).length === 3) return true;
+    const out = await send("editItem", body);
+    if (!out) await findAgain();
     if (out && body.newDay) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
+    return !!out;
+  }
+  async function findAgain() {  // refused: the item may stand on another line now; the next Save goes there
+    if (!sheet) return;
+    const { day, item } = sheet;
+    await p.reload();
+    const now = p.data?.days.find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
+    if (sheet && found) Object.assign(sheet, { day: now, item: found });
   }
   function deleteSheet() {
     const { day, item } = sheet!;
@@ -210,7 +223,7 @@
 </div>
 
 {#if sheet}
-  <TaskSheet start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
+  <TaskSheet name={sheet.start.date + ":" + sheet.start.title} start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
     onClose={() => (sheet = null)}
 openNote={() => { const path = sheet!.day.path; sheet = null; go("notes", path); }} />
 {/if}

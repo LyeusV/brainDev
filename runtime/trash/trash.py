@@ -211,7 +211,7 @@ def empty(brain: Path, yes: bool) -> None:
         if answer.strip().lower() != "yes":
             print("nothing deleted")
             return
-    shutil.rmtree(brain / TRASH)
+    shutil.rmtree(brain / TRASH, **fsUtil.RMTREE_READONLY)
     print(f"deleted {len(found)} files")
 
 

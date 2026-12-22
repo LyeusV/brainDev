@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.helpers import DATA, RUNTIME, run
@@ -109,6 +110,61 @@ class TestUndo(unittest.TestCase):
         log = subprocess.run(["git", "-C", str(self.brain), "log", "--oneline"], capture_output=True, text=True)
         self.assertEqual(log.stdout, "")  # no commit made
         self.assertTrue(status.stdout)
+
+    def testParallelEditsKeepEveryFile(self):  # an agent edits several files in one step: one process each
+        rels = [f"knowledge/n{i}.md" for i in range(8)]
+        for rel in rels:
+            (self.brain / rel).write_text(f"old {rel}\n", encoding="utf-8")
+        with ThreadPoolExecutor(8) as pool:
+            for r in pool.map(lambda rel: hook(self.brain, {
+                    "session_id": "sessPPPP1", "tool_name": "Write", "cwd": str(self.brain),
+                    "tool_input": {"file_path": str(self.brain / rel), "content": "x"}}), rels):
+                self.assertEqual(r.returncode, 0, r.stderr)
+        for rel in rels:
+            (self.brain / rel).write_text("new\n", encoding="utf-8")
+        s = journal.find(self.brain, "sessPPPP")
+        self.assertEqual(sorted(s["files"]), rels)
+        journal.apply(self.brain, s, journal.plan(self.brain, s))
+        for rel in rels:
+            self.assertEqual((self.brain / rel).read_text(encoding="utf-8"), f"old {rel}\n")
+
+    def testUndoTwiceInOneMinuteKeepsBothCopies(self):
+        self.write("sessTTTT1", "knowledge/a.md", "first try\n")
+        s = journal.find(self.brain, "sessTTTT")
+        journal.apply(self.brain, s, journal.plan(self.brain, s))
+        (self.brain / "knowledge" / "a.md").write_text("second try\n", encoding="utf-8")
+        journal.apply(self.brain, s, journal.plan(self.brain, s))
+        kept = sorted(p.read_text(encoding="utf-8") for p in (self.brain / "trash").rglob("a.md"))
+        self.assertEqual(kept, ["first try\n", "second try\n"])
+
+    def testLaterEditOfAnOlderSessionIsAConflict(self):  # it began first, but wrote the file last
+        self.write("sessOLD11", "knowledge/a.md", "one\n")
+        self.write("sessNEW11", "knowledge/a.md", "two\n")
+        self.write("sessOLD11", "knowledge/a.md", "three\n")
+        s = journal.find(self.brain, "sessNEW1")
+        self.assertIn("conflict", journal.plan(self.brain, s)[0])
+
+    def testPrivateIsNotCopied(self):
+        secret = self.brain / "private" / "keys.md"
+        secret.write_text("zzSecret\n", encoding="utf-8")
+        self.write("sessVVVV1", "private/keys.md", "changed\n")
+        s = journal.find(self.brain, "sessVVVV")
+        self.assertFalse(any(b"zzSecret" in p.read_bytes() for p in s["folder"].rglob("*") if p.is_file()))
+        self.assertEqual(journal.plan(self.brain, s)[0]["action"], "skip")
+
+    @unittest.skipUnless(shutil.which("git"), "no git")
+    def testSnapshotTurkishName(self):
+        git = lambda *a: subprocess.run(["git", "-C", str(self.brain), *a], capture_output=True, check=True)  # noqa: E731
+        name = self.brain / "notes" / "ders \u015f\u0131\u011f.md"
+        name.parent.mkdir(exist_ok=True)
+        name.write_text("old\n", encoding="utf-8")
+        git("init", "-q")
+        journal.snapshot(self.brain, "codex", "turk1111")
+        name.write_text("new\n", encoding="utf-8")
+        s = journal.find(self.brain, "turk1111")
+        self.assertEqual([i["rel"] for i in journal.plan(self.brain, s)], ["notes/ders \u015f\u0131\u011f.md"])
+        journal.apply(self.brain, s, journal.plan(self.brain, s))
+        self.assertEqual(name.read_text(encoding="utf-8"), "old\n")
 
 
 if __name__ == "__main__":

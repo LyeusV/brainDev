@@ -69,6 +69,17 @@ class TestNames(unittest.TestCase):
         for name in ("plan-2026-12-23.md", "note-tea.md", "note-shopping.md", "tryMobile.md", "note-2026-12-23-tea.md"):
             self.assertFalse(names.MADE_NAME.match(name), name)
 
+    def testUsedInAnyFolder(self):  # [[note-2026-12-23]] must mean one note, also when one was filed deep
+        made = datetime(2026, 12, 23, 14, 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp)
+            for d in ("notes", "areas/home/garden", "trash/2026-12-23-1000/notes"):
+                (brain / d).mkdir(parents=True)
+            (brain / "trash" / "2026-12-23-1000" / "notes" / "note-2026-12-23.md").touch()
+            self.assertEqual(names.fresh(brain / "notes", "note", brain, made).name, "note-2026-12-23.md")
+            (brain / "areas" / "home" / "garden" / "note-2026-12-23.md").touch()
+            self.assertEqual(names.fresh(brain / "notes", "note", brain, made).name, "note-2026-12-23-1405.md")
+
 
 if __name__ == "__main__":
     unittest.main()

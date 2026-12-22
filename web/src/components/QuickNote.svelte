@@ -1,13 +1,16 @@
 <script lang="ts">
   // Quick note: a popup with the cursor already in the text and a place picker that remembers
   // the last choice. Nothing is made until something is typed; then it saves while you write (note-<today>.md).
-  import { onMount, tick } from "svelte";
+  import { onMount } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
+  import { keep, forget, newId } from "../lib/drafts";
+  import { capture } from "../lib/queue";
+  import { onScreen } from "../lib/resend";
 
   let { places, onClose }: { places: { value: string; label: string }[]; onClose: (path: string) => void } = $props();
 
@@ -21,6 +24,7 @@
   let sent = "";  // the text the server has
   let busy = $state(false);
   let failed = $state(false);
+  const id = newId();  // a create that is sent twice makes one note
   let closing = false;
   let timer = 0;
   let dialog: HTMLDivElement | undefined = $state();
@@ -29,6 +33,14 @@
 
   function schedule() { clearTimeout(timer); timer = window.setTimeout(save, SAVE_MS); }
   $effect(() => { text; if (!closing) schedule(); });
+  // Until the server has it, the text also stays in this browser (App.svelte sends it if this page goes away).
+  $effect(() => {
+    if (text === sent || (!path && !text.trim())) return;
+    if (path) { forget("quick:" + id); keep("notes:" + path, { text, hash }); }
+    else keep("quick:" + id, { text, folder: place, id });
+  });
+  $effect(() => { if (!path) return; const name = "notes:" + path; onScreen(name, true); return () => onScreen(name, false); });
+  function clean() { forget("quick:" + id); if (path) forget("notes:" + path); }
 
   // One save at a time; what is typed meanwhile goes in the next one.
   async function save(): Promise<void> {
@@ -38,8 +50,11 @@
     busy = true;
     try {
       const n = path ? await api.act("notes", "save", { path, text: now, hash })
-                     : await api.act("notes", "create", { folder: place, text: now });
-      path = n.path; hash = n.hash; sent = now; failed = false;
+                     : await api.act("notes", "create", { folder: place, text: now, id });
+      const early = !path && n.text !== now;  // the first try did arrive, with less text
+      path = n.path; hash = n.hash; sent = early ? n.text : now; failed = false;
+      if (text === sent) clean(); else { forget("quick:" + id); keep("notes:" + path, { text, hash }); }
+      if (early) schedule();
       remember("quickPlace", place);
     } catch (e) {
       failed = true;
@@ -49,24 +64,30 @@
     }
   }
 
-  let triedOnce = false;
   async function close() {
     if (closing) return;
     closing = true;
     clearTimeout(timer);
     while (busy) await new Promise((r) => setTimeout(r, 50));
     if (text !== sent) await save();
-    if (failed && text.trim()) {  // keep the popup: the text is not saved anywhere; the second try offers a way out
-      if (triedOnce && confirm(t("notes.quickDiscard"))) {
-        try { await navigator.clipboard.writeText(text); } catch { /* no clipboard */ }
-        onClose(path);
+    if (text !== sent && !failed) await save();
+    if (failed && text.trim()) {  // it waits in this browser and is sent when the server answers
+      if (path) {
+        if (!keep("notes:" + path, { text, hash })) { closing = false; show(t("drafts.noRoom"), "error"); return false; }
+      } else {
+        try { await capture({ id, kind: "note", text, note: "", target: place }); forget("quick:" + id); }
+        catch (e) { closing = false; show(errorText(e), "error"); return false; }
       }
-      triedOnce = true; closing = false; return false;
+      show(t("drafts.kept"));
+      onClose("");
+      return;
     }
     if (path && !text.trim()) {  // emptied again: the made note goes away (to the trash, K17)
       try { await api.act("notes", "trash", { path }); } catch { /* left as an empty note */ }
+      clean();
       path = "";
     }
+    if (!text.trim()) forget("quick:" + id);
     onClose(path);
   }
   backCloses(() => true, close);

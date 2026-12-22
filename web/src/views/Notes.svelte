@@ -7,11 +7,14 @@
   import { api, ApiError } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go, backCloses } from "../lib/nav.svelte";
-  import { render, taskLines, flipTask, pageOf } from "../lib/markdown";
+  import { render, taskLines, flipTask, pageOf, linked } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
+  import { keep, kept, forget, allKept, compare, onDrafts, newId } from "../lib/drafts";
+  import { onScreen } from "../lib/resend";
+  import { SHOWN } from "../lib/load.svelte";
   import QuickNote from "../components/QuickNote.svelte";
 
   const AUTOSAVE_MS = 1200;
@@ -123,16 +126,47 @@
 
   // Leaving a note (another note, Back, another panel) never drops what was typed: the last text goes out at once,
   // after any save already running, with the newest version of that note.
+  // It is also kept in this browser (drafts.ts) until the server has it: what cannot be saved now is sent later.
   let inflight: Promise<unknown> = Promise.resolve();
   const hashes: Record<string, string> = {};
   function flush() {
     if (!note || readOnly || conflict || draft === note.text) return;
-    const path = note.path, text = draft;
+    const path = note.path, text = draft, opened = note.hash;
     clearTimeout(saveTimer);
-    inflight = inflight.then(() => api.act<Note>("notes", "save", { path, text, hash: hashes[path] ?? note?.hash })
-      .then((n) => { hashes[path] = n.hash; })
-      .catch((e) => show(errorText(e), "error")));
+    inflight = inflight.then(() => api.act<Note>("notes", "save", { path, text, hash: hashes[path] ?? opened })
+      .then((n) => { hashes[path] = n.hash; if (kept("notes:" + path)?.text === text) forget("notes:" + path); })
+      .catch(() => show(t("drafts.kept"))));
   }
+
+  // While a note is open its text here and its kept draft are the same.
+  let unsent = $state<string[]>([]);  // paths with a kept draft (marked in the list)
+  const readUnsent = () => { unsent = allKept("notes:").map((d) => d.name.slice(6)); };
+  readUnsent();
+  $effect(() => onDrafts(() => untrack(readUnsent)));
+  $effect(() => {
+    if (!note) return;
+    const name = "notes:" + note.path;
+    onScreen(name, true);
+    return () => onScreen(name, false);
+  });
+  $effect(() => {
+    if (!note || readOnly) return;
+    if (draft !== note.text) { if (!keep("notes:" + note.path, { text: draft, hash: note.hash })) failed = true; }
+    else if (!conflict) forget("notes:" + note.path);
+  });
+  // Kept texts whose note is gone (deleted or renamed on another device).
+  let orphans = $derived(tree ? unsent.filter((path) => !tree!.notes.some((n) => n.path === path)) : []);
+  async function rescue(path: string) {
+    const d = kept("notes:" + path);
+    if (!d) return;
+    try {
+      const n = await api.act<Note>("notes", "create", { folder: path.startsWith("private/") ? "private" : "notes", text: d.text, id: newId() });
+      forget("notes:" + path);
+      await loadTree();
+      go("notes", n.path);
+    } catch (e) { show(errorText(e), "error"); }
+  }
+  function discard(path: string) { if (confirm(t("drafts.discard"))) forget("notes:" + path); }
 
   async function open(path: string) {
     if (note && note.path !== path) flush();
@@ -141,8 +175,12 @@
       const n = await api.panel<Note>("notes", { path });
       await inflight;
       const fresh = hashes[n.path] && hashes[n.path] !== n.hash ? await api.panel<Note>("notes", { path }) : n;
+      if (nav.arg !== path) return;  // another note was chosen meanwhile
       hashes[fresh.path] = fresh.hash;
-      note = fresh; draft = fresh.text; conflict = false; failed = false; editing = editNext; editNext = false;
+      const d = readOnly ? null : kept("notes:" + fresh.path), what = compare(d, fresh.text, fresh.hash);
+      note = fresh; draft = what === "none" ? fresh.text : d!.text; conflict = what === "ask"; failed = false;
+      editing = editNext || what !== "none"; editNext = false;
+      if (what === "goOn") { show(t("drafts.restored")); schedule(); }
     } catch (e) { show(errorText(e), "error"); note = null; }
   }
 
@@ -150,8 +188,7 @@
     if (path === nav.arg) return;
     if (saving) await inflight;  // a save already running: wait, then send what is left
     if (dirty && !conflict) await save();
-    if (dirty && !confirm(t("notes.leaveUnsaved"))) return;
-    go("notes", path);
+    go("notes", path);  // what could not be saved stays kept and marked in the list
   }
 
   // Saves run one at a time; what is typed meanwhile stays in the draft and goes in the next one.
@@ -181,12 +218,44 @@
   function schedule() { clearTimeout(saveTimer); saveTimer = window.setTimeout(save, AUTOSAVE_MS); }
   $effect(() => { if (dirty && editing && !conflict) { draft; schedule(); } });
 
-  async function reload() {
-    if (!note) return;
-    if (dirty) { try { await navigator.clipboard.writeText(draft); show(t("notes.copiedMine"), "ok"); } catch { /* no clipboard */ } }
+  // The note changed elsewhere while its text here is not saved: nothing is written until the user chooses.
+  async function useTheirs() {
+    if (!note || !confirm(t("drafts.discard"))) return;
     const path = note.path;
     note = null;
+    forget("notes:" + path);
     await open(path);
+  }
+  async function useMine() {  // over the other version (brain undo keeps it)
+    if (!note) return;
+    const path = note.path, text = draft;
+    try {
+      const now = await api.panel<Note>("notes", { path });
+      hashes[path] = now.hash;
+      note = now; draft = text; conflict = false; failed = false;
+      await save();
+    } catch (e) { show(errorText(e), "error"); }
+  }
+  async function keepBoth() {  // mine as a note of its own
+    if (!note) return;
+    const path = note.path, folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    try {
+      const mine = await api.act<Note>("notes", "create", { folder, text: draft, id: newId() });
+      note = null;
+      forget("notes:" + path);
+      await loadTree();
+      show(t("drafts.both", { name: mine.path }), "ok");
+      go("notes", mine.path);
+    } catch (e) { show(errorText(e), "error"); }
+  }
+  async function shownAgain() {  // the tab is looked at again: what others wrote meanwhile
+    await loadTree();
+    if (!note || dirty || saving) return;
+    const path = note.path;
+    try {
+      const now = await api.panel<Note>("notes", { path });
+      if (note?.path === path && !dirty && !saving && now.hash !== note.hash) { hashes[path] = now.hash; note = now; draft = now.text; }
+    } catch { /* the next look */ }
   }
 
   function startEdit() { if (note && !readOnly) editing = true; }
@@ -196,10 +265,11 @@
     if (!note || readOnly) return;
     if (saving) await inflight;
     if (dirty) await save();
+    if (dirty && !confirm(t("drafts.discard"))) return;  // its last text is not in the file that goes to the trash
     const path = note.path;
     try {
       const out = await api.act("notes", "trash", { path });
-      tree = out; note = null; go("notes");
+      tree = out; note = null; forget("notes:" + path); go("notes");
       undoable(t("notes.trashed", { name: path }), out.trashed, async () => { await loadTree(); go("notes", path); });
     } catch (e) { show(errorText(e), "error"); }
   }
@@ -236,8 +306,7 @@
     const a = (e.target as HTMLElement).closest("a") as HTMLAnchorElement | null;
     if (a && a.dataset.wiki !== undefined) {
       e.preventDefault();
-      const target = (a.dataset.wiki || "").toLowerCase().replace(/\.md$/, "");
-      const hit = tree?.notes.find((n) => n.name.toLowerCase() === target || n.path.toLowerCase().replace(/\.md$/, "").endsWith(target));
+      const hit = linked(tree?.notes ?? [], a.dataset.wiki || "");
       if (hit) select(hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki || "" }));
       return;
     }
@@ -271,14 +340,13 @@
   $effect(() => { loadTree(); });
   $effect(() => { const p = nav.arg; untrack(() => open(p)); });  // only the address reruns it, not the draft
   $effect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
     const hide = () => { if (document.visibilityState === "hidden" && dirty) save(); };
     const outside = (e: PointerEvent) => { if (filterOpen && !(e.target as HTMLElement).closest(".filterWrap")) filterOpen = false; };
-    window.addEventListener("beforeunload", warn);
+    window.addEventListener(SHOWN, shownAgain);
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("keydown", keys);
     window.addEventListener("pointerdown", outside);
-    return () => { window.removeEventListener("beforeunload", warn); document.removeEventListener("visibilitychange", hide);
+    return () => { window.removeEventListener(SHOWN, shownAgain); document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("keydown", keys); window.removeEventListener("pointerdown", outside); flush(); };
   });
 </script>
@@ -286,7 +354,7 @@
 {#snippet card(n: Entry, snippet: string = "")}
   <a href={"#notes/" + n.path} class="item" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
     <span class="itemTop">
-      <span class="itemTitle">{n.title}</span>
+      <span class="itemTitle">{n.title}{#if unsent.includes(n.path)} <span class="tag warn">{t("notes.notSaved")}</span>{/if}</span>
       <span class="itemWhen">{short(n.modified)}</span>
     </span>
     {#if snippet || n.preview}<span class="itemText">{snippet || n.preview}</span>{/if}
@@ -329,6 +397,11 @@
       {/if}
     </div>
     {#if error}<p class="muted">{error}</p>{/if}
+    {#each orphans as path (path)}
+      <div class="card orphan"><p class="small">{t("drafts.orphan", { name: path })}</p>
+        <div class="row wrap"><button class="btn small" onclick={() => rescue(path)}>{t("drafts.asNew")}</button>
+          <button class="btn ghost small" onclick={() => discard(path)}>{t("delete")}</button></div></div>
+    {/each}
     <div class="cards">
       {#each groups as g (g.label)}
         <h2 class="section">{t(g.label)}</h2>
@@ -366,7 +439,10 @@
         {/if}
       </div>
       {#if conflict}
-        <div class="card conflict"><span class="grow">{t("notes.conflict")}</span><button class="btn small" onclick={reload}>{t("notes.reload")}</button></div>
+        <div class="card conflict"><span class="grow">{t("notes.conflict")}</span>
+          <button class="btn small" onclick={keepBoth}>{t("drafts.keepBoth")}</button>
+          <button class="btn ghost small" onclick={useMine}>{t("drafts.useMine")}</button>
+          <button class="btn ghost small" onclick={useTheirs}>{t("drafts.useTheirs")}</button></div>
       {/if}
       <div class="page">
         <h1 class="pageTitle">{note.title}</h1>
@@ -442,6 +518,8 @@
   .paper { font-size: 1.06rem; line-height: 1.75; }
   .paper :global(> :first-child) { margin-top: 0; }
   .paper :global(input[type="checkbox"]) { cursor: pointer; }
+  .conflict .grow { flex: 1 1 16rem; }
+  .orphan { border-color: var(--c-warning); }
   .conflict { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; border-color: var(--c-warning); }
   .blank { display: grid; justify-items: center; gap: 0.6rem; padding: 22vh 1rem; color: var(--c-textMuted); text-align: center; }
   @media (max-width: 860px) {

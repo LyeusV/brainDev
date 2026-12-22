@@ -6,6 +6,7 @@ import time
 from web.panels.base import PanelError
 
 NAME = "sync"
+SLOW = {"now"}  # git over the network: other requests do not wait for it (web/app.py)
 
 
 def data(store, query: dict) -> dict:

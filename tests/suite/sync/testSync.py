@@ -70,7 +70,7 @@ class TestBasics(SyncCase):
         files = git(self.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
         self.assertIn("memory/profile.md", files)
         self.assertNotIn(".claude/settings.json", files)
-        self.assertIn("diary/** merge=union", read(self.a, ".gitattributes"))
+        self.assertFalse((self.a / ".gitattributes").exists() and "union" in read(self.a, ".gitattributes"))
         self.assertTrue(sync.enabled(self.a) and sync.enabled(self.b))
 
     def testInitRefusesARemoteWithAnotherBrain(self):

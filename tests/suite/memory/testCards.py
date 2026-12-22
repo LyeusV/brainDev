@@ -369,6 +369,21 @@ class TestSessionId(unittest.TestCase):
             self.assertIn(b"Session: 9a8b7c6d\n", r.stdout)
             self.assertRegex(r.stdout.decode("utf-8"), r"Card: lastSessions/session-\d{4}-\d\d-\d\d-\d{4}-claude-9a8b7c6d\.md\n")
 
+class TestTwoHeadings(unittest.TestCase):
+    def testNewestHeadingCounts(self):  # a session that goes on the next day adds a heading below
+        with tempfile.TemporaryDirectory() as t:
+            brain = Path(t)
+            (brain / "lastSessions").mkdir()
+            file = brain / "lastSessions" / "session-2026-12-08-1000-claude-abcd0001.md"
+            file.write_text("## 2026-12-08 10:00 \u00b7 one \u00b7 abcd0001\n- a\n\n"
+                            "## 2026-12-10 09:00 \u00b7 two \u00b7 abcd0001\n- b\n", encoding="utf-8")
+            (brain / "lastSessions" / "session-2026-12-09-1000-claude-abcd0002.md").write_text(
+                "## 2026-12-09 10:00 \u00b7 other \u00b7 abcd0002\n- c\n", encoding="utf-8")
+            self.assertEqual(cards.archive(brain, datetime(2026, 12, 10, 12, 0)), 0)
+            self.assertTrue(file.is_file())
+            self.assertEqual(cards.archive(brain, datetime(2026, 12, 12, 12, 0)), 1)
+            self.assertEqual(cards.archive(brain, datetime(2026, 12, 12, 12, 0)), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,8 @@ Two modes, one app:
 - server (brain web --server, behind Cloudflare Tunnel + Access): access.Access checks the signed Cloudflare token
   and the allowed email on every request; Host and Origin must be the public host; POSTs carry a CSRF header bound
   to the user (HMAC). The CLI bearer still works from inside the container (127.0.0.1).
-serve.py calls Web.handle under one lock, so requests run one at a time: panel writes never race here.
+serve.py calls Web.handle under one lock, so requests run one at a time: panel writes never race here. Only a panel's
+SLOW actions (network) run outside it; those take their own locks.
 """
 
 import hashlib
@@ -100,6 +101,7 @@ class Web:
         self.access = access
         self.onStop = onStop or (lambda: None)
         self.secret = secrets.token_bytes(32)
+        self.lock = None  # serve.py's lock, held around handle(); a panel's SLOW action runs without it
 
     # --- responses ---
     @staticmethod
@@ -294,5 +296,11 @@ class Web:
             return self.fail(404, "notFound")
         if self.readOnly:
             return self.fail(403, "readOnly")
-        return self.route(lambda: action(self.store, data))
+        if self.lock is None or parts[1] not in getattr(panel, "SLOW", ()):
+            return self.route(lambda: action(self.store, data))
+        self.lock.release()
+        try:
+            return self.route(lambda: action(self.store, data))
+        finally:
+            self.lock.acquire()
 

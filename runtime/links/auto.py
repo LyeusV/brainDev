@@ -58,16 +58,22 @@ def readState(brain: Path) -> dict:
 
 def inScope(rel: str, days: bool = False) -> bool:
     parts = rel.split("/")
-    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and "private" not in parts[:-1]
+    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
 
 
 def blockSpan(text: str, kind: str):
+    """(start, end) of the first complete block: a start mark whose next mark is its end. A start without its end (cut
+    by hand, or quoted in the text) is no block: what follows it is the user's."""
     start, end = BLOCKS[kind]
     i = text.find(start)
-    if i < 0:
-        return None
-    j = text.find(end, i)
-    return (i, j + len(end)) if j >= 0 else None
+    while i >= 0:
+        j, again = text.find(end, i), text.find(start, i + 1)
+        if j < 0:
+            return None
+        if again < 0 or j < again:
+            return i, j + len(end)
+        i = again
+    return None
 
 
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
@@ -80,7 +86,7 @@ def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
         if not block:
             return before.rstrip("\n") + "\n" + after.lstrip("\n") if after.strip() else before.rstrip("\n") + "\n"
         return before + block + after
-    if not block:
+    if not block or start in text or end in text:  # a mark without its pair: leave the note alone
         return text
     return text.rstrip("\n") + "\n\n" + block + "\n"
 
@@ -142,7 +148,7 @@ def hubOf(brain: Path, folder: str, create: bool = False) -> str | None:
 
 
 def contentsLines(brain: Path, folder: str, hub: str, rels: list[str]) -> list[str]:
-    mine = sorted(r for r in rels if r.startswith(folder + "/") and r != hub and "private" not in r.split("/")[:-1])
+    mine = sorted(r for r in rels if r.startswith(folder + "/") and r != hub and not fsUtil.isPrivate(r))
     lines = []
     for r in mine:
         lines.append(f"- [[{wikiName(r, rels)}]]")
@@ -201,7 +207,7 @@ def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None 
         with index.Index(brain) as ix:
             ix.sync()
             rels = [r for (r,) in ix.con.execute("SELECT rel FROM files")]
-    if not folder or "private" in folder.split("/") or folder.split("/")[0] in ("trash", ".brain"):
+    if not folder or fsUtil.isPrivate(folder + "/") or folder.split("/")[0] in ("trash", ".brain"):
         return [f"moc: {folder or '(root)'}: not a note folder"]
     hub = hubOf(brain, folder, create)
     if hub is None:
@@ -233,9 +239,9 @@ def afterSession(brain: Path) -> list[str]:
         return []
     st = readState(brain)
     full = time.time() - float(st.get("lastFull") or 0) > FULL_EVERY
+    now = time.time()  # before the pass: a note changed while it runs is looked at next time
     notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0))
     report = run(brain, notes)
-    now = time.time()  # after the pass: its own writes are not "changed" next time
     data = {"lastPass": now, "lastFull": now if full else st.get("lastFull", 0)}
     stateFile(brain).parent.mkdir(parents=True, exist_ok=True)
     fsUtil.atomicWrite(stateFile(brain), json.dumps(data) + "\n")
@@ -248,7 +254,7 @@ def orphans(brain: Path) -> list[str]:
     resolve = resolver(rels)
     linked: set[str] = set()
     for rel in rels:
-        if "private" in rel.split("/")[:-1] or rel.startswith("templates/"):
+        if fsUtil.isPrivate(rel) or rel.startswith("templates/"):
             continue
         try:
             text = fsUtil.readText(Path(brain) / rel)

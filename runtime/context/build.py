@@ -120,7 +120,7 @@ def needsOnboarding(brain: Path) -> bool:
     profile = brain / "memory" / "profile.md"
     if not profile.is_file():
         return True
-    lines = fsUtil.readText(profile).splitlines()
+    lines = fsUtil.readNote(profile).splitlines()
     return sum(1 for line in lines if line.lstrip().startswith("- ")) < ONBOARD_MIN_FACTS
 
 
@@ -273,7 +273,7 @@ def openPlanItems(brain: Path, today: date) -> list[str]:
     items = []
     for day, f in sorted(datedFiles(brain, ("plans",)).items()):
         if since <= day < f"{today:%Y-%m-%d}":
-            for line in neutralize(fsUtil.readText(f)).splitlines():
+            for line in neutralize(fsUtil.readNote(f)).splitlines():
                 if m := OPEN_ITEM.match(line):
                     items.append(f"- {day}: {m.group(1)}")
     return items
@@ -314,7 +314,7 @@ def journalLine(brain: Path, today: date, cardText: str) -> str:
     """One reminder line when the last journal entry is older than JOURNAL_DAYS and cards or diary days came after it.
     No entry yet: counted from the oldest card or diary day. No journal text is loaded."""
     file = brain / "memory" / "journal.md"
-    ends = JOURNAL_ENTRY.findall(fsUtil.readText(file)) if file.is_file() else []
+    ends = JOURNAL_ENTRY.findall(fsUtil.readNote(file)) if file.is_file() else []
     work = set(datedFiles(brain, ("diary",)))
     work |= {c["date"] for line in cardText.splitlines() if (c := cards.parse(line))}
     work = {d for d in work if d <= f"{today:%Y-%m-%d}"}
@@ -344,9 +344,9 @@ def sizeWarnings(brain: Path) -> list[str]:
 
 def readPart(brain: Path, rel: str) -> str:
     file = brain / rel
-    if "private" in Path(rel).parts or not file.is_file():
+    if fsUtil.isPrivate(rel) or not file.is_file():
         return ""
-    return neutralize(fsUtil.readText(file).strip())
+    return neutralize(fsUtil.readNote(file).strip())
 
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,

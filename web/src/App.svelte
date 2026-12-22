@@ -6,7 +6,11 @@
   import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
   import { toast, show, act } from "./lib/toast.svelte";
-  import { flush, pending } from "./lib/queue";
+  import { ApiError } from "./lib/api";
+  import { flush, capture } from "./lib/queue";
+  import { allKept, forget, keep } from "./lib/drafts";
+  import { resend } from "./lib/resend";
+  import { SHOWN } from "./lib/load.svelte";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -39,6 +43,7 @@
 
   let error = $state("");
   let stopped = $state(false);
+  let offline = $state(false);  // the page came from this device (sw.js) and the server does not answer
   let moreOpen = $state(false);
   // The header's real height (it grows with large fonts): every sticky bar below it uses --headH.
   let headH = $state(0);
@@ -47,36 +52,78 @@
   let View = $derived(VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
 
+  // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
+  async function sendWaiting() {
+    if (offline && !(await connect())) return;
+    for (const { name, draft } of allKept("quick:")) {  // a quick note whose tab was closed too early
+      if (Date.now() - draft.at < 15000) continue;  // it is being written now, maybe in another tab
+      forget(name);
+      try { await capture({ id: draft.id, kind: "note", text: draft.text, note: "", target: draft.folder ?? "notes" }); }
+      catch { keep(name, draft); }
+    }
+    const n = await flush(), saved = await resend();
+    if (n) show(t("capture.sent", { n }), "ok");
+    else if (saved) show(t("drafts.sent", { n: saved }), "ok");
+  }
+
+  async function connect(): Promise<boolean> {
+    try {
+      const status = await api.get("/api/status");
+      setCsrf(status.csrf);
+      const { csrf: _csrf, user: _user, ...known } = status;
+      remember("status", JSON.stringify(known));
+      const was = offline;
+      nav.status = status; offline = false; error = "";
+      if (was) window.dispatchEvent(new Event(SHOWN));
+      return true;
+    } catch (e) {
+      let known = null;
+      try { known = JSON.parse(recall("status") ?? "null"); } catch { /* old value */ }
+      if (e instanceof ApiError && e.code === "network" && known?.mode === "server") {
+        if (!nav.status) nav.status = { ...known, user: "", csrf: "" };
+        offline = true;
+      } else if (!nav.status) error = errorText(e);
+      return false;
+    }
+  }
+
   onMount(() => {
     (async () => {
-      try {
-        const status = await api.get("/api/status");
-        setCsrf(status.csrf);
-        nav.status = status;
-        if (!location.hash) {
-          const last = recall("panel");
-          if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
-        }
-        fromHash();
-        if (pending().length) {
-          const n = await flush();
-          if (n) show(t("capture.sent", { n }), "ok");
-        }
-      } catch (e) {
-        error = errorText(e);
+      await connect();
+      if (!nav.status) return;
+      if (!location.hash) {
+        const last = offline ? "capture" : recall("panel");
+        if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
+      fromHash();
+      if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+      sendWaiting();
     })();
+    let hiddenAt = 0, day = new Date().toDateString();
+    const onShow = () => {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 60000 && !offline) window.dispatchEvent(new Event(SHOWN));
+      hiddenAt = 0;
+      sendWaiting();
+    };
+    const tick = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const now = new Date().toDateString();
+      if (now !== day) { day = now; window.dispatchEvent(new Event(SHOWN)); }  // the plan page goes on to the new day
+      sendWaiting();
+    }, 30000);
+    document.addEventListener("visibilitychange", onShow);
     const onHash = () => { fromHash(); moreOpen = false; };
     const onPop = () => { if (!backPressed()) onHash(); };
-    const onOnline = async () => { const n = await flush(); if (n) show(t("capture.sent", { n }), "ok"); };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onPop);
-    window.addEventListener("online", onOnline);
+    window.addEventListener("online", sendWaiting);
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
-      window.removeEventListener("online", onOnline); clearInterval(ping); };
+      window.removeEventListener("online", sendWaiting); clearInterval(ping); clearInterval(tick);
+      document.removeEventListener("visibilitychange", onShow); };
   });
 
   $effect(() => { if (nav.status) remember("panel", nav.panel); });
@@ -135,6 +182,7 @@
     {:else if error}
       <div class="card"><p>{error}</p></div>
     {:else if nav.status}
+      {#if offline}<div class="card offline" role="status"><span class="grow">{t("offline")}</span><button class="btn small" onclick={() => location.reload()}>{t("offline.reload")}</button></div>{/if}
       {#key nav.panel}<View />{/key}
     {:else}
       <p class="muted">{t("loading")}</p>
@@ -158,6 +206,7 @@
 </div>
 
 <style>
+  .offline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border-color: var(--c-warning); }
   .shell { min-height: 100%; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .top {
     grid-column: 1 / -1; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 0.5rem;

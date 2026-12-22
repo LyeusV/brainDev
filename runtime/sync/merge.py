@@ -1,0 +1,180 @@
+"""Put two versions of one note together when both machines changed it (used by sync/sync.py).
+
+combine(rel, base, ours, theirs) -> (text, other): the text for the note, and the other side's version when the two
+could not be put together (the caller saves it next to the note as a conflict copy), else None.
+
+plans/ and diary/ are merged by item, not by line: a checkbox item is known by its text, so one side's tick, the other
+side's new item and a deletion all hold (the git union merge used until 0.21.0 kept both versions of a changed line:
+a ticked item came back unticked, a deleted one came back). Every other note: git's own three-way merge.
+Nothing written on one side is ever dropped: an item both sides changed keeps both notes, an item one side deleted and
+the other changed stays.
+"""
+
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DAYS = ("plans/", "diary/")
+ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
+HEADING = re.compile(r"^#{1,6}\s+\S")
+MARKERS = (b"<<<<<<< ", b"=======", b">>>>>>> ", b"||||||| ")
+
+
+@dataclass
+class Unit:
+    """One line of a section, or a checkbox item with the indented lines under it."""
+    key: tuple
+    head: str
+    notes: list[str] = field(default_factory=list)
+    blanks: int = 0  # empty lines before it
+
+    def body(self) -> tuple:
+        m = ITEM.match(self.head)
+        return (m.group(2).lower() if m else "", tuple(self.notes))
+
+
+@dataclass
+class Section:
+    key: tuple
+    heading: str | None
+    blanks: int
+    units: list[Unit]
+    tail: int  # empty lines after the last unit
+
+
+def parse(text: str) -> list[Section]:
+    sections = [Section(("", 0), None, 0, [], 0)]
+    seen: dict = {}
+    blanks = 0
+
+    def nth(kind: str, where, name: str) -> int:
+        seen[(kind, where, name)] = n = seen.get((kind, where, name), -1) + 1
+        return n
+
+    for line in text.replace("\r\n", "\n").split("\n")[: None if not text.endswith("\n") else -1]:
+        now = sections[-1]
+        if not line.strip():
+            blanks += 1
+            continue
+        if HEADING.match(line):
+            now.tail, name = blanks, line.strip()
+            sections.append(Section((name, nth("section", None, name)), line, 0, [], 0))
+            blanks = 0
+            continue
+        last = now.units[-1] if now.units else None
+        if last and not blanks and ITEM.match(last.head) and not ITEM.match(line) \
+                and len(line) - len(line.lstrip()) > len(last.head) - len(last.head.lstrip()):
+            last.notes.append(line)
+            continue
+        m = ITEM.match(line)
+        name = m.group(4) if m else line.strip()
+        kind = "item" if m else "line"
+        now.units.append(Unit((kind, name, nth(kind, now.key, name)), line, [], blanks))
+        blanks = 0
+    sections[-1].tail = blanks
+    return sections
+
+
+def render(sections: list[Section]) -> str:
+    out: list[str] = []
+    for s in sections:
+        if s.heading is not None:
+            out.append(s.heading)
+        for u in s.units:
+            out += [""] * u.blanks + [u.head, *u.notes]
+        out += [""] * s.tail
+    return "\n".join(out) + "\n" if out else ""
+
+
+def notesOf(base: list[str], ours: list[str], theirs: list[str]) -> list[str]:
+    if ours == base or ours == theirs:
+        return theirs
+    if theirs == base:
+        return ours
+    return ours + [x for x in theirs if x not in ours and x not in base]
+
+
+def unitOf(base: Unit | None, ours: Unit, theirs: Unit) -> Unit:
+    """Both sides have it: each change counts."""
+    out = Unit(ours.key, ours.head, list(ours.notes), ours.blanks)
+    m, t = ITEM.match(ours.head), ITEM.match(theirs.head)
+    if m and t:
+        was = base.body()[0] if base else " "
+        mark = theirs.body()[0] if ours.body()[0] == was else ours.body()[0]
+        out.head = m.group(1) + mark + ours.head[m.end(2):]
+    out.notes = notesOf(base.notes if base else [], ours.notes, theirs.notes)
+    return out
+
+
+def threeWay(base: list, ours: list, theirs: list, both, kept) -> list:
+    """Ours in its order, plus what only theirs added (after the same neighbour), minus what one side deleted and the
+    other left as it was."""
+    b, t = {x.key: x for x in base}, {x.key: x for x in theirs}
+    out = [both(b.get(x.key), x, t[x.key]) if x.key in t else x for x in ours
+           if x.key in t or x.key not in b or not kept(b[x.key], x)]
+    have = {x.key for x in ours}
+    place, last = {}, None  # what ours added: the old item it stands behind
+    for x in ours:
+        if x.key in b:
+            last = x.key
+        else:
+            place[x.key] = last
+    before = old = None
+    for x in theirs:
+        if x.key not in have and (x.key not in b or not kept(b[x.key], x)):
+            at = next((i + 1 for i, o in enumerate(out) if o.key == before), 0)
+            while at < len(out) and out[at].key not in t and place.get(out[at].key, x) == old:
+                at += 1  # behind what ours added at the same place
+            out.insert(at, x)
+        before = x.key
+        old = x.key if x.key in b else old
+    return out
+
+
+def byItem(base: str, ours: str, theirs: str) -> str:
+    sameUnit = lambda was, now: was.body() == now.body()  # noqa: E731
+    sameSection = lambda was, now: [(u.key, u.body()) for u in was.units] == [(u.key, u.body()) for u in now.units]  # noqa: E731
+
+    def section(was: Section | None, one: Section, two: Section) -> Section:
+        units = threeWay(was.units if was else [], one.units, two.units, unitOf, sameUnit)
+        real = [u for u in units if not (u.key[0] == "item" and not u.key[1] and not u.notes)]
+        if any(u.key[0] == "item" for u in real):  # the template's empty `- [ ]` goes once there is an item
+            units = real
+        return Section(one.key, one.heading, one.blanks, units, max(one.tail, two.tail))
+    return render(threeWay(parse(base), parse(ours), parse(theirs), section, sameSection))
+
+
+def byLine(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes, bool]:
+    """git merge-file: (merged text, clean)."""
+    with tempfile.TemporaryDirectory(prefix="brainMerge") as tmp:
+        files = [Path(tmp) / n for n in ("ours", "base", "theirs")]
+        for f, data in zip(files, (ours, base, theirs)):
+            f.write_bytes(data)
+        out = subprocess.run(["git", "merge-file", "-p", *map(str, files)], capture_output=True, timeout=60,
+                             **({"creationflags": 0x08000000} if subprocess.sys.platform == "win32" else {}))
+    return out.stdout, out.returncode == 0
+
+
+def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:
+    if ours == theirs or theirs == base:
+        return ours, None
+    if ours == base:
+        return theirs, None
+    if rel.startswith(DAYS) and rel.endswith(".md"):
+        try:
+            return byItem(*(x.decode("utf-8-sig") for x in (base or b"", ours, theirs))).encode("utf-8"), None
+        except UnicodeDecodeError:
+            return ours, theirs
+    if base is not None and b"\0" not in base + ours + theirs:
+        merged, clean = byLine(base, ours, theirs)
+        if clean:
+            return merged, None
+    return ours, theirs
+
+
+def sameButMarkers(one: bytes, two: bytes) -> bool:
+    """Equal when the conflict marker lines (their labels differ) are left out."""
+    strip = lambda data: [x for x in data.replace(b"\r\n", b"\n").split(b"\n") if not x.startswith(MARKERS)]  # noqa: E731
+    return strip(one) == strip(two)

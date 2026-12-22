@@ -9,6 +9,7 @@ from core import names
 from tasks import tasks as taskNotes
 from tasks.planItems import ITEM, addItem, noteCount, trashRel
 from trash import trash
+from web import once
 from web.panels.base import PanelError, day, oneLine
 from web.panels.tasks import MAX_NOTES, optional, taskCall
 
@@ -18,7 +19,7 @@ LOCK = "plans"
 
 
 def items(text: str) -> list[dict]:
-    lines = text.splitlines()
+    lines = text.split("\n")  # like the writers below: splitlines() also cuts at U+2028
     out = []
     for n, line in enumerate(lines):
         m = ITEM.match(line)
@@ -78,7 +79,9 @@ def add(store, body: dict) -> dict:
     if day(when) is None:
         raise PanelError(400, "badInput")
     when = f"{day(when):%Y-%m-%d}"
-    store.update(names.dayRel("plans", when), lambda t: addItem(t, entry), LOCK, store.fromTemplate("plans", when))
+    if once.before(store, body.get("id")) is None:
+        store.update(names.dayRel("plans", when), lambda t: addItem(t, entry), LOCK, store.fromTemplate("plans", when))
+        once.done(store, body.get("id"))
     return data(store, {})
 
 

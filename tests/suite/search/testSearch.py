@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.helpers import run
@@ -102,6 +103,32 @@ class TestIndex(unittest.TestCase):
         self.assertIn("private/keys.md", r.stdout)
         r = run("search", "pgbouncer", "--folder", "knowledge", "--brain", str(self.brain))
         self.assertEqual(r.stdout.strip(), "no notes found")
+
+    def testManySyncsAtOnceAddANoteOnce(self):
+        for i in range(60):
+            write(self.brain, f"knowledge/many{i}.md", f"# Many {i}\n\nzebra {i}\n")
+
+        def sync(_):
+            with index.Index(self.brain) as ix:
+                ix.sync()
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(sync, range(6)))
+        with index.Index(self.brain) as ix:
+            rows, files = (ix.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("notes", "files"))
+        self.assertEqual(rows, files)
+
+    def testMovedToPrivateIsGoneForAgents(self):
+        self.assertEqual(self.paths("databases"), ["knowledge/poolingNotes.md"])
+        (self.brain / "Private").mkdir(exist_ok=True)
+        (self.brain / "knowledge" / "poolingNotes.md").rename(self.brain / "Private" / "poolingNotes.md")
+        self.assertEqual(self.paths("databases"), [])
+        write(self.brain, "projects/shop/Private/x.md", "# X\n\nquokka\n")  # Windows: the same folder as private/
+        self.assertEqual(self.paths("quokka"), [])
+        self.assertEqual(self.paths("quokka", private=True), ["projects/shop/Private/x.md"])
+
+    def testTurkishCodePageIsFound(self):
+        (self.brain / "knowledge" / "old.md").write_bytes("# Eski\n\n\u015feftali a\u011fac\u0131\n".encode("cp1254"))
+        self.assertEqual(self.paths("\u015feftali"), ["knowledge/old.md"])
 
 
 if __name__ == "__main__":

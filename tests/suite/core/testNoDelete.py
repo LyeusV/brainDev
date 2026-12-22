@@ -26,8 +26,10 @@ ALLOW = {
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
     "capture/hotkey.py": (3, "the hotkey shortcut file (Startup) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
-    "core/lock.py": (3, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
-    "sync/sync.py": (4, "its own temp file of a failed state write and its rebase marker in .git/brain/; a git "
+    "core/lock.py": (2, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
+    "sync/sync.py": (7, "a conflict file both machines moved elsewhere (its text is at the new place), late edits and the "
+                        "state copies in .git/brain/ once written back; "
+                        "its own temp file of a failed state write and its rebase marker in .git/brain/; a git "
                         "index.lock over 10 min old (left by a killed git step, under the sync lock)"),
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
     "host/linux.py": (1, "the systemd unit files of brain sync service off"),

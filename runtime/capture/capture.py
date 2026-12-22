@@ -274,7 +274,7 @@ def findCard(brain: Path, url: str) -> Path | None:
     key, found = normUrl(url), []
     for md in brain.rglob("*.md"):
         parts = md.relative_to(brain).parts
-        if any(part.startswith(".") for part in parts) or parts[0] in ("trash", "private"):
+        if any(part.startswith(".") for part in parts) or parts[0].lower() in ("trash", "private"):
             continue
         try:
             src = sourceOf(fsUtil.readText(md))
@@ -308,10 +308,10 @@ def clipboardHasImage() -> bool:
     return r.stdout.decode("ascii", "replace").strip().lower() == "true"
 
 
-def kindOf(value: str) -> str:
+def kindOf(value: str, files: bool = True) -> str:
     if re.match(r"^https?://\S+$", value, re.I):
         return "link"
-    if "\n" not in value and len(value) < 260 and Path(value).is_file():
+    if files and "\n" not in value and len(value) < 260 and Path(value).is_file():
         return "file"
     return "text"
 
@@ -404,18 +404,20 @@ def appLine(app: str) -> str:
     return f"app: {oneLine(app)}" if app and oneLine(app) else ""
 
 
-def capture(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "", app: str = "") -> str:
-    """Capture one value; return a one-line result. Warnings (warnings()) are the caller's job."""
-    return captureOne(brain, value, why, yes, title, app)[1]
+def capture(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "", app: str = "",
+            files: bool = True) -> str:
+    """Capture one value; return a one-line result. Warnings (warnings()) are the caller's job. files=False: a path
+    is only text (the web page must not reach the server's files)."""
+    return captureOne(brain, value, why, yes, title, app, files)[1]
 
 
 def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "",
-               app: str = "") -> tuple[Path | None, str]:
+               app: str = "", files: bool = True) -> tuple[Path | None, str]:
     """(card path, one-line result). title: a link's title as the browser showed it (no fetch then)."""
     inbox = brain / "inbox"
     inbox.mkdir(exist_ok=True)
     value = value.strip()
-    kind = kindOf(value)
+    kind = kindOf(value, files)
     if kind == "link" and urlProblem(value):
         kind = "text"
 

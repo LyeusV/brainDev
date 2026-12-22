@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -72,6 +73,12 @@ class TestLock(unittest.TestCase):
         self.assertFalse(lock.ownerGone(f"x y {me}"))
         self.assertTrue(lock.pidAlive(os.getpid()))
         self.assertFalse(lock.pidAlive(self.deadPid()))
+
+    def testReleaseWhileAWaiterReadsTheFile(self):  # Windows refuses the delete then: the lock stayed for a minute
+        with lock.heldPath(self.path):
+            reader = open(self.path, encoding="utf-8")
+            threading.Timer(0.15, reader.close).start()
+        self.assertFalse(self.path.exists())
 
 
 if __name__ == "__main__":

@@ -3,19 +3,36 @@
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
   import { api } from "../lib/api";
-  import { t, errorText, fmt } from "../lib/i18n";
-  import { capture, pending } from "../lib/queue";
+  import { t, errorText, fmt, when } from "../lib/i18n";
+  import { capture, pending, drop, type Item } from "../lib/queue";
+  import { keep, kept, forget } from "../lib/drafts";
   import { show } from "../lib/toast.svelte";
   import { nav } from "../lib/nav.svelte";
   const p = panel("capture");
-  let text = $state("");
-  let note = $state("");
-  let target = $state<"inbox" | "private">("inbox");
+  const FORM = "form:capture";
+  const before = kept(FORM);  // typed and not sent before the page was closed
+  let text = $state(before?.text ?? "");
+  let note = $state(before?.id ?? "");
+  let target = $state<"inbox" | "private">(before?.folder === "private" ? "private" : "inbox");
+  $effect(() => { if (text.trim() || note.trim()) keep(FORM, { text, id: note, folder: target }); else forget(FORM); });
   let busy = $state(false);
   let files = $state<File[]>([]);
   let sent = $state(0);  // files of this Save already there
   const MAX_FILE = 20 * 1024 * 1024;  // the server's limit (web/app.py)
-  let waiting = $state(pending().length);
+  let waiting = $state<Item[]>(pending());
+  $effect(() => {  // App sends them in the background
+    const id = setInterval(() => { const now = pending(); if (now.length !== waiting.length) { if (now.length < waiting.length) p.reload(); waiting = now; } }, 2000);
+    return () => clearInterval(id);
+  });
+  function takeBack(item: Item) {  // into the form again, to change or copy it
+    if (text.trim() && !confirm(t("capture.replaceForm"))) return;
+    text = item.text; note = item.note; target = item.target === "private" ? "private" : "inbox";
+    drop(item.id); waiting = pending();
+  }
+  function forgetItem(item: Item) {
+    if (!confirm(t("capture.dropConfirm"))) return;
+    drop(item.id); waiting = pending();
+  }
 
   function choose(e: Event) {
     const box = e.target as HTMLInputElement;
@@ -42,13 +59,13 @@
       }
       if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); p.reload(); }
       if (!text.trim()) { note = ""; busy = false; return; }
-      const r = await capture({ text: text.trim(), note: note.trim(), target });
+      const r = await capture({ kind: "capture", text: text.trim(), note: note.trim(), target });
       if (r.queued) show(t("capture.queued"));
       else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); p.reload(); }
       text = ""; note = "";
     } catch (err) { show(errorText(err), "error"); }
     busy = false;
-    waiting = pending().length;
+    waiting = pending();
   }
 </script>
 
@@ -75,8 +92,17 @@
     <label class:on={target === "private"}><input type="radio" bind:group={target} value="private" /> {t("capture.toPrivate")}</label>
   </div>
   <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
-    {#if waiting}<span class="tag warn">{t("capture.pending", { n: waiting })}</span>{/if}</div>
+    </div>
 </form>
+{#if waiting.length}
+  <section class="card waiting"><h2>{t("capture.pending", { n: waiting.length })}</h2>
+    <ul class="list">{#each waiting as w (w.id)}
+      <li><p class="wText">{w.text.length > 300 ? w.text.slice(0, 300) + "..." : w.text}</p>
+        <div class="row wrap"><span class="muted small grow">{when(Date.parse(w.at) / 1000)} · {w.kind === "note" ? w.target + "/" : w.target === "private" ? "private/inbox/" : "inbox/"}{#if w.refused} · <span class="tag error">{errorText({ code: w.refused })}</span>{/if}</span>
+          <button class="btn ghost small" onclick={() => takeBack(w)}>{t("edit")}</button>
+          <button class="btn ghost small" onclick={() => forgetItem(w)}>{t("delete")}</button></div></li>
+    {/each}</ul></section>
+{/if}
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>
@@ -89,6 +115,8 @@
 {/if}
 
 <style>
+  .waiting { border-color: var(--c-warning); }
+  .wText { margin: 0 0 0.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .form { display: grid; gap: 0.75rem; }
   .files { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
   .pickFile { position: relative; overflow: hidden; cursor: pointer; }

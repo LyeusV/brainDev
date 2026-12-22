@@ -18,6 +18,10 @@
   function warnText(w: any): string {
     if (w.kind === "self") return w.hours == null ? t("sync.warnSelfNever") : t("sync.warnSelf", { h: w.hours });
     if (w.kind === "other") return t("sync.warnOther", { m: w.machine, h: w.hours ?? "?" });
+    if (w.kind === "service") return t("sync.warnService");
+    if (w.kind === "failing") return t("sync.warnFailing", { n: w.times, error: w.error });
+    if (w.kind === "big") return t("sync.warnBig", { path: w.path });
+    if (w.kind === "config") return t("sync.warnConfig");
     return w.failed ? t("sync.warnDriveFailed", { m: w.machine, time: w.time })
                     : t("sync.warnDriveOld", { m: w.machine, time: w.time ?? t("never") });
   }
@@ -37,6 +41,10 @@
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
   {@const d = p.data}
+  {#if d.warnings?.length}
+    <section class="card warnCard"><h2>{t("sync.warnings")}</h2>
+      <ul class="list">{#each d.warnings as w}<li class="small">{warnText(w)}</li>{/each}</ul></section>
+  {/if}
   {#if !d.enabled}
     <div class="card strong"><div class="label">{t("panel.sync")}</div><p>{t("sync.off")}</p><p class="muted small">{t("sync.offHint")}</p></div>
   {:else}
@@ -51,10 +59,6 @@
       <div class="card"><div class="label">{t("sync.lastGood")}</div><div class="big small2">{when(d.lastSync)}</div>
         <div class="muted small">{t("sync.lastPush")}: {when(d.lastPush)}</div></div>
     </div>
-    {#if d.warnings?.length}
-      <section class="card warnCard"><h2>{t("sync.warnings")}</h2>
-        <ul class="list">{#each d.warnings as w}<li class="small">{warnText(w)}</li>{/each}</ul></section>
-    {/if}
     <section class="card">
       <div class="row wrap"><h2 class="grow">{t("sync.others")}</h2><button class="btn" disabled={busy} onclick={() => act("now")}>{t("sync.now")}</button></div>
       {#if d.others?.length}

@@ -11,7 +11,7 @@
   type Node = { id: string; name: string; folder: string; private: boolean; links: number; ghost?: boolean;
     x?: number; y?: number; degree?: number };
   type Edge = { source: string | Node; target: string | Node };
-  const p = panel<{ nodes: Node[]; edges: { source: string; target: string }[] }>("graph");
+  const p = panel<{ nodes: Node[]; edges: { source: string; target: string }[] }>("graph", undefined, false);
 
   const DEFAULTS = { search: "", orphans: true, ghosts: false, private: true, byFolder: true, nodeSize: 1,
     linkWidth: 1, labels: 0.8, center: 0.1, repel: 10, linkForce: 1, distance: 70 };
@@ -170,8 +170,8 @@
   </button>
 </Head>
 
-{#if p.error}<div class="card">{p.error}</div>
-{:else}
+{#if p.error}<div class="card">{p.error}</div>{/if}
+{#if p.data || !p.error}  <!-- a failed refresh keeps the drawing -->
   <div class="stage" bind:this={box} bind:clientWidth={width} bind:clientHeight={height}>
     {#if !p.data}<p class="muted center">{t("loading")}</p>{/if}
   </div>

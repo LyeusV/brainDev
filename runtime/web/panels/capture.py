@@ -1,12 +1,17 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
 hotkey), a file (upload), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
+import threading
+
+from web import once
 from web.panels.base import PanelError, firstLine
 from web.panels.notes import fresh
 
 NAME = "capture"
 LOCK = "capture"
 MAX_TEXT = 100_000
+SLOW = {"add"}  # may fetch a page's title: other requests do not wait for it (web/app.py)
+ADDING = threading.Lock()  # one capture at a time: the same one sent twice waits for the first
 SHOW = 20  # newest notes listed
 
 
@@ -25,6 +30,16 @@ def data(store, query: dict) -> dict:
 
 
 def add(store, body: dict) -> dict:
+    """body.id: the page's own id of this capture; sent again (its answer was lost), nothing new is made."""
+    with ADDING:
+        made = once.before(store, body.get("id"))
+        if made is None:
+            made = save(store, body)
+            once.done(store, body.get("id"), made)
+    return {"saved": made, **data(store, {})}
+
+
+def save(store, body: dict) -> str:
     value, note, target = body.get("text"), body.get("note", ""), body.get("target", "inbox")
     if not isinstance(value, str) or not value.strip() or not isinstance(note, str) or target not in ("inbox", "private"):
         raise PanelError(400, "badInput")
@@ -33,13 +48,12 @@ def add(store, body: dict) -> dict:
     if target == "inbox":
         from capture import capture  # noqa: PLC0415
         try:
-            out = capture.capture(store.brain, value.strip(), " ".join(note.split()))
+            out = capture.capture(store.brain, value.strip(), " ".join(note.split()), files=False)
         except SystemExit as e:
             raise PanelError(400, "captureFailed") from e
-        return {"saved": out.split(": ", 1)[-1], **data(store, {})}
+        return out.split(": ", 1)[-1]
     text = f"date: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
-    rel = fresh(store, "private/inbox", f"{value.strip()}\n\n{text}")
-    return {"saved": rel, **data(store, {})}
+    return fresh(store, "private/inbox", f"{value.strip()}\n\n{text}")
 
 
 def upload(store, body: dict) -> dict:

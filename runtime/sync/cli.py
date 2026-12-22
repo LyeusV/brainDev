@@ -36,6 +36,8 @@ def printStatus(brain: Path, asJson: bool) -> None:
         print(json.dumps(st, indent=1))
         return
     if not st["enabled"]:
+        for w in st["warnings"]:
+            print("warning: " + w["text"].removeprefix("brain sync: "))
         print("sync: off" + ("" if (brain / ".git").is_dir() else " (not a git repo: brain sync init <remote>)"))
         return
     print(f"sync: on, mode {st['mode']} ({every(st)}), machine {st['machine']}")

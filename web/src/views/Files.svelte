@@ -6,10 +6,12 @@
   import { api, ApiError } from "../lib/api";
   import { t, errorText, when, fmt } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
-  import { render } from "../lib/markdown";
+  import { render, linked } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import { loadEditor } from "../lib/editorLoad";
+  import { keep, kept, forget, compare } from "../lib/drafts";
+  import { onScreen } from "../lib/resend";
 
   type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; shown: string; count: number };
   type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; folders?: any[]; brokenLinks?: string[] };
@@ -38,16 +40,33 @@
   function flush() {
     if (!file || readOnly || conflict || file.text === null || draft === file.text) return;
     const { path, hash } = file, text = draft;
-    api.act("files", "save", { path, text, hash }).then(() => show(t("saved"), "ok"), (e) => show(errorText(e), "error"));
+    api.act("files", "save", { path, text, hash }).then(
+      () => { if (kept("files:" + path)?.text === text) forget("files:" + path); show(t("saved"), "ok"); },
+      () => show(t("drafts.kept")));
   }
+  $effect(() => {
+    if (!file) return;
+    const name = "files:" + file.path;
+    onScreen(name, true);
+    return () => onScreen(name, false);
+  });
+  $effect(() => {  // kept in this browser until the server has it
+    if (!file || readOnly || file.text === null) return;
+    if (draft !== file.text) keep("files:" + file.path, { text: draft, hash: file.hash });
+    else if (!conflict) forget("files:" + file.path);
+  });
 
   async function load(path: string) {
     flush();
     try {
       const v = await api.panel<Dir | File>("files", path ? { path } : {});
-      view = v; error = ""; editing = false; conflict = false;
+      if (nav.arg !== path) return;  // another place was chosen meanwhile
+      const d = v.kind === "file" && v.text !== null && !readOnly ? kept("files:" + v.path) : null;
+      const what = v.kind === "file" ? compare(d, v.text ?? "", v.hash) : "none";
+      draft = what !== "none" ? d!.text : v.kind === "file" ? v.text ?? "" : "";
+      view = v; error = ""; editing = what !== "none"; conflict = what === "ask";
+      if (what === "goOn") show(t("drafts.restored"));
       if (v.kind === "dir") tree = v.tree;
-      else draft = v.text ?? "";
       const parts = (v.kind === "dir" ? v.path : v.path.split("/").slice(0, -1).join("/")).split("/").filter(Boolean);
       for (let i = 1; i <= parts.length; i++) opened[parts.slice(0, i).join("/")] = true;
       if (!tree.length) { const root = await api.panel<Dir>("files"); tree = root.tree; }
@@ -74,11 +93,36 @@
       show(errorText(e), "error");
     } finally { saving = false; }
   }
+  async function useMine() {
+    if (!file) return;
+    const text = draft;
+    try {
+      const now = await api.panel<File>("files", { path: file.path });
+      view = now; draft = text; conflict = false;
+      await save();
+    } catch (e) { show(errorText(e), "error"); }
+  }
+  async function useTheirs() {
+    if (!file || !confirm(t("drafts.discard"))) return;
+    const path = file.path;
+    draft = file.text ?? ""; view = null;
+    forget("files:" + path);
+    await load(path);
+  }
+  async function linkClick(e: MouseEvent) {  // a [[link]] in a note shown here
+    const a = (e.target as HTMLElement).closest("a") as HTMLAnchorElement | null;
+    if (!a || a.dataset.wiki === undefined) return;
+    e.preventDefault();
+    try {
+      const hit = linked<{ path: string }>((await api.panel("notes")).notes, a.dataset.wiki);
+      if (hit) go("files", hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
+    } catch (err) { show(errorText(err), "error"); }
+  }
   async function stopEdit() { if (dirty) await save(); if (!dirty) editing = false; }
   async function trash() {
     if (!file || readOnly) return;
-    if (dirty && !confirm(t("notes.leaveUnsaved"))) return;
-    draft = file.text ?? "";
+    if (dirty && !confirm(t("drafts.discard"))) return;
+    draft = file.text ?? ""; conflict = false;
     const path = file.path, parent = path.split("/").slice(0, -1).join("/");
     try {
       const out = await api.act("files", "trash", { path });
@@ -96,10 +140,8 @@
     if (e.key === "Escape" && editing && !(e.target as HTMLElement).closest(".cm-editor, textarea")) stopEdit();
   }
   $effect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
     window.addEventListener("keydown", keys);
-    return () => { window.removeEventListener("beforeunload", warn); window.removeEventListener("keydown", keys); flush(); };
+    return () => { window.removeEventListener("keydown", keys); flush(); };
   });
 </script>
 
@@ -187,7 +229,9 @@
           </button>
         {/if}
       </div>
-      {#if conflict}<div class="card conflictBox">{t("files.conflict")}</div>{/if}
+      {#if conflict}<div class="card conflictBox"><span class="grow">{t("files.conflict")}</span>
+        <button class="btn small" onclick={useMine}>{t("drafts.useMine")}</button>
+        <button class="btn ghost small" onclick={useTheirs}>{t("drafts.useTheirs")}</button></div>{/if}
       {#if file.shown === "image"}
         <a class="picture" href={raw(file)} target="_blank" rel="noopener" title={t("files.newTab")}><img src={raw(file)} alt={file.name} /></a>
       {:else if file.shown === "pdf"}
@@ -202,7 +246,8 @@
       {:else if editing}
         <textarea class="plain" bind:value={draft} spellcheck="false" aria-label={file.name}></textarea>
       {:else if isMd}
-        <article class="md paper">{@html render(draft)}</article>
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <article class="md paper" onclick={linkClick}>{@html render(draft)}</article>
       {:else}
         <pre class="paper plainView">{draft}</pre>
       {/if}
@@ -253,7 +298,8 @@
   .picture img { display: block; max-width: 100%; max-height: 80vh; border: 1px solid var(--c-border); border-radius: 12px; }
   .plainView { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.86rem; margin: 0; }
   .plain { min-height: 60vh; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.86rem; line-height: 1.55; }
-  .conflictBox { border-color: var(--c-warning); }
+  .conflictBox .grow { flex: 1 1 16rem; }
+  .conflictBox { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; border-color: var(--c-warning); }
   @media (max-width: 860px) {
     .files { grid-template-columns: minmax(0, 1fr); }
     .treeCol { position: static; max-height: none; }

@@ -21,7 +21,6 @@ from clients import agents
 from core import fsUtil, lock, paths
 from doctor import doctor
 from install import manifest, obsidian, update, userBlock
-from sync import sync as syncCore
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -40,7 +39,8 @@ IGNORE_FILE = ".ignore"  # ripgrep (agent search) skips these; user lines are ke
 IGNORE_LINES = ["private/", "trash/", "inbox/.raw/", ".bt*.tmp"]  # .bt*.tmp: temp file of an interrupted write (fsUtil)
 ATTR_FILE = ".gitattributes"  # git sync: notes stay LF on every PC; user lines are kept
 ATTR_LINES = ["* text=auto eol=lf", "*.cmd text eol=crlf", "*.bat text eol=crlf", "*.ps1 text eol=crlf",
-              ".brain/brain text eol=lf", *syncCore.UNION_LINES]  # union: brain sync keeps both sides' lines
+              ".brain/brain text eol=lf"]
+OLD_LINES = {ATTR_FILE: ["diary/** merge=union", "plans/** merge=union"]}  # until 0.21.0; brain sync merges by item now
 MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files: deploy only adds missing lines
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
@@ -191,6 +191,11 @@ def attrConflicts(target: Path, name: str = ATTR_FILE) -> list[tuple[str, str]]:
     return out
 
 
+def oldLines(target: Path, name: str) -> list[str]:
+    """Lines an earlier version added that must go."""
+    return [line for line in OLD_LINES.get(name, []) if line in _lines(target, name)]
+
+
 def missingLines(target: Path, name: str = IGNORE_FILE) -> list[str]:
     """Lines of MERGED[name] the brain's file lacks (whole lines, spaces at the ends ignored), without the
     .gitattributes lines whose pattern the user already set (attrConflicts)."""
@@ -204,6 +209,9 @@ def ensureMerged(target: Path) -> list[str]:
     the user's lines (after leading comments), so every user line below keeps winning. Returns notes on skipped
     .gitattributes lines."""
     for name in MERGED:
+        if old := oldLines(target, name):
+            text = fsUtil.readText(target / name).splitlines(keepends=True)
+            fsUtil.atomicWrite(target / name, "".join(x for x in text if x.strip() not in old), root=target, keepNewlines=True)
         if not (missing := missingLines(target, name)):
             continue
         f = target / name
@@ -238,6 +246,7 @@ def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"{'update' if (target / n).is_file() else 'add'} {n} (+ {' '.join(m) if n == IGNORE_FILE else '; '.join(m)})"
            for n in MERGED if (m := missingLines(target, n))]
+    out += [f"update {n} (- {'; '.join(old)})" for n in MERGED if (old := oldLines(target, n))]
     out += [f"skip {ATTR_FILE} line '{ours}' (your line '{user}' sets the same pattern)"
             for ours, user in attrConflicts(target)]
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]

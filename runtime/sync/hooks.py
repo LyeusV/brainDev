@@ -23,7 +23,10 @@ START_TIMEOUT = 8    # seconds for the fetch at session start
 def active(brain: Path) -> bool:
     if os.environ.get("BRAIN_NO_SYNC"):  # deploy --trial: a copy of the brain must never pull or push
         return False
-    return sync.enabled(brain) and sync.config(brain)["mode"] != "manual"
+    try:
+        return sync.enabled(brain) and sync.config(brain)["mode"] != "manual"
+    except sync.ConfigUnreadable:
+        return False
 
 
 def background(brain: Path, what: str) -> None:
@@ -45,7 +48,7 @@ def warningLines(brain: Path, serviceCheck: bool = True) -> list[str]:
 
 def start(brain: Path) -> list[str]:
     if not active(brain):
-        return []
+        return [] if os.environ.get("BRAIN_NO_SYNC") else [w["text"] for w in sync.warnings(brain, others=[]) if w["kind"] == "config"]
     lines = []
     try:
         with sync.held(brain, 10):

@@ -545,6 +545,20 @@ class TestReview4(Base):
         for check in (doctor.checkKnowledge, doctor.checkInbox, doctor.checkNoteFields):
             check(d)  # no FileNotFoundError
 
+    def testNotUtf8IsFoundAndRepaired(self):
+        file = self.brain / "memory" / "rules.md"
+        raw = "# Rules\n\n- k\u0131sa yaz\n".encode("cp1254")
+        file.write_bytes(raw)
+        good = self.brain / "knowledge" / "mark.md"
+        good.write_text("a \ufffd in good UTF-8\n", encoding="utf-8")
+        found = self.levels()
+        self.assertTrue(self.has(found, "fixable", "memory/rules.md is not UTF-8"))
+        self.assertFalse(self.has(found, "fixable", "mark.md is not UTF-8"))
+        self.assertEqual(file.read_bytes(), raw)
+        self.levels(fix=True)
+        self.assertEqual(file.read_text(encoding="utf-8"), "# Rules\n\n- k\u0131sa yaz\n")
+        self.assertEqual([p.read_bytes() for p in (self.brain / "trash").rglob("rules.md")], [raw])
+
 
 if __name__ == "__main__":
     unittest.main()

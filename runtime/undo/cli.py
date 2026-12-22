@@ -3,6 +3,7 @@
 import difflib
 from pathlib import Path
 
+from core import fsUtil
 from undo import journal
 
 SYMBOL = {"restore": "~", "trash": "-", "recreate": "+", "skip": " "}
@@ -51,7 +52,9 @@ def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, 
         if it.get("conflict"):
             extra += f"  [changed later by {it['conflict']}]"
         print(f" {SYMBOL[it['action']]} {it['rel']}  {it['action']} {stat(brain, s, it) if it['action'] != 'skip' else ''}{extra}")
-        if diff and it["action"] in ("restore", "recreate") and it.get("copy") and (brain / it["rel"]).is_file():
+        if diff and fsUtil.isPrivate(it["rel"]):
+            print("     (private: its text is not shown)")
+        elif diff and it["action"] in ("restore", "recreate") and it.get("copy") and (brain / it["rel"]).is_file():
             old = (s["folder"] / "copies" / it["copy"]).read_text(encoding="utf-8", errors="replace").splitlines()
             now = (brain / it["rel"]).read_text(encoding="utf-8", errors="replace").splitlines()
             for line in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]:

@@ -143,7 +143,7 @@ def answer(agent: str, data: dict, brain: Path | None = None) -> str:
         return ""
     if not index.available():
         return ""
-    if not index.indexFile(brain).is_file():  # first use: build in the background, never wait here
+    if not index.ready(brain):  # first use: build in the background, never wait here
         index.buildLater(brain)
         return ""
     sid = cardReminder.sessionId(agent, data)

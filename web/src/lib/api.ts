@@ -1,12 +1,16 @@
 // The only way to the server: JSON in (a file as it is), JSON out, the CSRF token on every POST.
 export class ApiError extends Error {
-  constructor(public code: string, public detail = "", public status = 0, public data: any = null) { super(code); }
+  code: string; detail: string; status: number; data: any;
+  constructor(code: string, detail = "", status = 0, data: any = null) {
+    super(code);
+    this.code = code; this.detail = detail; this.status = status; this.data = data;
+  }
 }
 
 let csrf = "";
 export function setCsrf(token: string): void { csrf = token; }
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown, again = true): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -20,6 +24,11 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
   }
   let data: any = null;
   try { data = await response.json(); } catch { data = null; }
+  if (response.ok && data === null) throw new ApiError("network");  // a login or error page in between, not our server
+  if (method === "POST" && again && data?.error === "badCsrf") {  // the server was restarted: it has a new token
+    csrf = (await call<{ csrf: string }>("GET", "/api/status")).csrf;
+    return call<T>(method, path, body, false);
+  }
   if (!response.ok) throw new ApiError(data?.error ?? "other", data?.detail ?? "", response.status, data);
   return data as T;
 }

@@ -7,6 +7,9 @@
                                   keepNewlines: for files the user owns (project settings): keep their CRLF and BOM
   copyFile(src, dst, root=None)   the same for a file copy
   readText(path)                  utf-8, a BOM (PowerShell 5.1 writes one) is dropped
+  readNote(path)                  a note's text whatever program wrote it (UTF-8, UTF-16, Turkish Windows code page): for
+                                  showing only, never to write back
+  isPrivate(rel)                  a file in some private/ folder (any case: Windows opens Private/ as private/)
   badName(name)                   why a file name is not portable to Windows, or None
   staleTemps(root)                temp files of a write that was killed (TEMP_PREFIX, older than TEMP_MAX_AGE)
   walkFiles(root, skip)           files under root; folders named in skip, symlinks and junctions are not entered
@@ -74,6 +77,23 @@ def check(path: Path, root: Path) -> None:
 
 def readText(path: Path) -> str:
     return Path(path).read_text(encoding="utf-8-sig")
+
+
+def decode(raw: bytes) -> str:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1254", errors="replace")
+
+
+def readNote(path: Path) -> str:
+    return decode(Path(path).read_bytes()).replace("\r\n", "\n")
+
+
+def isPrivate(rel: str) -> bool:
+    return "private" in rel.replace("\\", "/").lower().split("/")[:-1]
 
 
 def readOnly(path: Path) -> bool:

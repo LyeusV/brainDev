@@ -24,7 +24,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, paths
+from core import fsUtil, lock, paths
 
 KEEP = 30
 KEEP_DAYS = 14
@@ -88,9 +88,14 @@ def saveJournal(folder: Path, data: dict) -> None:
 
 
 def note(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
-    """Before a write: keep each file's first-seen state for this session."""
-    if not rels:
-        return
+    """Before a write: keep each file's first-seen state for this session. Locked: an agent edits several files at once,
+    each edit is its own process, and all write the same journal."""
+    if rels:
+        with lock.held(brain, "undo", wait=10):
+            noteLocked(brain, agent, session8, rels)
+
+
+def noteLocked(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
     folder = sessionDir(brain, agent, session8)
     data = readJournal(folder) or {"agent": agent, "session": session8, "started": time.time(), "files": {}}
     files = data.setdefault("files", {})
@@ -103,7 +108,9 @@ def note(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
             continue
         src = brain / rel
         entry = {"first": time.time(), "last": time.time()}
-        if src.is_file():
+        if fsUtil.isPrivate(rel):
+            entry["state"] = "private"  # no copy of private/ outside the brain: an agent could read it there
+        elif src.is_file():
             size = src.stat().st_size
             if size > MAX_COPY:
                 entry["state"] = "tooBig"
@@ -208,9 +215,8 @@ def treeChanges(brain: Path, tree: str) -> dict:
     finally:
         (root(brain) / "now.tmp").unlink(missing_ok=True)
     out = {}
-    diff = git(brain, "diff-tree", "-r", "--no-renames", tree, now).stdout
-    for line in diff.splitlines():
-        meta, _, rel = line.partition("\t")
+    diff = git(brain, "diff-tree", "-r", "-z", "--no-renames", tree, now).stdout.split("\0")  # -z: names as they are
+    for meta, rel in zip(diff[::2], diff[1::2]):
         fields = meta.split()
         if len(fields) < 5 or not rel or relIn(brain, str(brain / rel)) is None:
             continue
@@ -250,12 +256,13 @@ def plan(brain: Path, s: dict) -> list[dict]:
             action = {"changed": "restore", "new": "trash", "deleted": "recreate"}[e["state"]]
             items.append({"rel": rel, "action": action, "blob": e.get("blob"), "why": ""})
         return items
-    later = {}
+    later = {}  # another session wrote the file after this one first did: undoing would take its work back too
     for other in sessions(brain):
         if other["id"] == s["id"]:
             continue
         for rel, e in (other.get("files") or {}).items():
-            if isinstance(e, dict) and e.get("first", 0) > s.get("started", 0):
+            mine = (s.get("files") or {}).get(rel)
+            if isinstance(e, dict) and isinstance(mine, dict) and e.get("last", 0) > mine.get("first", 0):
                 later.setdefault(rel, other["id"])
     for rel, e in sorted((s.get("files") or {}).items()):
         state = e.get("state")
@@ -269,7 +276,7 @@ def plan(brain: Path, s: dict) -> list[dict]:
             item["action"] = "skip" if same else ("restore" if path.exists() else "recreate")
             item["why"] = "unchanged" if same else ""
         else:
-            item["action"], item["why"] = "skip", {"tooBig": "too big to keep a copy", "folder": "a folder"}.get(state, "")
+            item["action"], item["why"] = "skip", {"tooBig": "too big to keep a copy", "folder": "a folder", "private": "private: no copy is kept"}.get(state, "")
         if item["action"] != "skip" and rel in later:
             item["conflict"] = later[rel]
         items.append(item)
@@ -277,7 +284,8 @@ def plan(brain: Path, s: dict) -> list[dict]:
 
 
 def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:
-    dst = brain / "trash" / stamp / rel
+    from trash import trash  # noqa: PLC0415
+    dst = trash.freePlace(brain, rel, stamp)  # never over an earlier undo's copy
     fsUtil.check(dst, brain)
     dst.parent.mkdir(parents=True, exist_ok=True)
     (shutil.move if move else shutil.copy2)(str(brain / rel), str(dst))

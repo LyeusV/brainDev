@@ -27,13 +27,13 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_BYTES = 2_000_000  # a bigger .md file is no note
-SCHEMA = 3  # bump to rebuild every index after a change of columns or tokenizer
+SCHEMA = 4  # bump to rebuild every index after a change of columns or tokenizer
 WEIGHTS = (5.0, 1.0)  # bm25 weights: title, body
 WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$", re.M)
-OUR_BLOCK = re.compile(r"<!-- brain:(\w+) start[^\n]*-->.*?<!-- brain:\1 end -->", re.S)  # links/auto.py: not indexed
+OUR_BLOCK = re.compile(r"<!-- brain:(\w+) start[^\n]*-->(?:(?!<!-- brain:\1 start).)*?<!-- brain:\1 end -->", re.S)  # links/auto.py: not indexed
 STOP = frozenset("""a about above after again against all also am an and any are as at be because been before being
 below between both but by can could did do does doing done down during each few for from further had has have having
 he her here hers him his how i if in into is it its just like make made me more most my no nor not now of off on once
@@ -59,6 +59,19 @@ def available() -> bool:
         con.close()
         return True
     except sqlite3.Error:
+        return False
+
+
+def ready(brain: Path) -> bool:
+    """The index is built (not only begun, not of an older version): a hook may use it without a long wait."""
+    try:
+        con = sqlite3.connect(f"{indexFile(brain).as_uri()}?mode=ro", uri=True, timeout=0.2)
+        try:
+            return con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA \
+                and con.execute("SELECT 1 FROM files LIMIT 1").fetchone() is not None
+        finally:
+            con.close()
+    except (sqlite3.Error, ValueError):
         return False
 
 
@@ -89,7 +102,7 @@ def parts(rel: str, text: str) -> tuple[str, str]:
 def buildLater(brain: Path) -> bool:
     """No index yet: build it in a background process (hooks never wait for it). True if one was started.
     BRAIN_NO_BACKGROUND=1 (deploy --trial, tests) starts nothing: a background process would keep the folder in use."""
-    if os.environ.get("BRAIN_NO_BACKGROUND") or not available() or indexFile(brain).is_file():
+    if os.environ.get("BRAIN_NO_BACKGROUND") or not available() or ready(brain):
         return False
     import host  # here only: it costs ~25 ms of imports (xml, urllib)
     host.detach(["-I", str(Path(__file__).resolve().parent.parent / "brain.py"), "search", "--reindex",
@@ -127,14 +140,19 @@ class Index:
                 con.execute("PRAGMA journal_mode=WAL")
                 version = con.execute("PRAGMA user_version").fetchone()[0]
                 if version != SCHEMA:
-                    con.executescript("""
-                        DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS files;
-                        CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
-                            title, body, tokenize='porter unicode61 remove_diacritics 2');
-                        CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER);""")
-                    con.execute(f"PRAGMA user_version={SCHEMA}")
+                    con.execute("BEGIN IMMEDIATE")  # two processes at once: the second finds it made
+                    if con.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+                        for sql in ("DROP TABLE IF EXISTS notes", "DROP TABLE IF EXISTS files",
+                                    """CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
+                                       title, body, tokenize='porter unicode61 remove_diacritics 2')""",
+                                    "CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER)",
+                                    f"PRAGMA user_version={SCHEMA}"):
+                            con.execute(sql)
                     con.commit()
                 return con
+            except sqlite3.OperationalError:  # busy: another process builds it; no reason to throw it away
+                con.close()
+                raise
             except sqlite3.DatabaseError:  # a broken index file: it is only a cache, start again
                 try:
                     con.close()
@@ -158,22 +176,37 @@ class Index:
     # --- keeping it current ---
     def sync(self) -> dict:
         """Read changed notes, drop removed ones. Returns counts."""
-        known = {rel: (i, m, s) for rel, i, m, s in self.con.execute("SELECT rel, id, mtime, size FROM files")}
+        notes = list(visible(self.brain))
+        known = self.known()
+        if len(notes) == len(known) and all(known.get(rel, (0,))[1:] == (st.st_mtime_ns, st.st_size) for rel, _, st in notes):
+            return {"added": 0, "changed": 0, "removed": 0, "notes": len(notes)}
+        self.con.execute("BEGIN IMMEDIATE")  # one writer: two that both saw a note as new would add it twice, and the
+        try:                                 # second copy stayed findable after the note moved to private/
+            counts = self.write(notes, self.known())
+            self.con.commit()
+            return counts
+        except BaseException:
+            self.con.rollback()
+            raise
+
+    def known(self) -> dict:
+        return {rel: (i, m, s) for rel, i, m, s in self.con.execute("SELECT rel, id, mtime, size FROM files")}
+
+    def write(self, notes: list, known: dict) -> dict:
         seen, changed, added = set(), 0, 0
         cur = self.con.cursor()
-        for rel, path, st in visible(self.brain):
+        for rel, path, st in notes:
             seen.add(rel)
             old = known.get(rel)
             if old and old[1] == st.st_mtime_ns and old[2] == st.st_size:
                 continue
             try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    text = f.read()
+                text = fsUtil.readNote(path)
             except OSError:
                 continue
             title, body = parts(rel, text)
             top = rel.split("/", 1)[0] if "/" in rel else ""
-            private = 1 if PRIVATE in rel.split("/")[:-1] else 0
+            private = 1 if fsUtil.isPrivate(rel) else 0
             if old:
                 cur.execute("DELETE FROM notes WHERE rowid=?", (old[0],))
                 changed += 1
@@ -187,8 +220,6 @@ class Index:
         for rel in removed:
             cur.execute("DELETE FROM notes WHERE rowid=?", (known[rel][0],))
             cur.execute("DELETE FROM files WHERE rel=?", (rel,))
-        if added or changed or removed:
-            self.con.commit()
         return {"added": added, "changed": changed, "removed": len(removed), "notes": len(seen)}
 
     # --- reading ---
@@ -220,7 +251,7 @@ class Index:
         except sqlite3.Error:  # a query FTS cannot parse: no hits rather than an error
             return []
         return [{"path": r, "score": round(-s, 3), "snippet": " ".join(sn.split()), "title": t}
-                for r, s, sn, t in rows]
+                for r, s, sn, t in rows if (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
 
 
 def quote(word: str) -> str:

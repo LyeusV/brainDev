@@ -32,6 +32,7 @@ from core import fsUtil, hookSafe, names
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
+from trash import trash
 
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
            "memory", "skillsLocal", "lastSessions", "tasks", "notes"]
@@ -107,7 +108,7 @@ class Note:
     def __init__(self, path: Path, rel: str):
         self.path, self.rel = path, rel
         self.parts = rel.split("/")
-        self.private = "private" in self.parts[:-1]
+        self.private = fsUtil.isPrivate(rel)
         self.text: str | None = None  # .md only; None: not read (other file, private) or unreadable
         self.error = ""               # unreadable: error class
 
@@ -176,6 +177,20 @@ def checkUnreadable(d: Doctor) -> None:
     for n in d.notes():
         if n.error:
             d.add("warn", f"{n.rel}: could not read ({n.error}); not checked (this is not the same as empty)")
+        elif n.text and (n.text.count("\ufffd") or "\0" in n.text):
+            try:
+                readBytes(n.path).decode("utf-8")
+            except UnicodeDecodeError:  # another program's code page: git, search and the web page read it wrong
+                d.repair(f"{n.rel} is not UTF-8 (the old file goes to trash/)", lambda n=n: toUtf8(d.brain, n))
+            except OSError:
+                pass
+
+
+def toUtf8(brain: Path, n: Note) -> None:
+    raw = readBytes(n.path)
+    dst = trash.freePlace(brain, n.rel)
+    fsUtil.atomicWrite(dst, raw, root=brain)
+    fsUtil.atomicWrite(n.path, fsUtil.decode(raw), root=brain)
 
 
 def checkSystem(d: Doctor) -> None:
@@ -675,7 +690,11 @@ def checkSync(d: Doctor) -> None:
     """brain sync (optional): last error, unpushed work, the service, sync warnings (this machine, other machines,
     Drive backup). Silent when off."""
     from sync import sync as syncCore  # noqa: PLC0415
-    if not syncCore.enabled(d.brain):
+    try:
+        if not syncCore.enabled(d.brain):
+            return
+    except syncCore.ConfigUnreadable as e:
+        d.add("warn", f"brain sync: {e}")
         return
     st = syncCore.state(d.brain)
     if err := st.get("lastError"):

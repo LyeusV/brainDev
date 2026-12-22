@@ -4,14 +4,17 @@ import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.message import Message
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import DATA, RUNTIME, run
 
@@ -19,6 +22,7 @@ ROOT = RUNTIME.parent
 
 from core import settings  # noqa: E402
 from web import access, control, security  # noqa: E402
+from web.panels import capture as capturePanel  # noqa: E402
 from web.panels import trash as trashPanel  # noqa: E402
 from web.panels import PANELS, files, graph, memory, notes, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels import settings as settingsPanel  # noqa: E402
@@ -643,7 +647,7 @@ class TestServer(Brain):
         status, _, body = self.call("POST", "/api/notes/save", {"path": note["path"], "text": "x", "hash": note["hash"]}, **ok)
         self.assertEqual((status, json.loads(body)["error"]), (409, "changedMeanwhile"))
         self.assertEqual((self.brain / note["path"]).read_text(encoding="utf-8"), "new")
-        self.assertRegex(note["path"], r"^private/private-\d{4}-\d\d-\d\d\.md$")
+        self.assertRegex(note["path"], r"^private/private-\d{4}-\d\d-\d\d(-\d{4})?\.md$")
         status, _, body = self.call("POST", "/api/notes/create", {"folder": "inbox", "text": "hi"}, **ok)
         path = json.loads(body)["path"]
         self.assertEqual(status, 200, body)
@@ -923,6 +927,78 @@ class TestCli(Brain):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "not running"))
         r = run("web", "--port", "80", "--brain", str(self.brain))
         self.assertEqual(r.returncode, 1)
+
+class TestSentTwice(Brain):
+    """A phone that lost the answer sends again, with the same id: one note, one item."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(shutil.rmtree, control.stateDir(self.brain.resolve()), True)
+
+    def testCapture(self):
+        for target in ("inbox", "private"):
+            body = {"text": f"zz thought for {target}", "note": "", "target": target, "id": f"11111111-{target}"}
+            first, second = capturePanel.add(self.store, body), capturePanel.add(self.store, body)
+            self.assertEqual(first["saved"], second["saved"])
+            hits = [p for p in self.brain.rglob("*.md") if f"zz thought for {target}" in p.read_text(encoding="utf-8")]
+            self.assertEqual(len(hits), 1)
+        other = capturePanel.add(self.store, {**body, "id": "22222222-private"})
+        self.assertNotEqual(other["saved"], second["saved"])
+
+    def testNoteItemAndTask(self):
+        first = notes.create(self.store, {"folder": "notes", "text": "Mi", "id": "33333333"})
+        (self.brain / first["path"]).write_text("Milk", encoding="utf-8")
+        again = notes.create(self.store, {"folder": "notes", "text": "Mi", "id": "33333333"})
+        self.assertEqual((again["path"], again["text"]), (first["path"], "Milk"))
+        (self.brain / first["path"]).unlink()  # deleted since: the text is not lost
+        self.assertEqual(notes.create(self.store, {"folder": "notes", "text": "Mi", "id": "33333333"})["text"], "Mi")
+        for _ in range(2):
+            days = plans.add(self.store, {"text": "buy milk", "id": "44444444"})["days"]
+            found = tasks.addTask(self.store, {"title": "big job", "id": "55555555"})["tasks"]
+        self.assertEqual([i["text"] for i in days[0]["items"]], ["buy milk"])
+        self.assertEqual([x["title"] for x in found], ["big job"])
+
+    def testServerFilesAreOnlyText(self):  # a text that is a path on the server must not bring that file
+        secret = Path(self.tmp.name) / "serverSecret.txt"
+        secret.write_text("zzSecret", encoding="utf-8")
+        capturePanel.add(self.store, {"text": str(secret), "target": "inbox"})
+        self.assertFalse([p for p in self.brain.rglob("*") if p.is_file() and b"zzSecret" in p.read_bytes()])
+        self.assertTrue([p for p in (self.brain / "inbox").glob("*.md") if "serverSecret" in p.read_text(encoding="utf-8")])
+
+    def testSlowActionLeavesTheOthersFree(self):
+        from web import panels as registry  # noqa: PLC0415
+        from web.app import Request, Web  # noqa: PLC0415
+        web = Web(self.store, "0", access=FakeAccess(), port=7373)
+        web.lock = threading.Lock()
+        seen = []
+
+        def slow(store, body):
+            seen.append(web.lock.acquire(timeout=2))  # as another request would
+            web.lock.release()
+            return {}
+        base = {"Host": FakeAccess.host, "Origin": "https://" + FakeAccess.host, "Content-Type": "application/json", "Content-Length": "2",
+                "Cf-Access-Jwt-Assertion": "good", "X-Brain-CSRF": web.csrfFor("me@example.com")}
+        with mock.patch.dict(registry.PANELS["sync"].ACTIONS, {"now": slow}):
+            with web.lock:
+                r = web.handle(Request("POST", "/api/sync/now", headers(**base), lambda n: b"{}"))
+        self.assertEqual((r.status, seen), (200, [True]), r.body)
+        self.assertFalse(web.lock.locked())
+
+    def testNoteInTurkishCodePageAndCrlf(self):
+        file = self.brain / "notes" / "old.md"
+        file.parent.mkdir(exist_ok=True)
+        file.write_bytes("---\r\ntags: a\r\n---\r\n\u015feker\r\n".encode("cp1254"))
+        n = notes.note(self.store, "notes/old.md")
+        self.assertEqual(n["text"], "---\ntags: a\n---\n\u015feker\n")
+        saved = notes.save(self.store, {"path": n["path"], "text": n["text"] + "x\n", "hash": n["hash"]})
+        self.assertEqual(file.read_text(encoding="utf-8"), "---\ntags: a\n---\n\u015feker\nx\n")
+        self.assertNotEqual(saved["hash"], n["hash"])
+
+    def testLineSeparatorInAPlanItem(self):  # U+2028 is no line end for the writers
+        self.write("plans/plan-2026-12-16.md", "# d\n\n## Plan\n- [ ] one\u2028still one\n- [ ] two\n")
+        items = plans.data(self.store, {})["days"][0]["items"]
+        plans.setDone(self.store, {"day": "2026-12-16", "line": items[1]["line"], "text": "two", "done": True})
+        self.assertIn("- [x] two", (self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

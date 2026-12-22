@@ -158,6 +158,10 @@ def nameInfo(name: str) -> dict | None:
     return {"date": day, "time": f"{hh}:{mm}", "agent": agent, "session": None if sid == UNKNOWN_NAME else sid}
 
 
+def headings(text: str) -> list[str]:
+    return [part.split("\n", 1)[0] for part in split(text)[1]]
+
+
 def load(brain: Path) -> list[dict]:
     """Card files of lastSessions/, newest first: {path, text, info (date, time, topic, session, keep), heading}.
     A file without a card heading takes date and time from its name; a file with neither is no card (left alone)."""
@@ -176,7 +180,10 @@ def load(brain: Path) -> list[dict]:
                 continue
             info, heading = {"date": named["date"], "time": named["time"], "topic": "",
                              "session": named["session"], "keep": False}, False
-        elif info["session"] is None and named and named["session"]:
+        else:  # several headings (added below instead of rewritten): the newest says when it was last written
+            newest = max((h for h in map(parse, headings(text)) if h), key=lambda h: (h["date"], h["time"]))
+            info = {**info, "date": newest["date"], "time": newest["time"], "keep": info["keep"] or newest["keep"]}
+        if heading and info["session"] is None and named and named["session"]:
             info["session"] = named["session"]
         out.append({"path": f, "text": text, "info": info, "heading": heading})
     return sorted(out, key=lambda c: (c["info"]["date"], c["info"]["time"], c["path"].name), reverse=True)
@@ -203,7 +210,9 @@ def body(card: dict) -> str:
         return text.strip()
     lines = text.splitlines()
     at = next(i for i, line in enumerate(lines) if line.startswith("## "))
-    return "\n".join(lines[at + 1:]).strip()
+    rest = "\n".join(lines[at + 1:]).strip()
+    head, more = split(rest)
+    return (head + "".join("#" + part for part in more)).strip()  # a second heading stays inside the diary's Sessions
 
 
 # ---- archive ----
@@ -310,7 +319,7 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
                 except FileNotFoundError:
                     continue
             return moved
-    except lock.Busy:
+    except (lock.Busy, UnicodeDecodeError):  # a target that is not UTF-8 (brain doctor --fix): the cards wait
         return 0
 
 

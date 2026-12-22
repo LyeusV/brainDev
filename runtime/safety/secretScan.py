@@ -21,7 +21,7 @@ import re
 import sys
 from pathlib import Path
 
-from core import paths
+from core import fsUtil, paths
 from safety import textClean
 
 BRAIN = paths.ROOT
@@ -151,7 +151,7 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
     norm, root = normPath(path), normPath(brain.as_posix()).rstrip("/")
     if norm == root or norm.startswith(root + "/"):
         rel = norm[len(root):].strip("/").split("/")
-        return "private" not in rel[:-1]
+        return "private" not in [x.lower() for x in rel[:-1]]
     if re.match(r"^(?:[a-z]:/|/|~)", norm):
         return False  # another absolute path
     if "$" in norm or "%" in norm:
@@ -164,7 +164,7 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
         return None
     if full != brain and brain not in full.parents:
         return False
-    return "private" not in full.relative_to(brain).parts[:-1]
+    return not fsUtil.isPrivate(full.relative_to(brain).as_posix())
 
 
 def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
@@ -183,7 +183,7 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
         return False  # no write call, or every write target is known and outside the brain (or in private/)
     folded = re.sub(r"(?<![\w.])/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
     root = re.escape(normPath(brain.as_posix()).rstrip("/"))
-    mentions = ["private" not in m.group(1).split("/")[:-1]
+    mentions = ["private" not in m.group(1).lower().split("/")[:-1]
                 for m in re.finditer(root + r"(?![^/\s\"'`;|&<>)])((?:/[^\s\"'`;|&<>)]{0,400})?)", folded)]
     if mentions:  # brain paths in the text (C:/x/brain/..., /c/x/brain/...; not a sibling such as brainBackup)
         return any(mentions)
@@ -216,7 +216,7 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
     path = path.resolve()
     if path != brain and brain not in path.parents:
         return None
-    if "private" in path.relative_to(brain).parts[:-1]:  # secrets are allowed in private/ (never read by agents)
+    if fsUtil.isPrivate(path.relative_to(brain).as_posix()):  # secrets are allowed in private/ (never read by agents)
         return None
     found = scan(written(toolInput))
     if not found:

@@ -10,6 +10,7 @@ older notes keep their names. The file name is what a note is called on every sc
 note has no other title. Only a task has one of its own (the first `# ` line: what to do).
 """
 
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -53,7 +54,7 @@ def dayLink(folder: str, day: str) -> str:
 def kindFor(rel_folder: str) -> str:
     """The kind of a new note in this folder: private (anywhere under private/), task (tasks/), else note."""
     parts = [p for p in rel_folder.replace("\\", "/").split("/") if p]
-    if "private" in parts:
+    if "private" in (p.lower() for p in parts):
         return "private"
     if parts[:1] == ["tasks"]:
         return "task"
@@ -61,9 +62,12 @@ def kindFor(rel_folder: str) -> str:
 
 
 def used(brain: Path, name: str) -> bool:
-    """A note of this name is in the brain already (any top folder or project): a [[link]] must mean one note."""
-    brain = Path(brain)
-    return any(next(brain.glob(where + name), None) for where in ("", "*/", "inbox/.raw/", "projects/*/", "projects/*/private/"))
+    """A note of this name is in the brain already, in any folder (not in the trash): a [[link]] must mean one note."""
+    for _, dirs, files in os.walk(brain):
+        if name.lower() in (f.lower() for f in files):
+            return True
+        dirs[:] = [d for d in dirs if d == ".raw" or d != "trash" and not d.startswith(".")]
+    return False
 
 
 def fresh(folder: Path, kind: str, brain: Path, made: datetime | None = None, taken=()) -> Path:

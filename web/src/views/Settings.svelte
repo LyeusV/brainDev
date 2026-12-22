@@ -6,7 +6,7 @@
   import { settings, setTheme, setLang } from "../lib/settings.svelte";
   import { show } from "../lib/toast.svelte";
   import { t, errorText } from "../lib/i18n";
-  const p = panel("settings");
+  const p = panel("settings", undefined, false);
   let title = $state("");
   let saving = $state(false);
   $effect(() => { if (p.data) title = p.data.titleSet ? p.data.title : ""; });
