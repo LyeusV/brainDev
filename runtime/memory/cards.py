@@ -13,14 +13,15 @@ Which cards move, by the heading's date (never by file order):
   - cap: while all cards together are over CAP characters, the oldest move too, even today's; `[keep]` cards
     move only after all others; the newest card never moves.
 Where a moving card goes, oldest first:
-  - diary/diary-<card date>.md under `## Sessions` as `### HH:mm · topic · <session8>` (file from templates/diary.md
-    if missing); an identical entry already there is not added again.
+  - diary/diary-<card date>.md under `## Sessions` as `### HH:mm · topic · <session8>` with all the card's text (file
+    from templates/diary.md if missing); an identical entry already there is not added again.
   - each `**Open:**` line -> memory/threads.md: `### <topic>`, `Status: open (<card date>)`, `Next step:`,
     only if no `### <topic>` exists yet.
   - each `**Decision:**` line -> projects/<p>/<p>.md `## Decisions` as `- <card date>: <text>`, once; <p> from a
     `**Project:** <p>` line, else a topic equal to a project name; no such project note: skipped (no guessing).
-All of these are written first; the card file is removed last, and only if nobody changed it meanwhile (its text is in
-the diary by then: nothing is lost, K17). A crash can only leave duplicates; the next run skips what is already there.
+All of these are written first, each only if it still has the text it was read with (else everything is read again: a
+parallel session edits threads.md too); the card file is removed last, and only if nobody changed it meanwhile (its text
+is in the diary by then: nothing is lost, K17). After a crash the next run skips what is already there.
 The whole run holds the brain's "cards" lock (core/lock.py): two session starts never archive at once.
 """
 
@@ -44,6 +45,8 @@ HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*
                      r"(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?\s*$")
 NAME = re.compile(r"^(?:session-)?(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([a-z]+)-([0-9A-Za-z_]{1,8})(?:-(\d+))?\.md$")
 FENCE = re.compile(r"^\s*(```|~~~)")
+FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
+TRIES = 5  # of an archive that meets a parallel edit
 OPEN = re.compile(r"^\s*(?:[-*]\s+)?\*\*Open:\*\*\s*(.*?)\s*$", re.M)
 DECISION = re.compile(r"^\s*(?:[-*]\s+)?\*\*Decision:\*\*\s*(.*?)\s*$", re.M)
 PROJECT = re.compile(r"^\s*(?:[-*]\s+)?\*\*Project:\*\*\s*\[*([^\]\n]*?)\]*\s*$", re.M)
@@ -169,43 +172,53 @@ def load(brain: Path) -> list[dict]:
                              "session": named["session"], "keep": False}, False
         else:  # several headings (added below instead of rewritten): the newest says when it was last written
             newest = max((h for h in map(parse, headings(text)) if h), key=lambda h: (h["date"], h["time"]), default=info)
-            info = {**info, "date": newest["date"], "time": newest["time"], "keep": info["keep"] or newest["keep"]}
+            own = "" if info["date"] == newest["date"] else info["date"] + " "
+            info = {**info, "date": newest["date"], "time": newest["time"], "keep": info["keep"] or newest["keep"],
+                    "began": own + info["time"]}
         if heading and info["session"] is None and named and named["session"]:
             info["session"] = named["session"]
         out.append({"path": f, "text": text, "info": info, "heading": heading})
     return sorted(out, key=lambda c: (c["info"]["date"], c["info"]["time"], c["path"].name), reverse=True)
 
 
+def pieces(card: dict) -> tuple[str, str, str, str]:
+    """(frontmatter without its fences, other text above the heading, the heading line, the text below it); without a
+    card heading all but the frontmatter is the text below."""
+    front, text = "", card["text"]
+    if m := FRONT.match(text):
+        front, text = m.group(1).strip("\n"), text[m.end():]
+    lines = text.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("## ")), None) if card["heading"] else None
+    if at is None:
+        return front, "", "", text.strip()
+    return front, "\n".join(lines[:at]).strip(), lines[at], "\n".join(lines[at + 1:]).strip()
+
+
 def liveText(brain: Path) -> tuple[str, str]:
-    """(source shown in context, all cards as one `## `-sectioned text, newest first)."""
+    """(source shown in context, all cards as one `## `-sectioned text, newest first); no frontmatter, no `# ` title."""
     parts = []
     for c in load(brain):
-        text = c["text"].strip("\n")
-        if c["heading"]:
-            text = text[text.index("## "):] if not text.startswith("## ") else text
-        else:
-            i = c["info"]
-            text = f"## {i['date']} {i['time']} · {c['path'].stem} · {i['session'] or UNKNOWN_SESSION}\n{text}"
-        parts.append(text)
+        i = c["info"]
+        _, above, heading, below = pieces(c)
+        above = re.sub(r"\A# .*\n*", "", above)
+        heading = heading or f"## {i['date']} {i['time']} · {c['path'].stem} · {i['session'] or UNKNOWN_SESSION}"
+        parts.append("\n".join(x for x in (heading, above, below) if x))
     return f"{DIR}/", "\n\n".join(parts)
 
 
 def body(card: dict) -> str:
-    """The card's text below its heading (the whole text if it has none)."""
-    text = card["text"]
-    if not card["heading"]:
-        return text.strip()
-    lines = text.splitlines()
-    at = next(i for i, line in enumerate(lines) if line.startswith("## "))
-    rest = "\n".join(lines[at + 1:]).strip()
-    head, more = split(rest)
-    return (head + "".join("#" + part for part in more)).strip()  # a second heading stays inside the diary's Sessions
+    """All the card's text but its heading, for the diary: what stood above the heading first. Its other `## ` headings
+    go one level down, so they stay inside the diary's Sessions."""
+    front, above, _, below = pieces(card)
+    head, more = split(below)
+    return "\n".join(x for x in (front, above, (head + "".join("#" + part for part in more)).strip()) if x)
 
 
 # ---- archive ----
 
 def plan(brain: Path, now: datetime | None = None) -> dict | None:
-    """What archive() would do: moves, file texts to write (in order), report lines. None: no lastSessions/."""
+    """What archive() would do: moves, file texts to write (in order), the texts they were made from (None: no file),
+    report lines. None: no lastSessions/."""
     if not (brain / DIR).is_dir():
         return None
     today = f"{(now or datetime.now()):%Y-%m-%d}"
@@ -224,27 +237,28 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
         c["why"] = "cap"
         stay.remove(c)
     moves = [c for c in reversed(cards) if "why" in c]  # oldest first
-    result = {"moves": moves, "writes": {}, "lines": [], "cards": len(cards), "stay": len(stay), "chars": size()}
+    result = {"moves": moves, "writes": {}, "read": {}, "lines": [], "cards": len(cards), "stay": len(stay), "chars": size()}
     texts, lines = result["writes"], result["lines"]
 
     def text(path: Path, start: str) -> str:
         if path not in texts:
-            texts[path] = fsUtil.readText(path) if path.is_file() else start
+            old = result["read"][path] = fsUtil.readText(path) if path.is_file() else None
+            texts[path] = start if old is None else old
         return texts[path]
 
     rel = lambda p: p.relative_to(brain).as_posix()  # noqa: E731
     for c in moves:
         i = c["info"]
-        title = " · ".join(x for x in (i["time"], i["topic"], i["session"]) if x)
+        title = " · ".join(x for x in (i.get("began", i["time"]), i["topic"], i["session"]) if x)
         content = body(c)
         diary = names.dayPath(brain, "diary", i["date"])
         current = text(diary, diaryStart(brain, i["date"]))
         entry = f"### {title}\n{content}\n" if content else f"### {title}\n"
         span = section(current, "Sessions")
-        have = [e.strip() for e in re.split(r"(?m)^(?=### )", current[span[0]:span[1]])] if span else []
+        there = bool(span) and f"\n{entry.strip()}\n" in current[span[0]:span[1]] + "\n"
         lines.append(f"move {rel(c['path'])} ({'over ' + str(CAP) + ' chars' if c['why'] == 'cap' else 'older day'})"
-                     + (f" -> {rel(diary)} ## Sessions" if entry.strip() not in have else f": already in {rel(diary)}"))
-        if entry.strip() not in have:
+                     + (f": already in {rel(diary)}" if there else f" -> {rel(diary)} ## Sessions"))
+        if not there:
             texts[diary] = appendTo(current, "Sessions", entry)
         opens = [o for o in OPEN.findall(content) if o.strip().rstrip(".").lower() not in EMPTY]
         if opens:
@@ -287,15 +301,21 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
     next session start does it."""
     try:
         with lock.held(brain, "cards"):
-            result = plan(brain, now)
-            if not result or not result["moves"]:
+            for _ in range(TRIES):
+                result = plan(brain, now)
+                if not result or not result["moves"]:
+                    return 0
+                try:
+                    for path, text in result["writes"].items():
+                        if text != result["read"][path]:
+                            fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
+                            if written is not None:
+                                written.append(path)
+                    break
+                except fsUtil.ChangedMeanwhile:  # a parallel edit: plan again with the new text
+                    continue
+            else:
                 return 0
-            for path, text in result["writes"].items():
-                old = fsUtil.readText(path) if path.is_file() else None
-                if text != old:
-                    fsUtil.atomicWrite(path, text, root=brain)
-                    if written is not None:
-                        written.append(path)
             moved = 0
             for c in result["moves"]:
                 try:

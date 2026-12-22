@@ -606,7 +606,7 @@ def main() -> None:
     session = cardReminder.session8(args.agent, data)
     card = None
     if (BRAIN / cards.DIR).is_dir():
-        card = cards.cardPath(BRAIN, args.agent, session).relative_to(BRAIN).as_posix()
+        card = cardReminder.cardFile(args.agent, data).relative_to(BRAIN).as_posix()
     try:  # a correction flag of an earlier session (memory/corrections.py); cleared once shown, kept by --show
         correction = corrections.pending(args.agent, data, clear=not args.show)
     except (OSError, ValueError):

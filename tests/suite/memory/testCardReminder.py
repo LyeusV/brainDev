@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -362,6 +363,50 @@ class TestCardReminder(unittest.TestCase):
         os.utime(note, (now - 1800, now - 1800))
         self.assertTrue(cardReminder.shouldRemind(data))
 
+    def testArchivedCardIsAWrittenCard(self):
+        """Written, then moved to the diary by another session's start (over the cap, or older than a day)."""
+        brain = self.useBrain("archived")
+        data = self.data(self.editSession(), session_id="abab1212-1111")
+        self.assertTrue(cardReminder.shouldRemind(data))
+        self.touch(brain / "diary" / "diary-2026-12-13.md", "# x\n\n## Sessions\n### 10:00 \u00b7 work \u00b7 abab1212\n- x\n")
+        self.assertFalse(cardReminder.shouldRemind(data))
+        self.touch(brain / "diary" / "diary-2026-12-13.md", "# x\n\n## Sessions\n### 10:00 \u00b7 work \u00b7 99999999\n- abab1212\n")
+        self.assertTrue(cardReminder.shouldRemind(data))
+
+    def testCardUnderAnotherNameIsAWrittenCard(self):
+        brain = self.useBrain("otherName")
+        data = self.data(self.editSession(), session_id="cdcd1212-1111")
+        self.touch(brain / cards.DIR / "session-2026-12-13-1000-codex-cdcd1212.md", "## 2026-12-13 10:00 \u00b7 w \u00b7 cdcd1212\n- x\n")
+        self.assertTrue(cardReminder.shouldRemind(data))  # another client's
+        self.touch(brain / cards.DIR / "syncWork.md", "## 2026-12-13 10:00 \u00b7 work \u00b7 cdcd1212\n- x\n")
+        self.assertFalse(cardReminder.shouldRemind(data))
+
+    def testLookingAroundIsNoWork(self):
+        """Only commands that read, while another session, the web page or sync changes a note."""
+        brain = self.useBrain("lookBrain")
+        note = brain / "knowledge" / "x.md"
+        for command in ("ls -la notes", "git status --short && git log -3", "cat a.md | head -20", "rg -n foo . 2>/dev/null",
+                        'python .brain/brain.py search "sync lock"', "python -I C:/b/.brain/brain.py doctor --all",
+                        "Get-Content a.md | Select-String x", "cd notes; pwd"):
+            data = self.data(self.bashSession(command), session_id="efef1212")
+            cardReminder.markStart("claude", data)
+            self.touch(note)
+            self.assertFalse(cardReminder.shouldRemind(data), command)
+        for command in ("echo hi > notes/a.md", "python x.py", "sed -i s/a/b/ a.md", "git commit -qm x", "ls; rm a.md",
+                        "python .brain/brain.py task add x", "python .brain/brain.py doctor --fix", "cat <<E | tee a.md\nx\nE",
+                        "find . -name x -delete", "ls $(touch a.md)", "git checkout -- a.md", "git branch -D x"):
+            self.assertTrue(cardReminder.shouldRemind(self.data(self.bashSession(command), session_id="efef1212")), command)
+
+    def testClaudesOwnFilesAreNoWork(self):
+        """A plan of plan mode, Claude's own memory, its scratch folder."""
+        self.useBrain("ownFiles")
+        home = Path.home().as_posix()
+        for path in (f"{home}/.claude/plans/brave-fox.md", f"{home}/.claude/projects/C--x/memory/MEMORY.md",
+                     "C:/Users/x/AppData/Local/Temp/claude/C--x/12ab/scratchpad/t.py", "/tmp/claude-1000/-home-x/12ab/scratchpad/t.py"):
+            self.assertFalse(cardReminder.isWork(path), path)
+        for path in (f"{home}/.claude/skills/x/SKILL.md", f"{home}/code/scratchpad/a.py", f"{home}/plans/a.md"):
+            self.assertTrue(cardReminder.isWork(path), path)
+
     def testReasonIsShort(self):
         text = cardReminder.reason("ab12cd34")
         self.assertLess(len(text) - len(cards.cardPath(cardReminder.BRAIN, "claude", "ab12cd34").as_posix()), 250)
@@ -406,6 +451,34 @@ class TestArchiveBeforeStart(unittest.TestCase):
         os.utime(note, (later, later))
         self.assertIn('"decision": "block"', self.hook("stop.py", sid).stdout)
 
+
+    def testOneSessionOneCardName(self):
+        """Session start, Stop reminder, compact, resume, the card archived meanwhile: always the same file."""
+        sid = "7777cccc-0000-0000-0000-000000000000"
+        data = Path(self.tmp.name) / "data"
+
+        def hook(name, **payload):
+            env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "LOCALAPPDATA": str(data)}
+            r = subprocess.run([sys.executable, "-I", str(self.brain / ".brain" / "hooks" / name), "--agent", "codex"],
+                               input=json.dumps({"session_id": sid, **payload}), capture_output=True, text=True, encoding="utf-8",
+                               env=env, cwd=self.brain)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return re.findall(r"lastSessions/(session-[\w-]+\.md)", r.stdout)
+        first = hook("sessionStart.py", source="startup")[0]
+        state = data / "brain" / "sessions" / f"codex-{sid}.json"
+        old = json.loads(state.read_text(encoding="utf-8"))
+        begin = datetime(2026, 12, 13, 22, 23)  # as if it began then
+        state.write_text(json.dumps({**old, "start": begin.timestamp()}), encoding="utf-8")
+        name = "session-2026-12-13-2223-codex-7777cccc.md"
+        self.assertRegex(first, r"^session-\d{4}-\d\d-\d\d-\d{4}-codex-7777cccc\.md$")
+        for source in ("compact", "resume"):
+            self.assertEqual(hook("sessionStart.py", source=source)[0], name)
+        note = self.brain / "knowledge" / "idea.md"
+        note.write_text("idea", encoding="utf-8")
+        self.assertEqual(hook("stop.py"), [name])
+        (self.brain / "lastSessions" / first).write_text(  # one it has already wins
+            "## 2026-12-13 22:30 \u00b7 t \u00b7 7777cccc\n- x\n", encoding="utf-8")
+        self.assertEqual(hook("sessionStart.py", source="compact")[0], first)
 
     def testOtherSessionsArchiveIsNoWork(self):  # review 6 risk 2, end to end; compact does not archive
         data = Path(self.tmp.name) / "data"

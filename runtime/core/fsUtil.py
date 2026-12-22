@@ -126,10 +126,13 @@ def readOnly(path: Path) -> bool:
         or not st.st_mode & stat.S_IWRITE
 
 
-def replace(src: Path, dst: Path) -> None:
-    """os.replace with a short retry loop for files locked on Windows (not for read-only files)."""
+def replace(src: Path, dst: Path, expect=ANY) -> None:
+    """os.replace with a short retry loop for files locked on Windows (not for read-only files). expect: see
+    atomicWrite; looked at right before each try: who held the file may have written it."""
     for attempt in range(RETRIES):
         try:
+            if expect is not ANY and not holds(dst, expect):
+                raise ChangedMeanwhile(f"changed meanwhile: {dst}")
             os.replace(src, dst)
             return
         except PermissionError:
@@ -171,9 +174,7 @@ def _atomic(path: Path, fill, root: Path | None, expect=ANY) -> None:
             os.fsync(f.fileno())
         if UMASK is not None:
             os.chmod(tmp, modeFor(path))
-        if expect is not ANY and not holds(path, expect):  # as late as can be
-            raise ChangedMeanwhile(f"changed meanwhile: {path}")
-        replace(Path(tmp), path)
+        replace(Path(tmp), path, expect)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
