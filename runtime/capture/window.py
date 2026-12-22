@@ -20,6 +20,7 @@ from capture import capture as cap
 from capture import sources as src
 from capture import winApi
 from core import paths, settings
+from undo import journal
 
 WIDTH = 600
 SIGNATURE, SIGNATURE_URL = "designed by LyeusV", "https://lyeusv.com"
@@ -96,6 +97,7 @@ class Popup:
         import tkinter as tk
         import tkinter.font as tkfont
         self.tk, self.root, self.brain, self.warm = tk, root, Path(brain), warm
+        journal.WRITER = "you"  # captures are the user's, also while an agent works
         self.P = palette()
         families = set(tkfont.families(root))
         base = "Segoe UI Variable Text" if "Segoe UI Variable Text" in families else \

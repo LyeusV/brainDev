@@ -30,7 +30,7 @@ from core import fsUtil
 from undo import store
 from undo.store import Store, noCopy
 
-WRITER = ""  # a process that writes for the user, not an agent (the web server: "web")
+WRITER = ""  # a process that writes for the user, not an agent: "web" (the web server), "you" (the capture window)
 LIMIT = 0.25  # seconds a hook may read changed files; the rest is read by a background process
 IDLE_MAX = 2 * 3600  # seconds without a sign of life (hook, transcript): the session's turn is over
 SETTLE = 2.0  # seconds after an announced write of the web page: it is done
@@ -70,9 +70,9 @@ def sessionOf(st: Store, agent: str, sid: str, transcript="") -> str:
 
 
 def running(st: Store) -> list[str]:
-    """Sessions in the middle of a turn that may have changed files unannounced: a Claude session in the brain that has not
-    used a shell in this turn only when there is no other."""
-    all_, loose = [], []
+    """Sessions in the middle of a turn that may have changed files unannounced. Not a Claude session in the brain that has
+    used no shell in this turn: its writes are all announced, the rest is the user's."""
+    found = []
     for ident, agent, seen, shell, transcript in st.rows("SELECT id, agent, seen, shell, transcript FROM session WHERE running=1"):
         try:
             seen = max(seen, os.stat(transcript).st_mtime if transcript else 0)
@@ -81,10 +81,9 @@ def running(st: Store) -> list[str]:
         if st.now - seen > IDLE_MAX:
             st.con.execute("UPDATE session SET running=0 WHERE id=?", (ident,))
             continue
-        all_.append(ident)
         if shell or agent != "claude":
-            loose.append(ident)
-    return loose or all_
+            found.append(ident)
+    return found
 
 
 def look(st: Store) -> bool:
@@ -192,9 +191,9 @@ def preToolUse(data: dict, brain: Path) -> None:
     elif tool in secretScan.SHELL_TOOLS:
         with Store(brain) as st:
             ident = sessionOf(st, "claude", *identOf("claude", data))
-            if not st.rows("SELECT 1 FROM session WHERE id=? AND running=1", ident):
-                begin(st, brain, "claude", data, prompt=False)  # a turn without a message: a background task woke it
-            st.con.execute("UPDATE session SET shell=1 WHERE id=?", (ident,))
+            if not st.rows("SELECT 1 FROM session WHERE id=? AND running=1 AND shell=1", ident):
+                begin(st, brain, "claude", data, prompt=False)  # the first in this turn: what was changed until now is not its
+                st.con.execute("UPDATE session SET shell=1 WHERE id=?", (ident,))
         if st.left:
             later(brain)
 
@@ -202,15 +201,17 @@ def preToolUse(data: dict, brain: Path) -> None:
 def note(brain: Path, agent: str, sid: str, rels: list[str], new: bool = False) -> None:
     """Before a write: keep each file as it is and expect the session's change. new: files just made (names.claim),
     still empty."""
-    if not rels:
-        return
-    with Store(brain) as st:
-        ident = sessionOf(st, agent, sid)
-        if new:
-            st.con.executemany("INSERT OR IGNORE INTO file VALUES(?,'','')", [(rel,) for rel in rels])
-        else:
-            st.scan(running(st), rels=rels)
-        st.con.executemany("INSERT OR REPLACE INTO claim VALUES(?,?,?)", [(rel, ident, st.now) for rel in rels])
+    if rels:
+        with Store(brain) as st:
+            announce(st, sessionOf(st, agent, sid), rels, new)
+
+
+def announce(st: Store, who: str, rels: list[str], new: bool) -> None:
+    if new:
+        st.con.executemany("INSERT OR IGNORE INTO file VALUES(?,'','')", [(rel,) for rel in rels])
+    else:
+        st.scan(running(st), rels=rels)
+    st.con.executemany("INSERT OR REPLACE INTO claim VALUES(?,?,?)", [(rel, who, st.now) for rel in rels])
 
 
 def settle(brain: Path, agent: str, sid: str, rels: list[str]) -> None:
@@ -225,8 +226,9 @@ def settle(brain: Path, agent: str, sid: str, rels: list[str]) -> None:
 
 def fromEnvironment(brain: Path, rels: list[str], new: bool = False) -> None:
     """brain's own write commands announce their files: run by Claude (CLAUDE_CODE_SESSION_ID in the environment) for
-    that session, in the web server (WRITER = "web") for the page's session of the day (`brain undo <YYYYMMDD>`)."""
-    if WRITER:
+    that session, in the web server (WRITER = "web") for the page's session of the day (`brain undo <YYYYMMDD>`). The
+    capture window, or a command no agent can have run: the user's ("you"), not of a session that happens to work."""
+    if WRITER == "web":
         sid = f"{datetime.now():%Y%m%d}"
         note(brain, WRITER, sid, rels, new)
         if not os.environ.get("BRAIN_NO_BACKGROUND"):
@@ -236,8 +238,12 @@ def fromEnvironment(brain: Path, rels: list[str], new: bool = False) -> None:
             timer.start()
         return
     clean = "".join(c for c in os.environ.get("CLAUDE_CODE_SESSION_ID", "") if c.isascii() and (c.isalnum() or c in "-_"))
-    if clean:
+    if clean and not WRITER:  # the capture window's process has the id of the session that switched it on
         note(brain, "claude", clean[:8], rels, new)
+    elif store.exists(brain):
+        with Store(brain) as st:
+            if WRITER or not st.rows("SELECT 1 FROM session WHERE running=1 AND agent!='claude'"):
+                announce(st, "you", rels, new)
 
 
 @contextmanager
@@ -318,11 +324,11 @@ def sessions(brain: Path) -> list[dict]:
 
 def find(brain: Path, ident: str | None) -> dict | None:
     """The session named by its id or its last part; without a name the agent's own session (Claude) when it changed
-    something, else the one that worked last (an undo is taken back only by name)."""
+    something, else the agent session that worked last (the web page and an undo only by name)."""
     found = sessions(brain)
     if ident:
         return next((s for s in found if ident in (s["id"], s["session"]) or s["id"].endswith("-" + ident)), None)
-    found = [s for s in found if s["files"] and s["agent"] != "undo"]
+    found = [s for s in found if s["files"] and s["agent"] not in ("undo", "web")]
     mine = os.environ.get("CLAUDE_CODE_SESSION_ID", "")[:8]
     return next((s for s in found if s["agent"] == "claude" and s["session"] == mine), found[0] if found else None)
 
@@ -332,8 +338,9 @@ def label(who: str) -> str:
     out = []
     for w in who.split():
         parts = w.split("-", 5)  # 2026-12-22-1530-claude-ab12cd34, or a part of brain (others)
-        agent, sid = parts[-2:] if len(parts) > 1 else ("brain", w)
-        out.append({"web": "the web page", "undo": f"undo {sid}", "brain": f"brain itself ({sid})"}.get(agent)
+        agent, sid = parts[-2:] if len(parts) > 1 else (w, w)
+        out.append({"web": "the web page", "undo": f"undo {sid}", "you": "you", "sync": "sync (another machine)",
+                    "links": "brain's links", "cards": "brain's card archive", "update": "a brain update"}.get(agent)
                    or f"session {agent} {sid}")
     return " or ".join(out) or "you or another program"
 
@@ -407,9 +414,10 @@ def pairMoves(items: list[dict], first: dict, now: dict) -> None:
 
 def stateNow(st: Store, rel: str) -> str:
     try:
-        return st.read(rel, os.stat(fsUtil.longPath(st.brain / rel)))
+        found = st.stat(rel)
     except OSError:
-        return ""
+        return "?"
+    return st.read(rel, found) if found else ""
 
 
 def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:

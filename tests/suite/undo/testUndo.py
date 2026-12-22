@@ -302,6 +302,25 @@ class TestWhoWroteIt(Brain):
         item = self.plan("sessFFFF")[1][rel]
         self.assertEqual((item["action"], item.get("conflict")), ("trash", None))
 
+    def testTheUsersWritesWhileAnAgentWorks(self):
+        from capture import capture  # noqa: PLC0415
+        noAgent = mock.patch.dict(os.environ)
+        with noAgent:
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.hook("prompt", "sessEDIT", prompt="x")
+            self.write("sessEDIT", "knowledge/agent.md", "agent\n")
+            self.put("knowledge/a.md", "typed in another program\n")  # this session uses no shell: it cannot be its work
+            self.hook("tool", "sessEDIT", tool_name="Bash", tool_input={"command": "x"})
+            capture.capture(self.brain, "an idea in a terminal")
+            self.hook("prompt", "codexCAP", "codex", prompt="x")
+            with mock.patch.object(journal, "WRITER", "you"), mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sessEDIT"}):
+                capture.captureSelection(self.brain, [], "an idea", [], [{"png": b"x", "label": "image"}])  # the window
+            self.hook("stop", "sessEDIT")
+            self.hook("stop", "codexCAP", "codex")
+        self.assertEqual(len(list((self.brain / "inbox").iterdir())), 3)
+        self.assertEqual({s["session"]: list(s["files"]) for s in journal.sessions(self.brain)},
+                         {"sessEDIT": ["knowledge/agent.md"], "codexCAP": []})
+
     def testBrainsOwnWritesAreNoSessionsWork(self):
         self.hook("prompt", "codexSSS", "codex", prompt="x")
         self.put("knowledge/mine.md", "codex\n")
@@ -340,6 +359,9 @@ class TestWhoWroteIt(Brain):
     def testDefaultIsTheAgentsOwnSession(self):
         self.write("sessMINE", "knowledge/a.md", "mine\n")
         self.write("sessLAST", "knowledge/b.md", "other\n")
+        with mock.patch.object(journal, "WRITER", "web"):
+            journal.fromEnvironment(self.brain, ["knowledge/w.md"])
+            self.put("knowledge/w.md", "web\n")
         self.assertEqual(journal.find(self.brain, None)["session"], "sessLAST")
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sessMINE-1234"}):
             self.assertEqual(journal.find(self.brain, None)["session"], "sessMINE")

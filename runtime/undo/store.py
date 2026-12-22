@@ -206,11 +206,8 @@ class Store:
             for rel in rels:
                 known.update({r: (sig, state) for r, sig, state in self.rows("SELECT rel, sig, state FROM file WHERE rel=?", rel)})
                 try:
-                    st = os.lstat(fsUtil.longPath(self.brain / rel))
-                    if stat.S_ISREG(st.st_mode) and self.spelled(rel):
+                    if st := self.stat(rel):
                         found[rel] = st
-                except (FileNotFoundError, NotADirectoryError):
-                    pass
                 except OSError:
                     unknown.append(rel)
         claims: dict[str, list[str]] = {}
@@ -260,9 +257,16 @@ class Store:
         if rels is None and not full:
             self.setMeta("full", "1")
 
-    def spelled(self, rel: str) -> bool:
-        """The file is really called so: Windows also opens a.md as A.md, which a look at the folders lists once."""
-        return os.name != "nt" or os.path.realpath(self.brain / rel).replace("\\", "/").endswith("/" + rel)
+    def stat(self, rel: str):
+        """The file's stat as walk() gives it; None: there is no file of exactly this name (Windows also opens a.md as A.md)."""
+        path = fsUtil.longPath(self.brain / rel)
+        try:
+            st = os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        return st if os.name != "nt" or os.path.realpath(path).replace("\\", "/").endswith("/" + rel) else None
 
     def writing(self) -> str:
         """The part of brain that changes notes right now (journal.others), or ""."""

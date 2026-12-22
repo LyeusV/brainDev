@@ -514,7 +514,7 @@ def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
 def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:
     """A PNG from the window (window image, copied image) into inbox/, named after the program."""
     stem = camelName(f"{image.get('label', 'image')} {app}", "image")
-    path = uniquePath(inbox, stem, ".png")
+    path = journaled(brain, uniquePath(inbox, stem, ".png"))
     fsUtil.atomicWrite(path, image["png"], root=brain)
     return path
 
@@ -550,7 +550,7 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
     more = [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
     for f in files:
         src = Path(f)
-        copy = uniquePath(inbox, camelName(src.stem, "file"), src.suffix.lower())
+        copy = journaled(brain, uniquePath(inbox, camelName(src.stem, "file"), src.suffix.lower()))
         fsUtil.copyFile(src, copy, root=brain)
         more.append(f"- [[{copy.name}]] (from `{oneLine(str(src))}`)")
     for image in images:
