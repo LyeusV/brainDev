@@ -21,6 +21,7 @@ from clients import agents
 from core import fsUtil, lock, paths
 from doctor import doctor
 from install import manifest, obsidian, update, userBlock
+from undo import journal
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -270,7 +271,7 @@ def changes(target: Path) -> list[str]:
 def deploy(target: Path, check: bool = False, makeBackup: bool = True) -> list[str]:
     """Returns the trash/ copies of owned files that were changed in the brain. One deploy at a time per brain."""
     try:
-        with lock.held(target, "deploy", wait=10):
+        with lock.held(target, "deploy", wait=10), journal.others(target, "update"):  # no session's work (brain undo)
             return deployLocked(target, check, makeBackup)
     except lock.Busy:
         sys.exit(f"error: another deploy of {target} is running; try again in a minute.")

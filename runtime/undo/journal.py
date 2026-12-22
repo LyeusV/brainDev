@@ -1,288 +1,415 @@
-"""Session undo: see what one agent session changed in the brain and put it back (`brain undo`).
+"""Session undo: what each agent session changed in the brain, and putting it back (`brain undo`).
 
-How each client is recorded:
-  - Claude (PreToolUse, before every Write/Edit/MultiEdit and shell write into the brain): the file's content before
-    the session first touched it is copied once per session and file (or "did not exist"). Exact per session, also
-    with parallel sessions. Shell writes count only when the command text shows the target (secretScan.writeTargets);
-    a script that writes elsewhere is not seen.
-  - Codex, Antigravity (no PreToolUse): at session start, if the brain is a git repository, a snapshot of the whole
-    brain (a git tree object in the brain's own .git, no commit, no branch; never pushed) is taken in the background.
-    Undo then compares that snapshot with now, so changes of other sessions in the same time are mixed in (shown).
-Where (K6, disposable): <data>/undo/<brain key>/<YYYY-MM-DD-HHmm>-<agent>-<session8>/ with journal.json and copies/.
-  - The web page (0.12.0): every write of a day is one session `web-<YYYYMMDD>` (WRITER, set by web/serve.py).
-Kept: the newest KEEP sessions and none older than KEEP_DAYS.
-Undo never deletes: a file the session created goes to trash/, a file it changed has its current text copied to
-trash/ first and then gets the old text back. A file another session changed after this one (seen in its journal) is
-skipped unless --force. System folders (.brain, .git, .claude, .codex, .agents, .obsidian) and trash/ are never touched.
+One way for all three clients: a look at the whole brain (store.py) before and after every turn of a session. What
+differs was changed in that turn, by whatever: an edit, `mv`, `rm`, a script, `brain trash`.
+  - A turn begins with the user's message (UserPromptSubmit: Claude, Codex) and ends with Stop or SessionEnd. Antigravity
+    has no message event: its turn begins at the session start or its last Stop, so the user's own changes between two
+    answers count as its work.
+  - An announced write is exact, also while other sessions run: Claude's Write/Edit (PreToolUse), brain's own commands
+    run by Claude (`brain task ...`, its session id is in the environment) and the web page (WRITER: every write of a day
+    is one session `web-<YYYYMMDD>`).
+  - What brain itself writes (sync, the links pass, the card archive, an update) is no session's work: others().
+  - A session that ends without a Stop (closed window) counts as running until it is idle for IDLE_MAX.
+Undo goes back per file to the state before the session's first change. Skipped and named unless --force: a file somebody
+changed after the session or in between, and one that another session running at the same time may have changed. Undo
+never deletes: a file the session made goes to trash/, a file it changed goes there as a copy, a file it moved moves back.
+An undo is a session too (agent "undo"), so it can be undone. private/ is never copied: only what the session itself
+moved out of it, or made there by an exact write, can be put back.
 """
 
-import json
 import os
+import re
 import shutil
-import subprocess
+import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, lock, paths
+from core import fsUtil
+from undo import store
+from undo.store import Store, noCopy
 
-KEEP = 30
-KEEP_DAYS = 14
-MAX_COPY = 5_000_000  # a bigger file is not copied (noted as "too big")
-SYSTEM = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash"})
 WRITER = ""  # a process that writes for the user, not an agent (the web server: "web")
-
-
-def brainKey(brain: Path) -> str:
-    from search.index import brainKey as key  # noqa: PLC0415  (one definition)
-    return key(brain)
-
-
-def root(brain: Path) -> Path:
-    return paths.DATA_DIR / "undo" / brainKey(brain)
+LIMIT = 0.25  # seconds a hook may read changed files; the rest is read by a background process
+IDLE_MAX = 2 * 3600  # seconds without a sign of life (hook, transcript): the session's turn is over
+SETTLE = 2.0  # seconds after an announced write of the web page: it is done
+TIDY_EVERY = 86400
 
 
 def relIn(brain: Path, path: str, cwd=None) -> str | None:
-    """rel of path inside the brain (not a system folder), or None."""
+    """rel of path inside the brain as it is written on disk (not a system folder), or None."""
+    if os.name == "nt":
+        path = re.sub(r"^/([a-zA-Z])(?=/|$)", r"\1:", path)  # Git Bash: /c/x
     try:
         p = Path(path)
         if not p.is_absolute():
             if not isinstance(cwd, str) or not cwd:
                 return None
             p = Path(cwd) / p
-        p = Path(os.path.abspath(p))
-        rel = p.relative_to(brain)
+        parts = Path(os.path.realpath(p)).relative_to(os.path.realpath(brain)).parts
     except (ValueError, OSError):
-        try:
-            rel = Path(os.path.realpath(p)).relative_to(os.path.realpath(brain))
-        except (ValueError, OSError, UnboundLocalError):
-            return None
-    parts = rel.parts
-    if not parts or parts[0] in SYSTEM:
         return None
-    return rel.as_posix()
+    if not parts or parts[0].lower() in store.SYSTEM or store.SKIP.intersection(parts):
+        return None
+    return "/".join(parts)
 
 
-def sessionDir(brain: Path, agent: str, session8: str) -> Path:
-    """This session's folder (found by its name end, else a new one stamped now)."""
-    base = root(brain)
-    end = f"-{agent}-{session8}"
-    if base.is_dir():
-        for d in sorted(base.iterdir(), reverse=True):
-            if d.name.endswith(end):
-                return d
-    return base / f"{datetime.now():%Y-%m-%d-%H%M}{end}"
+# ---- recording ----
+
+def sessionOf(st: Store, agent: str, sid: str, transcript="") -> str:
+    """The id of this session's record (made when missing), with a sign of life now."""
+    found = st.rows("SELECT id FROM session WHERE agent=? AND session=?", agent, sid)
+    ident = found[0][0] if found else f"{datetime.now():%Y-%m-%d-%H%M}-{agent}-{sid}"
+    if not found:
+        st.con.execute("INSERT INTO session(id, agent, session, seen) VALUES(?,?,?,?)", (ident, agent, sid, st.now))
+    st.con.execute("UPDATE session SET seen=? WHERE id=?", (st.now, ident))
+    if isinstance(transcript, str) and transcript:
+        st.con.execute("UPDATE session SET transcript=? WHERE id=?", (transcript, ident))
+    return ident
 
 
-def readJournal(folder: Path) -> dict:
-    try:
-        data = json.loads(fsUtil.readText(folder / "journal.json"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def saveJournal(folder: Path, data: dict) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    fsUtil.atomicWrite(folder / "journal.json", json.dumps(data, indent=1, ensure_ascii=False) + "\n")
-
-
-def note(brain: Path, agent: str, session8: str, rels: list[str], new: bool = False) -> None:
-    """Before a write: keep each file's first-seen state for this session. Locked: an agent edits several files at once,
-    each edit is its own process, and all write the same journal. new: files just made (names.claim), still empty."""
-    if rels:
-        with lock.held(brain, "undo", wait=10):
-            noteLocked(brain, agent, session8, rels, new)
-
-
-def noteLocked(brain: Path, agent: str, session8: str, rels: list[str], new: bool = False) -> None:
-    folder = sessionDir(brain, agent, session8)
-    data = readJournal(folder) or {"agent": agent, "session": session8, "started": time.time(), "files": {}}
-    files = data.setdefault("files", {})
-    changed = False
-    for rel in rels:
-        entry = files.get(rel)
-        if entry:
-            entry["last"] = time.time()
-            changed = True
+def running(st: Store) -> list[str]:
+    """Sessions in the middle of a turn that may have changed files unannounced: a Claude session in the brain that has not
+    used a shell in this turn only when there is no other."""
+    all_, loose = [], []
+    for ident, agent, seen, shell, transcript in st.rows("SELECT id, agent, seen, shell, transcript FROM session WHERE running=1"):
+        try:
+            seen = max(seen, os.stat(transcript).st_mtime if transcript else 0)
+        except OSError:
+            pass
+        if st.now - seen > IDLE_MAX:
+            st.con.execute("UPDATE session SET running=0 WHERE id=?", (ident,))
             continue
-        src = brain / rel
-        entry = {"first": time.time(), "last": time.time()}
-        if new:
-            entry["state"] = "new"
-        elif fsUtil.isPrivate(rel) and src.exists():
-            entry["state"] = "private"  # no copy of private/ outside the brain: an agent could read it there
-        elif src.is_file():
-            size = src.stat().st_size
-            if size > MAX_COPY:
-                entry["state"] = "tooBig"
-            else:
-                copy = folder / "copies" / f"{len(files):04d}"
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, copy)
-                entry.update(state="changed", copy=copy.name)
-        elif src.exists():
-            entry["state"] = "folder"
+        all_.append(ident)
+        if shell or agent != "claude":
+            loose.append(ident)
+    return loose or all_
+
+
+def look(st: Store) -> bool:
+    """One look at the brain inside a hook; False: too many files for the time a hook has."""
+    try:
+        st.scan(running(st), limit=None if os.environ.get("BRAIN_NO_BACKGROUND") else LIMIT)
+        return True
+    except store.TooSlow:
+        return False
+
+
+def quiet(step):
+    """A hook step: undo must never disturb the agent's turn. `deploy --trial` (BRAIN_NO_SYNC) records nothing."""
+    def safe(*args, **kw) -> None:
+        if os.environ.get("BRAIN_NO_SYNC"):
+            return
+        try:
+            step(*args, **kw)
+        except sqlite3.OperationalError:
+            pass  # busy or no room on the disk: this step is not recorded
+        except Exception as e:
+            from core import hookSafe  # noqa: PLC0415
+            hookSafe.record("undo", e)
+    return safe
+
+
+def identOf(agent: str, data: dict) -> tuple[str, str]:
+    from memory import cardReminder  # noqa: PLC0415
+    return cardReminder.session8(agent, data), data.get("transcript_path") or data.get("transcriptPath") or ""
+
+
+def outside(brain: Path, data: dict) -> bool:
+    """The session works in another folder (a linked project): its shell commands are not announced there."""
+    return relIn(brain, str(Path(str(data.get("cwd") or brain)) / "x")) is None
+
+
+def begin(st: Store, brain: Path, agent: str, data: dict, prompt: bool) -> None:
+    """The session's turn runs from now on (it may run already: a message sent meanwhile, a turn the user stopped)."""
+    look(st)  # what changed until now belongs to whoever ran before
+    ident = sessionOf(st, agent, *identOf(agent, data))
+    st.con.execute("UPDATE session SET shell=MAX(?, shell*running), prompts=MAX(prompts, ?), running=1 WHERE id=?",
+                   (int(outside(brain, data)), int(prompt), ident))
+
+
+@quiet
+def started(brain: Path, agent: str, data: dict) -> None:
+    """SessionStart. Claude and Codex say later when a turn begins; the others are at work from here on."""
+    with Store(brain) as st:
+        if agent == "claude":
+            look(st)
         else:
-            entry["state"] = "new"
-        files[rel] = entry
-        changed = True
-    if changed:
-        data["last"] = time.time()
-        saveJournal(folder, data)
-        prune(brain)
+            begin(st, brain, agent, data, prompt=False)
+        due = st.left or st.now - float(st.meta("tidied") or 0) > TIDY_EVERY
+    if due:
+        later(brain)
+
+
+@quiet
+def prompted(brain: Path, agent: str, data: dict) -> None:
+    """UserPromptSubmit: a turn begins."""
+    with Store(brain) as st:
+        begin(st, brain, agent, data, prompt=True)
+    if st.left:
+        later(brain)
+
+
+@quiet
+def stopped(brain: Path, agent: str, data: dict, goesOn: bool = False) -> None:
+    """Stop or SessionEnd: the turn is over (goesOn: a Stop hook sends the agent back to work)."""
+    with Store(brain) as st:
+        ident = sessionOf(st, agent, *identOf(agent, data))
+        (was, prompts, before), = st.rows("SELECT running, prompts, stopped FROM session WHERE id=?", ident)
+        if agent != "claude" or outside(brain, data):  # Claude in the brain: a turn without a shell only made exact writes
+            st.con.execute("UPDATE session SET running=1 WHERE id=?", (ident,))
+        done = look(st)
+        if not was and not prompts and before and agent != "claude":  # no event told that this turn began
+            st.con.execute("UPDATE change SET who=? WHERE who='' AND time>?", (ident, max(before, st.now - IDLE_MAX)))
+        if done and not goesOn:
+            st.con.execute("UPDATE session SET running=0, shell=0, stopped=? WHERE id=?", (st.now, ident))
+            st.con.execute("DELETE FROM claim WHERE who=?", (ident,))
+    if st.left:
+        later(brain)
+
+
+@quiet
+def ended(brain: Path, agent: str, data: dict) -> None:
+    """SessionEnd: a turn that was stopped by the user or cut off has no Stop."""
+    if store.exists(brain):
+        with Store(brain) as st:
+            cut = st.rows("SELECT 1 FROM session WHERE agent=? AND session=? AND running=1", agent, identOf(agent, data)[0])
+        if cut:
+            stopped(brain, agent, data)
+
+
+@quiet
+def preToolUse(data: dict, brain: Path) -> None:
+    """Claude PreToolUse: announce the file of a Write/Edit; a shell command may change anything."""
+    from safety import secretScan  # noqa: PLC0415
+    tool = data.get("tool_name")
+    toolInput = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    if tool in secretScan.EDIT_TOOLS and isinstance(toolInput.get("file_path"), str):
+        rel = relIn(brain, toolInput["file_path"], data.get("cwd"))
+        if rel:
+            note(brain, "claude", identOf("claude", data)[0], [rel])
+    elif tool in secretScan.SHELL_TOOLS:
+        with Store(brain) as st:
+            ident = sessionOf(st, "claude", *identOf("claude", data))
+            if not st.rows("SELECT 1 FROM session WHERE id=? AND running=1", ident):
+                begin(st, brain, "claude", data, prompt=False)  # a turn without a message: a background task woke it
+            st.con.execute("UPDATE session SET shell=1 WHERE id=?", (ident,))
+        if st.left:
+            later(brain)
+
+
+def note(brain: Path, agent: str, sid: str, rels: list[str], new: bool = False) -> None:
+    """Before a write: keep each file as it is and expect the session's change. new: files just made (names.claim),
+    still empty."""
+    if not rels:
+        return
+    with Store(brain) as st:
+        ident = sessionOf(st, agent, sid)
+        if new:
+            st.con.executemany("INSERT OR IGNORE INTO file VALUES(?,'','')", [(rel,) for rel in rels])
+        else:
+            st.scan(running(st), rels=rels)
+        st.con.executemany("INSERT OR REPLACE INTO claim VALUES(?,?,?)", [(rel, ident, st.now) for rel in rels])
+
+
+def settle(brain: Path, agent: str, sid: str, rels: list[str]) -> None:
+    """The announced writes are done: what somebody does to these files from now on is not this session's."""
+    if not Path(brain).is_dir():
+        return
+    with Store(brain) as st:
+        st.scan(running(st), rels=rels)
+        ident = sessionOf(st, agent, sid)
+        st.con.executemany("DELETE FROM claim WHERE rel=? AND who=?", [(rel, ident) for rel in rels])
 
 
 def fromEnvironment(brain: Path, rels: list[str], new: bool = False) -> None:
-    """brain's own write commands run by an agent through its shell (brain task ...): the shell hides the target
-    from PreToolUse, so the command records it. Claude only: CLAUDE_CODE_SESSION_ID in the environment.
-    The web server sets WRITER = "web": its writes are one session per day (`brain undo <YYYYMMDD>`)."""
+    """brain's own write commands announce their files: run by Claude (CLAUDE_CODE_SESSION_ID in the environment) for
+    that session, in the web server (WRITER = "web") for the page's session of the day (`brain undo <YYYYMMDD>`)."""
     if WRITER:
-        note(brain, WRITER, f"{datetime.now():%Y%m%d}", rels, new)
+        sid = f"{datetime.now():%Y%m%d}"
+        note(brain, WRITER, sid, rels, new)
+        if not os.environ.get("BRAIN_NO_BACKGROUND"):
+            import threading  # noqa: PLC0415
+            timer = threading.Timer(SETTLE, quiet(settle), (brain, WRITER, sid, rels))
+            timer.daemon = True
+            timer.start()
         return
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    clean = "".join(c for c in sid if c.isascii() and (c.isalnum() or c in "-_"))
+    clean = "".join(c for c in os.environ.get("CLAUDE_CODE_SESSION_ID", "") if c.isascii() and (c.isalnum() or c in "-_"))
     if clean:
         note(brain, "claude", clean[:8], rels, new)
 
 
-def prune(brain: Path) -> None:
-    base = root(brain)
+@contextmanager
+def others(brain: Path, name: str):
+    """brain itself changes notes in here (name: sync, links, update ...): that is no session's work."""
+    marked = []
+
+    @quiet
+    def before() -> None:
+        if store.exists(brain):  # no agent was ever recorded here: nothing to tell apart
+            with Store(brain, wait=10) as st:
+                look(st)
+                st.setMeta("writing", f"{name} {os.getpid()} {st.now:.0f}")
+            marked.append(True)
+
+    @quiet
+    def after() -> None:
+        with Store(brain, wait=10) as st:
+            st.scan([], by=name)
+            st.setMeta("writing", "")
+    before()
     try:
-        dirs = sorted((d for d in base.iterdir() if d.is_dir()), key=lambda d: d.name, reverse=True)
-    except OSError:
-        return
-    cutoff = time.time() - KEEP_DAYS * 86400
-    for i, d in enumerate(dirs):
-        if i >= KEEP or d.stat().st_mtime < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
-
-
-def preToolUse(data: dict, brain: Path) -> None:
-    """Claude PreToolUse: record the files this call may write."""
-    from memory import cardReminder  # noqa: PLC0415
-    from safety import secretScan  # noqa: PLC0415
-    tool = data.get("tool_name")
-    toolInput = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
-    cwd = data.get("cwd")
-    rels: list[str] = []
-    if tool in secretScan.EDIT_TOOLS and isinstance(toolInput.get("file_path"), str):
-        rel = relIn(brain, toolInput["file_path"], cwd)
-        rels = [rel] if rel else []
-    elif tool in secretScan.SHELL_TOOLS and isinstance(toolInput.get("command"), str):
-        for target in secretScan.writeTargets(toolInput["command"]):
-            rel = relIn(brain, secretScan.unquote(target), cwd)
-            if rel:
-                rels.append(rel)
-    if rels:
-        note(brain, "claude", cardReminder.session8("claude", data), rels)
-
-
-# ---- snapshot (Codex, Antigravity) ----
-
-def git(brain: Path, *args: str, env=None, binary: bool = False):
-    return subprocess.run(["git", "-C", str(brain), *args], capture_output=True, env=env, timeout=60,
-                          text=not binary, **({} if binary else {"encoding": "utf-8", "errors": "replace"}))
-
-
-def snapshot(brain: Path, agent: str, session8: str) -> str | None:
-    """The whole brain as a git tree (temporary index; no commit, the user's index untouched)."""
-    if not (brain / ".git").exists():
-        return None
-    folder = sessionDir(brain, agent, session8)
-    if readJournal(folder).get("tree"):
-        return readJournal(folder)["tree"]
-    folder.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "GIT_INDEX_FILE": str(folder / "index.tmp")}
-    try:
-        if git(brain, "add", "-A", "--", ".", ":(exclude).brain", env=env).returncode != 0:
-            return None
-        r = git(brain, "write-tree", env=env)
+        yield
     finally:
-        (folder / "index.tmp").unlink(missing_ok=True)
-    tree = r.stdout.strip() if r.returncode == 0 else None
-    if tree:
-        saveJournal(folder, {"agent": agent, "session": session8, "started": time.time(), "tree": tree, "files": {}})
-        prune(brain)
-    return tree
+        if marked:
+            after()
 
 
-def treeChanges(brain: Path, tree: str) -> dict:
-    """rel -> {"state": "changed"|"new", "blob": id} for files that differ from the snapshot now."""
-    env = {**os.environ, "GIT_INDEX_FILE": str(root(brain) / "now.tmp")}
-    root(brain).mkdir(parents=True, exist_ok=True)
-    try:
-        git(brain, "add", "-A", "--", ".", ":(exclude).brain", env=env)
-        now = git(brain, "write-tree", env=env).stdout.strip()
-    finally:
-        (root(brain) / "now.tmp").unlink(missing_ok=True)
-    out = {}
-    diff = git(brain, "diff-tree", "-r", "-z", "--no-renames", tree, now).stdout.split("\0")  # -z: names as they are
-    for meta, rel in zip(diff[::2], diff[1::2]):
-        fields = meta.split()
-        if len(fields) < 5 or not rel or relIn(brain, str(brain / rel)) is None or fsUtil.isPrivate(rel):
-            continue  # private/: the user's own, never an agent's work to show or undo
-        status, oldBlob = fields[4], fields[2]
-        out[rel] = {"state": "new"} if status == "A" else {"state": "changed" if status == "M" else "deleted",
-                                                            "blob": oldBlob}
-    return out
+# ---- in the background ----
+
+def later(brain: Path) -> None:
+    """tidy() in a process of its own: a hook does not wait for it."""
+    if not os.environ.get("BRAIN_NO_BACKGROUND"):
+        import host  # noqa: PLC0415
+        host.detach(["-I", str(store.paths.RUNTIME / "brain.py"), "undo", "--tidy", "--brain", str(brain)])
 
 
-# ---- reading and undoing ----
+def tidy(brain: Path) -> None:
+    """Read what the hooks had no time for, in small steps (they wait for the file); once a day forget what is old."""
+    left, same = -1, 0
+    while same < 3:
+        with Store(brain, wait=30) as st:
+            st.scan(running(st), limit=LIMIT, patient=True)
+        same = same + 1 if st.left == left else 0
+        left = st.left
+        if not left:
+            break
+        time.sleep(LIMIT / 2)
+    with Store(brain, wait=30) as st:
+        due = st.now - float(st.meta("tidied") or 0) > TIDY_EVERY
+        if due:
+            st.setMeta("tidied", f"{st.now:.0f}")
+            st.prune()
+    if due:
+        store.cleanFolders(Path(brain))
+
+
+# ---- reading ----
 
 def sessions(brain: Path) -> list[dict]:
-    base = root(brain)
-    out = []
-    if not base.is_dir():
-        return out
-    for d in sorted(base.iterdir(), reverse=True):
-        j = readJournal(d) if d.is_dir() else {}
-        if j:
-            out.append({"id": d.name, "folder": d, **j})
-    return out
+    """Every session that changed something, the last change first: id, agent, session, about, last, files (rel -> True)."""
+    with Store(brain, wait=10) as st:
+        try:
+            st.scan(running(st))  # also what the running turn did until now
+        except OSError:
+            pass
+        files: dict[str, dict] = {}
+        last: dict[str, tuple] = {}
+        for number, when, rel, who in st.rows("SELECT id, time, rel, who FROM change ORDER BY id"):
+            for ident in who.split():
+                files.setdefault(ident, {})[rel] = True
+                last[ident] = (number, when)
+        found = [{"id": ident, "agent": agent, "session": sid, "about": about, "last": last.get(ident, (0, 0)),
+                  "files": files.get(ident, {})}
+                 for ident, agent, sid, about in st.rows("SELECT id, agent, session, about FROM session")]
+    return sorted(found, key=lambda s: s["last"], reverse=True)
 
 
 def find(brain: Path, ident: str | None) -> dict | None:
+    """The session named by its id or its last part; without a name the agent's own session (Claude) when it changed
+    something, else the one that worked last (an undo is taken back only by name)."""
     found = sessions(brain)
-    if not ident:
-        return next((s for s in found if s.get("files") or s.get("tree")), None)
-    return next((s for s in found if s["id"] == ident or s["id"].endswith("-" + ident) or s.get("session") == ident),
-                None)
+    if ident:
+        return next((s for s in found if ident in (s["id"], s["session"]) or s["id"].endswith("-" + ident)), None)
+    found = [s for s in found if s["files"] and s["agent"] != "undo"]
+    mine = os.environ.get("CLAUDE_CODE_SESSION_ID", "")[:8]
+    return next((s for s in found if s["agent"] == "claude" and s["session"] == mine), found[0] if found else None)
+
+
+def label(who: str) -> str:
+    """Who changed a file, in words, from a change's `who`."""
+    out = []
+    for w in who.split():
+        parts = w.split("-", 5)  # 2026-12-22-1530-claude-ab12cd34, or a part of brain (others)
+        agent, sid = parts[-2:] if len(parts) > 1 else ("brain", w)
+        out.append({"web": "the web page", "undo": f"undo {sid}", "brain": f"brain itself ({sid})"}.get(agent)
+                   or f"session {agent} {sid}")
+    return " or ".join(out) or "you or another program"
 
 
 def plan(brain: Path, s: dict) -> list[dict]:
-    """What undo would do, per file: rel, action (restore | trash | recreate | skip), why."""
-    items = []
-    if s.get("tree"):
-        for rel, e in sorted(treeChanges(brain, s["tree"]).items()):
-            action = {"changed": "restore", "new": "trash", "deleted": "recreate"}[e["state"]]
-            items.append({"rel": rel, "action": action, "blob": e.get("blob"), "why": ""})
-        return items
-    later = {}  # another session wrote the file after this one first did: undoing would take its work back too
-    for other in sessions(brain):
-        if other["id"] == s["id"]:
+    """What undo would do, per file: rel, action (restore | trash | recreate | move | skip), old and now (states), to (move:
+    the old place), why, conflict (somebody else's work would go too)."""
+    with Store(brain, wait=10) as st:
+        now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
+        rows: dict[str, list] = {}
+        for rel, old, new, who, exact in st.rows("SELECT rel, old, new, who, exact FROM change ORDER BY id"):
+            if rel in s["files"]:
+                rows.setdefault(rel, []).append((old, new, who, exact))
+    items, first = [], {}
+    for rel, chain in sorted(rows.items()):
+        mine = [c for c in chain if s["id"] in c[2].split()]
+        if not mine:
             continue
-        for rel, e in (other.get("files") or {}).items():
-            mine = (s.get("files") or {}).get(rel)
-            if isinstance(e, dict) and isinstance(mine, dict) and e.get("last", 0) > mine.get("first", 0):
-                later.setdefault(rel, other["id"])
-    for rel, e in sorted((s.get("files") or {}).items()):
-        state = e.get("state")
-        path = brain / rel
-        item = {"rel": rel, "copy": e.get("copy"), "why": ""}
-        if state == "new":
-            item["action"] = "trash" if path.exists() else "skip"
-            item["why"] = "" if path.exists() else "already gone"
-        elif state == "changed":
-            same = path.is_file() and (s["folder"] / "copies" / e["copy"]).read_bytes() == path.read_bytes()
-            item["action"] = "skip" if same else ("restore" if path.exists() else "recreate")
-            item["why"] = "unchanged" if same else ""
+        old, state = mine[0][0], now.get(rel, ("", ""))[0]
+        first[rel] = mine[0][1]
+        item = {"rel": rel, "old": old, "now": state, "why": "", "secret": fsUtil.isPrivate(rel) and not mine[0][3]}
+        if item["secret"]:  # the user's own area: only an exact write is surely the session's
+            item.update(action="skip", why="private")
+        elif state == old:
+            item.update(action="skip", why="is as it was before the session")
+        elif not old:
+            item["action"] = "trash"
+        elif noCopy(old):
+            item.update(action="skip", why="private: no copy is kept" if fsUtil.isPrivate(rel) else
+                        "no copy is kept (too big, in use by a program, or changed before brain had read it)")
         else:
-            item["action"], item["why"] = "skip", {"tooBig": "too big to keep a copy", "folder": "a folder", "private": "private: no copy is kept"}.get(state, "")
-        if item["action"] != "skip" and rel in later:
-            item["conflict"] = later[rel]
+            item["action"] = "restore" if state else "recreate"
+        start = len(chain)
+        while start and s["id"] in chain[start - 1][2].split():
+            start -= 1
+        if chain[-1][1] != state:
+            item["conflict"] = "changed later by " + label("")
+        elif start == len(chain):
+            item["conflict"] = "changed later by " + label(chain[-1][2])
+        elif chain[start][0] != old:
+            item["conflict"] = f"{label(chain[start - 1][2])} changed it in between"
+        elif shared := {w for c in mine for w in c[2].split()} - {s["id"]}:
+            item["conflict"] = f"may be the work of {label(' '.join(sorted(shared)))}, which ran at the same time"
         items.append(item)
+    pairMoves(items, first, now)
     return items
+
+
+def pairMoves(items: list[dict], first: dict, now: dict) -> None:
+    """A file that is gone and a new one that began with the same content are one move."""
+    news = [i for i in items if i["action"] == "trash"]
+    for gone in [i for i in items if i["old"] and not i["now"]]:
+        old = gone["old"]
+        same = [n for n in news if old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":")]
+        if not same:
+            continue
+        name = gone["rel"].rsplit("/", 1)[-1]
+        new = next((n for n in same if n["rel"].rsplit("/", 1)[-1] == name), same[0])
+        news.remove(new)
+        if conflict := new.get("conflict") or gone.get("conflict"):
+            new["conflict"] = gone["conflict"] = conflict
+        if new["now"] == old or noCopy(old):  # still the same file, or the only copy there is
+            new.update(action="move", to=gone["rel"], why="" if noCopy(old) is noCopy(new["now"]) or gone["secret"]
+                       else "its text stays as it is now: no older copy is kept")
+            items.remove(gone)
+        else:
+            new["why"] = f"moved from {gone['rel']} and changed"
+
+
+# ---- undoing ----
+
+def stateNow(st: Store, rel: str) -> str:
+    try:
+        return st.read(rel, os.stat(fsUtil.longPath(st.brain / rel)))
+    except OSError:
+        return ""
 
 
 def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:
@@ -290,33 +417,67 @@ def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:
     dst = trash.freePlace(brain, rel, stamp)  # never over an earlier undo's copy
     fsUtil.check(dst, brain)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    (shutil.move if move else shutil.copy2)(str(brain / rel), str(dst))
+    if move:
+        fsUtil.replace(brain / rel, dst)
+        dropEmpty(brain, rel)
+    else:
+        shutil.copy2(brain / rel, dst)
     return dst.relative_to(brain).as_posix()
 
 
-def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[str]:
-    stamp = datetime.now().strftime("%Y-%m-%d-%H%M") + "-undo"
-    report = []
-    for it in items:
-        rel, action = it["rel"], it["action"]
-        if action == "skip":
-            continue
-        if it.get("conflict") and not force:
-            report.append(f"skipped {rel}: session {it['conflict']} changed it later (--force to undo anyway)")
-            continue
-        path = brain / rel
+def dropEmpty(brain: Path, rel: str) -> None:
+    """Folders left empty by taking a file away, but not the brain's own top folders."""
+    for folder in list(Path(rel).parents)[:-2]:
         try:
-            if action == "trash":
+            (brain / folder).rmdir()
+        except OSError:
+            return  # not empty
+
+
+def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[str]:
+    """Undo the items; returns what was done, a line per file. Recorded as a session of its own (undo-<time>)."""
+    brain = Path(brain).resolve()
+    stamp, sid = datetime.now().strftime("%Y-%m-%d-%H%M") + "-undo", f"{int(time.time() * 1000):x}"[-8:]
+    report, todo = [], []
+    for it in items:
+        if it["action"] != "skip" and it.get("conflict") and not force:
+            report.append(f"skipped {it['rel']}: {it['conflict']} (--force undoes it too)")
+        elif it["action"] != "skip":
+            todo.append(it)
+    if not todo:
+        return report
+    rels = [rel for it in todo for rel in (it["rel"], it.get("to")) if rel]
+    note(brain, "undo", sid, rels)
+    with Store(brain, wait=10) as st:
+        st.con.execute("UPDATE session SET about=? WHERE agent='undo' AND session=?", (s["id"], sid))
+        olds = {it["old"]: st.content(it["old"]) for it in todo if it["action"] in ("restore", "recreate")}
+        changed = {it["rel"] for it in todo if stateNow(st, it["rel"]) != it["now"]}
+    order = {"trash": 0, "move": 1, "restore": 2, "recreate": 2}  # a new file may stand where an old one belongs
+    for it in sorted(todo, key=lambda it: order[it["action"]]):
+        rel, path = it["rel"], brain / it["rel"]
+        try:
+            if rel in changed:
+                report.append(f"skipped {rel}: it was changed just now; run brain undo again")
+            elif it["action"] == "trash":
                 report.append(f"{rel}: made by the session, moved to {toTrash(brain, rel, stamp, True)}")
-                continue
-            if s.get("tree"):
-                old = git(brain, "cat-file", "blob", it["blob"], binary=True).stdout
+            elif it["action"] == "move":
+                to = brain / it["to"]
+                if to.exists() and not to.samefile(path):  # samefile: only upper and lower case differ
+                    report.append(f"skipped {rel}: there is a new file at its old place {it['to']}")
+                    continue
+                fsUtil.check(to, brain)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                fsUtil.replace(path, to)
+                dropEmpty(brain, rel)
+                report.append(f"moved {rel} back to {it['to']}")
+            elif olds[it["old"]] is None:
+                report.append(f"failed {rel}: its old copy is gone or damaged; the file stays as it is")
             else:
-                old = (s["folder"] / "copies" / it["copy"]).read_bytes()
-            kept = toTrash(brain, rel, stamp, False) if path.exists() else None
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fsUtil.atomicWrite(path, old, root=brain)
-            report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))
-        except (OSError, fsUtil.WriteRefused, subprocess.SubprocessError) as e:
+                kept = toTrash(brain, rel, stamp, False) if path.exists() else None
+                fsUtil.atomicWrite(path, olds[it["old"]], root=brain)
+                report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))
+        except (OSError, fsUtil.WriteRefused) as e:
             report.append(f"failed {rel}: {e}")
+    settle(brain, "undo", sid, rels)
+    report.append(f"to take this undo back: brain undo {sid} --apply")
     return report

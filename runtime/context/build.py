@@ -32,6 +32,7 @@ from core import fsUtil, names, paths, settings
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
+from undo import journal
 
 BRAIN = paths.ROOT
 FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threads.md", "lastSessions/"]
@@ -505,7 +506,8 @@ def main() -> None:
         written: list = []
         try:  # due cards move to diary/ (memory/cards.py); not on compact (the same session goes on)
             if data.get("source") != "compact":
-                cards.archive(BRAIN, written=written)
+                with journal.others(BRAIN, "cards"):
+                    cards.archive(BRAIN, written=written)
         except (OSError, ValueError, AttributeError):
             pass  # never break session start
         try:  # the archive's writes are no session's work, also not for a session already open (card reminder)
@@ -521,14 +523,7 @@ def main() -> None:
             index.buildLater(BRAIN)
         except Exception:
             pass
-        if (args.agent != "claude" and (BRAIN / ".git").exists() and data.get("source") not in ("compact", "resume")
-                and not os.environ.get("BRAIN_NO_BACKGROUND")):
-            try:  # brain undo for Codex/Antigravity (no PreToolUse): a git snapshot, in the background
-                import host  # noqa: PLC0415
-                host.detach(["-I", str(BRAIN / ".brain" / "brain.py"), "undo", "--snapshot", args.agent,
-                             cardReminder.session8(args.agent, data), "--brain", str(BRAIN)])
-            except OSError:
-                pass
+        journal.started(BRAIN, args.agent, data)  # brain undo: the brain as it is before the session's work
     session = cardReminder.session8(args.agent, data)
     card = None
     if (BRAIN / cards.DIR).is_dir():

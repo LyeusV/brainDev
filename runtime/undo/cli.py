@@ -1,75 +1,96 @@
 """`brain undo`: list sessions, preview one session's changes, undo them (undo/journal.py)."""
 
 import difflib
+from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil
 from undo import journal
+from undo.store import Store
 
-SYMBOL = {"restore": "~", "trash": "-", "recreate": "+", "skip": " "}
-
-
-def oldLines(brain: Path, s: dict, it: dict) -> list[str]:
-    """The file's text before the session: from the snapshot (Codex, Antigravity) or the kept copy."""
-    if it.get("blob"):
-        return journal.git(brain, "cat-file", "blob", it["blob"]).stdout.splitlines()
-    if it.get("copy"):
-        return (s["folder"] / "copies" / it["copy"]).read_text(encoding="utf-8", errors="replace").splitlines()
-    return []
+SHOWN = 60  # files listed in a preview (an agent pays for every line)
+WORDS = {"restore": "put back  ", "trash": "to trash/ ", "recreate": "bring back", "move": "move back ", "skip": "leave     "}
+HINT = {"restore": "changed", "trash": "new", "recreate": "it was deleted", "move": "", "skip": ""}
 
 
-def stat(brain: Path, s: dict, it: dict) -> str:
-    """+added -removed lines between the old and the current text."""
+def texts(brain: Path, st: Store, it: dict) -> tuple[list[str], list[str]]:
+    """The file's lines before the session and now."""
     try:
         path = brain / it["rel"]
-        now = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
-        old = oldLines(brain, s, it)
+        now = fsUtil.decode(path.read_bytes()).splitlines() if path.is_file() else []
     except OSError:
-        return ""
-    plus = minus = 0
-    for line in difflib.unified_diff(old, now, lineterm="", n=0):
-        if line.startswith("+") and not line.startswith("+++"):
-            plus += 1
-        elif line.startswith("-") and not line.startswith("---"):
-            minus += 1
-    return f"+{plus} -{minus}"
+        now = []
+    return fsUtil.decode(st.content(it["old"]) or b"").splitlines(), now
+
+
+def counted(old: list[str], now: list[str]) -> str:
+    """+added -removed lines of the session."""
+    lines = [x[0] for x in difflib.unified_diff(old, now, lineterm="", n=0) if not x.startswith(("+++", "---"))]
+    return f"+{lines.count('+')} -{lines.count('-')} lines"
+
+
+def describe(brain: Path, st: Store, it: dict, diff: bool) -> list[str]:
+    old, now = texts(brain, st, it) if it["action"] in ("restore", "recreate") else ([], [])
+    if it["action"] == "move":
+        to = "private/" if fsUtil.isPrivate(it["to"]) else it["to"]
+        line = f"  {WORDS['move']}  {it['rel']} -> {to}"
+    else:
+        line = f"  {WORDS[it['action']]}  {it['rel']}"
+    notes = [HINT[it["action"]] + (f" {counted(old, now)}" if it["action"] == "restore" else ""), it["why"]]
+    if line_ := ", ".join(n for n in notes if n):
+        line += f"  ({line_})"
+    if it.get("conflict") and it["action"] != "skip":
+        line += f"\n                not without --force: {it['conflict']}"
+    out = [line]
+    if diff and it["action"] in ("restore", "recreate"):
+        if fsUtil.isPrivate(it["rel"]):
+            return [*out, "     (private: its text is not shown)"]
+        out += ["     " + x for x in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]]
+    return out
+
+
+def show(brain: Path, s: dict, items: list[dict], diff: bool) -> list[dict]:
+    """Print the preview; returns the items undo would touch."""
+    secret = sum(1 for i in items if i.get("secret"))
+    same = [i for i in items if i["action"] == "skip" and i["now"] == i["old"] and not i.get("secret")]
+    rest = [i for i in items if i not in same and not i.get("secret")]
+    print(f"session {s['id']}" + (f" (the undo of {s['about']})" if s["about"] else "") + ": undo would")
+    with Store(brain, wait=10) as st:
+        for it in rest[:SHOWN]:
+            print("\n".join(describe(brain, st, it, diff)))
+    if len(rest) > SHOWN:
+        print(f"  ... and {len(rest) - SHOWN} more files")
+    if same:
+        print(f"  {len(same)} files are as they were before the session")
+    if secret:
+        print(f"  {secret} files in private/ changed in that time too: not kept, not shown, not touched")
+    return [i for i in rest if i["action"] != "skip"]
 
 
 def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, diff: bool) -> int:
+    brain = Path(brain).resolve()
     if listAll:
-        found = journal.sessions(brain)
+        found = [s for s in journal.sessions(brain) if s["files"]]
         if not found:
-            print("no sessions recorded yet (Claude: every write; Codex/Antigravity: a snapshot when the brain is a git repo)")
+            print("no changes recorded yet (recording starts with the next message to an agent)")
         for s in found[:15]:
-            what = f"snapshot {s['tree'][:8]}" if s.get("tree") else f"{len(s.get('files') or {})} files"
-            print(f"{s['id']}  {what}")
+            about = f", the undo of {s['about']}" if s["about"] else ""
+            print(f"{s['id']}  {len(s['files'])} files, last {datetime.fromtimestamp(s['last'][1]):%Y-%m-%d %H:%M}{about}")
         return 0
     s = journal.find(brain, ident)
     if not s:
-        print("no such session (brain undo --list)" if ident else "no session recorded yet")
+        print("no such session (brain undo --list)" if ident else "no session changed anything yet")
         return 1
     items = journal.plan(brain, s)
-    todo = [i for i in items if i["action"] != "skip"]
-    print(f"session {s['id']}" + (" (snapshot: changes of other sessions in that time are mixed in)" if s.get("tree") else ""))
-    for it in items:
-        extra = f"  [{it['why']}]" if it["why"] else ""
-        if it.get("conflict"):
-            extra += f"  [changed later by {it['conflict']}]"
-        print(f" {SYMBOL[it['action']]} {it['rel']}  {it['action']} {stat(brain, s, it) if it['action'] != 'skip' else ''}{extra}")
-        if diff and fsUtil.isPrivate(it["rel"]):
-            print("     (private: its text is not shown)")
-        elif diff and it["action"] in ("restore", "recreate") and (brain / it["rel"]).is_file():
-            old = oldLines(brain, s, it)
-            now = (brain / it["rel"]).read_text(encoding="utf-8", errors="replace").splitlines()
-            for line in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]:
-                print("     " + line)
+    todo = show(brain, s, items, diff)
     if not todo:
         print("nothing to undo")
         return 0
+    free = [i for i in todo if force or not i.get("conflict")]
     if not doIt:
-        print(f"preview only: {len(todo)} files. To undo: brain undo {s['id']} --apply")
+        extra = f"; {len(todo) - len(free)} more with --force" if len(free) < len(todo) else ""
+        print(f"preview only: {len(free)} files{extra}. To undo: brain undo {s['id']} --apply")
         return 0
-    for line in journal.apply(brain, s, todo, force):
-        print(line)
-    print("done; the session's versions are in trash/ (brain restore)")
-    return 0
+    lines = journal.apply(brain, s, todo, force)
+    print("\n".join(lines))
+    return 1 if any(line.startswith("failed ") for line in lines) else 0

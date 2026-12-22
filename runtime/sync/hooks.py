@@ -102,13 +102,18 @@ def end(brain: Path) -> None:
 
 
 def endMain() -> None:
-    """Hook entry (hooks/sessionEnd.py): the input is not needed; Antigravity would expect `{}`."""
+    """Hook entry (hooks/sessionEnd.py): a turn that was cut off is over (undo/journal.py), then end(); Antigravity
+    would expect `{}`."""
+    import json  # noqa: PLC0415
     import sys  # noqa: PLC0415
     from core import paths  # noqa: PLC0415
+    from undo import journal  # noqa: PLC0415
     try:
-        sys.stdin.buffer.read()
-    except (OSError, ValueError):
-        pass
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    except (OSError, ValueError, RecursionError):
+        data = None
+    if isinstance(data, dict):
+        journal.ended(paths.ROOT, "codex" if "codex" in sys.argv else "claude", data)
     end(paths.ROOT)
     if "antigravity" in sys.argv:
         sys.stdout.write("{}")

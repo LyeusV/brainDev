@@ -233,7 +233,9 @@ def afterSession(brain: Path) -> list[str]:
     full = time.time() - float(st.get("lastFull") or 0) > FULL_EVERY
     now = time.time()  # before the pass: a note changed while it runs is looked at next time
     notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0))
-    report = run(brain, notes)
+    from undo import journal  # noqa: PLC0415
+    with journal.others(brain, "links"):  # no session's work
+        report = run(brain, notes)
     data = {"lastPass": now, "lastFull": now if full else st.get("lastFull", 0)}
     stateFile(brain).parent.mkdir(parents=True, exist_ok=True)
     fsUtil.atomicWrite(stateFile(brain), json.dumps(data) + "\n")

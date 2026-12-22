@@ -133,8 +133,8 @@ def main() -> None:
     p.add_argument("--list", dest="listAll", action="store_true", help="recorded sessions, newest first")
     p.add_argument("--apply", dest="doIt", action="store_true", help="undo it (the session's versions go to trash/)")
     p.add_argument("--diff", action="store_true", help="with the preview: the lines that would change")
-    p.add_argument("--force", action="store_true", help="also files a later session changed")
-    p.add_argument("--snapshot", nargs=2, metavar=("AGENT", "SESSION"), help=argparse.SUPPRESS)  # internal
+    p.add_argument("--force", action="store_true", help="also files somebody else changed later or may have changed")
+    p.add_argument("--tidy", action="store_true", help=argparse.SUPPRESS)  # internal: the background part of recording
     p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("related", help="## Related block: links to notes about the same things")
     p.add_argument("notes", nargs="*", help="note files (default with --all: every note)")
@@ -251,9 +251,9 @@ def main() -> None:
         return
     if args.command == "task":
         sys.exit(taskCli.run(resolveBrain(args.brain), args.action, args.values, vars(args)))
-    if args.command == "undo" and args.snapshot:
+    if args.command == "undo" and args.tidy:
         from undo import journal  # noqa: PLC0415
-        journal.snapshot(resolveBrain(args.brain), *args.snapshot)
+        journal.tidy(resolveBrain(args.brain))
         return
     if args.command == "undo":
         sys.exit(undoCli.run(resolveBrain(args.brain), args.session, args.doIt, args.force, args.listAll, args.diff))

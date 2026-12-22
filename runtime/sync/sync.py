@@ -365,6 +365,12 @@ def rebase(brain: Path, cfg: dict) -> tuple[int, list[str]]:
     new = behind(brain)
     if new == 0:
         return 0, []
+    from undo import journal  # noqa: PLC0415
+    with journal.others(brain, "sync"):  # the other machine's changes are no session's work
+        return takeIn(brain, cfg, new)
+
+
+def takeIn(brain: Path, cfg: dict, new: int) -> tuple[int, list[str]]:
     commitLocal(brain, cfg)  # what was written while the network was asked
     if not hasHead(brain) or git.ok(brain, "merge-base", "--is-ancestor", "HEAD", remoteRef()):
         git.run(brain, "merge", "-q", "--ff-only", "--autostash", remoteRef(), author=cfg["machine"])

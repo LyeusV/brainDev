@@ -1,190 +1,588 @@
-"""undo/journal.py + `brain undo`: Claude journal through the real PreToolUse hook, preview, apply, conflicts,
-git snapshot (Codex/Antigravity)."""
+"""undo/store.py, undo/journal.py + `brain undo`: whole turns through the real hooks of each client (moves, deletions,
+scripts, brain's own commands), exact writes, parallel sessions, conflicts, what is never copied, the undo file itself."""
 
+import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
-from tests.helpers import DATA, RUNTIME, run
+from tests.helpers import DATA, RUNTIME, run  # noqa: F401
 
-from undo import journal  # noqa: E402
+from core import paths  # noqa: E402
+from undo import journal, store  # noqa: E402
 
-
-def hook(brain: Path, data: dict) -> subprocess.CompletedProcess:
-    script = brain / ".brain" / "hooks" / "preToolUse.py"
-    env = {**os.environ, "LOCALAPPDATA": DATA.name}
-    env.pop("BRAIN_SKIP", None)
-    return subprocess.run([sys.executable, "-I", str(script)], input=json.dumps(data).encode("utf-8"),
-                          capture_output=True, env=env)
+HOOKS = {"start": "sessionStart", "prompt": "userPrompt", "tool": "preToolUse", "stop": "stop"}
 
 
-class TestUndo(unittest.TestCase):
+class Brain(unittest.TestCase):
+    """One brain folder per class (copying the runtime takes time), emptied for every test."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.brain = Path(cls.tmp.name).resolve() / "brain"
+        shutil.copytree(RUNTIME, cls.brain / ".brain", ignore=shutil.ignore_patterns("__pycache__", "static"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
-        (self.brain / "knowledge" / "a.md").write_text("old A\n", encoding="utf-8")
+        for folder in ("knowledge", "projects", "private", "memory", "trash"):
+            (self.brain / folder).mkdir()
+        (self.brain / "AGENTS.md").write_text("x\n", encoding="utf-8")
+        self.put("knowledge/a.md", "old A\n")
 
     def tearDown(self):
-        shutil.rmtree(journal.root(self.brain), ignore_errors=True)
-        self.tmp.cleanup()
+        shutil.rmtree(store.root(self.brain), ignore_errors=True)
+        shutil.rmtree(DATA.name + "/brain/sessions", ignore_errors=True)
+        for p in self.brain.iterdir():
+            if p.is_dir() and p.name != ".brain":
+                shutil.rmtree(p)
+            elif p.is_file():
+                p.unlink()
+
+    def put(self, rel, text):
+        path = self.brain / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+
+    def text(self, rel):
+        return (self.brain / rel).read_bytes().decode("utf-8")
+
+    def files(self):
+        """Every note with its content (not trash/ and the runtime)."""
+        return {p.relative_to(self.brain).as_posix(): p.read_bytes() for p in self.brain.rglob("*")
+                if p.is_file() and p.relative_to(self.brain).parts[0] not in (".brain", "trash", ".git")}
+
+    def hook(self, event, sid, agent="claude", env=None, **data):
+        script = self.brain / ".brain" / "hooks" / (HOOKS[event] + ".py")
+        key = "conversationId" if agent == "antigravity" else "session_id"
+        r = subprocess.run([sys.executable, "-I", str(script), *(["--agent", agent] if agent != "claude" else [])],
+                           input=json.dumps({key: sid, "cwd": str(self.brain), **data}).encode("utf-8"),
+                           capture_output=True, env={**os.environ, "BRAIN_HOOK_RAISE": "1", **(env or {})})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def turn(self, sid, work, agent="claude"):
+        """One whole turn: message, a shell command that does `work`, stop."""
+        self.hook("prompt", sid, agent, prompt="do it")
+        if agent == "claude":
+            self.hook("tool", sid, tool_name="Bash", tool_input={"command": "python work.py"})
+        work()
+        self.hook("stop", sid, agent)
 
     def write(self, sid, rel, text, tool="Write"):
-        path = self.brain / rel
-        r = hook(self.brain, {"session_id": sid, "tool_name": tool, "cwd": str(self.brain),
-                              "tool_input": {"file_path": str(path), "content": text}})
-        self.assertEqual(r.returncode, 0, r.stderr)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        """Claude's Write tool: announced by the hook, then written."""
+        self.hook("tool", sid, tool_name=tool, tool_input={"file_path": str(self.brain / rel), "content": text})
+        self.put(rel, text)
 
-    def testPreviewThenApply(self):
-        self.write("sessAAAA1", "knowledge/a.md", "new A\n")
-        self.write("sessAAAA1", "knowledge/a.md", "newer A\n")
-        self.write("sessAAAA1", "projects/p/n.md", "made\n")
-        r = run("undo", "--brain", str(self.brain))
-        self.assertIn("~ knowledge/a.md  restore +1 -1", r.stdout)
-        self.assertIn("- projects/p/n.md  trash", r.stdout)
-        self.assertIn("preview only: 2 files", r.stdout)
-        self.assertEqual((self.brain / "knowledge/a.md").read_text(encoding="utf-8"), "newer A\n")
-        r = run("undo", "sessAAAA", "--apply", "--brain", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual((self.brain / "knowledge/a.md").read_text(encoding="utf-8"), "old A\n")
-        self.assertFalse((self.brain / "projects/p/n.md").exists())
-        trashed = [p.relative_to(self.brain / "trash").as_posix() for p in (self.brain / "trash").rglob("*.md")]
-        self.assertTrue(any(t.endswith("knowledge/a.md") for t in trashed), trashed)
-        self.assertTrue(any(t.endswith("projects/p/n.md") for t in trashed), trashed)
-        self.assertIn("nothing to undo", run("undo", "sessAAAA", "--brain", str(self.brain)).stdout)
+    def undo(self, *args):
+        env = os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+        try:
+            return run("undo", *args, "--brain", str(self.brain))
+        finally:
+            if env is not None:
+                os.environ["CLAUDE_CODE_SESSION_ID"] = env
 
-    def testLaterSessionIsConflict(self):
-        self.write("sessAAAA1", "knowledge/a.md", "by A\n")
-        self.write("sessBBBB1", "knowledge/a.md", "by B\n")
-        r = run("undo", "sessAAAA", "--apply", "--brain", str(self.brain))
-        self.assertIn("skipped knowledge/a.md", r.stdout)
-        self.assertEqual((self.brain / "knowledge/a.md").read_text(encoding="utf-8"), "by B\n")
-        run("undo", "sessAAAA", "--apply", "--force", "--brain", str(self.brain))
-        self.assertEqual((self.brain / "knowledge/a.md").read_text(encoding="utf-8"), "old A\n")
+    def plan(self, sid):
+        s = journal.find(self.brain, sid)
+        return s, {i["rel"]: i for i in journal.plan(self.brain, s)}
 
-    def testShellTargetAndSystemFoldersAndBlockedWrite(self):
-        r = hook(self.brain, {"session_id": "sessCCCC1", "tool_name": "Bash", "cwd": str(self.brain),
-                              "tool_input": {"command": "echo hi > knowledge/a.md && echo x > .brain/x.txt"}})
-        self.assertEqual(r.returncode, 0)
-        s = journal.find(self.brain, "sessCCCC")
-        self.assertEqual(list(s["files"]), ["knowledge/a.md"])
+
+class TestTurns(Brain):
+    def testMoveDeleteScriptAndBrainTrashComeBack(self):
+        self.put("knowledge/b.md", "B\n")
+        self.put("knowledge/c.md", "C\r\nwith CRLF\r\n")
+        self.put("projects/p/d.md", "D\n")
+        for agent in ("claude", "codex", "antigravity"):
+            with self.subTest(agent=agent):
+                before = self.files()
+                sid = f"{agent[:4]}1234"
+                self.hook("start", sid, agent)
+
+                def work():
+                    os.rename(self.brain / "knowledge/a.md", self.brain / "projects/moved.md")
+                    (self.brain / "knowledge/b.md").unlink()
+                    self.put("knowledge/c.md", "sed was here\n")
+                    self.put("projects/new/deep/n.md", "made\n")
+                    self.assertEqual(run("trash", str(self.brain / "projects/p/d.md"), "--brain", str(self.brain)).returncode, 0)
+                if agent == "antigravity":  # it has no message event
+                    work()
+                    self.hook("stop", sid, agent)
+                else:
+                    self.turn(sid, work, agent)
+                out = self.undo(sid).stdout
+                self.assertIn("move back   projects/moved.md -> knowledge/a.md", out)
+                self.assertIn("bring back  knowledge/b.md  (it was deleted)", out)
+                self.assertIn("put back    knowledge/c.md  (changed +1 -2 lines)", out)
+                self.assertIn("to trash/   projects/new/deep/n.md  (new)", out)
+                self.assertIn("bring back  projects/p/d.md", out)
+                self.assertIn("preview only: 5 files.", out)
+                self.assertEqual(self.undo(sid, "--apply").returncode, 0)
+                self.assertEqual(self.files(), before)
+                self.assertFalse((self.brain / "projects/new").exists())
+                kept = [p.read_text(encoding="utf-8") for p in (self.brain / "trash").rglob("*.md")]
+                self.assertIn("sed was here\n", kept)
+                self.assertIn("made\n", kept)
+                self.assertIn("nothing to undo", self.undo(sid).stdout)
+
+    def testAnUndoCanBeUndone(self):
+        def work():
+            os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/z.md")
+            self.put("knowledge/n.md", "made\n")
+        self.turn("sessUUUU", work)
+        after = self.files()
+        out = self.undo("sessUUUU", "--apply").stdout
+        back = out.split("brain undo ")[-1].split()[0]
+        self.assertNotEqual(self.files(), after)
+        self.assertIn("the undo of", self.undo("--list").stdout)
+        self.assertIn("sessUUUU", self.undo().stdout)  # without a name never the undo itself
+        self.undo(back, "--apply")
+        self.assertEqual(self.files(), after)
+
+    def testWhatOthersWriteLaterIsNoPartOfTheSession(self):
+        self.put("knowledge/b.md", "old B\n")
+        self.hook("start", "codexAAA", "codex")
+        self.turn("codexAAA", lambda: self.put("knowledge/a.md", "codex\n"), "codex")
+        self.put("knowledge/user.md", "the user's own\n")  # after the answer
+        self.put("knowledge/b.md", "the user's B\n")
+        self.turn("claudeBB", lambda: self.put("knowledge/claude.md", "x\n"))
+        out = self.undo("codexAAA", "--apply").stdout
+        self.assertIn("restored knowledge/a.md", out)
+        self.assertEqual([self.text(f"knowledge/{n}.md") for n in ("a", "b", "user", "claude")],
+                         ["old A\n", "the user's B\n", "the user's own\n", "x\n"])
+
+    def testChangedLaterIsSkippedUnlessForced(self):
+        self.turn("sessAAAA", lambda: (self.put("knowledge/a.md", "by A\n"), self.put("knowledge/n.md", "new\n")))
+        self.put("knowledge/a.md", "the user went on\n")
+        out = self.undo("sessAAAA").stdout
+        self.assertIn("not without --force: changed later by you or another program", out)
+        self.assertIn("preview only: 1 files; 1 more with --force", out)
+        out = self.undo("sessAAAA", "--apply").stdout
+        self.assertIn("skipped knowledge/a.md: changed later", out)
+        self.assertEqual(self.text("knowledge/a.md"), "the user went on\n")
+        self.assertFalse((self.brain / "knowledge/n.md").exists())
+        self.undo("sessAAAA", "--apply", "--force")
+        self.assertEqual(self.text("knowledge/a.md"), "old A\n")
+        self.assertIn("the user went on\n", [p.read_text(encoding="utf-8") for p in (self.brain / "trash").rglob("a.md")])
+
+    def testMovedAndChangedByOthersStaysWhole(self):
+        self.turn("sessMMMM", lambda: os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/m.md"))
+        self.put("knowledge/m.md", "the user went on here\n")
+        self.undo("sessMMMM", "--apply")
+        self.assertEqual(self.text("knowledge/m.md"), "the user went on here\n")
+        self.assertFalse((self.brain / "knowledge/a.md").exists())  # no second note of the same thing
+
+    def testMovedAndChangedInOneSession(self):
+        self.hook("prompt", "sessEEEE", prompt="x")
+        self.hook("tool", "sessEEEE", tool_name="Bash", tool_input={"command": "mv"})
+        os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/e.md")
+        self.write("sessEEEE", "knowledge/e.md", "changed too\n", "Edit")
+        self.hook("stop", "sessEEEE")
+        self.assertIn("moved from knowledge/a.md and changed", self.undo("sessEEEE").stdout)
+        self.undo("sessEEEE", "--apply")
+        self.assertEqual(self.text("knowledge/a.md"), "old A\n")
+        self.assertFalse((self.brain / "knowledge/e.md").exists())
+
+    def testCaseOnlyRename(self):
+        self.turn("sessCASE", lambda: os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/A.md"))
+        self.undo("sessCASE", "--apply")
+        self.assertIn("a.md", os.listdir(self.brain / "knowledge"))
+        self.assertNotIn("A.md", os.listdir(self.brain / "knowledge"))
+        self.assertIn("nothing to undo", self.undo("sessCASE").stdout)
+
+    def testTurnGoesOnWhileAStopHookSendsTheAgentBack(self):
+        self.hook("start", "codexGGG", "codex")
+        self.hook("prompt", "codexGGG", "codex", prompt="x")
+        self.put("knowledge/a.md", "one\n")
+        os.utime(self.brain / "knowledge/a.md", (time.time() + 10,) * 2)  # later than the start by more than START_SLACK
+        self.assertIn(b'"block"', self.hook("stop", "codexGGG", "codex").stdout)  # the card reminder
+        self.put("knowledge/card.md", "card\n")
+        self.hook("stop", "codexGGG", "codex", stop_hook_active=True)
+        self.assertEqual(sorted(self.plan("codexGGG")[1]), ["knowledge/a.md", "knowledge/card.md"])
+
+    def testTurnWithoutAStop(self):  # the user stops the answer, or the window is closed
+        self.hook("prompt", "sessCUT1", prompt="x")
+        self.hook("tool", "sessCUT1", tool_name="Bash", tool_input={"command": "x"})
+        self.put("knowledge/a.md", "cut\n")
+        from sync import hooks  # noqa: PLC0415
+        stdin = mock.Mock(buffer=io.BytesIO(json.dumps({"session_id": "sessCUT1", "cwd": str(self.brain)}).encode()))
+        with mock.patch.object(hooks, "end"), mock.patch.object(paths, "ROOT", self.brain), mock.patch.object(sys, "stdin", stdin):
+            hooks.endMain()  # SessionEnd (its other work runs in the background)
+        self.put("knowledge/later.md", "the user's\n")
+        self.assertEqual(list(self.plan("sessCUT1")[1]), ["knowledge/a.md"])
+        self.hook("prompt", "sessCUT2", prompt="x")  # closed without any event: over when idle
+        with store.Store(self.brain) as st:
+            st.con.execute("UPDATE session SET seen=seen-? WHERE session='sessCUT2'", (journal.IDLE_MAX + 60,))
+        self.put("knowledge/idle.md", "the user's\n")
+        self.assertIsNone(next((s for s in journal.sessions(self.brain) if "knowledge/idle.md" in s["files"]), None))
+
+    def testAntigravityLaterTurns(self):
+        self.hook("start", "agy11111", "antigravity")
+        self.put("knowledge/one.md", "1\n")
+        self.hook("stop", "agy11111", "antigravity")
+        self.put("knowledge/two.md", "2\n")
+        self.turn("claudeCC", lambda: self.put("knowledge/claude.md", "x\n"))  # looks at the brain in between
+        self.hook("stop", "agy11111", "antigravity")
+        self.assertEqual(sorted(self.plan("agy11111")[1]), ["knowledge/one.md", "knowledge/two.md"])
+
+    def testLinkedProjectShell(self):  # no PreToolUse for the shell there
+        with tempfile.TemporaryDirectory() as project:
+            self.hook("prompt", "sessLINK", cwd=project, prompt="x")
+            self.put("knowledge/a.md", "from the project\n")
+            self.hook("stop", "sessLINK", cwd=project)
+        self.assertEqual(self.plan("sessLINK")[1]["knowledge/a.md"]["action"], "restore")
+
+
+class TestWhoWroteIt(Brain):
+    def testExactWritesOfParallelSessions(self):
+        for sid in ("sessAAAA", "sessBBBB"):
+            self.hook("prompt", sid, prompt="x")
+        self.write("sessAAAA", "knowledge/a.md", "by A\n")
+        self.write("sessBBBB", "knowledge/b.md", "by B\n")
+        for sid in ("sessAAAA", "sessBBBB"):
+            self.hook("stop", sid)
+        self.assertEqual([(sorted(p), [i.get("conflict") for i in p.values()]) for p in
+                          (self.plan("sessAAAA")[1], self.plan("sessBBBB")[1])],
+                         [(["knowledge/a.md"], [None]), (["knowledge/b.md"], [None])])
+
+    def testScriptOfOneOfTwoSessionsIsNotSure(self):
+        self.hook("prompt", "codexXXX", "codex", prompt="x")
+        self.hook("prompt", "sessYYYY", prompt="x")
+        self.hook("tool", "sessYYYY", tool_name="Bash", tool_input={"command": "x"})
+        self.put("knowledge/a.md", "whose?\n")
+        self.hook("stop", "sessYYYY")
+        self.assertIn("may be the work of session codex codexXXX, which ran at the same time", self.undo("sessYYYY").stdout)
+        self.undo("sessYYYY", "--apply")
+        self.assertEqual(self.text("knowledge/a.md"), "whose?\n")
+        self.undo("sessYYYY", "--apply", "--force")
+        self.assertEqual(self.text("knowledge/a.md"), "old A\n")
+
+    def testSessionWithoutAShellIsNotSuspected(self):
+        self.hook("prompt", "sessREAD", prompt="x")
+        self.turn("sessWORK", lambda: self.put("knowledge/a.md", "script\n"))
+        self.assertNotIn("conflict", self.plan("sessWORK")[1]["knowledge/a.md"])
+
+    def testLaterSessionIsAConflictInBothDirections(self):
+        self.write("sessOLD1", "knowledge/a.md", "one\n")
+        self.write("sessNEW1", "knowledge/a.md", "two\n")
+        self.assertIn("changed later by session claude sessNEW1", self.plan("sessOLD1")[1]["knowledge/a.md"]["conflict"])
+        self.write("sessOLD1", "knowledge/a.md", "three\n")  # it began first, but wrote last
+        self.assertIn("changed later by session claude sessOLD1", self.plan("sessNEW1")[1]["knowledge/a.md"]["conflict"])
+        self.assertIn("session claude sessNEW1 changed it in between", self.plan("sessOLD1")[1]["knowledge/a.md"]["conflict"])
+        self.undo("sessNEW1", "--apply")
+        self.assertEqual(self.text("knowledge/a.md"), "three\n")
+
+    def testBlockedWriteAndSystemFoldersAreNotRecorded(self):
         token = "ghp_" + "a1B2c3D4e5" * 4
-        r = hook(self.brain, {"session_id": "sessDDDD1", "tool_name": "Write", "cwd": str(self.brain),
-                              "tool_input": {"file_path": str(self.brain / "knowledge/b.md"), "content": token}})
+        r = subprocess.run([sys.executable, "-I", str(self.brain / ".brain/hooks/preToolUse.py")], capture_output=True,
+                           input=json.dumps({"session_id": "sessDDDD", "tool_name": "Write", "cwd": str(self.brain), "tool_input":
+                                             {"file_path": str(self.brain / "knowledge/b.md"), "content": token}}).encode())
         self.assertEqual(r.returncode, 2)
         self.assertIsNone(journal.find(self.brain, "sessDDDD"))
+        self.turn("sessSYST", lambda: (self.put(".brain/x.txt", "x"), self.put("trash/y.md", "y"), self.put("knowledge/a.md", "z")))
+        self.assertEqual(list(self.plan("sessSYST")[1]), ["knowledge/a.md"])
 
-    def testBrainCommandsJournalThemselves(self):
-        env = {"CLAUDE_CODE_SESSION_ID": "sessFFFF1234"}
-        real = dict(os.environ)
-        os.environ.update(env)
-        try:
-            from tasks import tasks
+    def testBrainCommandsAnnounceThemselves(self):
+        from tasks import tasks  # noqa: PLC0415
+        self.hook("prompt", "codexZZZ", "codex", prompt="x")  # also with another session at work
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sessFFFF1234"}):
             rel = tasks.add(self.brain, "Journaled task")
-        finally:
-            os.environ.clear()
-            os.environ.update(real)
-        s = journal.find(self.brain, "sessFFFF")
-        self.assertEqual(s["files"][rel]["state"], "new")
+        item = self.plan("sessFFFF")[1][rel]
+        self.assertEqual((item["action"], item.get("conflict")), ("trash", None))
 
-    @unittest.skipUnless(shutil.which("git"), "no git")
-    def testSnapshot(self):
-        subprocess.run(["git", "-C", str(self.brain), "init", "-q"], check=True)
-        tree = journal.snapshot(self.brain, "codex", "sessEEEE")
-        self.assertTrue(tree)
-        (self.brain / "knowledge/a.md").write_text("codex A\n", encoding="utf-8")
-        (self.brain / "knowledge/new.md").write_text("new\n", encoding="utf-8")
-        status = subprocess.run(["git", "-C", str(self.brain), "status", "--porcelain"], capture_output=True, text=True)
-        r = run("undo", "sessEEEE", "--apply", "--brain", str(self.brain))
-        self.assertIn("restored knowledge/a.md", r.stdout)
-        self.assertEqual((self.brain / "knowledge/a.md").read_text(encoding="utf-8"), "old A\n")
-        self.assertFalse((self.brain / "knowledge/new.md").exists())
-        log = subprocess.run(["git", "-C", str(self.brain), "log", "--oneline"], capture_output=True, text=True)
-        self.assertEqual(log.stdout, "")  # no commit made
-        self.assertTrue(status.stdout)
+    def testBrainsOwnWritesAreNoSessionsWork(self):
+        self.hook("prompt", "codexSSS", "codex", prompt="x")
+        self.put("knowledge/mine.md", "codex\n")
+        with journal.others(self.brain, "sync"):
+            self.put("knowledge/a.md", "from the other machine\n")
+            self.hook("prompt", "sessOTHR", prompt="x")  # a hook that looks meanwhile
+            self.put("knowledge/remote.md", "from the other machine\n")
+        self.hook("stop", "codexSSS", "codex")
+        self.assertEqual(list(self.plan("codexSSS")[1]), ["knowledge/mine.md"])
 
-    def testParallelEditsKeepEveryFile(self):  # an agent edits several files in one step: one process each
+    def testParallelEditsKeepEveryFile(self):  # an agent edits several files in one step: one process each, no record yet
         rels = [f"knowledge/n{i}.md" for i in range(8)]
         for rel in rels:
-            (self.brain / rel).write_text(f"old {rel}\n", encoding="utf-8")
+            self.put(rel, f"old {rel}\n")
         with ThreadPoolExecutor(8) as pool:
-            for r in pool.map(lambda rel: hook(self.brain, {
-                    "session_id": "sessPPPP1", "tool_name": "Write", "cwd": str(self.brain),
-                    "tool_input": {"file_path": str(self.brain / rel), "content": "x"}}), rels):
-                self.assertEqual(r.returncode, 0, r.stderr)
+            list(pool.map(lambda rel: self.hook("tool", "sessPPPP", tool_name="Write", tool_input={
+                "file_path": str(self.brain / rel), "content": "x"}), rels))
         for rel in rels:
-            (self.brain / rel).write_text("new\n", encoding="utf-8")
-        s = journal.find(self.brain, "sessPPPP")
-        self.assertEqual(sorted(s["files"]), rels)
-        journal.apply(self.brain, s, journal.plan(self.brain, s))
+            self.put(rel, "new\n")
+        s, items = self.plan("sessPPPP")
+        self.assertEqual(sorted(items), rels)
+        journal.apply(self.brain, s, list(items.values()))
         for rel in rels:
-            self.assertEqual((self.brain / rel).read_text(encoding="utf-8"), f"old {rel}\n")
+            self.assertEqual(self.text(rel), f"old {rel}\n")
 
-    def testUndoTwiceInOneMinuteKeepsBothCopies(self):
-        self.write("sessTTTT1", "knowledge/a.md", "first try\n")
-        s = journal.find(self.brain, "sessTTTT")
-        journal.apply(self.brain, s, journal.plan(self.brain, s))
-        (self.brain / "knowledge" / "a.md").write_text("second try\n", encoding="utf-8")
-        journal.apply(self.brain, s, journal.plan(self.brain, s))
-        kept = sorted(p.read_text(encoding="utf-8") for p in (self.brain / "trash").rglob("a.md"))
-        self.assertEqual(kept, ["first try\n", "second try\n"])
+    def testPathsAsAgentsWriteThem(self):
+        want = "knowledge/a.md"
+        self.assertEqual(journal.relIn(self.brain, "knowledge/a.md", str(self.brain)), want)
+        self.assertIsNone(journal.relIn(self.brain, "../x.md", str(self.brain)))
+        self.assertIsNone(journal.relIn(self.brain, str(self.brain / ".brain" / "x")))
+        if os.name == "nt":
+            full = str(self.brain / "knowledge" / "a.md")
+            self.assertEqual(journal.relIn(self.brain, "/" + full[0].lower() + full[2:].replace("\\", "/")), want)
+            self.assertEqual(journal.relIn(self.brain, full.upper()), want)  # the name on the disk
 
-    def testLaterEditOfAnOlderSessionIsAConflict(self):  # it began first, but wrote the file last
-        self.write("sessOLD11", "knowledge/a.md", "one\n")
-        self.write("sessNEW11", "knowledge/a.md", "two\n")
-        self.write("sessOLD11", "knowledge/a.md", "three\n")
-        s = journal.find(self.brain, "sessNEW1")
-        self.assertIn("conflict", journal.plan(self.brain, s)[0])
+    def testDefaultIsTheAgentsOwnSession(self):
+        self.write("sessMINE", "knowledge/a.md", "mine\n")
+        self.write("sessLAST", "knowledge/b.md", "other\n")
+        self.assertEqual(journal.find(self.brain, None)["session"], "sessLAST")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sessMINE-1234"}):
+            self.assertEqual(journal.find(self.brain, None)["session"], "sessMINE")
 
-    def testPrivateIsNotCopied(self):
-        secret = self.brain / "private" / "keys.md"
-        secret.write_text("zzSecret\n", encoding="utf-8")
-        self.write("sessVVVV1", "private/keys.md", "changed\n")
-        s = journal.find(self.brain, "sessVVVV")
-        self.assertFalse(any(b"zzSecret" in p.read_bytes() for p in s["folder"].rglob("*") if p.is_file()))
-        self.assertEqual(journal.plan(self.brain, s)[0]["action"], "skip")
-        self.write("sessWWWW1", "private/new.md", "made\n")  # made by the session: nothing to copy, undo takes it away
-        s = journal.find(self.brain, "sessWWWW")
-        self.assertNotIn(journal.plan(self.brain, s)[0]["action"], ("skip", "conflict"))
 
-    @unittest.skipUnless(shutil.which("git"), "no git")
-    def testSnapshotTurkishName(self):
-        git = lambda *a: subprocess.run(["git", "-C", str(self.brain), *a], capture_output=True, check=True)  # noqa: E731
-        name = self.brain / "notes" / "ders \u015f\u0131\u011f.md"
-        name.parent.mkdir(exist_ok=True)
-        name.write_text("old\n", encoding="utf-8")
-        git("init", "-q")
-        journal.snapshot(self.brain, "codex", "turk1111")
-        name.write_text("new\n", encoding="utf-8")
-        s = journal.find(self.brain, "turk1111")
-        self.assertEqual([i["rel"] for i in journal.plan(self.brain, s)], ["notes/ders \u015f\u0131\u011f.md"])
-        journal.apply(self.brain, s, journal.plan(self.brain, s))
-        self.assertEqual(name.read_text(encoding="utf-8"), "old\n")
+class TestContent(Brain):
+    def testByteForByteWithGitSettingsAgainstIt(self):
+        blobs = {"knowledge/crlf.md": b"a\r\nb\r\n", "knowledge/mixed.md": b"a\r\nb\n\xff\xfe\x00", "projects/x.bin": bytes(range(256)) * 40,
+                 "knowledge/empty.md": b"", "knowledge/ders \u015f\u0131\u011f.md": "\u015f\u0131\u011f\n".encode("cp1254"),
+                 "projects/repo/inner.md": b"in a nested repository\r\n", "projects/repo/.git/HEAD": b"ref: x\n"}
+        for rel, data in blobs.items():
+            self.put(rel, data)
+        self.put(".gitattributes", "* text=auto eol=lf\n")
+        self.put(".gitignore", "*\n")
+        before = self.files()
 
-    @unittest.skipUnless(shutil.which("git"), "no git")
-    def testSnapshotLeavesPrivateAloneAndShowsDiff(self):
-        subprocess.run(["git", "-C", str(self.brain), "init", "-q"], check=True)
-        mine = self.brain / "private" / "mine.md"
-        mine.write_text("old\n", encoding="utf-8")
-        journal.snapshot(self.brain, "codex", "privAAAA")
-        mine.write_text("the user's edit\n", encoding="utf-8")
-        (self.brain / "private" / "new.md").write_text("x\n", encoding="utf-8")
-        (self.brain / "knowledge/a.md").write_text("codex A\n", encoding="utf-8")
-        r = run("undo", "privAAAA", "--diff", "--brain", str(self.brain))
-        self.assertNotIn("private", r.stdout)
-        self.assertIn("-codex A", r.stdout)
-        self.assertIn("+old A", r.stdout)
-        run("undo", "privAAAA", "--apply", "--brain", str(self.brain))
-        self.assertEqual(mine.read_text(encoding="utf-8"), "the user's edit\n")
-        self.assertTrue((self.brain / "private" / "new.md").is_file())
+        def work():
+            for rel in blobs:
+                if ".git/" not in rel:
+                    (self.brain / rel).unlink()
+            self.put("knowledge/a.md", "x")
+        self.turn("sessBYTE", work)
+        self.undo("sessBYTE", "--apply")
+        self.assertEqual(self.files(), before)
+
+    def testPrivateIsNeverCopiedOrNamed(self):
+        self.put("private/mine.md", "zzSecret one\n")
+        self.put("projects/p/private/deep.md", "zzSecret two\n")
+
+        def work():
+            self.put("private/mine.md", "zzSecret changed\n")
+            self.put("private/new.md", "zzSecret new\n")
+            (self.brain / "projects/p/private/deep.md").unlink()
+            self.put("knowledge/a.md", "agent\n")
+        self.turn("codexPRV", work, "codex")
+        out = self.undo("codexPRV", "--diff").stdout
+        self.assertIn("3 files in private/ changed in that time too: not kept, not shown, not touched", out)
+        self.assertFalse(any(n in out for n in ("mine.md", "new.md", "deep.md", "zzSecret")), out)
+        self.assertIn("-agent", out)
+        self.assertIn("+old A", out)
+        self.undo("codexPRV", "--apply", "--force")
+        self.assertEqual((self.text("private/mine.md"), self.text("private/new.md")), ("zzSecret changed\n", "zzSecret new\n"))
+        with store.Store(self.brain) as st:
+            datas = [st.content(h) for (h,) in st.rows("SELECT hash FROM blob")]
+        self.assertTrue(datas)
+        self.assertFalse(any(b"zzSecret" in d for d in datas))
+
+    def testPrivateMovedOutGoesBackIn(self):  # there is no copy: the file itself must not get lost
+        self.put("private/mine.md", "zzSecret\n")
+        self.turn("sessOUTT", lambda: os.rename(self.brain / "private/mine.md", self.brain / "knowledge/open.md"))
+        self.assertNotIn("private/mine", self.undo("sessOUTT").stdout)
+        self.undo("sessOUTT", "--apply")
+        self.assertEqual(self.text("private/mine.md"), "zzSecret\n")
+        self.assertFalse((self.brain / "knowledge/open.md").exists())
+
+    def testPrivateExactWrite(self):
+        self.put("private/keys.md", "zzSecret\n")
+        self.write("sessVVVV", "private/keys.md", "changed\n")
+        self.write("sessVVVV", "private/made.md", "made\n")
+        items = self.plan("sessVVVV")[1]
+        self.assertEqual({rel: i["action"] for rel, i in items.items()}, {"private/keys.md": "skip", "private/made.md": "trash"})
+
+    def testBigFiles(self):
+        with mock.patch.object(store, "MAX_COPY", 1000):
+            self.put("projects/big.bin", b"x" * 2000)
+            self.put("projects/big2.bin", b"y" * 2000)
+            with store.Store(self.brain) as st:
+                st.scan([])
+                me = journal.sessionOf(st, "codex", "sessBIGG")
+            os.rename(self.brain / "projects/big.bin", self.brain / "projects/moved.bin")
+            (self.brain / "projects/big2.bin").unlink()
+            self.put("projects/new.bin", b"z" * 2000)
+            with store.Store(self.brain) as st:
+                st.scan([me])
+                self.assertFalse(st.rows("SELECT 1 FROM blob WHERE LENGTH(data)>500"))
+            s, items = self.plan("sessBIGG")
+            self.assertEqual({r: i["action"] for r, i in items.items()},
+                             {"projects/big2.bin": "skip", "projects/moved.bin": "move", "projects/new.bin": "trash"})
+            journal.apply(self.brain, s, list(items.values()))
+        self.assertEqual((self.brain / "projects/big.bin").read_bytes(), b"x" * 2000)
+
+    def testSameSizeSameMoment(self):  # an editor may write twice within the clock's step
+        with store.Store(self.brain) as st:
+            st.scan([])
+        path = self.brain / "knowledge/a.md"
+        times = path.stat()
+        path.write_bytes(b"new A\n")
+        os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+        with store.Store(self.brain) as st:
+            st.scan(["x-y"])
+            self.assertEqual(len(st.rows("SELECT 1 FROM change")), 1)
+
+    def testChangedBetweenPreviewAndApply(self):
+        self.turn("sessLATE", lambda: self.put("knowledge/a.md", "agent\n"))
+        s, items = self.plan("sessLATE")
+        self.put("knowledge/a.md", "the user, just now\n")
+        self.assertIn("changed just now", "\n".join(journal.apply(self.brain, s, list(items.values()))))
+        self.assertEqual(self.text("knowledge/a.md"), "the user, just now\n")
+
+    @unittest.skipUnless(os.name == "nt", "Windows locks open files")
+    def testFileHeldByAnotherProgram(self):
+        import ctypes  # noqa: PLC0415
+        k = ctypes.WinDLL("kernel32")
+        k.CreateFileW.restype = ctypes.c_void_p
+        self.turn("sessHELD", lambda: (self.put("knowledge/a.md", "agent\n"), self.put("knowledge/n.md", "new\n")))
+        handles = [k.CreateFileW(str(self.brain / "knowledge" / n), 0x80000000, 1, None, 3, 0, None) for n in ("a.md", "n.md")]
+        try:  # others may read it, not write or delete it
+            r = self.undo("sessHELD", "--apply")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("failed knowledge/a.md", r.stdout)
+            self.assertIn("failed knowledge/n.md", r.stdout)
+            self.assertEqual((self.text("knowledge/a.md"), self.text("knowledge/n.md")), ("agent\n", "new\n"))
+        finally:
+            for h in handles:
+                k.CloseHandle(ctypes.c_void_p(h))
+        self.assertEqual(self.undo("sessHELD", "--apply").returncode, 0)
+        self.assertEqual(self.text("knowledge/a.md"), "old A\n")
+
+
+class TestStore(Brain):
+    def testNoTimeToRead(self):  # the first look at a big brain: known at once, copied bit by bit
+        for i in range(5):
+            self.put(f"knowledge/n{i}.md", f"{i}\n")
+        self.put("knowledge/changed.md", "before\n")
+        with store.Store(self.brain) as st:
+            st.scan([], limit=-1)
+            self.assertGreater(st.left, 5)
+            who = journal.sessionOf(st, "codex", "sessTIME")
+        self.put("knowledge/changed.md", "after\n")
+        with store.Store(self.brain) as st:
+            st.scan([who], limit=-1)
+        journal.tidy(self.brain)
+        with store.Store(self.brain) as st:
+            self.assertEqual([r for r, s in st.rows("SELECT rel, state FROM file") if store.noCopy(s)], [])
+            self.assertEqual(len(st.rows("SELECT 1 FROM change")), 1)
+        item = self.plan("sessTIME")[1]["knowledge/changed.md"]
+        self.assertEqual((item["action"], item.get("conflict")), ("skip", None))
+        self.assertIn("no copy is kept", item["why"])
+
+    def testUnreadableFolderIsNoDeletion(self):
+        self.put("projects/p/n.md", "n\n")
+        with store.Store(self.brain) as st:
+            st.scan([])
+            real = os.scandir
+
+            def refuse(folder):
+                if str(folder).endswith("p"):
+                    raise PermissionError(folder)
+                return real(folder)
+            with mock.patch.object(store.os, "scandir", refuse):
+                st.scan(["x-y"])
+            self.assertEqual(st.rows("SELECT rel FROM change"), [])
+            with mock.patch.object(store.os, "scandir", side_effect=PermissionError), self.assertRaises(PermissionError):
+                st.scan(["x-y"])
+
+    def testKilledMidwayLeavesNoLock(self):
+        code = ("import sys, os; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from undo import store\n"
+                "st = store.Store(Path(sys.argv[2])).__enter__(); st.scan([]); print('in', flush=True); sys.stdin.read()")
+        p = subprocess.Popen([sys.executable, "-c", code, str(RUNTIME), str(self.brain)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.assertEqual(p.stdout.readline().strip(), b"in")
+        p.kill()
+        p.communicate()
+        start = time.monotonic()
+        with store.Store(self.brain) as st:
+            self.assertEqual(st.rows("SELECT 1 FROM file"), [])  # nothing half done
+            st.scan([])
+        self.assertLess(time.monotonic() - start, 2.5)
+
+    def testDamagedFileStartsAgain(self):
+        self.write("sessDAMG", "knowledge/a.md", "x\n")
+        file = store.root(self.brain) / store.FILE
+        for name in (store.FILE + "-wal", store.FILE + "-shm"):
+            (file.parent / name).unlink(missing_ok=True)
+        file.write_bytes(b"not a database" * 500)
+        self.turn("sessNEXT", lambda: self.put("knowledge/a.md", "y\n"))
+        self.assertEqual(self.plan("sessNEXT")[1]["knowledge/a.md"]["action"], "restore")
+
+    def testBusyFileNeverStopsAHook(self):
+        with store.Store(self.brain) as st:
+            st.scan([])
+        con = sqlite3.connect(store.root(self.brain) / store.FILE, isolation_level=None)
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            start = time.monotonic()
+            self.hook("prompt", "sessBUSY", prompt="x")
+            self.assertLess(time.monotonic() - start, 12)
+        finally:
+            con.execute("ROLLBACK")
+            con.close()
+
+    def testOldChangesAndCopiesGo(self):
+        for text in ("one\n", "two\n"):
+            self.turn("sessAGED", lambda t=text: self.put("knowledge/a.md", t))
+        with store.Store(self.brain) as st:
+            count = lambda: st.rows("SELECT COUNT(*) FROM blob")[0][0]  # noqa: E731
+            full = count()
+            st.con.execute("UPDATE change SET time=time-? WHERE id=1", (store.KEEP_DAYS * 86400 + 60,))
+            st.prune()
+            self.assertEqual(count(), full - 1)
+            with mock.patch.object(store, "HISTORY_MAX", 0):
+                st.prune()
+            self.assertEqual(st.rows("SELECT 1 FROM change"), [])
+            self.assertEqual(count(), len(set(st.rows("SELECT state FROM file"))))
+            st.con.execute("UPDATE session SET seen=0")
+            st.prune()
+            self.assertEqual(st.rows("SELECT 1 FROM session"), [])
+
+    def testTidyRemovesOldJournalsAndDeletedBrains(self):
+        base, old = store.root(self.brain).parent, time.time() - (store.KEEP_DAYS + 1) * 86400
+        mine = store.root(self.brain)
+        dirs = {n: base / n for n in ("aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd")}
+        journals = [mine / "2026-12-01-1000-claude-old00000", mine / "2026-12-20-1000-codex-new00000", dirs["aaaaaaaaaaaa"] / "s"]
+        for d in [*dirs.values(), *journals]:
+            d.mkdir(parents=True)
+        for d in journals:
+            (d / "journal.json").write_text("{}", encoding="utf-8")
+        (dirs["bbbbbbbbbbbb"] / "brain.txt").write_text(str(self.brain.parent / "deleted"), encoding="utf-8")
+        (dirs["cccccccccccc"] / "brain.txt").write_text(str(self.brain), encoding="utf-8")
+        (dirs["dddddddddddd"] / "brain.txt").write_text(str(self.brain / "no" / "such" / "disk"), encoding="utf-8")
+        for d in (journals[0], journals[2], dirs["aaaaaaaaaaaa"]):
+            os.utime(d, (old, old))
+        journal.tidy(self.brain)
+        left = sorted(d.name for d in dirs.values() if d.exists())
+        self.assertEqual(left, ["cccccccccccc", "dddddddddddd"])  # a brain on a disk that is not there now stays
+        self.assertEqual([d.exists() for d in journals], [False, True, False])
+        for d in dirs.values():
+            shutil.rmtree(d, ignore_errors=True)
+
+    def testTrialRecordsNothing(self):  # deploy --trial runs the hooks in a copy of the brain
+        self.hook("prompt", "sessTRIL", prompt="x", env={"BRAIN_NO_SYNC": "1"})
+        self.assertFalse(store.exists(self.brain))
+
+    def testWebWriteIsSettledAfterAMoment(self):
+        with mock.patch.object(journal, "WRITER", "web"), mock.patch.object(journal, "SETTLE", 0.05), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("BRAIN_NO_BACKGROUND")
+            journal.fromEnvironment(self.brain, ["knowledge/a.md"])
+            self.put("knowledge/a.md", "web\n")
+            for t in [t for t in threading.enumerate() if isinstance(t, threading.Timer)]:
+                t.join(10)
+        self.put("knowledge/a.md", "the user in another program\n")
+        item = self.plan(f"{time.strftime('%Y%m%d')}")[1]["knowledge/a.md"]
+        self.assertIn("changed later by you", item["conflict"])
 
 
 if __name__ == "__main__":

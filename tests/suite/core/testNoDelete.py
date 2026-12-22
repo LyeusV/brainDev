@@ -38,7 +38,8 @@ ALLOW = {
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),
-    "undo/journal.py": (3, "old undo journals in %LOCALAPPDATA%, its own temporary git index files"),
+    "undo/store.py": (3, "a broken undo file and old undo records in %LOCALAPPDATA%"),
+    "undo/journal.py": (1, "folders left empty when undo takes a new note out of them (never a file)"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 
