@@ -40,6 +40,13 @@ def managed(data: bytes) -> bytes:
     return text.replace("\r\n", "\n").encode("utf-8", errors="surrogateescape")
 
 
+def user(data: bytes) -> str:
+    """The user's own rules, "" without any."""
+    text = decode(data)
+    span = find(text)
+    return text[span[0]:span[1]].strip() if span else ""
+
+
 def merge(template: bytes, have: bytes | None) -> bytes:
     """The template with the user content of `have` (empty if missing or broken) between its markers."""
     new = decode(template)

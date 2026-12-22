@@ -5,8 +5,8 @@ runtime folder (<brain>/.brain/, a copy of brainDev/runtime/ without __pycache__
 that the source no longer has are removed; other files in those folders were never shipped (strays): left, or
 moved to trash/ when the brain has no manifest yet. Notes and memory are never touched.
 .brain/manifest.json records the data format and the sha256 of every owned file; an owned file changed in the
-brain since the last deploy is copied to trash/ first (install/manifest.py; without a manifest: a managed file
-that matches no shipped version). The user block of AGENTS.md
+brain since the last deploy is copied to trash/ first (install/manifest.py; without a manifest: every managed file
+that differs). The user block of AGENTS.md
 (between its user rules markers) is the user's: deploy keeps it exactly (install/userBlock.py).
 """
 
@@ -52,6 +52,8 @@ MANAGED_FILES = {
 
 
 def gitCommit() -> str:
+    if not (DEV_ROOT / ".git").exists():  # a release: git would look in the folders above it
+        return "release"
     try:
         out = subprocess.run(
             ["git", "-C", str(DEV_ROOT), "rev-parse", "--short", "HEAD"],
@@ -117,39 +119,24 @@ def strays(target: Path, files: dict[str, bytes | None]) -> list[str]:
     return [rel for rel in present(target) if rel not in files and rel not in skip]
 
 
-def shipped(rel: str, src: str | None = None) -> set[bytes]:
-    """Every version of brainDev's src (default template/<rel>) in git history (line endings ignored)."""
-    src = src or f"template/{rel}"
-    try:
-        log = subprocess.run(["git", "-C", str(DEV_ROOT), "log", "--format=%H", "--", src],
-                             capture_output=True, text=True, check=True).stdout.split()
-        return {subprocess.run(["git", "-C", str(DEV_ROOT), "show", f"{h}:{src}"],
-                               capture_output=True, check=True).stdout.replace(b"\r\n", b"\n") for h in log}
-    except (OSError, subprocess.CalledProcessError):
-        return set()
-
-
 def unmanifested(target: Path, files: dict[str, bytes | None]) -> list[str]:
-    """Without a manifest (first deploy after 0.3): MANAGED_FILES whose text (AGENTS.md: without the user block,
-    line endings ignored) is no version brainDev ever shipped, so the user changed them."""
+    """Without a manifest (it was lost): MANAGED_FILES whose text (AGENTS.md: without the user block) is not the new one;
+    nobody knows who changed them, so they are kept."""
     if manifestFiles(target):
         return []
-    out = []
-    for rel, src in MANAGED_FILES.items():
-        dst = target / rel
-        if not dst.is_file() or dst.read_bytes() == files.get(rel):
-            continue
-        norm = lambda b: userBlock.managed(b) if rel == userBlock.FILE else b.replace(b"\r\n", b"\n")  # noqa: E731
-        known = {norm(src.read_bytes())} | {norm(v) for v in shipped(rel, src.relative_to(DEV_ROOT).as_posix())}
-        if norm(dst.read_bytes()) not in known:
-            out.append(rel)
-    return out
+    return [rel for rel in MANAGED_FILES if (target / rel).is_file()
+            and manifest.digest(rel, (target / rel).read_bytes()) != manifest.digest(rel, files[rel])]
 
 
-def skeleton(target: Path) -> dict[str, bytes]:
-    """Template files to write: missing folders (.gitkeep), missing seed files (SEEDS) and note templates
-    that are missing or still exactly an earlier shipped version (a file the user changed is never touched)."""
-    out = {}
+def templates() -> dict[str, bytes]:
+    return {f"templates/{f.name}": f.read_bytes() for f in sorted((TEMPLATE / "templates").iterdir()) if f.suffix in (".md", ".json")}
+
+
+def skeleton(target: Path) -> dict[str, bytes | None]:
+    """Template files to write: missing folders (.gitkeep), missing seed files (SEEDS) and note templates that are missing
+    or still as an earlier deploy wrote them (manifest `templates`; None: gone from this version). A template the user
+    changed is never touched."""
+    out: dict[str, bytes | None] = {}
     for f in TEMPLATE.rglob(".gitkeep"):
         rel = f.relative_to(TEMPLATE)
         if not (target / rel.parent).is_dir():
@@ -159,15 +146,25 @@ def skeleton(target: Path) -> dict[str, bytes]:
             rel = f.relative_to(TEMPLATE).as_posix()
             if not (target / rel).exists():
                 out[rel] = f.read_bytes()
-    for f in sorted((TEMPLATE / "templates").glob("*.md")) + sorted((TEMPLATE / "templates").glob("*.json")):
-        rel, new = f"templates/{f.name}", f.read_bytes()
-        dst = target / rel
+    new, written = templates(), manifest.templates(target)
+    for rel in sorted({*new, *written}):
+        dst, content = target / rel, new.get(rel)
         if not dst.is_file():
-            out[rel] = new
-        else:
-            have = dst.read_bytes().replace(b"\r\n", b"\n")
-            if have != new.replace(b"\r\n", b"\n") and have in shipped(rel):
-                out[rel] = new
+            if content is not None:
+                out[rel] = content
+        elif (have := manifest.digest(rel, dst.read_bytes())) == written.get(rel) \
+                and (content is None or manifest.digest(rel, content) != have):
+            out[rel] = content
+    return out
+
+
+def templateHashes(target: Path) -> dict[str, str]:
+    """For the manifest, after the templates were written: each one's hash as shipped (now, or by the deploy that wrote it)."""
+    old, out = manifest.templates(target), {}
+    for rel, content in templates().items():
+        same = (target / rel).is_file() and manifest.digest(rel, (target / rel).read_bytes()) == manifest.digest(rel, content)
+        if same or rel in old:
+            out[rel] = manifest.digest(rel, content) if same else old[rel]
     return out
 
 
@@ -250,10 +247,10 @@ def changes(target: Path) -> list[str]:
     out += [f"skip {ATTR_FILE} line '{ours}' (your line '{user}' sets the same pattern)"
             for ours, user in attrConflicts(target)]
     out += [f"update {obsidian.FOLDER}/{name} (brain keys only)" for name in obsidian.pending(target)]
-    out += [f"{'update' if (target / rel).exists() else 'add'} {rel}" for rel in skeleton(target)]
+    out += [f"{'remove' if new is None else 'update' if (target / rel).exists() else 'add'} {rel}" for rel, new in skeleton(target).items()]
     files = wanted(target)
     out += [f"keep {rel} (changed in the brain; a copy goes to trash/)" for rel in manifest.localChanges(target, files)]
-    out += [f"keep {rel} (no manifest, not a shipped version; a copy goes to trash/)" for rel in unmanifested(target, files)]
+    out += [f"keep {rel} (no manifest; a copy goes to trash/)" for rel in unmanifested(target, files)]
     noManifest = not manifestFiles(target)
     out += [f"trash {rel} (not shipped by deploy; moved to trash/)" if noManifest else
             f"leave {rel} (not shipped by deploy; deploy does not touch it)" for rel in strays(target, files)]
@@ -332,30 +329,48 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         print(note)
     obsidian.apply(target)
     for rel, content in skeleton(target).items():
-        fsUtil.atomicWrite(target / rel, content, root=target)
-    for cache in sorted((target / RUNTIME_DIR).rglob("__pycache__")):  # caches of removed modules
-        if not any(cache.parent.glob("*.py")):
-            shutil.rmtree(cache, ignore_errors=True)
-    for rel in [*SKILLS_TARGETS, Path(RUNTIME_DIR)]:  # drop empty folders of removed files
-        for d in sorted((target / rel).rglob("*"), reverse=True):
-            if d.is_dir() and not any(d.iterdir()):
-                d.rmdir()
+        if content is None:
+            (target / rel).unlink()
+        else:
+            fsUtil.atomicWrite(target / rel, content, root=target)
+    tidy(target)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt)  # before version.txt: a
-    fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,  # crash between them leaves "not up to date"
+    # the manifest before version.txt: a crash between them leaves "not up to date"
+    manifest.write(target, new, {n: c for n, c in files.items() if c is not None}, fmt, templateHashes(target))
+    fsUtil.atomicWrite(target / RUNTIME_DIR / update.VERSION_FILE,
                        f"version: {new}\ndeployed: {stamp}\ncommit: {gitCommit()}\n", root=target)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
-    from capture import hotkey  # noqa: PLC0415  a running capture listener keeps old code until restarted
-    if note := hotkey.restartIfRunning(target):
-        print(note)
-    from sync import service as syncService  # noqa: PLC0415  the running sync service too (new code, new task form)
-    if note := syncService.restart(target):
-        print(note)
+    restartPrograms(target)
     return kept
 
 
+def tidy(target: Path) -> None:
+    """Caches of removed modules, empty folders of removed files; the launcher can be run (a release archive lost that)."""
+    launcher = target / RUNTIME_DIR / "brain"
+    if os.name == "posix" and launcher.is_file():
+        launcher.chmod(launcher.stat().st_mode | 0o111)
+    for cache in sorted((target / RUNTIME_DIR).rglob("__pycache__")):
+        if not any(cache.parent.glob("*.py")):
+            shutil.rmtree(cache, ignore_errors=True)
+    for rel in [*SKILLS_TARGETS, Path(RUNTIME_DIR)]:
+        for d in sorted((target / rel).rglob("*"), reverse=True):
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+
+
+def restartPrograms(target: Path) -> None:
+    """The capture listener and the sync service of this brain run the old code until they are restarted."""
+    from capture import hotkey  # noqa: PLC0415
+    from sync import service as syncService  # noqa: PLC0415
+    for note in (hotkey.restartIfRunning(target), syncService.restart(target)):
+        if note:
+            print(note)
+
+
 def trial(target: Path, folder: Path | None, keep: bool) -> None:
-    """Deploy into a copy of the brain and check it; the real brain is not touched."""
+    """Deploy into a copy of the brain and check it; the real brain is not touched. The copy has no .git: neither this
+    run nor an agent that opens a kept copy may sync it with the brain's repo."""
+    os.environ["BRAIN_NO_SYNC"] = "1"  # nor a sync service for it
     if not paths.isBrain(target):
         sys.exit(f"error: {target} is not a brain.")
     folder = (folder or target.parent / "testBrain").resolve()
@@ -365,7 +380,8 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
         if not (folder / TRIAL_MARK).is_file():
             sys.exit(f"error: {folder} exists and is not a trial copy; give another folder.")
         shutil.rmtree(folder, **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
-    shutil.copytree(target, folder, ignore=shutil.ignore_patterns("__pycache__"))
+    if links := update.copyBrain(target, folder, skip=("__pycache__", ".git")):
+        print(f"note: links are not in the copy: {', '.join(links[:5])}")
     fsUtil.atomicWrite(folder / TRIAL_MARK, f"trial copy of {target}\n", root=folder)
     print(f"trial copy: {folder}")
     templated = set(skeleton(folder))  # template files deploy may add or refresh
@@ -382,9 +398,8 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
             problems.append(f"note changed: {rel}")
     if update.installed(folder).get("version") != sourceVersion():
         problems.append("version.txt does not show the new version")
-    # hooks hide crashes from the agent, not from the trial; no background jobs (the trial copy is deleted next);
-    # no sync: the copy shares the brain's remote and must never pull or push
-    env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1", "BRAIN_NO_SYNC": "1"}
+    # hooks hide crashes from the agent, not from the trial; no background jobs (the trial copy is deleted next)
+    env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1"}
     env.pop("BRAIN_SKIP", None)
     ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
                          input="{}", capture_output=True, text=True, encoding="utf-8", env=env)

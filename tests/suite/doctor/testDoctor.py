@@ -145,6 +145,15 @@ class TestDoctor(Base):
         self.levels(fix=True)
         self.assertEqual(set(json.loads(doctor.LINKS_FILE.read_text())), {kept, "other"})
 
+    def testAntigravityOnlyLinkIsFine(self):
+        project = self.root / "proj"
+        project.mkdir()
+        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj", "agents": ["antigravity"]}}))
+        self.assertTrue(self.has(self.levels(), "warn", "no brain settings"))
+        (project / ".agents").mkdir()
+        (project / ".agents" / "hooks.json").write_text(json.dumps({"brain": {}}))
+        self.assertFalse(self.has(self.levels(), "warn", "no brain settings"))
+
     def testOldHookPathsInLinkedFolder(self):
         project = self.root / "proj"
         old = f'python "{(self.brain / ".brain").as_posix()}/context.py" --project "proj"'

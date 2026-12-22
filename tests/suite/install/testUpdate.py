@@ -1,21 +1,22 @@
 """Safe update: deploy --check, backups, rollback, trial, update check and notice."""
 
-import hashlib
 import json
 import os
 import sys
 import tempfile
-import threading
 import unittest
 import zipfile
 from datetime import date, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from tests.helpers import BRAIN, ROOT, run
 
 
+from core import fsUtil  # noqa: E402
 from install import manifest, update  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tools"))
+import updateCheck  # noqa: E402
 
 DEV = ROOT
 
@@ -166,27 +167,114 @@ class TestUpdate(unittest.TestCase):
         self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
     def testDeployAddsSkeletonAndRefreshesUnchangedTemplates(self):
-        import shutil, subprocess
+        import shutil
         shutil.rmtree(self.brain / "private")
         (self.brain / "templates" / "task.md").unlink()
-        (self.brain / "templates" / "webClipper.json").unlink()  # older brain: no Web Clipper template yet
         (self.brain / "memory" / "soul.md").unlink()  # seed files of a newer format: added when missing
         (self.brain / "memory" / "rules.md").write_text("my rules")
-        first = subprocess.run(["git", "-C", str(ROOT), "log", "--reverse",
-                                "--format=%H", "--", "template/templates/project.md"],
-                               capture_output=True, text=True).stdout.split()[0]
-        old = subprocess.run(["git", "-C", str(ROOT), "show",
-                              f"{first}:template/templates/project.md"], capture_output=True).stdout
-        (self.brain / "templates" / "project.md").write_bytes(old)
+        mf = self.brain / ".brain" / "manifest.json"
+        data = json.loads(mf.read_text(encoding="utf-8"))
+        for name in ("project.md", "gone.md", "goneMine.md"):  # as an earlier version shipped them
+            (self.brain / "templates" / name).write_bytes(b"old text\r\n")
+            data["templates"][f"templates/{name}"] = manifest.digest("", b"old text\n")
+        mf.write_text(json.dumps(data), encoding="utf-8")
+        (self.brain / "templates" / "goneMine.md").write_text("changed by me")
         (self.brain / "templates" / "person.md").write_text("my own person template")
-        self.cli("deploy", str(self.brain))
+        plan = self.cli("deploy", str(self.brain), "--check").stdout
+        self.assertIn("update templates/project.md", plan)
+        self.assertIn("remove templates/gone.md", plan)
+        self.assertEqual(self.cli("deploy", str(self.brain)).returncode, 0)
         self.assertTrue((self.brain / "private" / ".gitkeep").is_file())
         self.assertTrue((self.brain / "templates" / "task.md").is_file())
-        self.assertTrue((self.brain / "templates" / "webClipper.json").is_file())
         self.assertTrue((self.brain / "memory" / "soul.md").is_file())
         self.assertEqual((self.brain / "memory" / "rules.md").read_text(), "my rules")
         self.assertIn("## Decisions", (self.brain / "templates" / "project.md").read_text())
         self.assertEqual((self.brain / "templates" / "person.md").read_text(), "my own person template")
+        self.assertFalse((self.brain / "templates" / "gone.md").exists())
+        self.assertEqual((self.brain / "templates" / "goneMine.md").read_text(), "changed by me")
+        self.assertIn("no file changes", self.cli("deploy", str(self.brain), "--check").stdout)
+
+    def testRollbackLeavesWhatDeployNeverWrote(self):
+        (self.brain / "AGENTS.md").write_text((self.brain / "AGENTS.md").read_text(encoding="utf-8") + "older\n", encoding="utf-8")
+        self.cli("deploy", str(self.brain))
+        mine = {".claude/skills/brain-mine/SKILL.md": "my skill", ".agents/skills/brain-mine/SKILL.md": "my skill", ".brain/myNote.txt": "mine",
+                "templates/person.md": "my person"}
+        for rel, text in mine.items():
+            (self.brain / rel).parent.mkdir(exist_ok=True)
+            (self.brain / rel).write_text(text)
+        doctor = self.brain / ".claude" / "skills" / "brain-doctor" / "SKILL.md"
+        doctor.write_text("I changed this")
+        agentsFile = self.brain / "AGENTS.md"
+        agentsFile.write_text(agentsFile.read_text(encoding="utf-8").replace("<!-- user rules start -->", "<!-- user rules start -->\nmy newest rule"), encoding="utf-8")
+        r = self.cli("rollback", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for rel, text in mine.items():
+            self.assertEqual((self.brain / rel).read_text(), text)
+        self.assertIn("brain-doctor", doctor.read_text(encoding="utf-8"))
+        kept = [p for p in (self.brain / "trash").rglob("SKILL.md")]
+        self.assertEqual([p.read_text() for p in kept], ["I changed this"])
+        text = agentsFile.read_text(encoding="utf-8")
+        self.assertTrue(text.endswith("older\n"))
+        self.assertIn("my newest rule", text)
+
+    def link(self, at, to):
+        """A folder link as users make them; Windows: a junction (needs no rights)."""
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(to), str(at))
+        else:
+            os.symlink(to, at)
+
+    def testBrokenLinkDoesNotStopTheUpdate(self):
+        away = self.root / "away"
+        away.mkdir()
+        self.link(self.brain / "resources" / "disk", away)
+        away.rmdir()  # the disk is gone
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "big.bin").write_text("not the brain's")
+        self.link(self.brain / "resources" / "outside", outside)
+        (self.brain / "AGENTS.md").write_text("old")
+        r = self.cli("deploy", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("resources/disk, resources/outside", r.stdout)
+        self.assertEqual(len(self.backups()), 1)
+        self.assertEqual((self.backups()[0] / "AGENTS.md").read_text(), "old")
+        self.assertFalse((self.backups()[0] / "resources" / "outside").exists())
+        self.assertTrue((outside / "big.bin").is_file())
+        (self.brain / "AGENTS.md").write_text("old again")
+        r = self.cli("deploy", str(self.brain), "--trial")
+        self.assertIn("trial ok", r.stdout, r.stderr)
+
+    def testUnfinishedBackupIsNeverUsed(self):
+        with mock.patch.object(update, "BACKUPS", self.root / "backups"), mock.patch.object(update.time, "sleep"):
+            with mock.patch.object(update.shutil, "copy2", side_effect=PermissionError("in use")), self.assertRaises(SystemExit) as e:
+                update.backup(self.brain)
+            self.assertIn("nothing was changed", str(e.exception))
+            self.assertEqual(list(update.backupDir(self.brain).iterdir()), [])
+            half = update.backupDir(self.brain) / "2030-01-01-0000.partial"
+            half.mkdir()
+            self.assertEqual(update.backups(self.brain), [])
+            done = update.backup(self.brain)
+            self.assertEqual((update.backups(self.brain), half.exists()), ([done], False))
+
+    def testBackupOfLongPaths(self):
+        deep = self.brain / "resources"
+        name = "a" * 60
+        while len(str(deep)) < 300:
+            deep = deep / name
+        os.makedirs(fsUtil.longPath(deep))
+        with open(fsUtil.longPath(deep / "note.md"), "w") as f:
+            f.write("deep")
+        with mock.patch.object(update, "BACKUPS", self.root / "backups"):
+            for _ in range(4):
+                done = update.backup(self.brain)
+            self.assertEqual(len(update.backups(self.brain)), 3)
+            with open(fsUtil.longPath(done / deep.relative_to(self.brain) / "note.md")) as f:
+                self.assertEqual(f.read(), "deep")
+        import shutil
+        for folder in (self.brain, self.root / "backups"):
+            shutil.rmtree(fsUtil.longPath(folder))
 
     def testRollbackAllRestoresNotesAndBacksUpFirst(self):
         (self.brain / "AGENTS.md").write_text("old")
@@ -236,95 +324,63 @@ class TestUpdate(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertTrue((foreign / "keep.md").is_file())
 
-    def testUpdateCheck(self):
-        r = self.cli("update", "--check", "--source", str(DEV), "--brain", str(self.brain))
-        self.assertIn("up to date", r.stdout)
-        r = self.cli("update", "--check", "--source", str(self.root / "missing"), "--brain", str(self.brain))
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("could not check", r.stderr)
-        r = self.cli("update", "--check", "--source", str(self.root), "--brain", str(self.brain))
-        self.assertIn("not a brainDev folder", r.stderr)
-
-    def makeZip(self, version="99.0.0", extra=()):
-        """An update zip like tools/release.py makes, from this brainDev, with another version."""
-        path = self.root / f"brainUpdate{version}.zip"
-        with zipfile.ZipFile(path, "w") as z:
-            for part in ("runtime", "template", "skills"):
-                for f in (DEV / part).rglob("*"):
-                    if f.is_file() and "__pycache__" not in f.parts:
-                        z.write(f, f.relative_to(DEV).as_posix())
-            z.write(DEV / "README.md", "README.md")
-            z.writestr("VERSION", version + "\n")
-            for name in extra:
-                z.writestr(name, "x")
-        return path
-
-    def left(self):
-        return (Path(self.data) / "brain" / "update").exists()
-
-    def testUpdateFromZip(self):
-        note = self.brain / "notes" / "mine.md"
-        note.write_text("mine")
-        r = self.cli("update", "--source", str(self.makeZip()), "--brain", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
-        self.assertEqual(note.read_text(), "mine")
-        self.assertFalse(self.left())
-        self.assertFalse((self.brain.parent / "evil.txt").exists())
-        r = self.cli("update", "--source", str(self.makeZip("99.0.1", ["../evil.txt"])), "--brain", str(self.brain))
-        self.assertIn("unsafe name", r.stderr)
-        self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
-        self.assertFalse(self.left())
-
     def testUpdateFromRelease(self):
-        archive = self.makeZip()
-        good = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
         answers = {}
-
-        class Site(BaseHTTPRequestHandler):
-            def do_GET(self):
-                body = answers.get(self.path)
-                self.send_response(200 if body is not None else 404)
-                self.end_headers()
-                self.wfile.write(body or b"")
-
-            def log_message(self, *args):
-                pass
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        base = f"http://127.0.0.1:{server.server_address[1]}"
-
-        def offer(version="99.0.0", digest=good):
-            answers["/latest"] = json.dumps({"tag_name": f"v{version}", "assets": [
-                {"name": f"brainUpdate{version}.zip", "browser_download_url": f"{base}/zip", "digest": digest}]}).encode()
         go = lambda *a: self.cli("update", *a, "--brain", str(self.brain))  # noqa: E731
         have = update.installed(self.brain)["version"]
-        with mock.patch.dict(os.environ, {"BRAIN_RELEASE_API": f"{base}/latest"}):
-            try:
-                self.assertIn("no release is published", go().stderr)
-                offer("0.0.1")
-                self.assertIn("up to date", go().stdout)
-                answers["/zip"] = archive.read_bytes()
-                offer(digest="sha256:" + "0" * 64)
-                self.assertIn("does not match", go().stderr)
-                offer("98.0.0")
-                self.assertIn("holds version 99.0.0", go().stderr)
-                offer()
-                self.assertIn("new version available", go("--check").stdout)
-                self.assertEqual(update.installed(self.brain)["version"], have)
+        note = self.brain / "notes" / "mine.md"
+        note.write_text("mine")
+        with updateCheck.github(answers) as base, mock.patch.dict(os.environ, {"BRAIN_RELEASE_API": f"{base}/latest"}):
+            def offer(version, files=None):
+                answers["/latest"] = updateCheck.latest(version, base)
+                answers[f"/zipball/v{version}"] = files
+            def refused(text):
                 r = go()
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
-                self.assertFalse(self.left())
-            finally:
-                server.shutdown()
-                server.server_close()
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(text, r.stderr)
+                self.assertIn("does not mean you are up to date", r.stderr)
+                self.assertEqual(update.installed(self.brain)["version"], have)
+                self.assertFalse((Path(self.data) / "brain" / "update").exists())  # nothing downloaded stays
+            refused("no release is published")
+            offer("0.0.1")
+            self.assertIn("up to date", go().stdout)
+            offer("99.0.0")
+            refused("no release is published")  # its files cannot be read
+            offer("99.0.0", b"half a zip")
+            refused("damaged")
+            offer("99.0.0", updateCheck.packed(DEV, "98.0.0"))
+            refused("holds version 98.0.0")
+            with zipfile.ZipFile(self.root / "x.zip", "w") as z:
+                z.writestr("other/readme.md", "x")
+            offer("99.0.0", (self.root / "x.zip").read_bytes())
+            refused("does not hold brainDev")
+            offer("99.0.0", updateCheck.packed(DEV, "99.0.0"))
+            self.assertIn("new version available", go("--check").stdout)
+            self.assertEqual(update.installed(self.brain)["version"], have)
+            r = go()
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(update.installed(self.brain)["version"], "99.0.0")
+        self.assertEqual(note.read_text(), "mine")
+        self.assertFalse((Path(self.data) / "brain" / "update").exists())
+        self.assertEqual(len(self.backups()), 1)
+
+    def testArchiveCannotWriteOutside(self):
+        with zipfile.ZipFile(self.root / "x.zip", "w") as z:
+            z.writestr("../evil.txt", "x")
+            z.writestr("/evil2.txt", "x")
+            z.writestr("top/VERSION", "1")
+            z.writestr("top/runtime/brain.py", "")
+        self.assertEqual(update.unpack(self.root / "x.zip", self.root / "in" / "files").name, "top")
+        self.assertEqual([p for p in self.root.rglob("evil*") if (self.root / "in" / "files") not in p.parents], [])
+
+    def testNoOtherSource(self):
+        self.assertIn("unrecognized arguments", self.cli("update", "--source", str(DEV), "--brain", str(self.brain)).stderr)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def testCmdKeepsExitCode(self):
         import subprocess
         cmd = self.brain / ".brain" / "brain.cmd"
-        r = subprocess.run([str(cmd), "update", "--check", "--source", str(self.root / "missing")],
+        r = subprocess.run([str(cmd), "update", "--check"],
                            capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
 
@@ -359,6 +415,26 @@ if __name__ == "__main__":
 
 
 class TestTrialSafety(unittest.TestCase):
+    def testTrialOfASyncedBrainSyncsNothing(self):
+        """The copy of a synced brain: no .git, no service asked for (not even with services allowed)."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            brain, data = Path(tmp) / "brain", str(Path(tmp) / "data")
+            run("init", str(brain), data=data)
+            subprocess.run(["git", "init", "-q", str(brain)], check=True)
+            (brain / "AGENTS.md").write_text("old")
+            script = ("import sys; from pathlib import Path; from sync import service; from install import deploy\n"
+                      "service.install = lambda *a, **k: print('SERVICE', a)\n"
+                      "service.wanted = lambda b: True\n"
+                      "deploy.trial(Path(sys.argv[1]), None, True)")
+            env = {**os.environ, "LOCALAPPDATA": data, "PYTHONPATH": str(BRAIN.parent)}
+            env.pop("BRAIN_NO_SERVICE")
+            r = subprocess.run([sys.executable, "-c", script, str(brain)], capture_output=True, text=True, encoding="utf-8", env=env)
+            self.assertIn("trial ok", r.stdout, r.stderr)
+            self.assertNotIn("SERVICE", r.stdout)
+            self.assertFalse((Path(tmp) / "testBrain" / ".git").exists())
+            self.assertTrue((brain / ".git").is_dir())
+
     def testReadOnlyFilesAreRemoved(self):
         import os
         import shutil

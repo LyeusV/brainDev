@@ -215,13 +215,14 @@ def checkClaude(settings: dict, rel: Path = SETTINGS) -> None:
 
 
 def removeOurs(settings: dict, brain: Path) -> dict:
-    """Remove our hooks and directory from a Claude settings dict; drop containers left empty."""
-    if "hooks" in settings:
+    """Remove our hooks and directory from a Claude settings dict; drop containers left empty by that (one that
+    was empty already is the user's)."""
+    if settings.get("hooks"):
         removeOurEvents(settings["hooks"], brain)
         if not settings["hooks"]:
             del settings["hooks"]
     perms = settings.get("permissions")
-    if isinstance(perms, dict) and "additionalDirectories" in perms:
+    if isinstance(perms, dict) and perms.get("additionalDirectories"):
         perms["additionalDirectories"] = [d for d in perms["additionalDirectories"] if not samePath(d, brain)]
         if not perms["additionalDirectories"]:
             del perms["additionalDirectories"]
@@ -277,7 +278,7 @@ def withoutTomlBlock(text: str) -> str:
 
 
 def codexStrip(data: dict, brain: Path) -> dict:
-    if isinstance(data.get("hooks"), dict):
+    if isinstance(data.get("hooks"), dict) and data["hooks"]:
         removeOurEvents(data["hooks"], brain)
         if not data["hooks"]:
             del data["hooks"]
@@ -364,16 +365,23 @@ def unlinkAgy(project: Path, brain: Path) -> None:
 
 # ---- git ----
 
-def isGitRepo(project: Path) -> bool:
-    return (project / ".git").is_dir()
-
-
 def git(project: Path, *args: str) -> int:
     return subprocess.run(["git", "-C", str(project), *args], capture_output=True).returncode
 
 
+def gitPlace(project: Path) -> tuple[Path, str] | None:
+    """(the repo's info/exclude, project's path in the repo: "" or "sub/folder/"); None outside a git repo. The project may
+    be a subfolder of a repo or a worktree (its .git is a file)."""
+    r = subprocess.run(["git", "-C", str(project), "rev-parse", "--is-inside-work-tree", "--git-path", "info/exclude", "--show-prefix"],
+                       capture_output=True, text=True, encoding="utf-8")
+    lines = r.stdout.split("\n")
+    if r.returncode or lines[0] != "true":
+        return None
+    return Path(os.path.normpath(project / lines[1])), lines[2]
+
+
 def gitTracked(project: Path, rel: Path) -> bool:
-    return isGitRepo(project) and git(project, "ls-files", "--error-unmatch", "--", rel.as_posix()) == 0
+    return git(project, "ls-files", "--error-unmatch", "--", rel.as_posix()) == 0
 
 
 def gitIgnored(project: Path, rel: Path = SETTINGS) -> bool:
@@ -381,30 +389,38 @@ def gitIgnored(project: Path, rel: Path = SETTINGS) -> bool:
 
 
 def addExclude(project: Path, rel: Path = SETTINGS) -> bool:
-    if not isGitRepo(project) or gitIgnored(project, rel):
+    if not (place := gitPlace(project)) or gitIgnored(project, rel):
         return False
-    exclude = project / ".git" / "info" / "exclude"
+    exclude, prefix = place
     text = fsUtil.readText(exclude) if exclude.exists() else ""
     if text and not text.endswith("\n"):
         text += "\n"
-    fsUtil.atomicWrite(exclude, f"{text}{EXCLUDE_MARK}\n{rel.as_posix()}\n", keepNewlines=True)
+    fsUtil.atomicWrite(exclude, f"{text}{EXCLUDE_MARK}\n{excludeLine(prefix, rel)}\n", keepNewlines=True)
     return True
 
 
+def excludeLine(prefix: str, rel: Path) -> str:
+    """The pattern of one file, from the repo's top folder; letters git would read as a pattern are escaped."""
+    return re.sub(r"([\\*?\[])", r"\\\1", prefix) + rel.as_posix()
+
+
 def removeExclude(project: Path) -> None:
-    """Remove every marked line pair added by link."""
-    exclude = project / ".git" / "info" / "exclude"
-    if not exclude.is_file():
+    """Remove the marked line pairs link added for this project; another linked folder of the same repo keeps its own
+    (another worktree has the same lines: they stay until the last one is unlinked)."""
+    place = gitPlace(project)
+    if not place or not place[0].is_file():
         return
-    out, skipNext = [], False
-    for line in fsUtil.readText(exclude).splitlines(keepends=True):
-        if skipNext:
-            skipNext = False
-            continue
-        if line.strip() == EXCLUDE_MARK:
-            skipNext = True
-            continue
-        out.append(line)
+    exclude, prefix = place
+    if any(gitPlace(Path(p)) == place for p in loadLinks() if p != str(project) and Path(p).is_dir()):
+        return
+    ours = {excludeLine(prefix, each) for rels in FILES.values() for rel in rels for each in (rel, backupPath(rel))}
+    lines, out, n = fsUtil.readText(exclude).splitlines(keepends=True), [], 0
+    while n < len(lines):
+        if lines[n].strip() == EXCLUDE_MARK and "".join(lines[n + 1:n + 2]).strip() in ours:
+            n += 2
+        else:
+            out.append(lines[n])
+            n += 1
     fsUtil.atomicWrite(exclude, "".join(out), keepNewlines=True)
 
 
@@ -679,7 +695,8 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
     print("open a new session in the project. Codex: trust the hooks once with /hooks.")
 
 
-def unlink(project: Path, brain: Path) -> None:
+def unlink(project: Path, brain: Path) -> bool:
+    """False: something of the brain is still in the project's files."""
     skipped = []
     for agent, undo in (("claude", unlinkClaude), ("codex", unlinkCodex), ("antigravity", unlinkAgy)):
         try:
@@ -692,10 +709,11 @@ def unlink(project: Path, brain: Path) -> None:
         print(f"kept backups of your files: {', '.join(baks)} (delete them when not needed)")
     if skipped:
         print(f"not fully unlinked {project}: .git/info/exclude and the links list stay until then")
-        return
+        return False
     removeExclude(project)
     saveLinks(lambda links: links.pop(str(project), None))
     print(f"unlinked {project}")
+    return True
 
 
 def projectFolder(brain: Path, name: str) -> Path | None:

@@ -32,6 +32,10 @@ RETRIES = 5        # Windows: a file open in another program (sync client, antiv
 RETRY_WAIT = 0.225  # seconds
 TEMP_PREFIX, TEMP_SUFFIX = ".bt", ".tmp"  # short: a long note name must not push the temp path over MAX_PATH
 TEMP_MAX_AGE = 3600  # seconds; an older temp file is left over from a killed write
+UMASK = None  # POSIX: the modes a new file does not get (read once, here: changing it later is not thread-safe)
+if os.name == "posix":
+    UMASK = os.umask(0o077)
+    os.umask(UMASK)
 BOM = b"\xef\xbb\xbf"
 
 
@@ -117,6 +121,14 @@ def replace(src: Path, dst: Path) -> None:
             time.sleep(RETRY_WAIT)
 
 
+def modeFor(path: Path) -> int:
+    """A replaced file keeps its mode, a new one gets the usual (mkstemp gives 0600: other programs could not read it)."""
+    try:
+        return stat.S_IMODE(os.stat(path).st_mode)
+    except OSError:
+        return 0o666 & ~UMASK
+
+
 def _atomic(path: Path, fill, root: Path | None) -> None:
     path = Path(path)
     if root is not None:
@@ -130,6 +142,8 @@ def _atomic(path: Path, fill, root: Path | None) -> None:
             fill(f)
             f.flush()
             os.fsync(f.fileno())
+        if UMASK is not None:
+            os.chmod(tmp, modeFor(path))
         replace(Path(tmp), path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -180,6 +194,14 @@ def staleTemps(root: Path, now: float | None = None) -> list[Path]:
             continue
     return out
 
+
+
+def longPath(path: Path) -> str:
+    """For copying and deleting whole trees: Windows refuses paths over 260 letters unless they are written like this."""
+    full = os.path.abspath(path)
+    if sys.platform != "win32" or full.startswith("\\\\?\\"):
+        return full
+    return "\\\\?\\UNC" + full[1:] if full.startswith("\\\\") else "\\\\?\\" + full
 
 
 def writableRetry(func, path, _exc) -> None:

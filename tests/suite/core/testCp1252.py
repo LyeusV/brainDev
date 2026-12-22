@@ -43,12 +43,16 @@ class TestCp1252(unittest.TestCase):
         self.assertIn("zzKart ğüşiöç".encode("utf-8"), r.stdout)  # the card, still real UTF-8, not replaced
 
     def testCli(self):
-        for args in (["doctor", "--all"], ["doctor", "--tokenReport"], ["cards", "--preview"], ["links"], ["restore"]):
+        for args in (["doctor", "--all"], ["doctor", "--tokenReport"], ["cards", "--preview"], ["links"], ["restore"],
+                     ["task", "add", "Şişli ğüı → toplantı"], ["task", "list"], ["search", "zzKart"], ["search", "yazılım"], ["title", "Işık ğ → beyni"]):
             r = subprocess.run([sys.executable, str(BRAIN), *args, *(["--brain", str(self.brain)] if args[0] != "links" else [])],
                                capture_output=True, env=self.env())
             self.assertNotIn(b"Traceback", r.stderr, (args, r.stderr[-300:]))
             self.assertNotIn(b"UnicodeEncodeError", r.stderr, args)
             self.assertIn(r.returncode, (0, 1), args)
+            if args[:2] == ["task", "list"] or args[0] == "title":
+                self.assertEqual(r.returncode, 0, (args, r.stderr))
+                self.assertIn("ğ".encode(), r.stdout, args)  # the real letter, not a ?
 
 
 if __name__ == "__main__":

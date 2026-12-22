@@ -1,10 +1,11 @@
 """<brain>/.brain/manifest.json: the brain's data format and every file deploy owns, with its sha256.
 
-  {"format": 4, "version": "1.0.0", "files": {"AGENTS.md": "<sha256>", ...}}
+  {"format": 4, "version": "1.0.0", "files": {"AGENTS.md": "<sha256>", ...}, "templates": {"templates/task.md": "<sha256>", ...}}
 
 format is the version of the brain's data (docs/design.md, brain format section); a brain without a manifest has the
 current one (an older one is from before the first release: deploy refuses it). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
+templates: the note templates as deploy wrote them; one with another hash is the user's own and is left alone.
 Hashes ignore line endings (CRLF = LF); AGENTS.md is hashed without its user block (install/userBlock.py).
 """
 
@@ -43,6 +44,11 @@ def read(brain: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def templates(brain: Path) -> dict[str, str]:
+    known = read(brain).get("templates")
+    return {k: v for k, v in known.items() if k.startswith("templates/") and ".." not in k} if isinstance(known, dict) else {}
+
+
 def brainFormat(brain: Path) -> int:
     value = read(brain).get("format")
     return value if isinstance(value, int) and not isinstance(value, bool) else FORMAT
@@ -77,6 +83,7 @@ def keep(brain: Path, rels: list[str]) -> list[str]:
     return out
 
 
-def write(brain: Path, version: str, files: dict[str, bytes], fmt: int) -> None:
-    data = {"format": fmt, "version": version, "files": {rel: digest(rel, c) for rel, c in sorted(files.items())}}
+def write(brain: Path, version: str, files: dict[str, bytes], fmt: int, templates: dict[str, str]) -> None:
+    data = {"format": fmt, "version": version, "files": {rel: digest(rel, c) for rel, c in sorted(files.items())},
+            "templates": templates}
     fsUtil.atomicWrite(path(brain), json.dumps(data, indent=2) + "\n", root=brain)

@@ -35,6 +35,16 @@ class TestFsUtil(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @unittest.skipUnless(os.name == "posix", "file modes")
+    def testModes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "a"
+            fsUtil.atomicWrite(f, "x")
+            self.assertEqual(f.stat().st_mode & 0o777, 0o666 & ~fsUtil.UMASK)
+            f.chmod(0o750)
+            fsUtil.atomicWrite(f, "y")
+            self.assertEqual(f.stat().st_mode & 0o777, 0o750)
+
     def testAtomicWriteTextAndBytes(self):
         f = self.brain / "a" / "b.md"
         fsUtil.atomicWrite(f, "line ç\n", root=self.brain)

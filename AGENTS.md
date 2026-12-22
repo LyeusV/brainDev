@@ -4,7 +4,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 
 ## Locations
 - `C:\LyeusV\code\brainDev`: this project (source, templates, docs, tests).
-- `C:\LyeusV\brain`: the user's brain. Removed 2026-12-18; reinstalled from scratch on the user's "hadi kuralım" (nextSteps 6). Never develop code in it; runtime arrives via `brain deploy`.
+- `C:\LyeusV\brain`: the user's brain, in daily use and synced. Never develop code in it; runtime arrives via `brain deploy`.
 - `%LOCALAPPDATA%\brain\`: only data that can be lost without harm (index, cache, logs, machine paths). Anything worth keeping goes in the brain (K6).
 
 ## Rules
@@ -18,12 +18,12 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Commit and push brainDev (origin main) on your own, regularly: after each finished, tested piece of work (user, 2026-12-17).
 - Ask before anything else outward-facing (new GitHub repos, releases, repo visibility, other pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
-- The repo becomes public (K14, user 2026-12-22): no personal data, machine or host names, secrets; no code copied from other projects without a license that allows it. New versions reach brains only as a GitHub release (`tools/release.py --publish`): publish only when the user says so.
+- The repo is public (K14, user 2026-12-22): no personal data, machine or host names, secrets; no code copied from other projects without a license that allows it. New versions reach brains only as a GitHub release (`tools/release.py --publish`): publish only when the user says so.
 - An update never leaves junk (K24): a brain updated from the last release must equal a new install, file by file. Changing a template or skeleton file, the data format, a setting's name or anything written outside the brain needs its cleanup or migration step, with a test, in the same version. Check: `python tools/updateCheck.py`.
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
 
 ## Testing
-- Whole suite: `python tools/test.py` (parallel, ~1-2 min); web: `cd web && npm run check && npm test`.
+- Whole suite: `python tools/test.py` (parallel, ~2-3 min; words choose files); Linux: the same in WSL on a copy; both run on GitHub at each push. Web: `cd web && npm run check && npm test`.
 - Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
 - Before creating a test brain, list it under "Open test traces" in the session log (`projects/brainDev/sessionLog.md` in the brain, not in git; `brain sync` backs it up); remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.
@@ -31,5 +31,5 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - A choice that is the user's: never guess; write it down as a question, skip that part, go on.
 
 ## Docs
-- `README.md` is the project's front page; keep it current and organized as a task, not an afterthought. Anyone (or any agent) must learn from it alone: what brain does and does not do, how it works, the file structure, every command, and links to the docs. Update it in the same commit as any change to behaviour, commands, structure or scope.
+- `README.md` (English, also installed into brains) and `README.tr.md` (Turkish) are the project's front page; change both together, keep them current and organized as a task, not an afterthought. Anyone (or any agent) must learn from either alone: what brain does and does not do, how it works, the file structure, every command, and links to the docs. Update both in the same commit as any change to behaviour, commands, structure or scope.
 - Add a short entry per session to the session log in the brain: `projects/brainDev/sessionLog.md` (brainDev is linked to the brain; the log is not in git).

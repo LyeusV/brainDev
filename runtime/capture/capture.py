@@ -41,7 +41,7 @@ TRACKING = {"fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", 
             "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "ref_src"}  # plus every utm_*
 LOCAL_NAMES = ("localhost", ".localhost", ".local", ".lan", ".internal", ".home", ".corp", ".intranet")
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
-BIG_FILE = 20 * 1024 * 1024
+BIG_FILE = 20 * 1024 * 1024  # asked about before it is copied
 BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
 TITLE_TIMEOUT = 5
 TITLE_CHARS = 60  # a text capture's title: its first line, cut at a space
@@ -362,6 +362,19 @@ def warnings(value: str) -> list[str]:
     return out
 
 
+def fileWarnings(path: str) -> list[str]:
+    """A big file: every machine and backup gets a copy; over sync's limit it never leaves this one."""
+    from sync import sync  # noqa: PLC0415
+    try:
+        size = Path(path).stat().st_size
+    except OSError:
+        return []
+    if size <= BIG_FILE:
+        return []
+    return [f"large file ({size // 1024 // 1024} MB)" + (": brain sync will leave it out, it stays only on this computer"
+                                                        if size > sync.MAX_FILE else "")]
+
+
 def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
     """At most limit characters, cut at the last space (no half word); one long word is cut hard."""
     if len(text) <= limit:
@@ -571,7 +584,7 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, extract:
         if big and not yes:
             raise SystemExit(f"error: {big[0].name} is {big[0].stat().st_size // 1024 // 1024} MB (over 20 MB). "
                              "Use --yes to capture anyway.")
-        warns = [w for v in values for w in warnings(v)]
+        warns = [w for v in values for w in warnings(v) + (fileWarnings(v.strip()) if kindOf(v.strip()) == "file" else [])]
         if ask:
             why = askConsole(preview(values), warns, brain)
             if why is None:

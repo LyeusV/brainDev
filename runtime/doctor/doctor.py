@@ -338,7 +338,7 @@ def checkLinks(d: Doctor) -> None:
             else:  # drive unplugged or share offline: keep it, it may come back
                 d.add("info", f"linked folder not reachable now (drive or share not connected?): {p}")
             continue
-        if not (project / linkTool.SETTINGS).is_file() and not (project / linkTool.CODEX_HOOKS).is_file():
+        if not any((project / rel).is_file() for rel in (linkTool.SETTINGS, linkTool.CODEX_HOOKS, linkTool.AGY_HOOKS)):
             d.add("warn", f"linked folder has no brain settings: {p} (run brain link there again)")
         problems = hookProblems(project, brain)
         reportHooks(d, problems, f"linked folder {p}")

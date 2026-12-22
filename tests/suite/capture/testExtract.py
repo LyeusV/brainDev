@@ -115,6 +115,17 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("docx", r.stdout)  # done already: skipped
 
+    def testFiledAndPrivateCard(self):  # the raw text never lands in an indexed folder, a private one never leaves private/
+        for folder, raw in (("resources/web", "inbox/.raw"), ("private/inbox", "private/inbox/.raw")):
+            card = self.brain / folder / "capture-2026-12-01.md"
+            card.parent.mkdir(parents=True, exist_ok=True)
+            card.write_text("---\ntype: capture\nsource: x\nstatus: new\n---\n# x\n", encoding="utf-8")
+            where = extract.write(self.brain, card, card.read_text(encoding="utf-8"), "zzRawText " * 200, "docx")
+            self.assertEqual(where, f"{raw}/capture-2026-12-01.md")
+            self.assertIn("zzRawText", (self.brain / where).read_text(encoding="utf-8"))
+            self.assertIn(f"raw: {where}", card.read_text(encoding="utf-8"))
+        self.assertFalse((self.brain / "resources" / "web" / ".raw").exists())
+
     def testMissingHelper(self):
         real = extract.which
         extract.which = lambda name: None

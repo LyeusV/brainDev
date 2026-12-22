@@ -58,6 +58,18 @@ class TestRemove(unittest.TestCase):
         self.assertNotIn("myBrain", (self.project / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
         self.assertEqual(json.loads((self.project / ".claude" / "settings.local.json").read_text(encoding="utf-8")), {"model": "x"})
 
+    def testAProjectThatCannotBeUnlinkedStopsIt(self):
+        settings = self.project / ".claude" / "settings.local.json"
+        good = settings.read_text(encoding="utf-8")
+        settings.write_text(good + " // my comment", encoding="utf-8")
+        r = self.delete(self.brain)
+        self.assertIn("not fully unlinked", r.stdout)
+        self.assertTrue((self.brain / "AGENTS.md").is_file())
+        self.assertTrue((self.data / "brain" / "links.json").is_file())
+        settings.write_text(good, encoding="utf-8")
+        self.assertEqual(self.delete(self.brain).stdout.splitlines()[-1], "[]")
+        self.assertFalse(self.brain.exists())
+
     def testAnotherBrainKeepsItsData(self):
         other = self.root / "otherBrain"
         self.brainRun("init", str(other))

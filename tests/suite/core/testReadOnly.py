@@ -2,10 +2,15 @@
 
 import hashlib
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from tests.helpers import ROOT, run
+
+sys.path.insert(0, str(ROOT / "tools"))
+import updateCheck  # noqa: E402
 
 
 def snapshot(folder: Path) -> dict:
@@ -46,10 +51,17 @@ class TestReadOnlyCommands(unittest.TestCase):
                      ["doctor", "--tokenReport", "--brain", b], ["doctor", "--all", "--brain", b],
                      ["cards", "--preview", "--brain", b],
                      ["restore", "--brain", b], ["links"],
-                     ["update", "--check", "--source", str(ROOT), "--brain", b],
                      ["deploy", "--check", b]):
             with self.subTest(args=args):
                 self.check(*args)
+
+    def testUpdateCheck(self):
+        answers = {"/zipball/v99.0.0": updateCheck.packed(ROOT, "99.0.0")}
+        with updateCheck.github(answers) as base, mock.patch.dict(os.environ, {"BRAIN_RELEASE_API": f"{base}/latest"}):
+            answers["/latest"] = updateCheck.latest("99.0.0", base)
+            args = ("update", "--check", "--brain", str(self.brain))
+            self.check(*args)
+            self.assertIn("version: ", run(*args, data=str(self.data)).stdout)  # it did look at the new version's plan
 
 
 if __name__ == "__main__":

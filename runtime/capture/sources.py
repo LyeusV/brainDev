@@ -54,7 +54,7 @@ def build(context: dict, clip: dict | None, fresh: bool, browser: bool = False, 
     out = []
 
     def add(kind, key, label, value="", title="", on=False, clipboard=False, pending=False, image=None):
-        warns = cap.warnings(value) if kind in ("url", "text") and value else []
+        warns = cap.warnings(value) if kind in ("url", "text") and value else cap.fileWarnings(value) if kind == "file" else []
         out.append(dict(kind=kind, key=key, label=label, value=value, title=title, on=on, clipboard=clipboard,
                         pending=pending, image=image, warns=warns))
 
@@ -65,7 +65,7 @@ def build(context: dict, clip: dict | None, fresh: bool, browser: bool = False, 
     files = clip.get("files") or []
     if files:
         for n, f in enumerate(files[:9], 1):
-            add("file", str(n), Path(f).name, f, sizeText(f), on=fresh, clipboard=True)
+            add("file", str(n), Path(f).name, f, sizeText(f), on=fresh and not cap.fileWarnings(f), clipboard=True)  # big: only when asked for
     elif text and isLink(text):
         add("url", KEYS["link"], "Copied link", text, on=fresh, clipboard=True)
     elif text and cap.textClean.clean(text).strip():

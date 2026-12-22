@@ -186,6 +186,20 @@ class TestWinApiPure(unittest.TestCase):
 
 
 class TestSources(unittest.TestCase):
+    def testBigFileIsNotChosenByItself(self):
+        from sync import sync
+        with tempfile.TemporaryDirectory() as tmp:
+            for size, word in ((capture.BIG_FILE + 1, "large file"), (sync.MAX_FILE + 1, "only on this computer")):
+                f = Path(tmp) / "film.mp4"
+                with open(f, "wb") as out:
+                    out.truncate(size)
+                got = sources.build({}, {"files": [str(f)]}, fresh=True)
+                self.assertFalse(got[0]["on"])
+                sources.toggle(got, "1")
+                self.assertIn(word, sources.warnings(got)[0])
+            f.write_bytes(b"x")
+            self.assertTrue(sources.build({}, {"files": [str(f)]}, fresh=True)[0]["on"])
+
     def testFreshClipboardStartsOn(self):
         got = sources.build({"app": "notepad"}, {"text": "hello world", "files": [], "png": png()}, fresh=True,
                             window=True)

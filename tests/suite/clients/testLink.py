@@ -122,6 +122,38 @@ class TestLink(unittest.TestCase):
         link.unlink(self.project, self.brain)
         self.assertEqual(exclude.read_text(encoding="utf-8"), before)
 
+    def repo(self):
+        """A repo that tracks a team hook file, at its top and in apps/web, and a worktree of it."""
+        root = Path(self.tmp.name)
+        top, tree = root / "team", root / "tree"
+        git = lambda *a: subprocess.run(["git", "-C", str(top), "-c", "user.name=a", "-c", "user.email=a@b", *a], check=True, capture_output=True)  # noqa: E731
+        for folder in (top, top / "apps" / "web"):
+            (folder / ".codex").mkdir(parents=True)
+            (folder / ".codex" / "hooks.json").write_text('{"hooks": {}}')
+        subprocess.run(["git", "init", "-q", str(top)], check=True)
+        git("add", ".")
+        git("commit", "-qm", "x")
+        git("worktree", "add", "-q", str(tree))
+        return top, tree, lambda at: subprocess.run(["git", "-C", str(at), "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout
+
+    def testWorktreeAndSubfolderKeepTeamFiles(self):
+        with unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name, "HOME": self.tmp.name, "USERPROFILE": self.tmp.name}):
+            top, tree, status = self.repo()
+            exclude = top / ".git" / "info" / "exclude"
+            before = exclude.read_text(encoding="utf-8")
+            places = [tree, top / "apps" / "web", top]
+            for at in places:
+                link.link(at, self.brain, None)
+                self.assertTrue((at / ".claude" / "settings.local.json").is_file())
+                self.assertEqual((at / ".codex" / "hooks.json").read_text(), '{"hooks": {}}')
+            self.assertEqual((status(top), status(tree)), ("", ""))  # nothing changed, nothing new to commit
+            link.unlink(tree, self.brain)
+            self.assertEqual((status(top), status(tree)), ("", ""))  # top has the same lines and still needs them
+            for at in places[1:]:
+                link.unlink(at, self.brain)
+            self.assertEqual(exclude.read_text(encoding="utf-8"), before)
+            self.assertEqual((status(top), status(tree)), ("", ""))
+
     def testAllAgentsLinkAndUnlinkClean(self):
         link.link(self.project, self.brain, None)
         codex = json.loads((self.project / ".codex" / "hooks.json").read_text(encoding="utf-8"))

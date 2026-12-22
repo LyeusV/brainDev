@@ -3,7 +3,8 @@
 The user's own act (K17): it lists what goes, then the user types the brain's folder name in a terminal; without a
 terminal (an agent, a script) it only lists. Order: linked projects are unlinked, Ctrl+Alt+B, the sync service, the
 web page and the PATH entry go, then the data folder (only this brain's part while another brain uses it), last the
-brain folder. Not touched: the GitHub repo, a Drive backup, brains on other machines.
+brain folder. A project that cannot be unlinked stops it before anything is deleted: its hooks would call a brain that
+is gone. Not touched: the GitHub repo, a Drive backup, brains on other machines.
 """
 
 import json
@@ -79,7 +80,7 @@ def drop(path: Path) -> None:
     for attempt in range(5):
         try:
             if path.is_dir() and not fsUtil.isLink(path):
-                shutil.rmtree(path, **fsUtil.RMTREE_READONLY)
+                shutil.rmtree(fsUtil.longPath(path), **fsUtil.RMTREE_READONLY)
             elif path.exists():
                 path.unlink()
             return
@@ -90,7 +91,8 @@ def drop(path: Path) -> None:
 
 
 def delete(brain: Path) -> list[str]:
-    """Do it; returns what could not be removed (empty: nothing is left)."""
+    """Do it; returns what could not be removed (empty: nothing is left). A project that cannot be unlinked: only that is
+    returned and the brain is still whole."""
     left = []
 
     def step(what: str, fn) -> None:
@@ -101,9 +103,16 @@ def delete(brain: Path) -> list[str]:
 
     from web import control  # noqa: PLC0415
     data = dataPaths(brain)  # before anything goes: unlink and hotkey off change what it sees
-    for project in links.linksOf(brain):
-        if Path(project).is_dir():
-            step(f"unlink {project}", lambda p=project: links.unlink(Path(p), brain))
+    for project in list(links.linksOf(brain)):
+        if not Path(project).is_dir():
+            print(f"note: {project} is not there now; if it comes back, its hook files still name this brain")
+            continue
+        done = []
+        step(f"unlink {project}", lambda p=project: done.append(links.unlink(Path(p), brain)))
+        if done == [False]:
+            left.append(f"unlink {project}: see above")
+    if left:
+        return left
     if hotkeyOurs(brain):
         step("Ctrl+Alt+B", lambda: hotkey.run("off", brain))
         if listener.running():
@@ -138,6 +147,10 @@ def run(brain: Path) -> None:
     if typed != brain.name:
         print("nothing deleted")
         return
-    if left := delete(brain):
+    left = delete(brain)
+    if left and all(x.startswith("unlink ") for x in left):
+        sys.exit("nothing deleted, the brain is still there: a project could not be unlinked. Fix its file, then run this again:\n"
+                 + "\n".join(f"- {x}" for x in left))
+    if left:
         sys.exit("deleted, but these are left:\n" + "\n".join(f"- {x}" for x in left))
     print("deleted; nothing of it is left on this computer")

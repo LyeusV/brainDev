@@ -1,8 +1,7 @@
 """brain update; versions, backups and the update notice (used by install/, context/ and doctor/).
 
-Where a new version comes from: the newest published GitHub release of REPO (its brainUpdate<version>.zip, made by
-tools/release.py), or once from `--source <brainDev folder or that zip>`. No source is remembered: a remembered path
-went stale and broke the update (0.16.0).
+Where a new version comes from: the newest published GitHub release of REPO and nothing else; its files are the source
+archive GitHub makes of the release's tag.
 
 Data that can be lost without harm lives in DATA_DIR (K6):
   backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain
@@ -14,16 +13,16 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from core import fsUtil, paths
 
@@ -31,10 +30,10 @@ DATA_DIR = paths.DATA_DIR
 BACKUPS = DATA_DIR / "backups"
 STATE_FILE = DATA_DIR / "update.json"
 KEEP_BACKUPS = 3
+PARTIAL = ".partial"  # a backup that is still being copied, or was interrupted
 VERSION_FILE = "version.txt"  # in <brain>/.brain/
 REPO = "LyeusV/brainDev"
 API = os.environ.get("BRAIN_RELEASE_API", f"https://api.github.com/repos/{REPO}/releases/latest")  # "": never ask
-ZIP_NAME = "brainUpdate{}.zip"
 MAX_ZIP, MAX_UNPACKED = 30 * 1024 * 1024, 150 * 1024 * 1024
 FAIL_DAYS = 3  # doctor: the daily check has failed this long
 
@@ -69,6 +68,8 @@ def fetch(url: str, timeout: float, limit: int) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "brain", "Accept": "*/*"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as r:
+            if url.startswith("https://") and not r.url.startswith("https://"):
+                raise UpdateError("the download left https")
             body = r.read(limit + 1)
     except urllib.error.HTTPError as e:
         raise UpdateError(NO_RELEASE if e.code == 404 else f"GitHub answered {e.code}") from None
@@ -80,69 +81,45 @@ def fetch(url: str, timeout: float, limit: int) -> bytes:
 
 
 def release(timeout: float = 10) -> dict:
-    """The newest published release: {version, url, sha256}; UpdateError when there is none or it cannot be read."""
+    """The newest published release: {version, url}; UpdateError when there is none or it cannot be read."""
     if not API:
         raise UpdateError("the release check is off (BRAIN_RELEASE_API is empty)")
     try:
         data = json.loads(fetch(API, timeout, 2_000_000))
         version = data["tag_name"].removeprefix("v")
-        asset = next((a for a in data["assets"] if a["name"] == ZIP_NAME.format(version)), None)
         if not parse(version):
             raise UpdateError(f"the release tag {version[:20]!r} is not a version")
-        if asset is None:
-            raise UpdateError(f"release {version} has no {ZIP_NAME.format(version)}")
-        kind, _, digest = (asset.get("digest") or "").partition(":")
-        return {"version": version, "url": asset["browser_download_url"], "sha256": digest if kind == "sha256" else ""}
+        return {"version": version, "url": str(data["zipball_url"])}
     except (ValueError, KeyError, TypeError, AttributeError):
         raise UpdateError("GitHub's answer could not be read") from None
 
 
-def sourceRoot(folder: Path) -> Path:
-    """The brainDev root in folder: itself, or its only subfolder (a zip often has one top folder)."""
-    subs = [d for d in folder.iterdir() if d.is_dir()]
-    for root in [folder, *(subs if len(subs) == 1 else [])]:
-        if (root / "VERSION").is_file() and (root / "runtime" / "brain.py").is_file():
-            return root
-    raise UpdateError(f"{folder} is not a brainDev folder or an update zip (no VERSION and runtime/brain.py)")
-
-
-def unpack(archive: Path, folder: Path) -> None:
-    """The zip into folder; refuses names that lead out of it, links, and a size no brain update has."""
+def unpack(archive: Path, folder: Path) -> Path:
+    """GitHub's archive into folder; returns the brainDev root (its one top folder). extractall drops drive letters and
+    `..` from names and writes links as plain files, so nothing lands outside folder."""
     try:
         with zipfile.ZipFile(archive) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
-                raise UpdateError("the zip is too big")
-            for i in z.infolist():
-                name = i.filename.replace("\\", "/")
-                if name.startswith("/") or ":" in name or ".." in PurePosixPath(name).parts or stat.S_ISLNK(i.external_attr >> 16):
-                    raise UpdateError(f"the zip has an unsafe name: {name[:80]}")
+                raise UpdateError("the release is too big")
             z.extractall(folder)
     except (zipfile.BadZipFile, EOFError, NotImplementedError):
-        raise UpdateError(f"{archive.name} is not a readable zip") from None
+        raise UpdateError("the download is damaged; nothing was changed") from None
+    roots = [d for d in folder.iterdir() if (d / "VERSION").is_file() and (d / "runtime" / "brain.py").is_file()]
+    if len(roots) != 1:
+        raise UpdateError("the release does not hold brainDev; nothing was changed")
+    return roots[0]
 
 
 @contextmanager
-def opened(source: str | None, found: dict | None = None):
-    """The brainDev root to install from: --source (a folder as it is, a zip unpacked), else the release. What is
-    unpacked goes to DATA_DIR/update/ and is removed at the end."""
-    if source and Path(source).is_dir():
-        yield sourceRoot(Path(source).resolve())
-        return
-    if source and not Path(source).is_file():
-        raise UpdateError(f"{source} does not exist")
+def opened(found: dict):
+    """The files of the release, unpacked in DATA_DIR/update/ and removed at the end."""
     base = DATA_DIR / "update"
     base.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=base))
     try:
-        archive = Path(source) if source else work / "release.zip"
-        if not source:
-            body = fetch(found["url"], 60, MAX_ZIP)
-            if found["sha256"] and hashlib.sha256(body).hexdigest() != found["sha256"]:
-                raise UpdateError("the download does not match GitHub's checksum; nothing was changed")
-            archive.write_bytes(body)
-        (work / "files").mkdir()
-        unpack(archive, work / "files")
-        yield sourceRoot(work / "files")
+        archive = work / "release"
+        archive.write_bytes(fetch(found["url"], 60, MAX_ZIP))
+        yield unpack(archive, work / "files")
     finally:
         shutil.rmtree(work, ignore_errors=True)
         try:
@@ -234,53 +211,87 @@ def backupDir(brain: Path) -> Path:
 def backups(brain: Path) -> list[Path]:
     """Backups of this brain, newest first."""
     root = backupDir(brain)
-    return sorted((p for p in root.iterdir() if p.is_dir()), reverse=True) if root.is_dir() else []
+    return sorted((p for p in root.iterdir() if p.is_dir() and p.suffix != PARTIAL), reverse=True) if root.is_dir() else []
+
+
+def copyBrain(brain: Path, to: Path, skip: tuple = ()) -> list[str]:
+    """Copy the brain's files to a new folder; returns the links, which are not followed (their target is not the brain's,
+    and may be gone). A file that vanishes meanwhile (git's own, a temp file) is no error."""
+    links = []
+
+    def ignore(folder, names):
+        out = {n for n in names if n in skip or (n.startswith(fsUtil.TEMP_PREFIX) and n.endswith(fsUtil.TEMP_SUFFIX))}
+        for n in set(names) - out:
+            if fsUtil.isLink(Path(folder, n)):
+                out.add(n)
+                links.append(os.path.relpath(os.path.join(folder, n), fsUtil.longPath(brain)).replace("\\", "/"))
+        return out
+
+    def copy(src, dst):
+        try:
+            shutil.copy2(src, dst)
+        except FileNotFoundError:
+            if os.path.lexists(src):
+                raise
+    shutil.copytree(fsUtil.longPath(brain), fsUtil.longPath(to), ignore=ignore, copy_function=copy)
+    return sorted(links)
 
 
 def backup(brain: Path, protect: Path | None = None) -> Path:
-    """Copy the whole brain, keep the newest KEEP_BACKUPS (never removes `protect`). Returns the new backup folder."""
+    """Copy the whole brain, keep the newest KEEP_BACKUPS (never removes `protect`). Returns the new backup folder.
+    It gets its name only when it is complete; one that cannot be completed stops the caller."""
     root = backupDir(brain)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     dst, n = root / stamp, 2
     while dst.exists():
         dst, n = root / f"{stamp}-{n}", n + 1
-    shutil.copytree(brain, dst)
+    drop = lambda p: shutil.rmtree(fsUtil.longPath(p), **fsUtil.RMTREE_READONLY)  # noqa: E731  (git's objects are read-only)
+    for old in root.glob(f"*{PARTIAL}"):
+        drop(old)
+    part = root / (dst.name + PARTIAL)
+    for attempt in range(2):
+        try:
+            links = copyBrain(brain, part)
+            break
+        except OSError as e:  # shutil.Error too: a file in use or changing; once more
+            if part.exists():
+                drop(part)
+            if attempt:
+                sys.exit(f"error: the backup could not be completed, so nothing was changed: {str(e)[:500]}")
+            time.sleep(1)
+    fsUtil.replace(part, dst)
+    if links:
+        print(f"note: links are not in the backup: {', '.join(links[:5])}{' ...' if len(links) > 5 else ''}")
     for old in backups(brain)[KEEP_BACKUPS:]:
         if old != protect:
-            shutil.rmtree(old, **fsUtil.RMTREE_READONLY)  # a git brain's backup has read-only objects
+            drop(old)
     return dst
 
 
 # ---- brain update ----
 
-def run(brain: Path, source: str | None, check: bool, force: bool, notice: str | None) -> None:
-    """brain update: install the newest release (or --source) with that version's own brain.py."""
+def run(brain: Path, check: bool, force: bool, notice: str | None) -> None:
+    """brain update: install the newest release with that version's own brain.py."""
     if notice:
         setNotice(notice == "on")
         print(f"update notice {notice}")
         return
     have = installed(brain).get("version", "0")
     try:
-        found = None if source else release()
-        if found:
-            noteCheck(found["version"])
-            if parse(found["version"]) <= parse(have) and not force:  # nothing to download
-                print(f"installed {have}, newest release {found['version']}: up to date")
-                return
-        with opened(source, found) as root:
-            new = fsUtil.readText(root / "VERSION").strip()
-            if not parse(new):
-                raise UpdateError(f"bad version text: {new[:20]!r}")
-            if found and new != found["version"]:
-                raise UpdateError(f"the zip of release {found['version']} holds version {new[:20]}; nothing was changed")
-            isNew = parse(new) > parse(have)
-            print(f"installed {have}, source {new}: " + ("new version available" if isNew else "up to date"), flush=True)
-            if not isNew and not force:
-                return
+        found = release()
+        new = found["version"]
+        noteCheck(new)
+        isNew = parse(new) > parse(have)
+        print(f"installed {have}, newest release {new}: " + ("new version available" if isNew else "up to date"), flush=True)
+        if not isNew and not force:  # nothing to download
+            return
+        with opened(found) as root:
+            inside = fsUtil.readText(root / "VERSION").strip()
+            if inside != new:
+                raise UpdateError(f"release {new} holds version {inside[:20]}; nothing was changed")
             cmd = [sys.executable, str(root / "runtime" / "brain.py"), "deploy", str(brain)] + (["--check"] if check else [])
             code = subprocess.run(cmd).returncode
     except UpdateError as e:
-        if not source:
-            noteCheck(error=str(e))
+        noteCheck(error=str(e))
         sys.exit(f"could not check for updates: {e}. This does not mean you are up to date.")
     sys.exit(code)

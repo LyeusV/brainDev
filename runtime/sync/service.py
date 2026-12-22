@@ -232,6 +232,7 @@ def run(brain: Path, clock=time.time, sleep=time.sleep, turn=None, loops: int | 
         stopping.set()
         if beat:
             thread.join(5)  # a last heartbeat being written ends first
+        setInfo(brain, me, pid=None)  # gone at once for the others (the web page in a container sees no pids)
         if oldHandler is not None:
             signal.signal(signal.SIGTERM, oldHandler)
 

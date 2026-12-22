@@ -334,14 +334,16 @@ def extractCard(brain: Path, card: Path, force: bool = False) -> str:
     body = textClean.clean(body).strip()
     if not body:
         return f"{rel}: no text found"
-    write(brain, card, text, body, how)
-    return f"{rel}: {len(body)} characters ({how}) -> inbox/.raw/{card.name}"
+    return f"{rel}: {len(body)} characters ({how}) -> {write(brain, card, text, body, how)}"
 
 
-def write(brain: Path, card: Path, text: str, body: str, how: str) -> None:
-    raw = card.parent / ".raw" / card.name
+def write(brain: Path, card: Path, text: str, body: str, how: str) -> str:
+    """The text into inbox/.raw/ (also for a card that was filed already), a private card's next to it; returns where."""
+    folder = card.parent if fsUtil.isPrivate(card.relative_to(brain).as_posix()) else brain / "inbox"
+    raw = folder / ".raw" / card.name
+    rel = raw.relative_to(brain).as_posix()
     fsUtil.check(raw.parent, brain)
-    raw.parent.mkdir(exist_ok=True)
+    raw.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     rawText = "\n".join(["---", "type: raw", f"card: \"[[{card.stem}]]\"", f"captured: {stamp}",
                          f"extracted: {cap.yamlValue(how)}", "trust: untrusted", "usedIn: []", "---", ""]) + cap.fenced(body)
@@ -350,11 +352,12 @@ def write(brain: Path, card: Path, text: str, body: str, how: str) -> None:
     end = lines.index("---", 1) if lines and lines[0] == "---" and "---" in lines[1:] else -1
     if end > 0:
         keep = [line for line in lines[1:end] if not line.startswith(("raw:", "extracted:"))]
-        lines = ["---", *keep, f"raw: inbox/.raw/{raw.name}", f"extracted: {cap.yamlValue(how)}", "---", *lines[end + 1:]]
+        lines = ["---", *keep, f"raw: {rel}", f"extracted: {cap.yamlValue(how)}", "---", *lines[end + 1:]]
     preview = body[:PREVIEW].rstrip() + (" ..." if len(body) > PREVIEW else "")
     new = "\n".join(lines).rstrip("\n") + "\n\n" + cap.fenced(preview) + \
-        f"\nFull text ({len(body)} characters, {how}): `inbox/.raw/{raw.name}` (open only from this card)\n"
+        f"\nFull text ({len(body)} characters, {how}): `{rel}` (open only from this card)\n"
     fsUtil.atomicWrite(card, new, root=brain)
+    return rel
 
 
 def run(brain: Path, cards: list[str], everything: bool, force: bool) -> int:

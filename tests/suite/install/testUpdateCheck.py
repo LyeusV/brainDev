@@ -38,11 +38,14 @@ class TestUpdateCheck(unittest.TestCase):
         (self.old / "skills" / "brain-old" / "SKILL.md").write_text("old\n", encoding="utf-8")
         (self.old / "runtime" / "web" / "static" / "assets" / "index-old.js").write_text("old\n", encoding="utf-8")
         (self.old / "template" / "AGENTS.md").write_text("# old rules\n", encoding="utf-8")
+        (self.old / "template" / "templates" / "oldThing.md").write_text("old\n", encoding="utf-8")
+        (self.old / "template" / "templates" / "task.md").write_text("old\n", encoding="utf-8")
+        (self.old / "template" / "templates" / "person.md").unlink()
         self.assertEqual(updateCheck.compare(self.old, ROOT, self.root), [])
 
     def testJunkIsFound(self):  # a new top file the update does not know how to remove
-        (self.old / "template" / "templates" / "oldThing.md").write_text("old\n", encoding="utf-8")
-        self.assertEqual(updateCheck.compare(self.old, ROOT, self.root), ["left behind by the update: templates/oldThing.md"])
+        (self.old / "template" / "oldThing.md").write_text("old\n", encoding="utf-8")
+        self.assertEqual(updateCheck.compare(self.old, ROOT, self.root), ["left behind by the update: oldThing.md"])
 
     def testBrainFromBeforeTheFirstReleaseIsRefused(self):
         target = self.root / "brain"

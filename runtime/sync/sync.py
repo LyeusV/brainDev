@@ -401,7 +401,8 @@ def stuck(brain: Path) -> str:
 
 
 def rebaseMarked(brain: Path, cfg: dict, new: int, copies: list[str]) -> tuple[int, list[str]]:
-    out = git.run(brain, "rebase", "-q", "--autostash", remoteRef(), check=False, author=cfg["machine"])
+    # recursive + no-renames: git before 2.50 (Debian, Ubuntu servers) follows renames whatever merge.renames says
+    out = git.run(brain, "rebase", "-q", "-s", "recursive", "-Xno-renames", "--autostash", remoteRef(), check=False, author=cfg["machine"])
     for _ in range(10):
         if out.returncode == 0:
             break
