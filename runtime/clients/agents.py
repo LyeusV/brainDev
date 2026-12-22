@@ -62,7 +62,7 @@ def claudeSettings() -> dict:
         return [{"matcher": matcher, **g} if matcher else g]
     return {"hooks": {"SessionStart": group("sessionStart.py"), "UserPromptSubmit": group("userPrompt.py"),
                       "Stop": group("stop.py"), "SessionEnd": group("sessionEnd.py"),
-                      "PreToolUse": group("preToolUse.py", "Write|Edit|MultiEdit|Bash|PowerShell")}}
+                      "PreToolUse": group("preToolUse.py", "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell")}}
 
 
 def brainFiles(brain: Path) -> dict[str, str]:

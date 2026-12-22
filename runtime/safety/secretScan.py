@@ -1,12 +1,15 @@
 """Find secrets (passwords, keys, tokens) before they land in notes.
 
-  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|Bash|PowerShell): blocks writes
+  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)
                                   into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
 Shell commands: blocked only when the command text holds a secret and writes into the brain outside private/: a write
-target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, open(x, 'w'), Path(x).write_text) inside the brain,
+target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, sed -i x, open(x, 'w'), Path(x).write_text,
+node's writeFileSync('x')) inside the brain, `brain capture` / `brain task add`,
 or a script write call (.write(, print(file=, open(.., 'w')) without a readable target, run in the brain or naming a
-brain path outside private/. `2>&1`, `> /dev/null` and words in a commit message are no write. A guess from the
-text: a script that reads the secret from elsewhere is missed. Linked projects run this hook only for Write/Edit (Bash there is too frequent).
+brain path outside private/. `2>&1`, `> /dev/null`, the clipboard and words in a commit message are no write. A guess
+from the text: a script or `brain capture <file>` that reads the secret from elsewhere is missed, and so is a secret in
+a commit message. Linked projects run this hook only for Write/Edit (Bash there is too frequent); Codex and Antigravity
+have no such hook.
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
 Found: known token formats and webhook links; passwords in links, command lines, login headers, cookies and Wi-Fi lines;
 `name = value` / `name: value` (.env, config, JSON, YAML, XML) and Turkish or English sentences ("şifrem ...",
@@ -20,6 +23,8 @@ recovery codes and seed phrases; .pgpass lines; a secret split over two lines, e
 
 import base64
 import json
+import os
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -121,7 +126,7 @@ CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken
 NAME_IN_CODE = re.compile(r"^(?:[A-Za-z_]\w{0,60}(?:\??\.[A-Za-z_]\w{0,60}){1,8}\??|[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}|"
                           r"[A-Z]{1,30}(?:_[A-Z0-9]{1,30}){1,8}|[a-z]{2,30}(?:[A-Z][a-z]{1,30}){1,8}\d?)$")
 UUID = re.compile(r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
+EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
 TARGET = r"(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}'|[^\s;|&<>()\"']{1,400})"  # one path argument
 WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is the file written
@@ -130,12 +135,21 @@ WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is
     r"\b(?:Set-Content|Add-Content|Out-File)\b(?:[ \t]{1,10}-(?:Literal)?(?:File)?Path)?[ \t]{1,10}(?!-)" + TARGET,
     r"\bopen\([ \t]{0,10}" + TARGET + r"[ \t]{0,10},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]",
     r"\bPath\([ \t]{0,10}" + TARGET + r"[ \t]{0,10}\)[ \t]{0,10}\.[ \t]{0,10}write_(?:text|bytes)\b",
+    r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\([ \t]{0,10}(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}')",  # node
 )]
+# sed/perl and their arguments up to the next ; & | > outside quotes
+IN_PLACE = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:sed|perl)\b((?:\"[^\"\n]{0,2000}\"|'[^'\n]{0,2000}'|"
+                      r"[^;&|\n\"'>]){0,2000})")
+# brain's own commands that write their argument into the brain
+BRAIN_WRITE = re.compile(r"(?:^|[;&|\n(])[ \t]{0,10}(?:(?:python3?|py)(?:[ \t]{1,5}-[A-Za-z0-9.]{1,10}){0,5}[ \t]{1,5}"
+                         r"[\"']?[^\s\"';|&]{0,300}brain\.py|[\"']?[^\s\"';|&]{0,300}(?<![\w-])brain(?:\.cmd)?)[\"']?[ \t]{1,5}"
+                         r"(?:capture|task[ \t]{1,5}add)\b([^;&|\n]{0,4000})")
 COPY = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:cp|mv|copy|move|Copy-Item|Move-Item)\b([^;&|\n]{0,2000})", re.I)
 ARG = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|\S+")
 NULL_TARGETS = {"/dev/null", "$null", "nul", "null", "/dev/stdout", "/dev/stderr"}
 CODE_WRITE = re.compile(r"\.write\(|\bwrite_(?:text|bytes)\(|\bwritelines\(|\bprint\([^)\n]{0,2000}\bfile[ \t]{0,3}=|"
                         r"\bopen\([^)\n]{0,2000},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]|"
+                        r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\(|"
                         r"\b(?:Set-Content|Add-Content|Out-File|New-Item|WriteAllText)\b", re.I)
 
 
@@ -224,7 +238,7 @@ def scan(text: str) -> list[str]:
 
 
 def written(toolInput: dict) -> str:
-    parts = [toolInput.get("content", ""), toolInput.get("new_string", "")]
+    parts = [toolInput.get(key, "") for key in ("content", "new_string", "new_source")]
     edits = toolInput.get("edits")
     parts += [e.get("new_string", "") for e in (edits if isinstance(edits, list) else []) if isinstance(e, dict)]
     return "\n".join(p for p in parts if isinstance(p, str))
@@ -244,6 +258,14 @@ def writeTargets(command: str) -> list[str]:
     """Paths the command writes to, as far as the text shows: redirects (not 2>&1 or /dev/null), | tee, Set-Content,
     Add-Content, Out-File, cp/mv/Copy-Item/Move-Item destination, open(path, 'w'), Path(path).write_text."""
     targets = [unquote(m.group(1)) for rx in WRITE_TARGETS for m in rx.finditer(command)]
+    for m in IN_PLACE.finditer(command):
+        args = ARG.findall(m.group(1))
+        if not any(re.match(r"-[A-Za-z]{0,5}i|--in-place", a) for a in args):
+            continue
+        scripted = any(re.match(r"-[A-Za-z]{0,5}[ef]$|--expression|--file", a) for a in args)
+        rest = [a for i, a in enumerate(args) if not a.startswith("-")
+                and not (i and re.match(r"-[A-Za-z]{0,5}[eEf]$|--expression$|--file$", args[i - 1]))]
+        targets += [unquote(a) for a in (rest if scripted else rest[1:])]  # without -e the first one is the script
     for m in COPY.finditer(command):
         args = [unquote(a) for a in ARG.findall(m.group(1)) if not a.startswith("-")]
         if len(args) >= 2:
@@ -255,11 +277,11 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
     """True: the path is in the brain and not in private/; False: elsewhere or in private/; None: cannot tell (a
     relative path without a usable cwd, a $variable)."""
     norm, root = normPath(path), normPath(brain.as_posix()).rstrip("/")
-    if re.match(r"^[a-z]:/.*~\d", norm):  # a Windows short name (C:/Users/SOMEON~1/...)
-        try:
-            norm = normPath(Path(norm).resolve().as_posix())
-        except (OSError, ValueError):
-            pass
+    if re.match(r"^(?:[a-z]:)?/", norm):  # private/../inbox is inbox, a link into the brain is the brain
+        norm = posixpath.normpath(norm)
+        real = os.path.realpath(norm if os.name == "nt" else path)
+        if norm != root and not norm.startswith(root + "/") or os.path.exists(os.path.dirname(real)):
+            norm = normPath(Path(real).as_posix())
     if norm == root or norm.startswith(root + "/"):
         rel = norm[len(root):].strip("/").split("/")
         return "private" not in [x.lower() for x in rel[:-1]]
@@ -287,6 +309,10 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
     except OSError:
         here = False
     base = Path(cwd).resolve() if here else None
+    for m in BRAIN_WRITE.finditer(command):
+        other = re.search(r"--brain(?:[ \t]{1,5}|=)" + TARGET, m.group(1))
+        if not other or inBrain(unquote(other.group(1)), base, brain) is not False:
+            return True
     results = [inBrain(t, base, brain) for t in writeTargets(command)]
     if any(results) or (here and None in results):
         return True
@@ -294,7 +320,7 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
         return False  # no write call, or every write target is known and outside the brain (or in private/)
     folded = re.sub(r"(?<![\w.])/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
     root = re.escape(normPath(brain.as_posix()).rstrip("/"))
-    mentions = ["private" not in m.group(1).lower().split("/")[:-1]
+    mentions = ["private" not in posixpath.normpath("/" + m.group(1).lower().strip("/")).split("/")[1:-1]
                 for m in re.finditer(root + r"(?![^/\s\"'`;|&<>)])((?:/[^\s\"'`;|&<>)]{0,400})?)", folded)]
     if mentions:  # brain paths in the text (C:/x/brain/..., /c/x/brain/...; not a sibling such as brainBackup)
         return any(mentions)
@@ -319,9 +345,10 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
     if not isinstance(data, dict) or data.get("tool_name") not in EDIT_TOOLS:
         return None
     toolInput = data.get("tool_input")
-    if not isinstance(toolInput, dict) or not isinstance(toolInput.get("file_path"), str):
+    target = toolInput.get("file_path", toolInput.get("notebook_path")) if isinstance(toolInput, dict) else None
+    if not isinstance(target, str):
         return None
-    path = Path(toolInput["file_path"])
+    path = Path(target)
     if not path.is_absolute():
         path = Path(data["cwd"] if isinstance(data.get("cwd"), str) else ".") / path
     path = path.resolve()
