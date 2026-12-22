@@ -3,7 +3,7 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { prepare } from "./mdTasks";
-export { taskLines, flipTask } from "./mdTasks";
+export { taskLines, flipTask, pageOf, withTitle } from "./mdTasks";
 
 marked.setOptions({ gfm: true, breaks: true });
 

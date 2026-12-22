@@ -173,7 +173,7 @@
   .body { flex: 1; overflow-y: auto; padding: 1rem 1.2rem calc(1.5rem + env(safe-area-inset-bottom)); display: grid; gap: 1rem; align-content: start; }
   .titleBox { font-size: 1.3rem; font-weight: 600; border: none !important; box-shadow: none !important; background: transparent !important;
     padding: 0.2rem 0 !important; resize: none; min-height: 0; overflow: hidden; line-height: 1.35; }
-  .field { display: grid; gap: 0.3rem; min-width: 0; }
+  .field { display: grid; gap: 0.3rem; min-width: 0; align-content: start; }
   .lbl { font-size: 0.78rem; font-weight: 600; color: var(--c-textMuted); }
   .notes { min-height: 6rem; resize: none; overflow: hidden; line-height: 1.55; }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.9rem; }

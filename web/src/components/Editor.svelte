@@ -26,11 +26,11 @@
   const MONO = "ui-monospace, 'Cascadia Code', Consolas, monospace";
   const BAR_H = 52;
   const theme = EditorView.theme({
-    "&": { backgroundColor: "var(--c-bg)", color: "var(--c-text)", fontSize: "15px", borderRadius: "12px", border: "1px solid var(--c-border)" },
-    "&.cm-focused": { outline: "none", borderColor: "var(--c-primary)" },
+    "&": { backgroundColor: "transparent", color: "var(--c-text)", fontSize: "16px" },  // no box: the page itself is written on
+    "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.65" },
-    ".cm-content": { padding: "14px 10px", minHeight: "50vh", caretColor: "var(--c-primary)" },
-    ".cm-line": { padding: "0 6px" },
+    ".cm-content": { padding: "10px 0", minHeight: "50vh", caretColor: "var(--c-primary)" },
+    ".cm-line": { padding: "0 2px" },
     ".cm-placeholder": { color: "var(--c-textMuted)" },
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "var(--c-primarySoft) !important" },
     ".cm-cursor": { borderLeftColor: "var(--c-primary)", borderLeftWidth: "2px" },
@@ -200,8 +200,8 @@
 <style>
   .slot { position: sticky; top: calc(var(--headH, 57px) + var(--barH, 0px) + 0.2rem); z-index: 3; margin-bottom: 0.5rem; }
   .toolRow { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem; overflow-x: auto; overscroll-behavior-x: contain;
-    scrollbar-width: thin; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: 12px;
-    background: var(--c-bgAlt); border: 1px solid var(--c-border); }
+    scrollbar-width: none; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: 12px;
+    background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
   .toolRow.docked { position: fixed; left: 0; right: 0; border-radius: 0; border-width: 1px 0 0; z-index: 50;
     padding-left: max(0.3rem, env(safe-area-inset-left)); padding-right: max(0.3rem, env(safe-area-inset-right)); }
   .toolRow button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 0.55rem; border: 1px solid transparent; border-radius: 8px;
@@ -213,7 +213,7 @@
   .toolRow .bold { font-weight: 800; }
   .toolRow .italic { font-style: italic; }
   .toolRow .strike { text-decoration: line-through; }
-  .sep { flex: 0 0 1px; align-self: stretch; margin: 0.35rem 0.15rem; background: var(--c-border); }
+  .sep { flex: 0 0 1px; align-self: stretch; margin: 0.6rem 0.15rem; background: var(--c-divider); }
   .editor :global(.cm-editor) { min-height: 50vh; }
   .compact .slot { top: 0; }
   .compact .editor :global(.cm-editor) { min-height: 9rem; }

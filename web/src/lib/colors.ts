@@ -32,7 +32,7 @@ export const palette = {
 export type Tokens = {
   bg: string; bgAlt: string; surface: string; surfaceStrong: string; border: string; divider: string;
   text: string; textMuted: string; textOnStrong: string; textOnStrongMuted: string;
-  primary: string; primaryHover: string; primarySoft: string; onPrimary: string; accent: string;
+  primary: string; primaryText: string; primaryHover: string; primarySoft: string; onPrimary: string; accent: string;
   warning: string; danger: string; shadow: string;
 };
 
@@ -42,13 +42,13 @@ export const themes: Record<"light" | "dark", Tokens> = {
   light: {
     bg: p.white, bgAlt: p.paper, surface: p.lightLilac, surfaceStrong: p.darkPlum, border: p.lavender, divider: p.silver,
     text: p.darkPlum, textMuted: p.greyPurple, textOnStrong: p.white, textOnStrongMuted: p.paleLilac,
-    primary: p.deepPurple, primaryHover: p.purpleHover, primarySoft: p.lilac50, onPrimary: p.white, accent: p.brightPurple,
+    primary: p.deepPurple, primaryText: p.deepPurple, primaryHover: p.purpleHover, primarySoft: p.lilac50, onPrimary: p.white, accent: p.brightPurple,
     warning: p.orange, danger: p.red, shadow: "rgba(25, 21, 33, 0.08)",
   },
   dark: {
     bg: p.night0, bgAlt: p.night1, surface: p.night2, surfaceStrong: p.night4, border: p.night3, divider: p.night3,
     text: p.mist, textMuted: p.ash, textOnStrong: p.mist, textOnStrongMuted: p.paleLilac,
-    primary: p.siteViolet, primaryHover: p.brightPurple, primarySoft: p.night3, onPrimary: p.white, accent: p.softViolet,
+    primary: p.siteViolet, primaryText: p.softViolet, primaryHover: p.brightPurple, primarySoft: p.night3, onPrimary: p.white, accent: p.softViolet,
     warning: p.orange, danger: p.red, shadow: "rgba(0, 0, 0, 0.35)",
   },
 };

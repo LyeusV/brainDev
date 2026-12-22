@@ -50,3 +50,32 @@ const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
 export function flipTask(line: string): string {
   return line.replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);
 }
+
+// --- the note as a page: its title stands above the text, so the text is drawn without frontmatter and that heading ---
+const FRONT = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
+const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+function parts(text: string): { front: string; blank: string; first: string; rest: string } {
+  const front = text.match(FRONT)?.[0] ?? "";
+  const [, blank, first, rest] = text.slice(front.length).match(/^((?:[ \t]*\n)*)([^\n]*\n?)([\s\S]*)$/)!;
+  return { front, blank, first, rest };
+}
+
+/** props: the frontmatter's `key: value` lines that have a value. body: the text to draw. heading: the first line was
+ *  only the title again (`# try Mobile` in tryMobile, `# 2026-12-22` in plan-2026-12-22) and is not in the body. */
+export function pageOf(text: string, title: string): { props: [string, string][]; body: string; heading: boolean } {
+  const p = parts(text);
+  const props = (p.front.match(FRONT)?.[1] ?? "").split("\n").map((l) => l.match(/^([\w-]+):[ \t]*(.+?)[ \t]*$/))
+    .filter((m): m is RegExpMatchArray => !!m && m[1] !== "title").map((m): [string, string] => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]);
+  const h = p.first.match(/^#[ \t]+(.+?)\s*$/)?.[1] ?? "";
+  const heading = !!h && (squash(h) === squash(title) || (/^\d{4}-\d{2}-\d{2}$/.test(h) && title.endsWith(h)));
+  return { props, body: heading ? p.rest : p.blank + p.first + p.rest, heading };
+}
+
+/** The text with a new title line (`# title`) in place of the old one; an empty title takes the line away. */
+export function withTitle(text: string, title: string): string {
+  const p = parts(text), clean = title.replace(/\s+/g, " ").trim();
+  const had = /^#[ \t]+\S/.test(p.first);
+  const body = (had ? p.rest : p.first + p.rest).replace(/^\n+/, "");
+  return p.front + (clean ? `# ${clean}\n${body ? "\n" + body : ""}` : body);
+}

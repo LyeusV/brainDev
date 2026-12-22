@@ -38,7 +38,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--c-primary); box-
 textarea { resize: vertical; min-height: 7rem; }
 
 .card {
-  background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; padding: 1rem 1.1rem;
+  background: var(--c-bgAlt); border: 1px solid var(--c-divider); border-radius: 16px; padding: 1rem 1.1rem;
   margin-bottom: 1rem; box-shadow: 0 1px 2px var(--c-shadow);
 }
 .card.strong { background: var(--c-surfaceStrong); color: var(--c-textOnStrong); border-color: transparent; }
@@ -59,11 +59,11 @@ textarea { resize: vertical; min-height: 7rem; }
 .list > li:last-child { border-bottom: none; }
 .tag {
   display: inline-block; font-size: 0.74rem; padding: 0.08rem 0.55rem; border-radius: 999px; white-space: nowrap;
-  background: var(--c-primarySoft); color: var(--c-primary); font-weight: 500;
+  background: var(--c-primarySoft); color: var(--c-primaryText); font-weight: 500;
 }
 .tag.warn { background: color-mix(in srgb, var(--c-warning) 22%, transparent); color: var(--c-text); }
 .tag.error { background: color-mix(in srgb, var(--c-danger) 18%, transparent); color: var(--c-danger); }
-.tag.ok { background: var(--c-primarySoft); color: var(--c-primary); }
+.tag.ok { background: var(--c-primarySoft); color: var(--c-primaryText); }
 .path { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--c-textMuted); word-break: break-all; }
 .done { text-decoration: line-through; color: var(--c-textMuted); }
 pre.note { white-space: pre-wrap; word-break: break-word; background: var(--c-bg); border: 1px solid var(--c-divider);
@@ -77,6 +77,20 @@ th { font-weight: 600; color: var(--c-textMuted); font-size: 0.8rem; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tableWrap { overflow-x: auto; }
 details > summary { cursor: pointer; color: var(--c-primary); }
+
+/* a task's round box; the note page keeps square ones */
+input[type="checkbox"].tick { appearance: none; flex: 0 0 auto; width: 1.3rem; height: 1.3rem; margin: 0; border-radius: 50%; cursor: pointer;
+  border: 1.8px solid color-mix(in srgb, var(--c-textMuted) 60%, transparent); display: inline-grid; place-items: center; transition: background 0.12s, border-color 0.12s; }
+input[type="checkbox"].tick:hover { border-color: var(--c-primary); background: var(--c-primarySoft); }
+input[type="checkbox"].tick:checked { background: var(--c-primary); border-color: var(--c-primary); }
+input[type="checkbox"].tick:checked::after { content: ""; width: 0.32rem; height: 0.6rem; margin-top: -0.12rem; border: solid var(--c-onPrimary);
+  border-width: 0 2px 2px 0; transform: rotate(45deg); }
+input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
+/* a small on/off choice: folders in Notes, the view switch in Tasks */
+.pick { border: 1px solid var(--c-divider); background: none; color: var(--c-textMuted); border-radius: 999px; padding: 0.25rem 0.8rem; font: inherit;
+  font-size: 0.85rem; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 0.35rem; }
+.pick:hover { border-color: var(--c-primary); color: var(--c-text); }
+.pick.on { background: var(--c-primarySoft); border-color: transparent; color: var(--c-primaryText); font-weight: 600; }
 
 /* rendered markdown */
 .md { overflow-wrap: anywhere; }

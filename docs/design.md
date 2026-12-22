@@ -142,6 +142,7 @@ brainDev/
 
 - 0.17.0 (2026-12-22): başlık bütünlüğü (kullanıcı: "başlıklar dosya adlarıyla aynı olmalı"): Notlar, Görevler, Dosyalar, Arama, Graph, Yakala, Gözden geçir, Hafıza aynı `names.title()` kuralını kullanır (K17). Yeni yakalamalar `capture-<id>` (ham metni aynı adla), özel yakalama `private-<id>`; eskiler adını korur. Web: tarayıcının geri tuşu açık pencereyi (hızlı not, görev paneli, menü, süzgeç) kapatır (`web/src/lib/layers.ts`: her pencere geçmişte bir adım, reddedilen kapanış açık kalır); `private` klasör adı çevrilmez; satır sonu satır sonudur (editör ve Obsidian gibi).
 - 0.17.1 (2026-12-22): telefon: alt menü çok büyük yazıda taşmaz (etiketler eşit pay alır), uyarılardaki uzun dosya yolu sayfayı genişletmez.
+- 0.18.0 (2026-12-22): Notlar ve Görevler yeni tasarım, tek commit (beğenilmezse `git revert` ile geri alınır). Notlar: kutusuz liste, zamana göre gruplu, klasörler görünür etiket; not bir sayfa gibi (tek büyük başlık, frontmatter altında küçük bilgi satırı, editör çerçevesiz); id'li notun başlığı sayfada tıklanıp yazılır (`# ` satırı, `mdTasks.ts` `pageOf`/`withTitle`). Görevler: ekleme satırı + 7 günlük şerit, geçmiş günlerin açık maddeleri "Geciken"de ("Bugüne al"), bugünün ilerleme çizgisi; pano PC'de yanda, dar ekranda ayrı sekme. Yeni renk adı `primaryText` (koyu temada okunur mor yazı).
 
 **Sıradaki:**
 1. Kullanıcı web'i dener, düzeltmeler biter; arkadaşlara tek seferlik güncelleme zip'i, repo public, ilk release.
