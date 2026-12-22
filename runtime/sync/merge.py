@@ -3,7 +3,7 @@
 combine(rel, base, ours, theirs) -> (text, other): the text for the note, and the other side's version when the two
 could not be put together (the caller saves it next to the note as a conflict copy), else None.
 
-plans/ and diary/ are merged by item, not by line: a checkbox item is known by its text, so one side's tick, the other
+plans/ and diary/ are merged by item, not by line: a checkbox item is known by its text and the items it stands under, so one side's tick, the other
 side's new item and a deletion all hold (the git union merge used until 0.21.0 kept both versions of a changed line:
 a ticked item came back unticked, a deleted one came back). Every other note: git's own three-way merge.
 Nothing written on one side is ever dropped: an item both sides changed keeps both notes, an item one side deleted and
@@ -18,21 +18,28 @@ from pathlib import Path
 
 DAYS = ("plans/", "diary/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
+BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 MARKERS = (b"<<<<<<< ", b"=======", b">>>>>>> ", b"||||||| ")
 
 
 @dataclass
 class Unit:
-    """One line of a section, or a checkbox item with the indented lines under it."""
-    key: tuple
+    """What moves as a whole: a checkbox item or a bullet with the indented lines under it (a checkbox under it is a unit
+    of its own), a table, a fenced block, or any other line."""
+    key: tuple  # (kind, text, texts of the items above it, how many like it came before)
     head: str
     notes: list[str] = field(default_factory=list)
     blanks: int = 0  # empty lines before it
+    parent: tuple | None = None  # key of the item it stands under
 
     def body(self) -> tuple:
         m = ITEM.match(self.head)
         return (m.group(2).lower() if m else "", tuple(self.notes))
+
+    def depth(self) -> int:
+        return len(self.key[2])
 
 
 @dataclass
@@ -42,36 +49,64 @@ class Section:
     blanks: int
     units: list[Unit]
     tail: int  # empty lines after the last unit
+    parent = None
+
+    def depth(self) -> int:
+        return 0
+
+
+def indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def fenceEnd(lines: list[str], at: int) -> int | None:
+    """The line that closes the fenced block opened at `at`; None: no fence there, or it is never closed."""
+    if not (m := FENCE.match(lines[at])):
+        return None
+    return next((n for n in range(at + 1, len(lines))
+                 if (c := FENCE.match(lines[n])) and c.group(1).startswith(m.group(1)) and not lines[n].strip(" \t`~")), None)
 
 
 def parse(text: str) -> list[Section]:
     sections = [Section(("", 0), None, 0, [], 0)]
     seen: dict = {}
-    blanks = 0
+    above: list[Unit] = []  # the items the next line may stand under, outermost first
+    blanks = n = 0
+    lines = text.replace("\r\n", "\n").split("\n")[: None if not text.endswith("\n") else -1]
 
-    def nth(kind: str, where, name: str) -> int:
-        seen[(kind, where, name)] = n = seen.get((kind, where, name), -1) + 1
-        return n
+    def nth(*what) -> int:
+        seen[what] = count = seen.get(what, -1) + 1
+        return count
 
-    for line in text.replace("\r\n", "\n").split("\n")[: None if not text.endswith("\n") else -1]:
-        now = sections[-1]
+    while n < len(lines):
+        line, now = lines[n], sections[-1]
+        n += 1
         if not line.strip():
             blanks += 1
             continue
+        end = fenceEnd(lines, n - 1)
+        whole = lines[n:end + 1] if end is not None else []  # the rest of a fenced block
         if HEADING.match(line):
             now.tail, name = blanks, line.strip()
-            sections.append(Section((name, nth("section", None, name)), line, 0, [], 0))
-            blanks = 0
+            sections.append(Section((name, nth("section", name)), line, 0, [], 0))
+            above, blanks = [], 0
             continue
-        last = now.units[-1] if now.units else None
-        if last and not blanks and ITEM.match(last.head) and not ITEM.match(line) \
-                and len(line) - len(line.lstrip()) > len(last.head) - len(last.head.lstrip()):
+        n += len(whole)
+        last, m = now.units[-1] if now.units else None, ITEM.match(line)
+        if last and not blanks and not m and last.key[0] in ("item", "bullet") and indent(line) > indent(last.head):
+            last.notes += [line, *whole]
+            continue
+        if last and not blanks and last.key[0] == "table" and line.lstrip().startswith("|"):
             last.notes.append(line)
             continue
-        m = ITEM.match(line)
-        name = m.group(4) if m else line.strip()
-        kind = "item" if m else "line"
-        now.units.append(Unit((kind, name, nth(kind, now.key, name)), line, [], blanks))
+        kind = "item" if m else "block" if whole else "table" if line.lstrip().startswith("|") else "bullet" if BULLET.match(line) else "line"
+        name = m.group(4) if m else "\n".join([line, *whole]) if whole else line.strip()
+        above = [u for u in above if indent(u.head) < indent(line)]
+        chain = tuple(u.key[1] for u in above)
+        unit = Unit((kind, name, chain, nth(kind, now.key, chain, name)), line, whole, blanks, above[-1].key if above else None)
+        now.units.append(unit)
+        if kind in ("item", "bullet"):
+            above.append(unit)
         blanks = 0
     sections[-1].tail = blanks
     return sections
@@ -93,12 +128,15 @@ def notesOf(base: list[str], ours: list[str], theirs: list[str]) -> list[str]:
         return theirs
     if theirs == base:
         return ours
-    return ours + [x for x in theirs if x not in ours and x not in base]
+    new = [x for x in theirs if x not in base]
+    if any(FENCE.match(x) for x in new):  # a fenced block stays whole
+        return ours if all(x in ours for x in new) else ours + new
+    return ours + [x for x in new if x not in ours]
 
 
 def unitOf(base: Unit | None, ours: Unit, theirs: Unit) -> Unit:
     """Both sides have it: each change counts."""
-    out = Unit(ours.key, ours.head, list(ours.notes), ours.blanks)
+    out = Unit(ours.key, ours.head, list(ours.notes), ours.blanks, ours.parent)
     m, t = ITEM.match(ours.head), ITEM.match(theirs.head)
     if m and t:
         was = base.body()[0] if base else " "
@@ -108,13 +146,23 @@ def unitOf(base: Unit | None, ours: Unit, theirs: Unit) -> Unit:
     return out
 
 
+def staying(side: list, base: dict, other: dict, kept) -> set:
+    """Keys of one side that stay: the other side has them too, or they are new or changed here. With them the items they
+    stand under: a changed item under a deleted one must not end up under its neighbour."""
+    keys = {x.key: x for x in side}
+    out = {x.key for x in side if x.key in other or x.key not in base or not kept(base[x.key], x)}
+    for key in list(out):
+        while (key := keys[key].parent) in keys and key not in out:
+            out.add(key)
+    return out
+
+
 def threeWay(base: list, ours: list, theirs: list, both, kept) -> list:
     """Ours in its order, plus what only theirs added (after the same neighbour), minus what one side deleted and the
     other left as it was."""
-    b, t = {x.key: x for x in base}, {x.key: x for x in theirs}
-    out = [both(b.get(x.key), x, t[x.key]) if x.key in t else x for x in ours
-           if x.key in t or x.key not in b or not kept(b[x.key], x)]
-    have = {x.key for x in ours}
+    b, t, have = ({x.key: x for x in side} for side in (base, theirs, ours))
+    mine, other = staying(ours, b, t, kept), staying(theirs, b, have, kept)
+    out = [both(b.get(x.key), x, t[x.key]) if x.key in t else x for x in ours if x.key in mine]
     place, last = {}, None  # what ours added: the old item it stands behind
     for x in ours:
         if x.key in b:
@@ -123,12 +171,15 @@ def threeWay(base: list, ours: list, theirs: list, both, kept) -> list:
             place[x.key] = last
     before = old = None
     for x in theirs:
-        if x.key not in have and (x.key not in b or not kept(b[x.key], x)):
+        if x.key not in have and x.key in other:
             at = next((i + 1 for i, o in enumerate(out) if o.key == before), 0)
-            while at < len(out) and out[at].key not in t and place.get(out[at].key, x) == old:
+            while at < len(out) and out[at].key not in t and place.get(out[at].key, x) == old and out[at].depth() >= x.depth():
                 at += 1  # behind what ours added at the same place
+            while at < len(out) and out[at].depth() > x.depth():
+                at += 1  # never between an item and what stands under it
             out.insert(at, x)
-        before = x.key
+        if x.key in mine or x.key in other:
+            before = x.key
         old = x.key if x.key in b else old
     return out
 

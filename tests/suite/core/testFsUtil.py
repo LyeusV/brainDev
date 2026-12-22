@@ -24,6 +24,12 @@ def junction(link: Path, target: Path) -> bool:
 
 
 class TestFsUtil(unittest.TestCase):
+    def testOneStrayByteLeavesTheRest(self):
+        text = "\u00fc\u011f\u015f \u00e7al\u0131\u015fma\n"
+        self.assertEqual(fsUtil.decode(text.encode("utf-8") + b"g\xfcn"), text + "g\u00fcn")
+        self.assertEqual(fsUtil.decode(text.encode("cp1254")), text)
+        self.assertEqual(fsUtil.decode(b"\xef\xbb\xbfa"), "a")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)

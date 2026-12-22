@@ -71,6 +71,17 @@ class TestDeletes(Two):
             self.assertEqual(read(self.a, new), "---\nproject: p\n---\n# t\n\n1\n2\n3\n4\nend\nEDIT\n")
             self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
 
+    def testAnotherNoteOfTheSameNameIsNoMove(self):
+        for old, new, text in (("projects/a/sessionLog.md", "projects/b/sessionLog.md", "log of b\n"),
+                               ("private/plan.md", "notes/plan.md", "1\n2\n3\n")):  # private text goes nowhere else
+            self.share(old, "1\n2\n3\n")
+            (self.a / old).unlink()
+            write(self.a, new, text)
+            write(self.b, old, "1\n2\n3\nEDIT\n")
+            self.meet()
+            self.assertEqual((read(self.a, old), read(self.a, new)), ("1\n2\n3\nEDIT\n", text))
+            self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
     def testBothMoveTheSameNoteElsewhere(self):
         self.share("notes/x.md", "x\n")
         for brain, where in ((self.a, "areas"), (self.b, "projects")):
@@ -137,6 +148,24 @@ class TestByItem(unittest.TestCase):
     def testNewSectionAndText(self):
         self.check(plan("- [ ] a"), plan("- [ ] a", notes="x\n\n## Mine\nm\n"), plan("- [ ] a", notes="y\n"),
                    plan("- [ ] a", notes="x\ny\n\n## Mine\nm\n"))
+
+    def testSameTextUnderTwoItems(self):
+        """`test` under ship A is not `test` under ship B."""
+        a, b, c = (["- [ ] ship " + n, "  - [ ] test"] for n in "ABC")
+        tick = ["- [ ] ship A", "  - [x] test"]
+        self.check(plan(*a, *b), plan(*b), plan(*tick, *b), plan(*tick, *b))  # deleted there, ticked here: stays, with its item
+        self.check(plan(*a, *b), plan(*c, *a, *b), plan(*tick, *b), plan(*c, *tick, *b))
+        self.check(plan("- [ ] ship A", "- [ ] ship B"), plan(*a, "- [ ] ship B"), plan("- [ ] ship A", "- [ ] ship B", "  - [x] test"),
+                   plan(*a, "- [ ] ship B", "  - [x] test"))
+
+    def testBlocksStayWhole(self):
+        one, two = "```\nls a\n\n# no heading\n```\n", "```\nls b\n```\n"
+        self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
+        one, two = "- topic A\n  - fixed bug\n", "- topic B\n  - fixed bug\n"
+        self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
+        one, two = "| a | b |\n|---|---|\n| 1 | 2 |\n", "text\n| c | d |\n|---|---|\n| 3 | 4 |\n"
+        self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
+        self.check(plan("- [ ] a"), plan("- [ ] a", notes="```\nnever closed\n"), plan("- [x] a"), plan("- [x] a", notes="```\nnever closed\n"))
 
     def testRandomEditsLoseNothingAndNeverComeBack(self):
         import random  # noqa: PLC0415
@@ -289,6 +318,21 @@ class TestSettingsAndWarnings(Two):
             sync.tick(self.a), sync.tick(self.b)
             self.assertTrue((self.b / "attachments/my video #1.bin").is_file())
             self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "big"], [])
+
+    def testFileThatGrowsTooBigStaysHere(self):
+        """It is in the repo already: the ignore list does not hold it back."""
+        with mock.patch.object(sync, "MAX_FILE", 1000):
+            self.share("notes/grow.md", "small\n")
+            write(self.a, "notes/grow.md", "x" * 2000)
+            for _ in range(3):
+                write(self.a, "notes/n.md", f"{time.time()}\n")
+                self.assertEqual(sync.tick(self.a), "pushed")
+                self.assertEqual(git(self.remote, "show", "main:notes/grow.md").strip(), "small")
+            self.assertEqual(len(read(self.a, "notes/grow.md")), 2000)
+            self.assertEqual([w["path"] for w in sync.warnings(self.a) if w["kind"] == "big"], ["notes/grow.md"])
+            write(self.a, "notes/grow.md", "small again\n")
+            self.meet()
+            self.assertEqual(read(self.b, "notes/grow.md"), "small again\n")
 
     def testRefusedPushSaysWhy(self):
         hook = self.remote / "hooks/pre-receive"

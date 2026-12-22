@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -167,7 +168,6 @@ class TestUpdate(unittest.TestCase):
         self.assertNotIn(".obsidian", self.cli("deploy", str(self.brain), "--check").stdout)
 
     def testDeployAddsSkeletonAndRefreshesUnchangedTemplates(self):
-        import shutil
         shutil.rmtree(self.brain / "private")
         (self.brain / "templates" / "task.md").unlink()
         (self.brain / "memory" / "soul.md").unlink()  # seed files of a newer format: added when missing
@@ -272,7 +272,6 @@ class TestUpdate(unittest.TestCase):
             self.assertEqual(len(update.backups(self.brain)), 3)
             with open(fsUtil.longPath(done / deep.relative_to(self.brain) / "note.md")) as f:
                 self.assertEqual(f.read(), "deep")
-        import shutil
         for folder in (self.brain, self.root / "backups"):
             shutil.rmtree(fsUtil.longPath(folder))
 
@@ -301,13 +300,18 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual((newest / "inbox" / "after.md").read_text(), "written after update")
 
     def testTrialLeavesBrainAndCleansUp(self):
+        deep = self.brain / "resources" / ("a" * 90) / ("b" * 90) / ("c" * 90)
+        os.makedirs(fsUtil.longPath(deep))
+        with open(fsUtil.longPath(deep / "note.md"), "w") as f:
+            f.write("deep")
         (self.brain / "AGENTS.md").write_text("old")
         (self.brain / "inbox" / "idea.md").write_text("idea")
         r = self.cli("deploy", str(self.brain), "--trial")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("trial ok", r.stdout)
         self.assertEqual((self.brain / "AGENTS.md").read_text(), "old")
-        self.assertFalse((self.root / "testBrain").exists())
+        shutil.rmtree(fsUtil.longPath(self.brain / "resources"))  # the test's own cleanup takes no long paths
+        self.assertFalse(os.path.exists(fsUtil.longPath(self.root / "testBrain")))
         self.assertEqual(self.backups(), [])
 
     def testTrialKeepAndRefuseForeignFolder(self):
@@ -343,7 +347,9 @@ class TestUpdate(unittest.TestCase):
                 self.assertFalse((Path(self.data) / "brain" / "update").exists())  # nothing downloaded stays
             refused("no release is published")
             offer("0.0.1")
-            self.assertIn("up to date", go().stdout)
+            self.assertIn("nothing to install", go().stdout)
+            self.assertIn("nothing to install", go("--force").stdout)  # never back to an older one
+            self.assertEqual(update.installed(self.brain)["version"], have)
             offer("99.0.0")
             refused("no release is published")  # its files cannot be read
             offer("99.0.0", b"half a zip")
@@ -437,7 +443,6 @@ class TestTrialSafety(unittest.TestCase):
 
     def testReadOnlyFilesAreRemoved(self):
         import os
-        import shutil
         import stat
         from core import fsUtil
         with tempfile.TemporaryDirectory() as tmp:

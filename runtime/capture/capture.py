@@ -274,7 +274,7 @@ def findCard(brain: Path, url: str) -> Path | None:
     key, found = normUrl(url), []
     for md in brain.rglob("*.md"):
         parts = md.relative_to(brain).parts
-        if any(part.startswith(".") for part in parts) or parts[0].lower() in ("trash", "private"):
+        if any(part.startswith(".") for part in parts) or parts[0].lower() == "trash" or fsUtil.isPrivate("/".join(parts)):
             continue
         try:
             src = sourceOf(fsUtil.readText(md))

@@ -379,7 +379,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     if folder.exists():
         if not (folder / TRIAL_MARK).is_file():
             sys.exit(f"error: {folder} exists and is not a trial copy; give another folder.")
-        shutil.rmtree(folder, **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
+        shutil.rmtree(fsUtil.longPath(folder), **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
     if links := update.copyBrain(target, folder, skip=("__pycache__", ".git")):
         print(f"note: links are not in the copy: {', '.join(links[:5])}")
     fsUtil.atomicWrite(folder / TRIAL_MARK, f"trial copy of {target}\n", root=folder)
@@ -415,7 +415,7 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     if keep:
         print(f"kept {folder}: open it in your agent to test; delete the folder when done.")
     else:
-        shutil.rmtree(folder, **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
+        shutil.rmtree(fsUtil.longPath(folder), **fsUtil.RMTREE_READONLY)  # a git brain: read-only objects
         print("trial copy deleted")
     if problems:
         sys.exit(1)

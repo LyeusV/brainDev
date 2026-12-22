@@ -53,7 +53,7 @@ from capture import capture, hotkey  # noqa: E402
 from clients import agents, link as links  # noqa: E402
 from core import fsUtil, paths  # noqa: E402
 from doctor import doctor, tokenReport  # noqa: E402
-from install import deploy, init, pathSetup, rollback, update  # noqa: E402
+from install import deploy, init, obsidian, pathSetup, rollback, update  # noqa: E402
 from memory import cards  # noqa: E402
 from trash import trash  # noqa: E402
 from search import cli as searchCli  # noqa: E402
@@ -231,6 +231,8 @@ def main() -> None:
         for rel in written:
             fsUtil.atomicWrite(brain / rel, agents.brainFiles(brain)[rel], root=brain)
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
+        if done := obsidian.apply(brain):
+            print(f"Obsidian settings: {', '.join(done)}")
         return
 
     if args.command == "title":

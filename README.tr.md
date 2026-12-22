@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.23.1` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -176,8 +176,8 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 <details>
 <summary><b>Obsidian</b>: zorunlu değil, beyni görmek ve elle düzenlemek için</summary>
 
-- **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain deploy`.
-- **Deploy'un yazdığı ayarlar:** günlük not → `plans/plan-<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
+- **Kurulum:** Obsidian → Open folder as vault → beyin klasörü. Sonra Obsidian kapalıyken bir kez `brain setup`.
+- **Yazdığı ayarlar:** günlük not → `plans/plan-<bugün>.md`, şablon klasörü `templates/`, `[[wikilink]]`, graph merkez dosyaları göstermez. Diğer ayarların kalır.
 - **Kısayollar:** `Ctrl+O` not aç, `Ctrl+P` komutlar, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` ara.
 - **Günlük kullanım:**
   - Bugünün planı: sol şeritteki takvim düğmesi ya da `Ctrl+P` → "Open today's daily note" (`plans/plan-<bugün>.md`, yoksa şablondan açılır).
@@ -218,10 +218,10 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/` ve içindeki README) günceller; önce tam yedek, notlara dokunmaz |
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; kopyada git yoktur, hiç eşitlenmez; `--keep`: kopya kalır |
-| `update [--check] [--force]` | GitHub'daki son release'i yedekleyip kurar; `--check`: yalnız gösterir; `--force`: sürüm aynı olsa da. Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
+| `update [--check] [--force]` | GitHub'daki son release'i yedekleyip kurar; `--check`: yalnız gösterir; `--force`: sürüm aynı olsa da (eskisine hiç dönmez). Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
 | `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık; GitHub'a günde bir isimsiz istek) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
-| `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları |
+| `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları; Obsidian kullanıyorsan onun ayarları da |
 | `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
 | `title ["<ad>"]` | beynin adı (web, sekme, kilit sayfası, yakalama penceresi; ör. "Ali's Brain"); adsız: gösterir; `""`: varsayılan Brain. `settings.json`'a yazar |
 </details>

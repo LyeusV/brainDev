@@ -94,6 +94,8 @@ def walk(brain: Path):
     for top in WHERE:
         if (brain / top).is_dir():
             for path in fsUtil.walkFiles(brain / top, SKIP):
+                if fsUtil.isPrivate(path.relative_to(brain).as_posix()):  # Private/: any case
+                    continue
                 if path.suffix.lower() == ".md":
                     yield path
 

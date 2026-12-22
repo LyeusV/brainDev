@@ -149,6 +149,11 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
     """True: the path is in the brain and not in private/; False: elsewhere or in private/; None: cannot tell (a
     relative path without a usable cwd, a $variable)."""
     norm, root = normPath(path), normPath(brain.as_posix()).rstrip("/")
+    if re.match(r"^[a-z]:/.*~\d", norm):  # a Windows short name (C:/Users/SOMEON~1/...)
+        try:
+            norm = normPath(Path(norm).resolve().as_posix())
+        except (OSError, ValueError):
+            pass
     if norm == root or norm.startswith(root + "/"):
         rel = norm[len(root):].strip("/").split("/")
         return "private" not in [x.lower() for x in rel[:-1]]

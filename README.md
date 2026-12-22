@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.23.1` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -184,7 +184,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 <details>
 <summary><b>Obsidian</b>: not needed; to look at the brain and edit by hand</summary>
 
-- **Set up:** Obsidian → Open folder as vault → the brain folder. Close Obsidian and run `brain update --force` once: it sets the daily note (`plans/plan-<today>.md`), the template folder, `[[wikilinks]]` and a graph without the hub files. Your other settings stay.
+- **Set up:** Obsidian → Open folder as vault → the brain folder. Close Obsidian and run `brain setup` once: it sets the daily note (`plans/plan-<today>.md`), the template folder, `[[wikilinks]]` and a graph without the hub files. Your other settings stay.
 - **Keys:** `Ctrl+O` open a note, `Ctrl+P` commands, `[[` link, `Ctrl+G` graph, `Ctrl+Shift+F` search.
 - **Today's plan:** the calendar button on the left, or `Ctrl+P` → "Open today's daily note".
 - **Careful:** "New note" uses no template (use "Insert template"). To delete a note, tell the AI or use `brain trash`. Keep Obsidian closed during an update.
@@ -213,10 +213,10 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | Command | What it does |
 |---|---|
 | `init <folder>` | makes a new brain in an empty (or new) folder; does nothing if the folder is not empty |
-| `update [--check] [--force]` | backs up and installs the newest release; `--check`: only shows it; `--force`: also when the version is the same. On synced machines once is enough, the code travels with `brain sync` |
+| `update [--check] [--force]` | backs up and installs the newest release; `--check`: only shows it; `--force`: also when the version is the same (never an older one). On synced machines once is enough, the code travels with `brain sync` |
 | `update --notice on\|off` | one "new version" line a day at session start (default on; one anonymous request to GitHub a day) |
 | `rollback [--list] [--from <name>] [--all]` | puts back the system files of the last (or a chosen) backup; `--all`: the whole brain; `--list`: the backups |
-| `setup` | this machine's hook files, in a cloned or copied brain |
+| `setup` | this machine's hook files, in a cloned or copied brain; also the brain's Obsidian settings if you use it |
 | `path on\|off\|status` | the short `brain` command (one line in the Windows PATH, `~/.local/bin/brain` on Linux) |
 | `title ["<name>"]` | the brain's name (web page, tab, lock screen, capture window; e.g. "Ali's Brain"); none: shows it; `""`: the default, Brain. Written to `settings.json` |
 | `deploy <folder>` | for development: puts the code of this folder into a brain (`AGENTS.md`, `CLAUDE.md`, hook files, `brain-*` skills, `.brain/`), after a full backup |

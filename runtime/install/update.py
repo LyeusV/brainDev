@@ -282,6 +282,9 @@ def run(brain: Path, check: bool, force: bool, notice: str | None) -> None:
         new = found["version"]
         noteCheck(new)
         isNew = parse(new) > parse(have)
+        if parse(new) < parse(have):  # installed from the source, ahead of the last release: never back, also not with --force
+            print(f"installed {have} is newer than the newest release {new}: nothing to install")
+            return
         print(f"installed {have}, newest release {new}: " + ("new version available" if isNew else "up to date"), flush=True)
         if not isNew and not force:  # nothing to download
             return

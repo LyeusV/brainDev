@@ -181,7 +181,7 @@ def load(brain: Path) -> list[dict]:
             info, heading = {"date": named["date"], "time": named["time"], "topic": "",
                              "session": named["session"], "keep": False}, False
         else:  # several headings (added below instead of rewritten): the newest says when it was last written
-            newest = max((h for h in map(parse, headings(text)) if h), key=lambda h: (h["date"], h["time"]))
+            newest = max((h for h in map(parse, headings(text)) if h), key=lambda h: (h["date"], h["time"]), default=info)
             info = {**info, "date": newest["date"], "time": newest["time"], "keep": info["keep"] or newest["keep"]}
         if heading and info["session"] is None and named and named["session"]:
             info["session"] = named["session"]

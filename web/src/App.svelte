@@ -9,7 +9,7 @@
   import { ApiError } from "./lib/api";
   import { flush, capture } from "./lib/queue";
   import { allKept, forget, keep } from "./lib/drafts";
-  import { resend } from "./lib/resend";
+  import { openNow, resend } from "./lib/resend";
   import { SHOWN } from "./lib/load.svelte";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
@@ -55,8 +55,9 @@
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
   async function sendWaiting() {
     if (offline && !(await connect())) return;
+    const written = await openNow();
     for (const { name, draft } of allKept("quick:")) {  // a quick note whose tab was closed too early
-      if (Date.now() - draft.at < 15000) continue;  // it is being written now, maybe in another tab
+      if (written.has(name) || Date.now() - draft.at < 15000) continue;  // it is being written now, maybe in another tab
       forget(name);
       try { await capture({ id: draft.id, kind: "note", text: draft.text, note: "", target: draft.folder ?? "notes" }); }
       catch { keep(name, draft); }

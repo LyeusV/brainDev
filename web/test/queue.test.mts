@@ -44,7 +44,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
 
 const { capture, flush, pending } = await import("../src/lib/queue.ts");
 const drafts = await import("../src/lib/drafts.ts");
-const { resend, onScreen } = await import("../src/lib/resend.ts");
+const { resend, onScreen, openNow } = await import("../src/lib/resend.ts");
 const item = (text: string) => ({ kind: "capture" as const, text, note: "", target: "inbox" });
 
 beforeEach(() => { store.clear(); full = false; calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
@@ -149,6 +149,31 @@ test("kept edits are sent again, never over a newer text, and not while they are
   assert.equal(await resend(), 1);
   assert.deepEqual([...notes.values()], ["mine a", "old", "old"]);
   assert.deepEqual(drafts.allKept("notes:").map((d) => d.draft.text).sort(), ["mine b", "mine c"]);
+});
+
+test("a text open in another tab is left to that tab", async () => {
+  onScreen("notes:notes/c.md", false);
+  drafts.forget("notes:notes/c.md");
+  const held: { name: string }[] = [];
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: {
+    query: async () => ({ held }),
+    request: async (name: string, a: any, b?: any) => { held.push({ name }); await (b ?? a)(); held.splice(held.findIndex((x) => x.name === name), 1); },
+  } } });
+  try {
+    notes.set("notes/t.md", "old");
+    drafts.keep("notes:notes/t.md", { text: "mine", hash: "h:old" });
+    held.push({ name: "brainWeb.open.notes:notes/t.md" });
+    assert.equal(await resend(), 0);
+    held.length = 0;
+    onScreen("quick:1", true);
+    assert.deepEqual([...await openNow()], ["quick:1"]);
+    assert.equal(held.length, 1);
+    onScreen("quick:1", false);
+    await new Promise((r) => setTimeout(r));
+    assert.equal(held.length, 0);
+    assert.equal(await resend(), 1);
+  } finally { Object.defineProperty(globalThis, "navigator", was!); }
 });
 
 test("a kept text goes on, asks, or is done", () => {

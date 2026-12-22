@@ -34,7 +34,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import lock
+from core import fsUtil, lock
 from sync import git, merge
 from sync.git import GitError
 
@@ -213,7 +213,9 @@ def commitLocal(brain: Path, cfg: dict) -> bool:
     """Commit every change as this machine's one pending commit (amends the pending one). True if anything changed."""
     if state(brain).get("tooBig"):
         leaveOutBig(brain)  # one that got smaller or went away counts again
-    git.run(brain, "add", "-A", author=cfg["machine"])
+    if big := [f":(literal){rel}" for rel in state(brain).get("tooBig", [])]:  # in the repo since it was small: not ignored
+        big = [f":(exclude,literal){rel}" for rel in git.text(brain, "ls-files", "-z", "--", *big).split("\0") if rel]
+    git.run(brain, "add", "-A", "--", ".", *big, author=cfg["machine"])
     leaveOutBig(brain)
     if git.ok(brain, "diff", "--cached", "--quiet"):
         return False
@@ -231,9 +233,9 @@ def leaveOutBig(brain: Path) -> None:
     old = [rel for rel in st.get("tooBig", []) if isinstance(rel, str)]
     big = [rel for rel in old if sizeOf(Path(brain) / rel) > MAX_FILE]
     names = git.text(brain, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AM", "-z").split("\0")
-    for rel in [n for n in names if n and n not in big and sizeOf(Path(brain) / n) > MAX_FILE]:
+    for rel in [n for n in names if n and sizeOf(Path(brain) / n) > MAX_FILE]:
         git.run(brain, "reset", "-q", "--", rel) if hasHead(brain) else git.run(brain, "rm", "-q", "--cached", "--", rel)
-        big.append(rel)
+        big += [rel] if rel not in big else []
     if big == old:
         return
     line = lambda rel: "/" + re.sub(r"([\\*?\[\]!# ])", r"\\\1", rel)  # noqa: E731
@@ -303,13 +305,18 @@ def remoteMachine(brain: Path) -> str:
     return "".join(re.findall(r"[A-Za-z0-9]+", name)) or "remote"
 
 
-def movedTo(brain: Path, rel: str) -> str | None:
+def movedTo(brain: Path, rel: str, base: bytes) -> str | None:
     """Where the side that no longer has rel moved it: a note of the same name (names are unique in a brain) that was
-    not there before. A move to trash/ is a delete."""
+    not there before and holds at least half of its lines. A move to trash/ is a delete. Never from private/ to elsewhere:
+    the text would be shown to agents."""
+    lines = {x.strip() for x in base.splitlines() if x.strip()}
     name = rel.rsplit("/", 1)[-1]
     before = set(git.text(brain, "ls-tree", "-r", "-z", "--name-only", "REBASE_HEAD^", check=False).split("\0"))
     now = git.text(brain, "ls-files", "-z").split("\0")
-    found = {n for n in now if n.rsplit("/", 1)[-1] == name and n != rel and n not in before and not n.startswith("trash/")}
+    found = {n for n in now if n.rsplit("/", 1)[-1] == name and n != rel and n not in before and not n.startswith("trash/")
+             and (fsUtil.isPrivate(n) or not fsUtil.isPrivate(rel))}
+    found = {n for n in found if (brain / n).is_file()
+             and 2 * len(lines & {x.strip() for x in (brain / n).read_bytes().splitlines()}) >= len(lines)}
     return found.pop() if len(found) == 1 else None
 
 
@@ -328,7 +335,7 @@ def resolveConflicts(brain: Path, cfg: dict) -> list[str]:
             continue
         if remote is None or ours is None:
             edited = ours if ours is not None else remote
-            place = movedTo(brain, rel) if base is not None else None
+            place = movedTo(brain, rel, base) if base is not None else None
             if place is None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(edited)

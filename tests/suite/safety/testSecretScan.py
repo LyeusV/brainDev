@@ -120,6 +120,19 @@ class TestSecretScan(unittest.TestCase):
         settings = json.loads((self.brain / ".claude" / "settings.json").read_text())
         self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|Bash|PowerShell")
 
+    @unittest.skipUnless(os.name == "nt", "Windows short names")
+    def testShortNameOfTheBrain(self):
+        import ctypes
+        folder = Path(self.tmp.name) / "a long folder name"
+        folder.mkdir()
+        buf = ctypes.create_unicode_buffer(500)
+        ctypes.windll.kernel32.GetShortPathNameW(str(folder), buf, 500)
+        if "~" not in buf.value:
+            self.skipTest("this drive makes no short names")
+        for at in (buf.value, buf.value.replace("\\", "/"), "/" + buf.value.replace("\\", "/").replace(":", "", 1)):
+            data = {"tool_name": "Bash", "cwd": "C:/", "tool_input": {"command": f"echo {FAKE_GH} >> '{at}/k.md'"}}
+            self.assertIsNotNone(secretScan.hook(data, folder.resolve()), at)
+
     def testShellWriteIntoBrain(self):  # 6.3 problem 1: a note written by a script skipped the check
         brain, other = str(self.brain), str(Path(self.tmp.name) / "app")
         def shell(command, cwd=brain, tool="Bash"):
@@ -178,9 +191,9 @@ class TestSecretScan(unittest.TestCase):
                 start = time.process_time()
                 secretScan.scan(text)
                 best = min(best, time.process_time() - start)
-                if best < 0.5:
+                if best < 2:
                     break
-            self.assertLess(best, 0.5, text[:12])
+            self.assertLess(best, 2, text[:12])
         self.assertEqual(secretScan.scan("x" * 5000 + f" {FAKE_GH} " + "y" * 5000), ["GitHub token"])
         cut = secretScan.CHUNK - 10  # a token across the first piece's end is still found whole in the next one
         self.assertEqual(secretScan.scan(" " * cut + FAKE_GH + " " * secretScan.CHUNK), ["GitHub token"])

@@ -21,7 +21,7 @@ from tests.helpers import DATA, RUNTIME, run
 ROOT = RUNTIME.parent
 
 from core import settings  # noqa: E402
-from web import access, control, security  # noqa: E402
+from web import access, control, once, security  # noqa: E402
 from web.panels import capture as capturePanel  # noqa: E402
 from web.panels import trash as trashPanel  # noqa: E402
 from web.panels import PANELS, files, graph, memory, notes, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
@@ -930,6 +930,12 @@ class TestCli(Brain):
 
 class TestSentTwice(Brain):
     """A phone that lost the answer sends again, with the same id: one note, one item."""
+
+    def testIdsWrittenAtOnce(self):
+        ids = [f"{n:08d}" for n in range(24)]
+        jobs = [threading.Thread(target=once.done, args=(self.store, i, "x")) for i in ids]
+        [j.start() for j in jobs], [j.join() for j in jobs]
+        self.assertEqual(sorted(once.read(self.store)), ids)
 
     def setUp(self):
         super().setUp()

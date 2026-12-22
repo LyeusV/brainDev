@@ -155,7 +155,8 @@
     else if (!conflict) forget("notes:" + note.path);
   });
   // Kept texts whose note is gone (deleted or renamed on another device).
-  let orphans = $derived(tree ? unsent.filter((path) => !tree!.notes.some((n) => n.path === path)) : []);
+  let treeAt = $derived(tree ? Date.now() : 0);  // a text kept after the list was read may belong to a note newer than the list
+  let orphans = $derived(tree ? unsent.filter((path) => !tree!.notes.some((n) => n.path === path) && (kept("notes:" + path)?.at ?? 0) < treeAt) : []);
   async function rescue(path: string) {
     const d = kept("notes:" + path);
     if (!d) return;

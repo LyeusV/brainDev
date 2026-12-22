@@ -59,10 +59,15 @@
       }
       if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); p.reload(); }
       if (!text.trim()) { note = ""; busy = false; return; }
-      const r = await capture({ kind: "capture", text: text.trim(), note: note.trim(), target });
+      const mine = { text: text.trim(), note: note.trim() };
+      const going = capture({ kind: "capture", ...mine, target });
+      text = ""; note = "";  // the queue has it; the form is free for the next one
+      const r = await going.catch((err) => {  // refused: back into the form, before what was typed meanwhile
+        text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note;
+        throw err;
+      });
       if (r.queued) show(t("capture.queued"));
       else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); p.reload(); }
-      text = ""; note = "";
     } catch (err) { show(errorText(err), "error"); }
     busy = false;
     waiting = pending();

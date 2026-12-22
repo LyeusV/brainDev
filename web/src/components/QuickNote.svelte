@@ -1,7 +1,7 @@
 <script lang="ts">
   // Quick note: a popup with the cursor already in the text and a place picker that remembers
   // the last choice. Nothing is made until something is typed; then it saves while you write (note-<today>.md).
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
@@ -9,7 +9,7 @@
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
   import { keep, forget, newId } from "../lib/drafts";
-  import { capture } from "../lib/queue";
+  import { capture, drop } from "../lib/queue";
   import { onScreen } from "../lib/resend";
 
   let { places, onClose }: { places: { value: string; label: string }[]; onClose: (path: string) => void } = $props();
@@ -40,7 +40,9 @@
     else keep("quick:" + id, { text, folder: place, id });
   });
   $effect(() => { if (!path) return; const name = "notes:" + path; onScreen(name, true); return () => onScreen(name, false); });
-  function clean() { forget("quick:" + id); if (path) forget("notes:" + path); }
+  onScreen("quick:" + id, true);  // no tab sends it while it is written here
+  onDestroy(() => onScreen("quick:" + id, false));
+  function clean() { forget("quick:" + id); drop(id); if (path) forget("notes:" + path); }
 
   // One save at a time; what is typed meanwhile goes in the next one.
   async function save(): Promise<void> {
@@ -87,7 +89,7 @@
       clean();
       path = "";
     }
-    if (!text.trim()) forget("quick:" + id);
+    if (!text.trim()) clean();
     onClose(path);
   }
   backCloses(() => true, close);

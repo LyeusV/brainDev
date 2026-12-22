@@ -16,6 +16,7 @@
 Brain notes are written as given: LF stays LF.
 """
 
+import codecs
 import os
 import re
 import shutil
@@ -83,13 +84,18 @@ def readText(path: Path) -> str:
     return Path(path).read_text(encoding="utf-8-sig")
 
 
+def _turkish(e: UnicodeError):
+    return e.object[e.start:e.end].decode("cp1254", errors="replace"), e.end
+
+
+codecs.register_error("brainTurkish", _turkish)
+
+
 def decode(raw: bytes) -> str:
+    """UTF-8; bytes that are not (a program that writes the Turkish code page, one stray byte) are read as cp1254."""
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16", errors="replace")
-    try:
-        return raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return raw.decode("cp1254", errors="replace")
+    return raw.decode("utf-8-sig", errors="brainTurkish")
 
 
 def readNote(path: Path) -> str:

@@ -151,6 +151,9 @@ class TestUndo(unittest.TestCase):
         s = journal.find(self.brain, "sessVVVV")
         self.assertFalse(any(b"zzSecret" in p.read_bytes() for p in s["folder"].rglob("*") if p.is_file()))
         self.assertEqual(journal.plan(self.brain, s)[0]["action"], "skip")
+        self.write("sessWWWW1", "private/new.md", "made\n")  # made by the session: nothing to copy, undo takes it away
+        s = journal.find(self.brain, "sessWWWW")
+        self.assertNotIn(journal.plan(self.brain, s)[0]["action"], ("skip", "conflict"))
 
     @unittest.skipUnless(shutil.which("git"), "no git")
     def testSnapshotTurkishName(self):

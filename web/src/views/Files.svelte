@@ -84,12 +84,16 @@
   async function save() {
     if (!file || !dirty || saving || conflict) return;
     saving = true;
+    const { path, hash } = file, text = draft;
     try {
-      const n = await api.act<File>("files", "save", { path: file.path, text: draft, hash: file.hash });
-      view = n; draft = n.text ?? draft;
+      const n = await api.act<File>("files", "save", { path, text, hash });
+      if (file?.path === path) {  // still here; what was typed meanwhile stays
+        view = n;
+        if (draft === text) draft = n.text ?? text;
+      } else if (kept("files:" + path)?.text === text) forget("files:" + path);
       show(t("saved"), "ok");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "changedMeanwhile") conflict = true;
+      if (e instanceof ApiError && e.code === "changedMeanwhile" && file?.path === path) conflict = true;
       show(errorText(e), "error");
     } finally { saving = false; }
   }

@@ -295,7 +295,7 @@ def inboxLine(brain: Path, today: date) -> str:
         return ""
     days = []
     for f in inbox.rglob("*.md"):
-        if {".raw", "private"} & set(f.relative_to(inbox).parts[:-1]):
+        if {".raw", "private"} & {p.lower() for p in f.relative_to(inbox).parts[:-1]}:
             continue
         try:
             with f.open("rb") as fh:

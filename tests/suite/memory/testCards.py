@@ -369,6 +369,14 @@ class TestSessionId(unittest.TestCase):
             self.assertIn(b"Session: 9a8b7c6d\n", r.stdout)
             self.assertRegex(r.stdout.decode("utf-8"), r"Card: lastSessions/session-\d{4}-\d\d-\d\d-\d{4}-claude-9a8b7c6d\.md\n")
 
+class TestHeadingInCode(unittest.TestCase):
+    def testCardStillLoads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / cards.DIR).mkdir()
+            (Path(tmp) / cards.DIR / "x.md").write_text("```\n## 2026-12-13 14:05 · a · ab12cd34\n```\n", encoding="utf-8")
+            self.assertEqual([c["info"]["date"] for c in cards.load(Path(tmp))], ["2026-12-13"])
+
+
 class TestTwoHeadings(unittest.TestCase):
     def testNewestHeadingCounts(self):  # a session that goes on the next day adds a heading below
         with tempfile.TemporaryDirectory() as t:

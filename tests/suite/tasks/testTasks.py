@@ -25,6 +25,13 @@ class TestTasks(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def testPrivateFolderInAnyCase(self):
+        for folder in ("tasks/Private", "inbox/Private"):
+            (self.brain / folder).mkdir(parents=True)
+            (self.brain / folder / "s.md").write_text(f"---\nstatus: active\ndue: {date.today()}\n---\n# zz secret\n", encoding="utf-8")
+        self.assertEqual(tasks.contextLine(self.brain), "")
+        self.assertEqual(build.inboxLine(self.brain, date.today()), "")
+
     def testAddListDoneWithProof(self):
         rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")
         self.assertRegex(rel, r"^projects/shop/task-\d{4}-\d\d-\d\d(-\d+)*\.md$")

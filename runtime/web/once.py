@@ -4,12 +4,14 @@ sends it again with the same id, and the server answers with what the first one 
 
 import json
 import re
+import threading
 
 from core import fsUtil
 from web import control
 
 FILE = "sentIds.json"
 KEEP = 500
+WRITING = threading.Lock()  # captures run outside the server's one lock
 ID = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 
 
@@ -29,11 +31,11 @@ def before(store, sent) -> str | None:
 def done(store, sent, made: str = "") -> None:
     if not isinstance(sent, str) or not ID.match(sent):
         return
-    data = read(store)
-    data[sent] = made
     folder = control.stateDir(store.brain)
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        fsUtil.atomicWrite(folder / FILE, json.dumps(dict(list(data.items())[-KEEP:])) + "\n")
+        with WRITING:
+            data = {**read(store), sent: made}
+            folder.mkdir(parents=True, exist_ok=True)
+            fsUtil.atomicWrite(folder / FILE, json.dumps(dict(list(data.items())[-KEEP:])) + "\n")
     except OSError:
         pass  # the write itself is done; only a second sending would not be noticed

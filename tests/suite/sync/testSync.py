@@ -258,7 +258,7 @@ class TestTurnAndStatus(SyncCase):
     def testOtherMachineWarnedOnceADayAtSessionStart(self):
         sync.tick(self.a)
         st = sync.state(self.a)
-        sync.updateState(self.a, lastSync=time.time() - sync.STALE - 7200)  # pc stopped syncing 6 h ago
+        sync.updateState(self.a, lastSync=time.time() - sync.STALE - 7260)  # pc stopped syncing 6 h ago
         sync.publishStatus(self.a, sync.config(self.a))
         sync.updateState(self.a, lastSync=st["lastSync"])
         first = hooks.start(self.b)

@@ -108,7 +108,7 @@ def noteLocked(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
             continue
         src = brain / rel
         entry = {"first": time.time(), "last": time.time()}
-        if fsUtil.isPrivate(rel):
+        if fsUtil.isPrivate(rel) and src.exists():
             entry["state"] = "private"  # no copy of private/ outside the brain: an agent could read it there
         elif src.is_file():
             size = src.stat().st_size
