@@ -129,6 +129,10 @@
     when = d;
     document.getElementById("day-" + d)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
+  async function toTomorrow(day: any) {  // the evening's button: what is not done goes to the next day
+    const out = await send("moveOpen", { day: day.day, newDay: shift(today, 1) });
+    if (out) show(t("tasks.movedTomorrow", { n: out.moved }), "ok");
+  }
   async function toToday(day: any, i: any) {
     day.items = day.items.filter((x: any) => x !== i);
     const out = await send("editItem", { day: day.day, line: i.line, text: i.text, newDay: today });
@@ -161,6 +165,7 @@
       <h2>{dayName(day.day)}</h2>
       <a class="dayFile" href={"#notes/" + day.path} title={t("taskSheet.openNote")} onclick={(e) => { e.preventDefault(); go("notes", day.path); }}>{name(day)}</a>
       {#if day.items.length}<span class="muted small count">{done}/{day.items.length}</span>{/if}
+      {#if day.today && !readOnly && done < day.items.length}<button class="pick toTomorrow" title={t("tasks.toTomorrowHelp")} onclick={() => toTomorrow(day)}>{t("tasks.toTomorrow")}</button>{/if}
     </header>
     {#if day.today && day.items.length}<div class="progress" aria-hidden="true"><span style:width={`${(100 * done) / day.items.length}%`}></span></div>{/if}
     {#if day.items.length}

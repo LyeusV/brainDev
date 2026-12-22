@@ -11,9 +11,10 @@
   import { t } from "../lib/i18n";
   import { applyTool, applySlash, type ToolId, type Edit } from "../lib/editTools";
 
-  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null }: {
+  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, onPicture = null }: {
     value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; autofocusEnd?: boolean;
     onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)
+    onPicture?: ((file: File) => Promise<string | null>) | null;  // a pasted or dropped picture: saves it, gives the text for the note
     compact?: boolean;  // in a popup: smaller, toolbar at the top of the popup
   } = $props();
   let host: HTMLDivElement;
@@ -114,6 +115,23 @@
     dock = keyboard ? Math.max(0, window.innerHeight - (vv.offsetTop + vv.height)) : null;
   }
 
+  // A picture pasted or dropped: it is sent first, then its text goes where the cursor was (typing goes on meanwhile).
+  let places: { at: number }[] = [];
+  function pictures(v: EditorView, data: DataTransfer | null, at: number): boolean {
+    const files = [...(data?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (!onPicture || !files.length || data?.getData("text/plain")) return false;  // copied cells and text also carry a picture
+    const place = { at };
+    places.push(place);
+    (async () => {
+      for (const file of files) {
+        const insert = await onPicture!(file);
+        if (insert && view === v) v.dispatch({ changes: { from: place.at, insert: insert + "\n" }, userEvent: "input.paste", scrollIntoView: true });
+      }
+      places = places.filter((x) => x !== place);
+    })();
+    return true;
+  }
+
   function barKeys(e: KeyboardEvent) {
     const n = BUTTONS.length;
     const next = e.key === "ArrowRight" ? active + 1 : e.key === "ArrowLeft" ? active - 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
@@ -141,8 +159,11 @@
       EditorView.scrollMargins.of(() => (dock !== null ? { bottom: BAR_H + 8 } : null)),
       EditorView.domEventHandlers({   // Ctrl+K here is the wiki link, not the page's search shortcut
         keydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") e.stopPropagation(); return false; },
+        paste: (e, v) => { if (!pictures(v, e.clipboardData, v.state.selection.main.to)) return false; e.preventDefault(); return true; },
+        drop: (e, v) => { if (!pictures(v, e.dataTransfer, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.to)) return false; e.preventDefault(); return true; },
       }),
       EditorView.updateListener.of((u) => {
+        if (u.docChanged) for (const x of places) x.at = u.changes.mapPos(x.at, 1);
         if (u.docChanged && !outside) onChange(u.state.doc.toString());
         if (u.focusChanged) { focused = u.view.hasFocus; place(); }
       }),
@@ -161,6 +182,7 @@
       vv?.removeEventListener("resize", place); vv?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
       view?.destroy();
+      view = null;
     };
   });
 

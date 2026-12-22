@@ -5,10 +5,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -1005,6 +1007,123 @@ class TestSentTwice(Brain):
         items = plans.data(self.store, {})["days"][0]["items"]
         plans.setDone(self.store, {"day": "2026-12-16", "line": items[1]["line"], "text": "two", "done": True})
         self.assertIn("- [x] two", (self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8"))
+
+    def testCaptureAndUploadCanBeUndone(self):
+        from undo import journal  # noqa: PLC0415
+        with mock.patch.object(journal, "WRITER", "web"):
+            capturePanel.add(self.store, {"text": "a thought"})
+            capturePanel.upload(self.store, {"name": "a.pdf", "bytes": b"x"})
+        s = journal.find(self.brain.resolve(), f"{datetime.now():%Y%m%d}")
+        self.assertEqual(len(s["files"]), 3)
+        journal.apply(self.brain.resolve(), s, journal.plan(self.brain.resolve(), s))
+        self.assertEqual([p.name for p in (self.brain / "inbox").iterdir() if p.is_file() and p.name != ".gitkeep"], [])
+
+    def testMoveOpenItemsToTomorrow(self):
+        self.write("plans/plan-2026-12-16.md", "# d\n\n## Plan\n- [ ] one\n  note\n- [x] done\n- [ ] two\n- [ ] two\n")
+        self.write("plans/plan-2026-12-17.md", "# d\n\n## Plan\n- [ ] zero\n")
+        out = plans.moveOpen(self.store, {"day": "2026-12-16", "newDay": "2026-12-17"})
+        days = {d["day"]: [(i["text"], i["notes"]) for i in d["items"]] for d in out["days"]}
+        self.assertEqual(out["moved"], 3)
+        self.assertEqual(days["2026-12-16"], [("done", "")])
+        self.assertEqual(days["2026-12-17"], [("zero", ""), ("one", "note"), ("two", ""), ("two", "")])
+        with self.assertRaises(PanelError):
+            plans.moveOpen(self.store, {"day": "2026-12-16", "newDay": "2026-12-16"})
+
+
+class TestPictures(Brain):
+    """![[picture]] in a note and a picture pasted into one."""
+
+    def raw(self, name, note="notes/a.md"):
+        return files.raw(self.store, {"name": name, "from": note})[0]
+
+    def testFoundLikeInObsidian(self):
+        for rel in ("notes/pic.png", "attachments/pic.png", "attachments/deep/far \u0131.PNG", "trash/x/gone.png", "inbox/.raw/raw.png"):
+            self.write(rel, rel)
+        self.assertEqual(self.raw("pic.png"), b"notes/pic.png")  # next to the note first
+        self.assertEqual(self.raw("pic.png", "areas/b.md"), self.raw("pic.png", ""))
+        self.assertEqual(self.raw("attachments/pic.png"), b"attachments/pic.png")
+        self.assertEqual(self.raw("../attachments/pic.png"), b"attachments/pic.png")
+        self.assertEqual(self.raw("far \u0131.png"), "attachments/deep/far \u0131.PNG".encode())
+        (self.brain.parent / "outside.png").write_bytes(b"x")
+        for name in ("gone.png", "raw.png", "../../outside.png", "nothing.png", "ic.png", "AGENTS.md", "..", "/"):
+            with self.assertRaises(PanelError, msg=name):
+                self.raw(name)
+
+    def testPaste(self):
+        a = files.attach(self.store, {"name": "image.png", "bytes": b"1", "private": ""})
+        b = files.attach(self.store, {"name": "image.png", "bytes": b"2", "private": "1"})
+        self.assertEqual((a["path"], b["path"]), ("attachments/image-2026-12-16-103000.png", "private/attachments/image-2026-12-16-103000-2.png"))
+        self.assertEqual((self.raw(a["name"]), self.raw(b["name"])), (b"1", b"2"))
+        for bad in ({"name": "a.svg", "bytes": b"x"}, {"name": "a.pdf", "bytes": b"x"}, {"name": "a.png", "bytes": b""}, {"name": "a.png", "bytes": "x"}):
+            with self.assertRaises(PanelError):
+                files.attach(self.store, bad)
+
+
+class TestNewCode(Brain):
+    """Server mode: new code in .brain/ restarts the web server by itself."""
+
+    def testSeenOnlyWhenItStays(self):
+        from web import serve  # noqa: PLC0415
+        file, stop, seen = self.brain / ".brain" / "version.txt", threading.Event(), []
+        t = threading.Thread(target=lambda: seen.append(serve.newCode(self.brain, stop, 0.05)))
+        t.start()
+        time.sleep(0.3)
+        old = file.read_text(encoding="utf-8")
+        file.unlink()  # git writes the file again: gone for a moment
+        time.sleep(0.2)
+        file.write_text(old, encoding="utf-8")
+        time.sleep(0.2)
+        self.assertEqual(seen, [])
+        file.write_text(old + "x: 1\n", encoding="utf-8")
+        t.join(5)
+        self.assertEqual(seen, [True])
+        t = threading.Thread(target=lambda: seen.append(serve.newCode(self.brain, stop, 0.05)))
+        t.start()
+        stop.set()
+        t.join(5)
+        self.assertEqual(seen, [True, False])
+
+    def testStartsAgain(self):
+        code = ("import runpy, sys; sys.path.insert(0, sys.argv[1]); import web.serve as s; s.CODE_CHECK = 0.2; "
+                "s.newCode.__defaults__ = (0.2,); sys.argv = ['serve.py', *sys.argv[2:]]; s.main()")
+        env = {**os.environ, "LOCALAPPDATA": DATA.name, "BRAIN_WEB_TEAM": "team", "BRAIN_WEB_AUD": "a" * 64,
+               "BRAIN_WEB_EMAILS": "me@example.com", "BRAIN_WEB_HOST": "brain.example.com"}
+        with socket.socket() as s:  # its own port: other tests run at the same time
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen([sys.executable, "-c", code, str(RUNTIME), "--brain", str(self.brain), "--server", "--port", str(port)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env)
+        started = []
+
+        def reader():
+            for line in proc.stdout:
+                started.append(line.strip())
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        try:
+            def until(n):
+                end = time.monotonic() + 30
+                while sum("brain web (server)" in x for x in started) < n and time.monotonic() < end:
+                    time.sleep(0.05)
+                self.assertEqual(sum("brain web (server)" in x for x in started), n, started)
+            until(1)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)  # a just closed connection must not hold the port
+            conn.request("GET", "/")
+            conn.getresponse().read()
+            conn.close()
+            time.sleep(0.5)
+            file = self.brain / ".brain" / "version.txt"
+            file.write_text(file.read_text(encoding="utf-8") + "x: 1\n", encoding="utf-8")
+            until(2)
+            self.assertTrue(any("starting again" in x for x in started))
+        finally:
+            if os.name == "nt":  # the new one is a child there
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            else:
+                proc.kill()
+            proc.wait(10)
+            t.join(5)
+            proc.stdout.close()
 
 
 if __name__ == "__main__":

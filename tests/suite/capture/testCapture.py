@@ -673,6 +673,16 @@ class TestReview5(unittest.TestCase):
             capture.run(self.brain, None, "", ask=False, yes=False)
         self.assertIn("capture window", out.getvalue())
 
+    def testLinuxClipboard(self):
+        done = mock.Mock(returncode=0, stdout="kopya \u0131\n".encode())
+        with mock.patch.object(capture.sys, "platform", "linux"), mock.patch("subprocess.run", return_value=done) as ran:
+            with mock.patch("shutil.which", side_effect=lambda n: n if n == "xclip" else None):
+                self.assertEqual(capture.readClipboard(), "kopya \u0131")
+            self.assertEqual(ran.call_args.args[0][0], "xclip")
+            with mock.patch("shutil.which", return_value=None):
+                self.assertIsNone(capture.readClipboard())
+
+
 class TestWebClipperTemplate(unittest.TestCase):
     def testTemplate(self):
         t = json.loads((helpers.ROOT / "template" / "templates" / "webClipper.json").read_text(encoding="utf-8"))

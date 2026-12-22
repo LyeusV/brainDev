@@ -1,6 +1,6 @@
 # brain web in server mode (brainDev README, server section). The image holds only Python, git and rclone (the web
 # server is standard library since 0.10.0); the code runs from the bind-mounted brain (/brain/.brain), so
-# `brain update` on the host updates the app too (restart the container after an update).
+# `brain update` on the host updates the app too (it sees the new code and starts itself again).
 # Built by compose.yaml (same folder); by hand from the brain folder:
 #   docker build -t brainweb -f .brain/web/docker/Dockerfile .brain/web
 FROM python:3.12-slim

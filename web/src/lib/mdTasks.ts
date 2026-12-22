@@ -2,6 +2,7 @@
 import { marked } from "marked";
 
 const CODE = /(^(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
+const PICTURE = /!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp|bmp|avif))\\?(?:\|([^\]]*))?\]\]/gi;  // ![[picture.png]], ![[picture.png|300]]: as in Obsidian
 const WIKI = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g;
 
 function escapeHtml(s: string): string {
@@ -12,7 +13,8 @@ function escapeHtml(s: string): string {
 export function prepare(text: string): string {
   const body = text.replace(/^---\n[\s\S]*?\n---\n/, (fm) => "```yaml\n" + fm.slice(4, -4) + "```\n");
   // links only outside code (fences and `inline`): there they stay as written
-  return body.split(CODE).map((part, i) => (i % 2 ? part : part.replace(WIKI, (_, target: string, label?: string) =>
+  return body.split(CODE).map((part, i) => (i % 2 ? part : part.replace(PICTURE, (_, target: string, size?: string) =>
+    `![${target.trim().replace(/[\\[\]]/g, "")}${size ? "\\|" + size.trim() : ""}](${encodeURIComponent(target.trim()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})`).replace(WIKI, (_, target: string, label?: string) =>
     `<a href="#" data-wiki="${escapeHtml(target.trim())}">${escapeHtml((label ?? target).trim())}</a>`))).join("");
 }
 

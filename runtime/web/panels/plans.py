@@ -1,6 +1,6 @@
 """Plans: the `- [ ]` items of plans/ (every day file of the last DAYS days and every later one; done items stay,
 ticked). Writes: add an item to any day's `## Plan` (default today), mark it done or open again, edit it (text, done,
-notes, another day), delete it (to the trash, K17: tasks/planItems.py), make it a task note (promote)."""
+notes, another day), move all open ones to another day, delete it (to the trash, K17: tasks/planItems.py), make it a task note (promote)."""
 
 import re
 from datetime import timedelta
@@ -162,6 +162,21 @@ def editItem(store, body: dict) -> dict:
     return data(store, {})
 
 
+def moveOpen(store, body: dict) -> dict:
+    """Every open item of body.day (with its notes) to the end of body.newDay's Plan, in the same order."""
+    rel, target = dayRel(store, body.get("day")), dayRel(store, body.get("newDay"), must=False)
+    if target == rel:
+        raise PanelError(400, "badInput")
+    moved = 0
+    for _ in items(store.read(rel)):
+        left = next((i for i in items(store.read(rel)) if not i["done"]), None)
+        if left is None:
+            break
+        editItem(store, {"day": body["day"], "newDay": body["newDay"], "line": left["line"], "text": left["text"]})
+        moved += 1
+    return {**data(store, {}), "moved": moved}
+
+
 def promote(store, body: dict) -> dict:
     """Make a plan item a task note (Tasks screen): title, notes, due, status, project, doneWhen; then the item goes from
     the plan (the note is written first: a failure leaves both, never neither)."""
@@ -216,4 +231,4 @@ def deleteItem(store, body: dict) -> dict:
     return {**data(store, {}), "trashed": trashed}
 
 
-ACTIONS = {"add": add, "setDone": setDone, "editItem": editItem, "promote": promote, "deleteItem": deleteItem}
+ACTIONS = {"add": add, "setDone": setDone, "editItem": editItem, "moveOpen": moveOpen, "promote": promote, "deleteItem": deleteItem}

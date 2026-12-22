@@ -498,7 +498,7 @@ def checkNoteFields(d: Doctor) -> None:
         due = head.get("reviewat", "")  # keys are lowercased
         if due and DAY.fullmatch(due[:10]) and due[:10] <= today:
             reviews.append(f"{n.rel} ({due[:10]})")
-        if n.parts[0] == "projects" and n.path.stem in (n.path.parent.name, "README") and "status: active" in n.text:
+        if n.parts[0] == "projects" and n.path.stem == n.path.parent.name and "status: active" in n.text:
             if (t := mtime(n.path)) is not None and (age := (d.today - date.fromtimestamp(t)).days) > STALE_DAYS:
                 d.add("info", f"active project untouched for {age} days: {n.rel} (done? brain unlink "
                               f"{n.path.parent.name} --archive)")

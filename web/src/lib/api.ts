@@ -39,6 +39,13 @@ export const api = {
   panel: <T = any>(name: string, query: Record<string, string> = {}) =>
     call<T>("GET", `/api/${name}` + (Object.keys(query).length ? "?" + new URLSearchParams(query) : "")),
   act: <T = any>(panel: string, action: string, body: unknown = {}) => call<T>("POST", `/api/${panel}/${action}`, body),
+  /** A picture for a note; the answer is the text that shows it there. */
+  attach: async (file: File, isPrivate: boolean): Promise<string> => {
+    const type = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+    const name = /\.\w+$/.test(file.name) ? file.name : `image.${type}`;
+    const out = await call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name, private: isPrivate ? "1" : "" }), file);
+    return `![[${out.name}]]`;
+  },
   upload: <T = any>(file: File, query: Record<string, string>) =>
     call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file),
 };

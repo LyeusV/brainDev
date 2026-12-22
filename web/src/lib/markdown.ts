@@ -14,12 +14,30 @@ export function linked<T extends { path: string }>(notes: T[], target: string): 
   return notes.find((n) => path(n) === want) ?? notes.find((n) => path(n).endsWith("/" + want));
 }
 
-export function render(text: string): string {
+let source = "";  // the note being drawn: its pictures are looked for next to it first
+
+/** from: the note's path. */
+export function render(text: string, from = ""): string {
+  source = from;
   const html = marked.parser(keepGaps(marked.lexer(prepare(text))));
   return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"] });
 }
 
+/** A picture's address in a note is a file of the brain; one on the web stays as written (the page loads nothing from there). */
+function picture(img: Element): void {
+  const src = img.getAttribute("src") ?? "";
+  if (src && !/^[a-z][a-z0-9+.-]*:/i.test(src)) {
+    let name = src;
+    try { name = decodeURIComponent(src); } catch { /* a plain % in the name */ }
+    img.setAttribute("src", "/api/files/raw?" + new URLSearchParams({ name, from: source }));
+  }
+  const alt = (img.getAttribute("alt") ?? "").match(/^(.*)\|(\d{1,4})(?:x\d{1,4})?$/);  // |300: its width
+  if (alt) { img.setAttribute("alt", alt[1]); img.setAttribute("width", alt[2]); }
+  img.setAttribute("loading", "lazy");
+}
+
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "IMG") picture(node);
   if (node.tagName === "INPUT") node.removeAttribute("disabled");  // task boxes: Notes flips the line on click
   if (node.tagName === "A" && node.getAttribute("href")?.match(/^https?:/)) {
     node.setAttribute("target", "_blank");

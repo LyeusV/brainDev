@@ -27,6 +27,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   undo [<session>] [--apply] [--diff] [--force] | undo --list
                                      preview (default) or undo one agent session's changes in the brain
   recall on|off|status               each message: up to 3 fitting notes for the agent (this machine; default on)
+  status                             a few lines: version, health, today's plan and tasks, inbox, sync
   doctor [--fix] [--all] [--json]    check the brain's health; --fix repairs what is safe
   doctor --tokenReport [--days N] [--json]  tokens brain adds to sessions, feature by feature (+ real use from logs)
   cards [--preview]                  move due session cards to diary/ (+ Open -> threads, Decision -> project note)
@@ -215,6 +216,8 @@ def main() -> None:
     p = sub.add_parser("title", help="the brain's name on the web page and the capture window (no name: show it)")
     p.add_argument("name", nargs="?", help="new name, e.g. \"Ali's Brain\" (\"\": the default, Brain)")
     p.add_argument("--brain", type=Path, help="brain folder")
+    sub.add_parser("status", help="a few lines: version, health, plan, tasks, inbox, sync").add_argument(
+        "--brain", type=Path, help="brain folder")
     sub.add_parser("setup", help="write this machine's agent hook files (after copying or cloning a brain)").add_argument(
         "--brain", type=Path, help="brain folder")
     p = sub.add_parser("sync", help="optional git sync with a private repo, and a Drive copy (off by default)")
@@ -237,6 +240,11 @@ def main() -> None:
             print(f"Obsidian settings: {', '.join(done)}")
         if text := pythonCheck.warning():
             print(text)
+        return
+
+    if args.command == "status":
+        from doctor import status  # noqa: PLC0415
+        print("\n".join(status.lines(resolveBrain(args.brain))))
         return
 
     if args.command == "title":

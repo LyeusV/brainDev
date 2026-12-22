@@ -9,17 +9,21 @@ from undo import journal
 SYMBOL = {"restore": "~", "trash": "-", "recreate": "+", "skip": " "}
 
 
+def oldLines(brain: Path, s: dict, it: dict) -> list[str]:
+    """The file's text before the session: from the snapshot (Codex, Antigravity) or the kept copy."""
+    if it.get("blob"):
+        return journal.git(brain, "cat-file", "blob", it["blob"]).stdout.splitlines()
+    if it.get("copy"):
+        return (s["folder"] / "copies" / it["copy"]).read_text(encoding="utf-8", errors="replace").splitlines()
+    return []
+
+
 def stat(brain: Path, s: dict, it: dict) -> str:
     """+added -removed lines between the old and the current text."""
     try:
         path = brain / it["rel"]
         now = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
-        if s.get("tree"):
-            old = journal.git(brain, "cat-file", "blob", it["blob"]).stdout.splitlines() if it.get("blob") else []
-        elif it.get("copy"):
-            old = (s["folder"] / "copies" / it["copy"]).read_text(encoding="utf-8", errors="replace").splitlines()
-        else:
-            old = []
+        old = oldLines(brain, s, it)
     except OSError:
         return ""
     plus = minus = 0
@@ -54,8 +58,8 @@ def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, 
         print(f" {SYMBOL[it['action']]} {it['rel']}  {it['action']} {stat(brain, s, it) if it['action'] != 'skip' else ''}{extra}")
         if diff and fsUtil.isPrivate(it["rel"]):
             print("     (private: its text is not shown)")
-        elif diff and it["action"] in ("restore", "recreate") and it.get("copy") and (brain / it["rel"]).is_file():
-            old = (s["folder"] / "copies" / it["copy"]).read_text(encoding="utf-8", errors="replace").splitlines()
+        elif diff and it["action"] in ("restore", "recreate") and (brain / it["rel"]).is_file():
+            old = oldLines(brain, s, it)
             now = (brain / it["rel"]).read_text(encoding="utf-8", errors="replace").splitlines()
             for line in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]:
                 print("     " + line)

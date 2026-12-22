@@ -130,6 +130,15 @@ class TestIndex(unittest.TestCase):
         (self.brain / "knowledge" / "old.md").write_bytes("# Eski\n\n\u015feftali a\u011fac\u0131\n".encode("cp1254"))
         self.assertEqual(self.paths("\u015feftali"), ["knowledge/old.md"])
 
+    def testDotlessI(self):  # typed either way, whole or the start of a word; the shown text stays as written
+        write(self.brain, "notes/light.md", "# Ev\n\n\u0131\u015f\u0131kland\u0131rma sistemi\n")
+        write(self.brain, "notes/plain.md", "# Oda\n\nisitma\n")
+        for q in ("\u0131\u015f\u0131kland\u0131rma", "isiklandirma", "\u0131\u015f\u0131klandirma", "I\u015fIKLANDIRMA"):
+            self.assertIn("notes/light.md", self.paths(q), q)
+        self.assertIn("notes/light.md", self.paths("isikl", prefix=True))
+        self.assertIn("notes/light.md", self.paths("\u0131\u015f\u0131kl", prefix=True))
+        self.assertIn("notes/plain.md", self.paths("\u0131s\u0131tma"))
+
 
 if __name__ == "__main__":
     unittest.main()

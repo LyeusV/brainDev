@@ -71,7 +71,17 @@ def camelName(text: str, fallback: str = "capture") -> str:
 def cardPath(inbox: Path, title: str = "") -> Path:
     """A new card: inbox/capture-<date>.md (core/names.py), the name free in inbox/.raw/ too. What it is about
     is in the card."""
-    return names.claim(inbox, "capture", inbox.parent)
+    return journaled(inbox.parent, names.claim(inbox, "capture", inbox.parent), new=True)
+
+
+def journaled(brain: Path, path: Path, new: bool = False) -> Path:
+    """Keep the file for `brain undo` when an agent or the web page captures (never stops the capture)."""
+    try:
+        from undo import journal  # noqa: PLC0415
+        journal.fromEnvironment(brain, [path.relative_to(brain).as_posix()], new)
+    except Exception:
+        pass
+    return path
 
 
 def uniquePath(folder: Path, stem: str, ext: str) -> Path:
@@ -287,9 +297,20 @@ def findCard(brain: Path, url: str) -> Path | None:
     return min(found, default=None)
 
 
+CLIPBOARD = (["wl-paste", "--no-newline"], ["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"])
+
+
 def readClipboard() -> str | None:
-    """Clipboard as text: copied files first (one path per line), else text."""
+    """Clipboard as text: copied files first (one path per line), else text. Linux: with the desktop's clipboard program."""
     if sys.platform != "win32":
+        for cmd in CLIPBOARD:
+            if shutil.which(cmd[0]):
+                try:
+                    r = subprocess.run([*cmd], capture_output=True, stdin=subprocess.DEVNULL, timeout=5)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+                if r.returncode == 0 and (text := r.stdout.decode("utf-8", "replace").strip()):
+                    return text
         return None
     script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
               "$f=Get-Clipboard -Format FileDropList -ErrorAction SilentlyContinue;"
@@ -339,6 +360,7 @@ def addWhy(brain: Path, path: Path, why: str) -> None:
     """Captured again: a dated line (with the new note, if any, one line) at the end of the card."""
     why, stamp = oneLine(why), datetime.now().strftime("%Y-%m-%d %H:%M")
     text = fsUtil.readText(path).rstrip("\n")
+    journaled(brain, path)
     fsUtil.atomicWrite(path, f"{text}\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n", root=brain)
 
 
@@ -400,7 +422,7 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
     (inbox / ".raw").mkdir(exist_ok=True)
     path = cardPath(inbox, first)
-    raw = inbox / ".raw" / path.name
+    raw = journaled(brain, inbox / ".raw" / path.name)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     rawText = "\n".join(["---", "type: raw", f"card: \"[[{path.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
                          "usedIn: []", "---", ""]) + fenced(value)
@@ -460,7 +482,7 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
             return None, f"error: {src.name} is {size // 1024 // 1024} MB (over 20 MB). Use --yes to capture anyway."
         stem = camelName(src.stem, "file")
         copy = uniquePath(inbox, stem, src.suffix.lower())
-        fsUtil.copyFile(src, copy, root=brain)
+        fsUtil.copyFile(src, journaled(brain, copy), root=brain)
         path = cardPath(inbox, copy.stem)
         fsUtil.atomicWrite(path, card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]), root=brain)
 
@@ -475,7 +497,7 @@ def saveBytes(brain: Path, folder: Path, name: str, data: bytes) -> Path:
     base = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
     suffix = base.suffix.lower() if re.fullmatch(r"\.[a-z0-9]{1,10}", base.suffix.lower()) else ""
     path = uniquePath(folder, camelName(base.stem, "file"), suffix)
-    fsUtil.atomicWrite(path, data, root=brain)
+    fsUtil.atomicWrite(journaled(brain, path), data, root=brain)
     return path
 
 
@@ -576,6 +598,9 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool, extract:
             if not value:
                 raise SystemExit("error: the clipboard holds an image; use the capture window (brain capture --ask "
                                  "or the hotkey) to save it." if clipboardHasImage() else
+                                 "error: no program to read the clipboard; install wl-clipboard, xclip or xsel, or give the "
+                                 "text: brain capture \"...\"" if sys.platform != "win32" and not any(
+                                     shutil.which(c[0]) for c in CLIPBOARD) else
                                  "error: clipboard is empty. Copy a link, text or file first.")
         if not textClean.clean(value).strip():
             raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")

@@ -50,3 +50,12 @@ test("empty lines between blocks are drawn as written; one stays a normal paragr
   assert.equal(gaps("```\nx\n\n\n\ny\n```\n\nb\n\n\n"), 0);
   assert.match(marked.parser(keepGaps(marked.lexer("[t][r]\n\n\nb\n\n[r]: https://e.org"))), /href="https:\/\/e.org"/);
 });
+
+test("a picture is drawn as a picture, with its width; other embeds stay links; in code as written", () => {
+  assert.equal(prepare("![[a b.png]]"), "![a b.png](a%20b.png)");
+  assert.equal(prepare("![[x/p(1).JPG|300]]"), "![x/p(1).JPG\\|300](x%2Fp%281%29.JPG)");
+  assert.ok(prepare("![[note]]").includes('data-wiki="note"'));
+  assert.equal(prepare("`![[a.png]]`"), "`![[a.png]]`");
+  const html = marked.parse(prepare("![[a.png|300]]\n**next** line")) as string;
+  assert.ok(html.includes('src="a.png"') && html.includes('alt="a.png|300"') && html.includes("<strong>next</strong>"));
+});

@@ -44,6 +44,11 @@
   onDestroy(() => onScreen("quick:" + id, false));
   function clean() { forget("quick:" + id); drop(id); if (path) forget("notes:" + path); }
 
+  async function picture(file: File): Promise<string | null> {
+    const inPrivate = (path || place).toLowerCase().split("/").includes("private");
+    try { return await api.attach(file, inPrivate); } catch (e) { show(errorText(e), "error"); return null; }
+  }
+
   // One save at a time; what is typed meanwhile goes in the next one.
   async function save(): Promise<void> {
     if (busy) { schedule(); return; }
@@ -123,7 +128,7 @@
       {#await loadEditor()}
         <p class="muted small">{t("loading")}</p>
       {:then Editor}
-        <Editor value={text} onChange={(v: string) => (text = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close} />
+        <Editor value={text} onChange={(v: string) => (text = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close} onPicture={picture} />
       {/await}
     </div>
     <p class="hint small muted">{t("notes.quickHint")}</p>

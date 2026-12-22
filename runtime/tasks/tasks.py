@@ -120,23 +120,29 @@ def load(brain: Path, path: Path) -> dict | None:
 
 NOTES = re.compile(r"(?m)^## Notes[ \t]*$")
 END = re.compile(r"(?m)^## (?:Done|Notes)[ \t]*$")  # the Notes body ends only here: its own `## ` headings stay in it
+MARK = re.compile(r"<!-- brain:\w+ (?:start|end)[^\n]*?-->\n?")
+BLOCK = re.compile(r"(?m)^<!-- brain:(\w+) start[^\n]*-->(?=(?:(?!<!-- brain:\1 start).)*?<!-- brain:\1 end -->)", re.S)  # links/auto.py
+
+
+def notesEnd(rest: str) -> int:
+    """Where the `## Notes` body ends in rest: at `## Done`, or at a block brain writes (## Related), else at its end."""
+    return min(m.start() if m else len(rest) for m in (END.search(rest), BLOCK.search(rest)))
 
 
 def description(text: str) -> str:
-    """The task's own text: the body of its `## Notes` section (up to `## Done`), without the template comment."""
+    """The task's own text: the body of its `## Notes` section (up to `## Done` or brain's own block), without the template comment."""
     m = NOTES.search(text)
     if not m:
         return ""
     rest = text[m.end():]
-    nxt = END.search(rest)
-    body = rest[:nxt.start()] if nxt else rest
+    body = rest[:notesEnd(rest)]
     return re.sub(r"<!--.*?-->", "", body, flags=re.S).strip("\n").rstrip()
 
 
 def setDescription(text: str, value: str) -> str:
     """text with the `## Notes` body replaced by value (the section is added if missing, before `## Done`). A
     `## Done` or `## Notes` line in value becomes `### `: it would end the section."""
-    value = END.sub(lambda h: "#" + h.group(0), value.replace("\r\n", "\n")).strip("\n").rstrip()
+    value = END.sub(lambda h: "#" + h.group(0), MARK.sub("", value.replace("\r\n", "\n"))).strip("\n").rstrip()
     m = NOTES.search(text)
     if not m:
         if not value:
@@ -146,8 +152,7 @@ def setDescription(text: str, value: str) -> str:
             return text[:done.start()].rstrip("\n") + f"\n\n## Notes\n{value}\n\n" + text[done.start():]
         return text.rstrip("\n") + f"\n\n## Notes\n{value}\n"
     rest = text[m.end():]
-    nxt = END.search(rest)
-    tail = rest[nxt.start():] if nxt else ""
+    tail = rest[notesEnd(rest):]
     return text[:m.end()] + "\n" + (value + "\n" if value else "") + ("\n" + tail if tail else "")
 
 

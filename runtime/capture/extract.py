@@ -378,7 +378,7 @@ def run(brain: Path, cards: list[str], everything: bool, force: bool) -> int:
             print(f"{p}: not a card in the brain")
             continue
         meta = front(fsUtil.readText(p))
-        if everything and (meta.get("type") != "capture" or meta.get("raw")):
+        if everything and (meta.get("type") != "capture" or meta.get("raw") and not force):
             continue
         print(extractCard(brain, p, force))
     return 0

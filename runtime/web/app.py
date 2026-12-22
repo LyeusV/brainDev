@@ -31,7 +31,7 @@ from web.store import NotAllowed
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
-UPLOAD = "/api/capture/upload"  # the only POST whose body is a file, not JSON; its name, note, target: the query
+UPLOADS = ("/api/capture/upload", "/api/files/attach")  # the only POSTs whose body is a file, not JSON; its name ...: the query
 RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -51,7 +51,7 @@ TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf
 
 
 def maxBody(target: str) -> int:
-    return MAX_UPLOAD if target.partition("?")[0] == UPLOAD else MAX_BODY
+    return MAX_UPLOAD if target.partition("?")[0] in UPLOADS else MAX_BODY
 
 
 @dataclass
@@ -269,13 +269,13 @@ class Web:
             if h.get("origin") is None:
                 return self.fail(403, "noOrigin")
             csrfOk = self.gate.csrfOk(who, h)
-        kind = "application/octet-stream" if path == UPLOAD else "application/json"
+        kind = "application/octet-stream" if path in UPLOADS else "application/json"
         if (h.get("content-type") or "").split(";")[0].strip().lower() != kind:
             return self.fail(415, "notJson")
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = {**query, "bytes": body} if path == UPLOAD else json.loads(body.decode("utf-8") or "{}")
+            data = {**query, "bytes": body} if path in UPLOADS else json.loads(body.decode("utf-8") or "{}")
         except (UnicodeDecodeError, ValueError):
             data = None
         if not isinstance(data, dict):

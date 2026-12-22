@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.2` · Windows, Linux · Python 3.10+, ek paket yok
+`0.23.3` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -85,7 +85,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez).
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
-- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
+- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da bulunur); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
 - **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **İçini çıkarır:** `brain extract <kart>`: YouTube altyazısı (yt-dlp), ses/video konuşması (whisper), PDF (pdftotext), DOCX, web makalesi metni `inbox/.raw/`'a. Yardımcı program yoksa atlar ve ne kurulacağını söyler (`brain extras`); hiçbir şey kendiliğinden kurulmaz.
@@ -93,7 +93,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
 - **Korur:** şifre ve anahtarı beyne yazmadan yakalar; `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
-- **Tarayıcıda açılır:** `brain web`: Notlar (sade liste, zamana göre gruplu: dosya adı, ilk satır, saat; klasörler etiket olarak seçilir, varsayılan notes + private, tarayıcıda kalır; not bir sayfa gibi açılır, üstünde dosya adı, boş satırlar yazıldığı gibi; ad ve metinde arama; `+` ya da `n` hızlı not penceresi: imleç metinde, yazarken kaydeder, yer seçimi hatırlanır; PC'de sağ panel, telefonda tam ekran; metin okumak ve kopyalamak için durur, `Düzenle` ile yazılır, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe), düzenleyici (araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; her araç imleci doğru yere koyar: sarmalar seçimi sarar ya da imleci ortaya koyar, ikinci basış kaldırır; satır başı işaretleri satır başına; kod bloğu ve tabloda imleç içeride; editörde `Ctrl+K` wiki link), Planlar (günün `- [ ]` maddeleri: hızlı ekleme satırı ve gün seçilen hafta şeridi; geciken maddeler tek yerde, "Bugüne al" ile taşınır; maddeye tıkla: başlık, not, gün, "Göreve çevir"), Görevler (büyük işler, her biri kendi notu: Yapılacak, Aktif, Bekliyor, Engelli, Bitti sütunları, telefonda alt alta; tarih, proje, bitiş ölçütü; PC'de sürükle), Dosyalar (bütün beyin: klasör ağacı, klasör içeriği, metin dosyalarını oku ve düzenle; sürüm kontrollü kaydet, JSON geçerli olmalı; fotoğraf yerinde, PDF yeni sekmede açılır), Yakala (link, metin ya da dosya: PDF, fotoğraf, ne olursa, her biri en çok 20 MB; telefondan da; `inbox/` ya da `private/inbox/`), Çöp ekranı (silinen her şey: not, görev, plan maddesi, dosya; geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun (geri tuşu açık pencereyi kapatır, sayfadan çıkmaz). **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur; bağlantı yokken sayfa yine açılır (sunucudaki web), yazılanlar bekler ve bağlantı gelince bir kez gönderilir; aynı not başka yerde değiştiyse hangisinin kalacağını sorar. Bağlantısızken seçilen dosya (PDF, fotoğraf) ise sayfa kapanırsa beklemez. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında.
+- **Tarayıcıda açılır:** `brain web`: Notlar (sade liste, zamana göre gruplu: dosya adı, ilk satır, saat; klasörler etiket olarak seçilir, varsayılan notes + private, tarayıcıda kalır; not bir sayfa gibi açılır, üstünde dosya adı, boş satırlar yazıldığı gibi; ad ve metinde arama; `+` ya da `n` hızlı not penceresi: imleç metinde, yazarken kaydeder, yer seçimi hatırlanır; PC'de sağ panel, telefonda tam ekran; metin okumak ve kopyalamak için durur, `Düzenle` ile yazılır, kendiliğinden kaydeder; sil = çöp, hemen "Geri al"; kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe), düzenleyici (araç çubuğu odağı çalmaz, telefonda klavyenin üstünde; her araç imleci doğru yere koyar: sarmalar seçimi sarar ya da imleci ortaya koyar, ikinci basış kaldırır; satır başı işaretleri satır başına; kod bloğu ve tabloda imleç içeride; editörde `Ctrl+K` wiki link), Planlar (günün `- [ ]` maddeleri: hızlı ekleme satırı ve gün seçilen hafta şeridi; geciken maddeler tek yerde, "Bugüne al" ile taşınır; maddeye tıkla: başlık, not, gün, "Göreve çevir"), Görevler (büyük işler, her biri kendi notu: Yapılacak, Aktif, Bekliyor, Engelli, Bitti sütunları, telefonda alt alta; tarih, proje, bitiş ölçütü; PC'de sürükle), Dosyalar (bütün beyin: klasör ağacı, klasör içeriği, metin dosyalarını oku ve düzenle; sürüm kontrollü kaydet, JSON geçerli olmalı; fotoğraf yerinde, PDF yeni sekmede açılır), Yakala (link, metin ya da dosya: PDF, fotoğraf, ne olursa, her biri en çok 20 MB; telefondan da; `inbox/` ya da `private/inbox/`), Çöp ekranı (silinen her şey: not, görev, plan maddesi, dosya; geri yükle; kalıcı silme yalnız orada ve onayla), gözden geçirme, arama, eşitleme, bağlantı grafiği, Ayarlar (beynin adı, tema, dil); telefona uygun (geri tuşu açık pencereyi kapatır, sayfadan çıkmaz). **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur; bağlantı yokken sayfa yine açılır (sunucudaki web), yazılanlar bekler ve bağlantı gelince bir kez gönderilir; aynı not başka yerde değiştiyse hangisinin kalacağını sorar. Bağlantısızken seçilen dosya (PDF, fotoğraf) ise sayfa kapanırsa beklemez. Üstte beynin adı (`brain title`), sağ altta küçük "designed by LyeusV" (lyeusv.com). Yerelde ya da sunucuda Cloudflare Access arkasında. Nota yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) kaydedilir ve notta görünür; `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır. Planlar'da bugünün bitmeyenleri tek düğmeyle yarına aktarılır.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
 </details>
@@ -101,7 +101,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 <details>
 <summary><b>Bilinçli olarak yapmadıkları</b></summary>
 
-- Notlar tek kaynaktır; arama indeksi yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe arama ya da çeviri yok.
+- Notlar tek kaynaktır; arama indeksi yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe kök bulma ya da çeviri yok.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
 - Kalıcı silme yok; çöpü yalnız sen boşaltırsın.
@@ -116,7 +116,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 
 - **Hook'lar:** beyin klasöründe açılan her ajan oturumunda şunlar çalışır:
   - `SessionStart`: bağlamı kurar, eski kartları arşivler, eşitlemeyi çeker.
-  - `UserPromptSubmit`: Recall ve düzeltme ipucu.
+  - `UserPromptSubmit` (Claude, Codex): Recall ve düzeltme ipucu.
   - `Stop`: kart hatırlatıcısı.
   - `PreToolUse` (yalnız Claude): gizli bilgi engeli ve undo kaydı.
   - `SessionEnd` (Claude, Codex): link turu ve eşitleme.
@@ -261,7 +261,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 
 | Komut | Ne yapar |
 |---|---|
-| `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--extract] [--yes]` | `inbox/`'a yakalar (argümansız: pano); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
+| `capture [<link\|dosya\|"metin">] [--note "..."] [--ask] [--extract] [--yes]` | `inbox/`'a yakalar (argümansız: pano; Linux'ta `wl-clipboard`, `xclip` ya da `xsel` ister); `--ask`: pencere; `--yes`: 20 MB üstü dosya |
 | `extract <kart>... \| --all [--force]` | yakalananın metnini `inbox/.raw/`'a çıkarır; `--force`: yeniden |
 | `extras` | extract'in yardımcı programları (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): kurulu mu, nasıl kurulur |
 | `hotkey on\|off\|status [--key ctrl+alt+b]` | yakalama kısayolu (Windows): arka plan dinleyicisi + Başlangıç kısayolu |
@@ -286,6 +286,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 
 | Komut | Ne yapar |
 |---|---|
+| `status` | birkaç satır: sürüm, sağlık, bugünün planı, görevler, inbox, eşitleme |
 | `doctor [--fix] [--all] [--json]` | beynin sağlığı; ilk satır `All fine` ya da `N items need you`; `--all`: hepsi; onarım yalnız `--fix` ile |
 | `doctor --tokenReport [--days N] [--json]` | brain'in oturumlara kattığı token'lar, özellik özellik |
 | `link [klasör] [--name ad] [--agents claude,codex,antigravity]` | proje klasörünü beyne bağlar (varsayılan bulunduğun klasör, üç ajan) |
@@ -451,7 +452,7 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
       external: true
   ```
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
-- **Güncelleme:** yeni sürüm eşitlemeyle gelir, eşitleme servisi yeni kodla kendini yeniden başlatır; web kodu değiştiyse `docker compose restart`. `compose.yaml` değiştiyse: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
+- **Güncelleme:** yeni sürüm eşitlemeyle gelir, eşitleme servisi ve web sayfası yeni kodla kendini yeniden başlatır (0.23.2 ya da öncesinden gelirken son bir kez `docker compose restart`). `compose.yaml` değiştiyse: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
 </details>
 
 <details>
@@ -497,5 +498,6 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - [docs/candidates.md](docs/candidates.md): aday ve reddedilen özellikler, açık konular
   - Oturum özetleri git'te değil, beyinde: `projects/brainDev/sessionLog.md` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; iki README de davranış değişince aynı commit'te güncellenir.
+- **Lisans:** MIT ([LICENSE](LICENSE)).
 - **Sürümler:** 1.0.0'dan sonra `MAJOR.MINOR.PATCH` (K23): düzeltme PATCH, yeni özellik MINOR, uyumu bozan değişiklik MAJOR.
 </details>

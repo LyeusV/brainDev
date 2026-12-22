@@ -7,7 +7,8 @@ next search. sync() brings it up to date: only notes whose size or mtime changed
 Indexed: every .md note the web view may show (web/store.py HIDDEN: no trash/, inbox/.raw/, system folders); private/
 is indexed with a flag, so agent-facing callers (recall, related) leave it out and the user's own views may show it.
 Columns: title (file name split at camelCase, path folders, first heading, frontmatter tags/aliases; weight 5) and
-body (the text without frontmatter; weight 1).
+body (the text without frontmatter; weight 1), plain (the words with a dotless i, written with i: the tokenizer folds
+s, g, u, o, c with their marks, but not this letter; a search finds a word typed either way).
 
   search(brain, query, limit, private=False, skip=())  ranked hits: path, score, snippet, title
   related(brain, rel, limit)                           notes that share the rarest words of this one
@@ -27,8 +28,8 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_BYTES = 2_000_000  # a bigger .md file is no note
-SCHEMA = 4  # bump to rebuild every index after a change of columns or tokenizer
-WEIGHTS = (5.0, 1.0)  # bm25 weights: title, body
+SCHEMA = 5  # bump to rebuild every index after a change of columns or tokenizer
+WEIGHTS = (5.0, 1.0, 1.0)  # bm25 weights: title, body, plain
 WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
@@ -144,7 +145,7 @@ class Index:
                     if con.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
                         for sql in ("DROP TABLE IF EXISTS notes", "DROP TABLE IF EXISTS files",
                                     """CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
-                                       title, body, tokenize='porter unicode61 remove_diacritics 2')""",
+                                       title, body, plain, tokenize='porter unicode61 remove_diacritics 2')""",
                                     "CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER)",
                                     f"PRAGMA user_version={SCHEMA}"):
                             con.execute(sql)
@@ -212,8 +213,8 @@ class Index:
                 changed += 1
             else:
                 added += 1
-            cur.execute("INSERT INTO notes(rel, top, private, title, body) VALUES (?,?,?,?,?)",
-                        (rel, top, private, title, body))
+            cur.execute("INSERT INTO notes(rel, top, private, title, body, plain) VALUES (?,?,?,?,?,?)",
+                        (rel, top, private, title, body, plainWords(f"{title} {body}")))
             cur.execute("INSERT OR REPLACE INTO files(rel, id, mtime, size) VALUES (?,?,?,?)",
                         (rel, cur.lastrowid, st.st_mtime_ns, st.st_size))
         removed = [r for r in known if r not in seen]
@@ -243,7 +244,7 @@ class Index:
         if skip:
             where.append("rel NOT IN (%s)" % ",".join("?" * len(skip)))
             args += skip
-        sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS[0]}, {WEIGHTS[1]}) AS score, "
+        sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS[0]}, {WEIGHTS[1]}, {WEIGHTS[2]}) AS score, "
                "snippet(notes, 4, '', '', '...', 28), title FROM notes WHERE " + " AND ".join(where) +
                " ORDER BY score LIMIT ?")
         try:
@@ -254,8 +255,16 @@ class Index:
                 for r, s, sn, t in rows if (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
 
 
-def quote(word: str) -> str:
-    return '"' + word.replace('"', '""') + '"'
+def plainWords(text: str) -> str:
+    """The words of text that have a dotless i, with i instead."""
+    return " ".join(w.replace("\u0131", "i") for w in WORD.findall(text) if "\u0131" in w) if "\u0131" in text else ""
+
+
+def quote(word: str, prefix: bool = False) -> str:
+    """An FTS5 term; a word with a dotless i also matches written with i."""
+    def term(w: str) -> str:
+        return '"' + w.replace('"', '""') + '"' + ("*" if prefix else "")
+    return f"({term(word)} OR {term(word.replace(chr(0x131), 'i'))})" if "\u0131" in word else term(word)
 
 
 def words(text: str) -> list[str]:
@@ -275,7 +284,7 @@ def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
     terms = [quote(p) for p in phrases if p.strip()]
     plain = [w for w in (x.lower() for x in WORD.findall(rest)) if w]
     for i, w in enumerate(plain):
-        terms.append(quote(w) + ("*" if prefix and i == len(plain) - 1 and len(w) >= 2 else ""))
+        terms.append(quote(w, prefix and i == len(plain) - 1 and len(w) >= 2))
     return (" OR " if mode == "or" else " AND ").join(terms)
 
 

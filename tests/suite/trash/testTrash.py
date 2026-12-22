@@ -68,6 +68,15 @@ class TestTrash(unittest.TestCase):
         r = self.cli("doctor")
         self.assertNotIn("gone", r.stdout)
 
+    def testEmptyWithAVeryLongPath(self):
+        from core import fsUtil  # noqa: PLC0415
+        deep = self.brain / "trash" / "2026-01-01-0000" / Path(*["d" * 60] * 5)
+        Path(fsUtil.longPath(deep)).mkdir(parents=True)
+        Path(fsUtil.longPath(deep), "x.md").write_text("x")
+        r = self.cli("trash", "empty", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.brain / "trash").exists())
+
 
 class TestCards(unittest.TestCase):
     def setUp(self):

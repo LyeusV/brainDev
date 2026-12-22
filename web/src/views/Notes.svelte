@@ -259,6 +259,9 @@
     } catch { /* the next look */ }
   }
 
+  async function picture(file: File): Promise<string | null> {
+    try { return await api.attach(file, !!note?.private); } catch (e) { show(errorText(e), "error"); return null; }
+  }
   function startEdit() { if (note && !readOnly) editing = true; }
   async function stopEdit() { if (dirty) await save(); editing = false; }
 
@@ -452,11 +455,11 @@
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
         </p>
       {#if editing}
-        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} />{/await}
+        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} onPicture={picture} />{/await}
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <article class="md paper" onclick={previewClick}>
-          {#if page?.body.trim()}{@html render(page.body)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
+          {#if page?.body.trim()}{@html render(page.body, note.path)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
         </article>
       {/if}
       </div>

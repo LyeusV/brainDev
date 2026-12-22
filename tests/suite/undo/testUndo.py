@@ -169,6 +169,23 @@ class TestUndo(unittest.TestCase):
         journal.apply(self.brain, s, journal.plan(self.brain, s))
         self.assertEqual(name.read_text(encoding="utf-8"), "old\n")
 
+    @unittest.skipUnless(shutil.which("git"), "no git")
+    def testSnapshotLeavesPrivateAloneAndShowsDiff(self):
+        subprocess.run(["git", "-C", str(self.brain), "init", "-q"], check=True)
+        mine = self.brain / "private" / "mine.md"
+        mine.write_text("old\n", encoding="utf-8")
+        journal.snapshot(self.brain, "codex", "privAAAA")
+        mine.write_text("the user's edit\n", encoding="utf-8")
+        (self.brain / "private" / "new.md").write_text("x\n", encoding="utf-8")
+        (self.brain / "knowledge/a.md").write_text("codex A\n", encoding="utf-8")
+        r = run("undo", "privAAAA", "--diff", "--brain", str(self.brain))
+        self.assertNotIn("private", r.stdout)
+        self.assertIn("-codex A", r.stdout)
+        self.assertIn("+old A", r.stdout)
+        run("undo", "privAAAA", "--apply", "--brain", str(self.brain))
+        self.assertEqual(mine.read_text(encoding="utf-8"), "the user's edit\n")
+        self.assertTrue((self.brain / "private" / "new.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

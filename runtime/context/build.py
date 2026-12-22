@@ -351,7 +351,7 @@ def readPart(brain: Path, rel: str) -> str:
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
           checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None,
-          correction: str = "", card: str | None = None) -> str:
+          correction: str = "", card: str | None = None, warnings: tuple | list = ()) -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
          the end of the project note (PROJECT_BUDGET);
@@ -370,6 +370,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         head.append(f"Card: {card}")
     if project:
         head.append(LINKED.format(name=project, brain=brain.as_posix()))
+    head += warnings  # sync: here, where nothing is cut
     if needsOnboarding(brain):
         head.append(ONBOARDING)
     if not settings.titleSet(brain):
@@ -537,8 +538,8 @@ def main() -> None:
     except (OSError, ValueError):
         correction = ""
     text = build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
-                 correction=correction, card=card)
-    out = output(text + ("\n" + "\n".join(syncLines) if syncLines else ""), args.agent)
+                 correction=correction, card=card, warnings=syncLines)
+    out = output(text, args.agent)
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

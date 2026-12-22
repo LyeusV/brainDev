@@ -4,14 +4,17 @@ python -I .brain/web/serve.py --brain /brain --server --host 0.0.0.0 --port 7373
 
 Local: 127.0.0.1, first free port of control.PORTS, running.json + one-time launch link, stops after
 security.IDLE_SECONDS without use, Ctrl+C, the page's Stop or `brain web --stop`.
-Server: the given host/port, Cloudflare Access (access.py), never stops by itself.
+Server: the given host/port, Cloudflare Access (access.py), never stops by itself; when new code arrives (sync, an update)
+it starts itself again with it (newCode, restart).
 """
 
 import argparse
 import os
 import socket
+import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -23,6 +26,7 @@ from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
 
 LOCK = threading.Lock()  # one request at a time inside the app: panel writes and the Gate never race
+CODE_CHECK = 15  # seconds between two looks at .brain/version.txt (server mode)
 TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
 
 
@@ -41,6 +45,15 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and length.isdecimal() and int(length) <= maxBody(self.path) and not self.headers.get("transfer-encoding"):
             body = self.rfile.read(int(length))
         request = Request(method, self.path, self.headers, (lambda n: body) if body is not None else None)
+        with BUSY:
+            BUSY.count += 1
+        try:
+            self.reply(method, request)
+        finally:
+            with BUSY:
+                BUSY.count -= 1
+
+    def reply(self, method: str, request: Request) -> None:
         with LOCK:
             r = self.web.handle(request)
         self.send_response_only(r.status)
@@ -71,6 +84,50 @@ class Server(ThreadingHTTPServer):
         pass  # a dropped connection is not worth a traceback in the terminal
 
 
+class Busy:
+    """How many requests are being answered: a restart waits for them (a save, "Sync now")."""
+    def __init__(self):
+        self.count, self.lock = 0, threading.Lock()
+
+    def __enter__(self):
+        self.lock.acquire()
+
+    def __exit__(self, *exc):
+        self.lock.release()
+
+    def wait(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while self.count and time.monotonic() < end:
+            time.sleep(0.1)
+
+
+BUSY = Busy()
+
+
+def newCode(brain: Path, stop: threading.Event, every: float = CODE_CHECK) -> bool:
+    """Waits until .brain/version.txt is another one than now and stays so for one more look (all files of the update are
+    there then); False when stop came first. A file that cannot be read right now is no new code."""
+    from sync import service  # noqa: PLC0415
+    first = seen = service.version(brain)
+    while not stop.wait(every):
+        now = service.version(brain)
+        if not now:
+            continue
+        if not first:
+            first = now
+        elif now != first and now == seen:
+            return True
+        seen = now
+    return False
+
+
+def restart() -> int:
+    """This program again, with the code that is there now (in a container: the same process, so it keeps running)."""
+    if os.name == "nt":
+        return subprocess.call([*sys.orig_argv])
+    os.execv(sys.executable, sys.orig_argv)
+
+
 def makeServer(web: Web, sock: socket.socket) -> Server:
     handler = type("BoundHandler", (Handler,), {"web": web})
     server = Server(sock.getsockname(), handler, bind_and_activate=False)
@@ -85,6 +142,8 @@ def bindSocket(host: str, port: int | None) -> socket.socket:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if os.name == "nt":
             s.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", 0xFFFFFFFB), 1)
+        else:  # started again: connections closed a moment ago still hold the port (never a second listener)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host, candidate))
             s.listen(64)
@@ -126,10 +185,18 @@ def main() -> int:
     web.onStop = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     folder = control.stateDir(brain)
     stopped = threading.Event()
+    again = False
     try:
         control.writeRunning(folder, port, gate.token, args.readOnly, brain)
         if args.server:
             print(f"brain web (server): http://{args.host}:{port}/ for https://{access.host} (Cloudflare Access)")
+
+            def codeWatch():
+                nonlocal again
+                if newCode(brain, stopped):
+                    again = True
+                    server.shutdown()
+            threading.Thread(target=codeWatch, daemon=True).start()
         else:
             print(f"brain web: http://127.0.0.1:{port}/ (this computer only)" + (" read-only" if args.readOnly else ""))
             control.openUrl(folder, f"http://127.0.0.1:{port}/?token={gate.launchToken}", not args.noBrowser, brain)
@@ -150,6 +217,10 @@ def main() -> int:
         control.clearRunning(folder, gate.token)
         control.clearLaunchFiles(folder)
         control.removeEmpty(folder)
+    if again:
+        print("brain web: new code, starting again")
+        BUSY.wait(60)
+        return restart()
     print("brain web stopped.")
     return 0
 

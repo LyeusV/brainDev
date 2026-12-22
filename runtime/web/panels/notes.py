@@ -98,9 +98,10 @@ def fresh(store, folder: str, text: str) -> str:
     """Write text to a new note in folder; its path. One at a time: two pages never get the same name."""
     try:
         store.path((f"{folder}/" if folder else "") + "x.md")  # a folder the web may write to
-        with lock.held(store.brain, "newNote"):
+        kind = names.kindFor(folder)
+        with lock.held(store.brain, "tasks" if kind == "task" else "newNote"):  # a task's name: also taken by `brain task add`
             made = store.now()
-            rel = store.rel(names.fresh(store.brain / folder if folder else store.brain, names.kindFor(folder), store.brain, made))
+            rel = store.rel(names.fresh(store.brain / folder if folder else store.brain, kind, store.brain, made))
             store.write(rel, text, LOCK)
     except NotAllowed:
         raise PanelError(403, "notAllowed")

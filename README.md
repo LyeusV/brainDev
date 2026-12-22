@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.23.2` · Windows, Linux · Python 3.10+, no extra packages
+`0.23.3` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -83,7 +83,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Reminds:** with each message the AI gets the path and one short line of up to 3 matching notes (`brain recall off` switches it off; no match, nothing added).
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
-- **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide").
+- **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way).
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project.
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Extracts:** `brain extract <card>`: YouTube subtitles (yt-dlp), speech in audio and video (whisper), PDF (pdftotext), DOCX and web articles go to `inbox/.raw/`. A missing helper program is skipped and named (`brain extras`); nothing is ever installed for you.
@@ -93,8 +93,8 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
-  - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link.
-  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place, moved to today with one button; an item can become a task.
+  - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian.
+  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place, moved to today with one button; what is not done today goes to tomorrow with one button; an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`.
@@ -109,7 +109,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 <details>
 <summary><b>What it does not do, on purpose</b></summary>
 
-- The notes are the only source; the search index is a cache you can delete. The brain is written in English: no Turkish search, no translation.
+- The notes are the only source; the search index is a cache you can delete. The brain is written in English: no Turkish word forms, no translation.
 - No AI runs in the background and the inbox is not processed by itself. The only scheduled job, if you switch it on, is the sync check (git + rclone, no AI).
 - No global settings: everything is per folder and can be undone. What is written outside the brain: [the list](#written-outside-the-brain).
 - Nothing is deleted for good; only you empty the trash.
@@ -124,7 +124,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 
 - **Hooks** run in every agent session opened in the brain folder:
   - `SessionStart`: builds the context, files old cards, pulls the sync.
-  - `UserPromptSubmit`: Recall, and a hint after a correction.
+  - `UserPromptSubmit` (Claude, Codex): Recall, and a hint after a correction.
   - `Stop`: reminds the agent of its card.
   - `PreToolUse` (Claude only): the secret check and the undo record.
   - `SessionEnd` (Claude, Codex): the link pass and the sync.
@@ -259,7 +259,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 
 | Command | What it does |
 |---|---|
-| `capture [<link\|file\|"text">] [--note "..."] [--ask] [--extract] [--yes]` | into `inbox/` (nothing given: the clipboard); `--ask`: the window; `--yes`: a file over 20 MB |
+| `capture [<link\|file\|"text">] [--note "..."] [--ask] [--extract] [--yes]` | into `inbox/` (nothing given: the clipboard; on Linux it needs `wl-clipboard`, `xclip` or `xsel`); `--ask`: the window; `--yes`: a file over 20 MB |
 | `extract <card>... \| --all [--force]` | the text of a capture into `inbox/.raw/`; `--force`: again |
 | `extras` | helper programs of extract (yt-dlp, whisper, ffmpeg, pdftotext, defuddle): installed or how to install |
 | `hotkey on\|off\|status [--key ctrl+alt+b]` | the capture key (Windows): a background listener and a start-up shortcut |
@@ -284,6 +284,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 
 | Command | What it does |
 |---|---|
+| `status` | a few lines: version, health, today's plan, tasks, inbox, sync |
 | `doctor [--fix] [--all] [--json]` | the brain's health; first line `All fine` or `N items need you`; `--all`: everything; repairs only with `--fix` |
 | `doctor --tokenReport [--days N] [--json]` | tokens brain adds to sessions, feature by feature |
 | `link [folder] [--name name] [--agents claude,codex,antigravity]` | uses the brain in a project folder (default: this folder, all three agents) |
@@ -441,7 +442,7 @@ curl -s localhost:7373/api/status   # expected: {"error": "noAccess"}
       external: true
   ```
 - **Errors:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → a request that did not pass Access, or a wrong TEAM/AUD/EMAILS; Bad Gateway → the tunnel cannot reach the container.
-- **Updates:** a new version arrives with the sync and the sync service restarts itself; if the web code changed: `docker compose restart`. If `compose.yaml` changed: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
+- **Updates:** a new version arrives with the sync and the sync service and the web page start again with it by themselves (coming from 0.23.2 or older: `docker compose restart` one last time). If `compose.yaml` changed: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
 </details>
 
 <details>
@@ -484,5 +485,6 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
 
 - **Docs:** [docs/design.md](docs/design.md): decisions K1-K24, data format, history; [docs/candidates.md](docs/candidates.md): possible and rejected features. Both in Turkish.
 - **Rules ([AGENTS.md](AGENTS.md)):** English camelCase names, no emoji; dates `YYYY-MM-DD`, times `HH:mm`; simplicity first; everything written outside the brain is documented and can be undone; both READMEs change in the same commit as the behaviour.
+- **License:** MIT ([LICENSE](LICENSE)).
 - **Versions:** from 1.0.0 on `MAJOR.MINOR.PATCH`: a fix is PATCH, a new feature MINOR, a break MAJOR.
 </details>

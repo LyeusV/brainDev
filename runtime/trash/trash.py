@@ -107,8 +107,8 @@ def items(brain: Path) -> list[tuple[str, str]]:
     root = brain / TRASH
     if not root.is_dir():
         return []
-    out = [(d.name, f.relative_to(d).as_posix()) for d in root.iterdir() if d.is_dir()
-           for f in d.rglob("*") if f.is_file()]
+    days = [Path(fsUtil.longPath(d)) for d in root.iterdir() if d.is_dir()]  # longPath: files over 260 letters count too
+    out = [(d.name, f.relative_to(d).as_posix()) for d in days for f in d.rglob("*") if f.is_file()]
     return sorted(out, key=lambda x: (x[0], x[1]), reverse=True)
 
 
@@ -211,7 +211,7 @@ def empty(brain: Path, yes: bool) -> None:
         if answer.strip().lower() != "yes":
             print("nothing deleted")
             return
-    shutil.rmtree(brain / TRASH, **fsUtil.RMTREE_READONLY)
+    shutil.rmtree(fsUtil.longPath(brain / TRASH), **fsUtil.RMTREE_READONLY)
     print(f"deleted {len(found)} files")
 
 

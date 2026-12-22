@@ -5,9 +5,10 @@ brain root also has the folder counts and the broken links (the doctor's check).
 """
 
 import json
+import posixpath
 from urllib.parse import quote
 
-from core import fsUtil
+from core import fsUtil, names
 from doctor import doctor
 from web.panels.base import PanelError
 from web.panels.notes import digest
@@ -48,13 +49,50 @@ def shown(path, size: int) -> str:
     return "pdf" if kind.endswith("/pdf") else "image" if kind else ""
 
 
+def embedded(store, name: str, note: str):
+    """The file a note's ![[name]] or ![](name) means, as in Obsidian: next to the note, from the brain's root, else the
+    file of that name (or path end) anywhere; None when there is none."""
+    name = name.replace("\\", "/").strip()
+    for rel in (posixpath.normpath(posixpath.join(posixpath.dirname(note), name)), posixpath.normpath(name.lstrip("/"))):
+        try:
+            if rel != "." and (path := store.anyPath(rel)).is_file():
+                return path
+        except NotAllowed:
+            pass
+    end = "/" + posixpath.normpath(name.lstrip("/")).lower()
+    found = [p for p in fsUtil.walkFiles(store.brain, store.hidden) if ("/" + store.rel(p)).lower().endswith(end)]
+    return store.anyPath(store.rel(min(found, key=lambda p: (len(p.parts), str(p))))) if found else None
+
+
+def attach(store, body: dict) -> dict:
+    """A picture pasted into a note (the request's raw body): into attachments/, for a private note private/attachments/
+    (agents never read it there). Answer: its name for ![[name]]."""
+    data, name = body.get("bytes"), body.get("name")
+    if not isinstance(data, bytes) or not data or not isinstance(name, str) or len(name) > 255:
+        raise PanelError(400, "badInput")
+    suffix = posixpath.splitext(name)[1].lower()
+    if not SHOWN.get(suffix, "").startswith("image/"):
+        raise PanelError(400, "notImage")
+    from core import lock  # noqa: PLC0415
+    folder = store.brain / ("private/attachments" if body.get("private") == "1" else "attachments")
+    with lock.held(store.brain, LOCK):
+        folder.mkdir(parents=True, exist_ok=True)
+        stem, n = f"image-{store.now():%Y-%m-%d-%H%M%S}", 1
+        while names.used(store.brain, (free := stem + (f"-{n}" if n > 1 else "")) + suffix):  # ![[name]] must mean one file
+            n += 1
+        path = folder / (free + suffix)
+        store.journal([store.rel(path)])
+        fsUtil.atomicWrite(path, data, root=store.brain)
+    return {"name": path.name, "path": store.rel(path)}
+
+
 def raw(store, query: dict) -> tuple[bytes, str, dict]:
     """A picture or PDF: its bytes, content type and headers (the name it is saved with)."""
     try:
-        path = store.anyPath(query.get("path", ""))
+        path = embedded(store, query["name"], query.get("from", "")) if query.get("name") else store.anyPath(query.get("path", ""))
     except NotAllowed:
         raise PanelError(403, "notAllowed")
-    if not path.is_file() or not shown(path, path.stat().st_size):
+    if path is None or not path.is_file() or not shown(path, path.stat().st_size):
         raise PanelError(404, "notFound")
     return (path.read_bytes(), SHOWN[path.suffix.lower()],
             {"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name, safe='')}"})
@@ -161,4 +199,4 @@ def trashFile(store, body: dict) -> dict:
     return {"trashed": dst.removeprefix("trash/")}
 
 
-ACTIONS = {"save": save, "trash": trashFile}
+ACTIONS = {"save": save, "trash": trashFile, "attach": attach}

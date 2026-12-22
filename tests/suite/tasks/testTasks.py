@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import run
 
@@ -106,6 +107,28 @@ class TestTasks(unittest.TestCase):
         other = build.build(self.brain, project="blog")
         self.assertNotIn("Use tabs", other)
         self.assertIn("Short answers", other)
+
+    def testRelatedBlockIsNotTheTasksText(self):
+        from links import auto  # noqa: PLC0415
+        rel = tasks.add(self.brain, "Solar panel", notes="my text\n## Own heading\nmore")
+        file = self.brain / rel
+        file.write_bytes(auto.withBlock(file.read_text(encoding="utf-8"), "related", "Related", ["- [[a]]"]).encode())
+        t = tasks.load(self.brain, file)
+        self.assertEqual(t["description"], "my text\n## Own heading\nmore")
+        tasks.edit(self.brain, rel, t["hash"], notes="edited")
+        text = file.read_text(encoding="utf-8")
+        self.assertIsNotNone(auto.blockSpan(text, "related"))
+        self.assertEqual(auto.withBlock(text, "related", "Related", ["- [[b]]"]).count("## Related"), 1)
+        self.assertEqual(tasks.load(self.brain, file)["description"], "edited")
+        tasks.done(self.brain, rel, "seen")
+        self.assertEqual(tasks.load(self.brain, file)["description"], "edited")
+
+    def testWebTaskNameUsesTheTasksLock(self):
+        from core import lock  # noqa: PLC0415
+        from web.panels import notes  # noqa: PLC0415
+        with mock.patch.object(lock, "held", wraps=lock.held) as held:
+            notes.create(Store(self.brain), {"folder": "tasks", "text": "x"})
+        self.assertEqual(held.call_args_list[0].args[1], "tasks")
 
 
 if __name__ == "__main__":

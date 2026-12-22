@@ -87,15 +87,15 @@ def saveJournal(folder: Path, data: dict) -> None:
     fsUtil.atomicWrite(folder / "journal.json", json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
 
-def note(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
+def note(brain: Path, agent: str, session8: str, rels: list[str], new: bool = False) -> None:
     """Before a write: keep each file's first-seen state for this session. Locked: an agent edits several files at once,
-    each edit is its own process, and all write the same journal."""
+    each edit is its own process, and all write the same journal. new: files just made (names.claim), still empty."""
     if rels:
         with lock.held(brain, "undo", wait=10):
-            noteLocked(brain, agent, session8, rels)
+            noteLocked(brain, agent, session8, rels, new)
 
 
-def noteLocked(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
+def noteLocked(brain: Path, agent: str, session8: str, rels: list[str], new: bool = False) -> None:
     folder = sessionDir(brain, agent, session8)
     data = readJournal(folder) or {"agent": agent, "session": session8, "started": time.time(), "files": {}}
     files = data.setdefault("files", {})
@@ -108,7 +108,9 @@ def noteLocked(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
             continue
         src = brain / rel
         entry = {"first": time.time(), "last": time.time()}
-        if fsUtil.isPrivate(rel) and src.exists():
+        if new:
+            entry["state"] = "new"
+        elif fsUtil.isPrivate(rel) and src.exists():
             entry["state"] = "private"  # no copy of private/ outside the brain: an agent could read it there
         elif src.is_file():
             size = src.stat().st_size
@@ -131,17 +133,17 @@ def noteLocked(brain: Path, agent: str, session8: str, rels: list[str]) -> None:
         prune(brain)
 
 
-def fromEnvironment(brain: Path, rels: list[str]) -> None:
+def fromEnvironment(brain: Path, rels: list[str], new: bool = False) -> None:
     """brain's own write commands run by an agent through its shell (brain task ...): the shell hides the target
     from PreToolUse, so the command records it. Claude only: CLAUDE_CODE_SESSION_ID in the environment.
     The web server sets WRITER = "web": its writes are one session per day (`brain undo <YYYYMMDD>`)."""
     if WRITER:
-        note(brain, WRITER, f"{datetime.now():%Y%m%d}", rels)
+        note(brain, WRITER, f"{datetime.now():%Y%m%d}", rels, new)
         return
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     clean = "".join(c for c in sid if c.isascii() and (c.isalnum() or c in "-_"))
     if clean:
-        note(brain, "claude", clean[:8], rels)
+        note(brain, "claude", clean[:8], rels, new)
 
 
 def prune(brain: Path) -> None:
@@ -218,8 +220,8 @@ def treeChanges(brain: Path, tree: str) -> dict:
     diff = git(brain, "diff-tree", "-r", "-z", "--no-renames", tree, now).stdout.split("\0")  # -z: names as they are
     for meta, rel in zip(diff[::2], diff[1::2]):
         fields = meta.split()
-        if len(fields) < 5 or not rel or relIn(brain, str(brain / rel)) is None:
-            continue
+        if len(fields) < 5 or not rel or relIn(brain, str(brain / rel)) is None or fsUtil.isPrivate(rel):
+            continue  # private/: the user's own, never an agent's work to show or undo
         status, oldBlob = fields[4], fields[2]
         out[rel] = {"state": "new"} if status == "A" else {"state": "changed" if status == "M" else "deleted",
                                                             "blob": oldBlob}

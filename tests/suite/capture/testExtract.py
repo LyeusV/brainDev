@@ -7,6 +7,7 @@ import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import run
 
@@ -161,6 +162,15 @@ class TestExtract(unittest.TestCase):
         r = run("extras")
         self.assertEqual(r.returncode, 0)
         self.assertIn("yt-dlp", r.stdout)
+
+    def testAllForceTakesDoneCardsAgain(self):
+        card = self.brain / "inbox" / "capture-2026-01-02.md"
+        card.write_text("---\ntype: capture\nraw: inbox/.raw/x.md\n---\n# x\n", encoding="utf-8")
+        with mock.patch.object(extract, "extractCard", return_value="ok") as done:
+            extract.run(self.brain, [], True, False)
+            done.assert_not_called()
+            extract.run(self.brain, [], True, True)
+            done.assert_called_once()
 
 
 if __name__ == "__main__":

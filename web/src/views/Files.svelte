@@ -122,6 +122,9 @@
       if (hit) go("files", hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
     } catch (err) { show(errorText(err), "error"); }
   }
+  async function picture(f: globalThis.File): Promise<string | null> {
+    try { return await api.attach(f, !!file?.private); } catch (e) { show(errorText(e), "error"); return null; }
+  }
   async function stopEdit() { if (dirty) await save(); if (!dirty) editing = false; }
   async function trash() {
     if (!file || readOnly) return;
@@ -244,14 +247,14 @@
         <div class="card"><p class="muted">{file.notUtf8 ? t("files.notUtf8") : t("files.noPreview")}</p></div>
       {:else if editing && isMd}
         {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}
-          <Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} />
+          <Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} onPicture={picture} />
         {/await}
         <p class="muted small">{t("files.mdSaves")}</p>
       {:else if editing}
         <textarea class="plain" bind:value={draft} spellcheck="false" aria-label={file.name}></textarea>
       {:else if isMd}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <article class="md paper" onclick={linkClick}>{@html render(draft)}</article>
+        <article class="md paper" onclick={linkClick}>{@html render(draft, file.path)}</article>
       {:else}
         <pre class="paper plainView">{draft}</pre>
       {/if}
