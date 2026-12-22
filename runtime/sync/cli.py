@@ -70,7 +70,9 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
         if action == "now":
             if not sync.enabled(brain):
                 sys.exit("sync is off: brain sync init <remote> (first machine) or brain sync on (a clone)")
-            r = sync.syncNow(brain)
+            if values and values != ["restore"] and values != ["deleted"]:
+                sys.exit("usage: brain sync now [restore|deleted] (many notes are gone: put them back, or let them go)")
+            r = sync.syncNow(brain, values[0] if values else "")
             print(f"synced: {r['pulled']} change set(s) pulled, {'pushed' if r['pushed'] else 'nothing to push'}"
                   + (f"; conflict copies: {', '.join(r['conflicts'])}" if r["conflicts"] else ""))
         elif action == "init":
@@ -161,7 +163,7 @@ def driveCommand(brain: Path, values: list[str], asJson: bool) -> int:
         if len(values) != 2:
             sys.exit("usage: brain sync drive set <rclone remote:folder>, e.g. gdrive:brain")
         drive.setRemote(brain, values[1])
-        print(f"drive backup: {values[1]} (daily at 04:00 by the sync service; brain sync drive now for one now)")
+        print(f"drive backup: {values[1]} (the first one with the next sync turn, then daily at 04:00)")
     elif what == "off":
         drive.setRemote(brain, "")
         print("drive backup off (the copy on the remote stays)")

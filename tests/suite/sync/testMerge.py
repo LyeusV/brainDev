@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -11,7 +10,8 @@ from unittest import mock
 from tests import helpers
 from tests.suite.sync.testSync import SyncCase, git, read, write
 
-from sync import drive, hooks, merge, sync
+from core.sections import BLOCKS
+from sync import drive, hooks, merge, oldRebase, sync
 from trash import trash
 
 PLAN = "plans/plan-2026-12-22.md"
@@ -27,12 +27,12 @@ class Two(SyncCase):
         sync.syncNow(self.a)
         sync.syncNow(self.b)
 
-    def meet(self) -> None:
+    def meet(self, clean: bool = True) -> None:
         """pc first, then the server, then pc again; both end with the same notes and nothing waits."""
         for brain in (self.a, self.b, self.a):
             self.assertIn(sync.tick(brain), ("ok", "pushed"), sync.state(brain).get("lastError"))
         self.assertEqual(git(self.a, "rev-parse", "HEAD^{tree}"), git(self.b, "rev-parse", "HEAD^{tree}"))
-        for brain in (self.a, self.b):
+        for brain in (self.a, self.b) if clean else ():
             self.assertEqual(git(brain, "status", "--porcelain"), "")
 
 
@@ -124,6 +124,30 @@ class TestPlans(Two):
         self.assertEqual(got, "# d\n\n## Done\n- one, better\n- two\n")
 
 
+class TestBrainsBlocks(Two):
+    def note(self, text: str, *links: str) -> str:
+        start, end = BLOCKS["related"]
+        return text + (f"\n{start}\n## Related\n" + "".join(f"- [[{x}]]\n" for x in links) + f"{end}\n" if links else "")
+
+    def testDifferentBlocksAreNoConflict(self):
+        for rel, old, a, b, both in (("projects/p/p.md", "1\n2\n3\n4\n5\n", "A\n2\n3\n4\n5\n", "1\n2\n3\n4\nB\n", "A\n2\n3\n4\nB\n"),
+                                     (PLAN, plan("- [ ] x"), plan("- [x] x"), plan("- [ ] x", "- [ ] y"), plan("- [x] x", "- [ ] y"))):
+            self.share(rel, self.note(old, "one"))
+            write(self.a, rel, self.note(a, "one", "two"))
+            write(self.b, rel, self.note(b, "three"))
+            self.meet()
+            self.assertEqual(read(self.b, rel).split("<!--")[0].rstrip("\n"), both.rstrip("\n"))
+            self.assertEqual(read(self.b, rel).count("## Related"), 1)
+            self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
+    def testTextOfOthersInABlockStays(self):
+        self.share("projects/p/p.md", self.note("1\n2\n3\n", "one"))
+        write(self.a, "projects/p/p.md", self.note("1\n2\n3\n", "two"))
+        write(self.b, "projects/p/p.md", self.note("1\n2\n3\n", "one").replace("- [[one]]", "- [[one]]\nmy own line"))
+        self.meet()
+        self.assertTrue(any("my own line" in p.read_text() for p in (self.a / "projects").rglob("*.md")))
+
+
 class TestByItem(unittest.TestCase):
     def check(self, base, ours, theirs, want):
         self.assertEqual(merge.byItem(base, ours, theirs), want)
@@ -190,18 +214,18 @@ class TestByItem(unittest.TestCase):
             self.assertEqual(got, want, (base, sides))
 
 
-class TestPowerCut(Two):
+class TestOldPowerCut(Two):
+    """A brain of 0.24 or older was killed in the middle of its `git rebase`, then updated (sync/oldRebase.py)."""
     def halfDone(self) -> None:
-        """The server's turn stops for good in the middle of its merge."""
         self.share("notes/x.md", "base\n")
         self.share("notes/y.md", "y\n")
         write(self.a, "notes/x.md", "from pc\n")
         sync.syncNow(self.a)
         write(self.b, "notes/x.md", "from server\n")
-        code = ("import os, sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from sync import sync\n"
-                "sync.resolveConflicts = lambda *a: os._exit(9)\nsync.syncNow(Path(sys.argv[2]))")
-        r = subprocess.run([sys.executable, "-c", code, str(helpers.RUNTIME), str(self.b)], capture_output=True)
-        self.assertEqual(r.returncode, 9, r.stderr[-400:])
+        sync.commitLocal(self.b, sync.config(self.b))
+        sync.fetch(self.b, sync.config(self.b))
+        (sync.home(self.b) / oldRebase.MARK).write_bytes(b"")
+        subprocess.run(["git", "-C", str(self.b), "rebase", "-q", "--autostash", "origin/main"], capture_output=True)
         self.assertTrue((self.b / ".git/rebase-merge").is_dir())
         self.assertIn("<<<<<<<", read(self.b, "notes/x.md"))
 
@@ -214,7 +238,7 @@ class TestPowerCut(Two):
         self.assertEqual(read(self.a, "notes/new.md"), "new\n")
         self.assertEqual(read(self.a, "notes/x.md"), "from server\n")
         self.assertEqual([p.read_text() for p in (self.a / "notes").glob("x.conflict-*")], ["from pc\n"])
-        self.assertFalse((sync.home(self.b) / sync.LATE).exists())
+        self.assertFalse((sync.home(self.b) / oldRebase.LATE).exists())
 
     def testNoteWithMarksRewrittenAfterThePowerCut(self):
         self.halfDone()
@@ -239,25 +263,6 @@ class TestPowerCut(Two):
             sync.syncNow(self.b)
         self.assertEqual(read(self.b, "notes/x.md"), "typed now\n2\n3\n")
         self.meet()
-
-    def testNoteWrittenDuringTheMergeItself(self):
-        self.share("notes/x.md", "1\n2\n3\n")
-        write(self.a, "notes/x.md", "pc\n2\n3\n")
-        sync.syncNow(self.a)
-        write(self.b, "notes/z.md", "z\n")
-        real = sync.squash
-
-        def late(brain, *a, **k):
-            real(brain, *a, **k)
-            if (sync.home(brain).parent / "refs").is_dir() and sync.behind(brain) and not k:
-                write(brain, "notes/x.md", "typed now\n2\n3\n")
-        with mock.patch.object(sync, "squash", side_effect=late):
-            sync.syncNow(self.b)
-        self.meet()
-        text = "".join(p.read_text() for p in (self.a / "notes").glob("x*"))
-        self.assertIn("typed now", text)
-        self.assertIn("pc", text)
-        self.assertEqual(git(self.b, "stash", "list"), "")
 
 
 class TestSettingsAndWarnings(Two):
@@ -289,15 +294,6 @@ class TestSettingsAndWarnings(Two):
         sync.tick(self.a)
         self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "failing"], [])
 
-    def testStuckNotesAreNamed(self):
-        self.share("notes/x.md", "base\n")
-        write(self.a, "notes/x.md", "pc\n")
-        sync.syncNow(self.a)
-        write(self.b, "notes/x.md", "server\n")
-        with mock.patch.object(sync, "resolveConflicts", return_value=[]):
-            self.assertIn("notes/x.md", sync.tick(self.b))
-        self.assertEqual(read(self.b, "notes/x.md"), "server\n")
-
     def testDriveBackupRunsThoughGitFails(self):
         git(self.a, "remote", "set-url", "origin", str(Path(self.tmp.name) / "gone.git"))
         with mock.patch.object(drive, "daily") as daily:
@@ -308,7 +304,7 @@ class TestSettingsAndWarnings(Two):
         with mock.patch.object(sync, "MAX_FILE", 1000):
             write(self.a, "attachments/my video #1.bin", "x" * 2000)
             write(self.a, "notes/n.md", "n\n")
-            self.meet()
+            self.meet(clean=False)
             self.assertTrue((self.b / "notes/n.md").is_file())
             self.assertFalse((self.b / "attachments").exists())
             self.assertEqual([w["path"] for w in sync.warnings(self.a) if w["kind"] == "big"], ["attachments/my video #1.bin"])

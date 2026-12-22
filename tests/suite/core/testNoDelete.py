@@ -26,11 +26,11 @@ ALLOW = {
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
     "capture/hotkey.py": (3, "the hotkey shortcut file (Startup) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
-    "core/lock.py": (2, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
-    "sync/sync.py": (7, "a conflict file both machines moved elsewhere (its text is at the new place), late edits and the "
-                        "state copies in .git/brain/ once written back; "
-                        "its own temp file of a failed state write and its rebase marker in .git/brain/; a git "
-                        "index.lock over 10 min old (left by a killed git step, under the sync lock)"),
+    "sync/tree.py": (7, "a note another machine deleted or moved, only while it still has the text that is in git's history "
+                        "(and the folder it leaves empty); its own list, index and incoming files in .git/brain/"),
+    "sync/sync.py": (3, "its own temp file of a failed state write and unreadable settings in .git/brain/; a git "
+                        "index.lock over 10 min or a half pack over an hour old (left by a killed git step, under the sync lock)"),
+    "sync/oldRebase.py": (2, "what 0.24 left in .git/brain/: its rebase marker, late edits once written back"),
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
     "host/linux.py": (1, "the systemd unit files of brain sync service off"),
     "sync/service.py": (3, "its own stop file in .git/brain/ (read once, left from an earlier stop, or withdrawn)"),
@@ -40,7 +40,7 @@ ALLOW = {
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),
     "undo/journal.py": (3, "old undo journals in %LOCALAPPDATA%, its own temporary git index files"),
 }
-SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
+SUBPROCESS_ARG = re.compile(r"subprocess\.(?!CompletedProcess\()\w+\(\s*([^\s,)]+)")
 
 
 def sources():

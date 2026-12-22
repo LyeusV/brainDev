@@ -1,0 +1,358 @@
+"""sync/tree.py and sync/guard.py: a turn that is disturbed (a file open in a program, a kill, a note saved right then, odd
+names, many notes gone) loses nothing on any machine and never sends a half state."""
+
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests import helpers
+from tests.suite.sync.testMerge import Two
+from tests.suite.sync.testSync import git, read, write
+
+from sync import guard, sync, tree
+
+HOLD = ("import ctypes, sys, time\nfrom ctypes import wintypes\nk = ctypes.WinDLL('kernel32'); k.CreateFileW.restype = wintypes.HANDLE\n"
+        "share = int(sys.argv[2]); h = k.CreateFileW(sys.argv[1], 0x80000000, share, None, 3, 0, None)\n"
+        "print('held' if h not in (None, 0xffffffffffffffff, -1) else 'failed', flush=True); time.sleep(60)")
+
+
+def hold(case: unittest.TestCase, path: Path, share: int) -> subprocess.Popen:
+    """A program has the file open. share: 1 others may read it, 0 nobody."""
+    p = subprocess.Popen([sys.executable, "-c", HOLD, str(path), str(share)], stdout=subprocess.PIPE)
+    case.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+    case.assertEqual(p.stdout.readline().strip(), b"held")
+    return p
+
+
+class TestDisturbed(Two):
+    def both(self) -> None:
+        """A note changed on both machines, and work on the pc the other side has not seen yet."""
+        self.share("notes/shared.md", "1\n2\n3\n4\n5\n6\n7\n")
+        self.share("notes/old.md", "old\n")
+        write(self.b, "notes/shared.md", "1\n2\n3\n4\n5\n6\nserver\n")
+        write(self.b, "notes/fromServer.md", "s\n")
+        sync.syncNow(self.b)
+        write(self.a, "notes/shared.md", "pc\n2\n3\n4\n5\n6\n7\n")
+        write(self.a, "notes/new.md", "only here\n")
+        write(self.a, "notes/old.md", "old\nedited\n")
+
+    def check(self) -> None:
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual([read(brain, f"notes/{n}.md") for n in ("shared", "new", "old", "fromServer")],
+                             ["pc\n2\n3\n4\n5\n6\nserver\n", "only here\n", "old\nedited\n", "s\n"], brain.name)
+        self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+        self.assertFalse((sync.home(self.a) / tree.WAITING).exists())
+        self.assertFalse((sync.home(self.a) / tree.INCOMING).exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows only: a file open in a program cannot be replaced")
+    def testFileOpenInAProgram(self):
+        """0.24: `could not detach HEAD`; the next turn deleted the pc's new notes on every machine."""
+        self.both()
+        for share in (1, 0):
+            p = hold(self, self.a / "notes/shared.md", share)
+            for _ in range(2):
+                self.assertIn(sync.tick(self.a), ("ok", "pushed"))  # everything else goes on
+            self.assertEqual(list(sync.state(self.a)["waiting" if share else "waiting"]), ["notes/shared.md"])
+            p.kill()
+            p.wait()
+        self.check()
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def testFileNobodyMayRead(self):
+        write(self.a, "notes/locked.md", "l\n")
+        write(self.a, "notes/free.md", "f\n")
+        p = hold(self, self.a / "notes/locked.md", 0)
+        sync.tick(self.a)
+        self.assertIn("notes/free.md", git(self.remote, "ls-tree", "-r", "--name-only", "main"))
+        now = time.time() + sync.WAITS + 5
+        self.assertEqual([w["path"] for w in sync.warnings(self.a, now=now) if w["kind"] == "locked"], ["notes/locked.md"])
+        p.kill()
+        p.wait()
+        self.meet()
+        self.assertEqual(read(self.b, "notes/locked.md"), "l\n")
+
+    def testEditedWhileItWaits(self):
+        self.both()
+        real = tree.replace
+        with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want:
+                               (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "shared.md" else real(b, new, target, want)):
+            sync.tick(self.a)
+            write(self.a, "notes/shared.md", "pc\n2\n3 while it waited\n4\n5\n6\n7\n")
+            sync.tick(self.a)
+            sync.tick(self.b)
+            self.assertEqual(read(self.b, "notes/shared.md"), "pc\n2\n3\n4\n5\n6\nserver\n")  # not sent back as our change
+        self.meet()
+        self.assertEqual(read(self.b, "notes/shared.md"), "pc\n2\n3 while it waited\n4\n5\n6\nserver\n")
+
+    def testKilledAnywhere(self):
+        """The process ends at each step of a turn that writes something; the next turn goes on."""
+        self.both()
+        code = ("import os, sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from sync import git, sync, tree\n"
+                "left = [int(sys.argv[3])]\n"
+                "def cut(f):\n"
+                "    def g(*a, **k):\n"
+                "        if left[0] == 0: os._exit(9)\n"
+                "        left[0] -= 1\n"
+                "        return f(*a, **k)\n"
+                "    return g\n"
+                "git.run, tree.replace, tree.writeWaiting = cut(git.run), cut(tree.replace), cut(tree.writeWaiting)\n"
+                "sync.syncNow(Path(sys.argv[2]))")
+        env = {**os.environ, "BRAIN_NO_SERVICE": "1"}
+        step, codes = 0, []
+        while not codes or codes[-1] == 9:  # each run is killed one or more steps later than the one before
+            r = subprocess.run([sys.executable, "-c", code, str(helpers.RUNTIME), str(self.a), str(step)], capture_output=True, env=env)
+            codes.append(r.returncode)
+            self.assertIn(r.returncode, (0, 9), r.stderr[-600:])
+            step += 1
+            self.assertLess(step, 90)
+        self.assertGreater(step, 20)
+        self.check()
+
+    def testNoteSavedDuringTheMerge(self):
+        self.both()
+        real = tree.merge
+
+        def late(*a):
+            write(self.a, "notes/shared.md", "pc\n2\n3\n4 typed now\n5\n6\n7\n")
+            write(self.a, "notes/fromServer.md", "mine, same name\n")
+            write(self.a, "notes/later.md", "later\n")
+            return real(*a)
+        with mock.patch.object(tree, "merge", side_effect=late):
+            sync.syncNow(self.a)
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual(read(brain, "notes/shared.md"), "pc\n2\n3\n4 typed now\n5\n6\nserver\n")
+            texts = [p.read_text() for p in (brain / "notes").glob("fromServer*")]
+            self.assertEqual(sorted(texts), ["mine, same name\n", "s\n"])
+            self.assertEqual(read(brain, "notes/later.md"), "later\n")
+
+    def testUsersGitSettingsChangeNothing(self):
+        config = Path(self.tmp.name) / "gitconfig"
+        config.write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = nothing\n[core]\n\tautocrlf = true\n\thooksPath = "
+                          + (Path(self.tmp.name) / "hooks").as_posix() + "\n[merge]\n\trenames = true\n", encoding="utf-8")
+        (Path(self.tmp.name) / "hooks").mkdir()
+        for name in ("pre-push", "post-checkout", "post-index-change"):
+            f = Path(self.tmp.name) / "hooks" / name
+            f.write_bytes(b"#!/bin/sh\nexit 1\n")
+            f.chmod(0o755)
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config)}):
+            self.both()
+            write(self.a, "notes/crlf.md", "a\r\nb\r\n")
+            for brain in (self.a, self.b, self.a):
+                self.assertIn(sync.tick(brain), ("ok", "pushed"))
+        self.assertEqual(read(self.b, "notes/crlf.md"), "a\r\nb\r\n")
+        self.check()
+
+    def testLineEndsChangedByAttributesAreNoEdit(self):
+        write(self.a, ".gitattributes", "*.md text eol=crlf\n")
+        write(self.a, "notes/x.md", "1\r\n2\r\n3\r\n")
+        self.meet(clean=False)  # the older files take the new rule with the next turn
+        self.meet()
+        self.assertEqual(read(self.b, "notes/x.md"), "1\r\n2\r\n3\r\n")
+        write(self.b, "notes/x.md", "1\r\n2\r\nserver\r\n")
+        self.meet()
+        self.assertEqual(read(self.a, "notes/x.md"), "1\r\n2\r\nserver\r\n")
+        self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
+
+class TestNames(Two):
+    def testTwoNotesOfOneDayAreNoConflict(self):
+        write(self.a, "notes/note-2026-12-22.md", "about milk\n")
+        write(self.b, "notes/note-2026-12-22.md", "about the server\n")
+        self.meet()
+        texts = {p.name: p.read_text() for p in (self.a / "notes").glob("note-*")}
+        self.assertEqual(texts, {"note-2026-12-22.md": "about milk\n", "note-2026-12-22-2.md": "about the server\n"})
+
+    def testTheSameNoteWrittenOnIsOneNote(self):
+        write(self.a, "notes/note-2026-12-22.md", "one\n")
+        write(self.b, "notes/note-2026-12-22.md", "one\ntwo\n")
+        self.meet()
+        self.assertEqual([p.read_text() for p in (self.a / "notes").glob("note-*")], ["one\ntwo\n"])
+
+    def inRepo(self, files: dict) -> None:
+        """Commit files with these names (None: delete) on the remote, as a Linux machine would."""
+        add = b"".join((f"0 {'0' * 40}" if text is None else f"100644 {self.blob(text)}").encode() + f"\t{name}\0".encode()
+                       for name, text in files.items())
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(self.tmp.name) / "ix"), **{f"GIT_{w}_{k}": "x" for w in ("AUTHOR", "COMMITTER")
+                                                                                     for k in ("NAME", "EMAIL")}}
+        do = lambda *a, **k: subprocess.run(["git", "-C", str(self.remote), "-c", "core.protectNTFS=false", *a], env=env,  # noqa: E731
+                                            capture_output=True, check=True, **k).stdout.decode().strip()
+        do("read-tree", "main")
+        do("update-index", "-z", "--add", "--index-info", input=add)
+        do("update-ref", "refs/heads/main", do("commit-tree", do("write-tree"), "-p", "main", "-m", "linux"))
+
+    def blob(self, text: str) -> str:
+        return subprocess.run(["git", "-C", str(self.remote), "hash-object", "-w", "--stdin"], input=text.encode(),
+                              capture_output=True, check=True).stdout.decode().strip()
+
+    def testNamesWindowsCannotHold(self):
+        self.inRepo({"notes/what: now?.md": "colon\n", "notes/con.md": "device\n", "notes/end.": "dot\n", "notes/Idea.md": "big\n",
+                     "notes/idea.md": "small\n", "notes/" + "x" * 150 + "/" + "y" * 150 + ".md": "long\n"})
+        self.meet()
+        texts = sorted(Path("\\\\?\\" + str(p) if os.name == "nt" else p).read_text() for p in map(Path, self.all(self.b)))
+        self.assertEqual(texts, sorted(["colon\n", "device\n", "dot\n", "big\n", "small\n", "long\n"]))
+        names = git(self.remote, "ls-tree", "-r", "--name-only", "main", "notes/")
+        self.assertNotIn(":", names)
+        self.assertEqual(len({n.lower() for n in names.splitlines()}), 6)
+        for brain in (self.a, self.b):  # the test's own cleanup cannot remove a long path
+            for p in self.all(brain):
+                os.unlink("\\\\?\\" + p if os.name == "nt" else p)
+            for d in (brain / "notes").iterdir():
+                if d.is_dir():
+                    d.rmdir()
+
+    def all(self, brain: Path) -> list[str]:
+        root = "\\\\?\\" + str(brain / "notes") if os.name == "nt" else str(brain / "notes")
+        return [os.path.join(top, f).removeprefix("\\\\?\\") for top, _, files in os.walk(root) for f in files]
+
+    def testOnlyTheLettersOfANameChange(self):
+        self.share("notes/Idea.md", "text\n")
+        self.share("notes/Two.md", "two\n")
+        self.inRepo({"notes/Idea.md": None, "notes/idea.md": "text\n", "notes/Two.md": None, "notes/two.md": "two\nmore\n"})
+        self.meet()
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual({p.name: p.read_text() for p in (brain / "notes").iterdir()}, {"idea.md": "text\n", "two.md": "two\nmore\n"})
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def testOnlyTheLettersChangeWhileTheFileIsOpen(self):
+        self.share("notes/Idea.md", "text\n")
+        self.inRepo({"notes/Idea.md": None, "notes/idea.md": "text\n"})
+        p = hold(self, self.a / "notes/Idea.md", 1)
+        sync.tick(self.a)
+        p.kill()
+        p.wait()
+        self.meet()
+        self.assertEqual(read(self.a, "notes/idea.md"), "text\n")
+
+    def testFileHereFolderThere(self):
+        write(self.a, "projects/shop", "a file\n")
+        write(self.b, "projects/shop/shop.md", "a folder\n")
+        self.meet()
+        self.assertEqual(read(self.a, "projects/shop/shop.md"), "a folder\n")
+        self.assertEqual(read(self.a, "projects/shop-file"), "a file\n")
+
+    def testARepositoryInsideTheBrainIsSaid(self):
+        for name, commit in (("one", True), ("empty", False)):  # one without a commit made `git add` fail: nothing synced
+            repo = self.a / "projects" / name
+            repo.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            write(repo, "f.txt", "x\n")
+            if commit:
+                git(repo, "add", "-A")
+                git(repo, "-c", "user.name=x", "-c", "user.email=x", "commit", "-qm", "x")
+        write(self.a, "notes/n.md", "n\n")
+        self.meet(clean=False)
+        self.assertEqual(read(self.b, "notes/n.md"), "n\n")
+        self.assertEqual([w["path"] for w in sync.warnings(self.a) if w["kind"] == "repo"], ["projects/empty", "projects/one"])
+        self.assertFalse((self.b / "projects/one").exists())
+
+    def testBothUpdatedBrain(self):
+        for version, names in (("0.24.0", ("a", "b")),):
+            write(self.a, ".brain/version.txt", f"version: {version}\n")
+            for n in names:
+                write(self.a, f".brain/{n}.py", f"{n} {version}\n")
+        self.meet()
+        for brain, version, names in ((self.a, "0.25.0", ("a", "c")), (self.b, "0.25.1", ("a", "d"))):
+            write(brain, ".brain/version.txt", f"version: {version}\ndeployed: {brain.name}\n")
+            (brain / ".brain/b.py").unlink()
+            for n in names:
+                write(brain, f".brain/{n}.py", f"{n} {version}\n")
+        self.meet()
+        self.assertEqual({p.name: p.read_text().split("\n")[0] for p in (self.a / ".brain").iterdir()},
+                         {"version.txt": "version: 0.25.1", "a.py": "a 0.25.1", "d.py": "d 0.25.1"})
+
+
+class TestLossBrake(Two):
+    def testAFewGoToTheTrash(self):
+        self.share("notes/x.md", "text\n")
+        write(self.a, "notes/moved.md", "one\ntwo\nthree\n")
+        self.meet()
+        (self.a / "notes/x.md").unlink()
+        (self.a / "notes/moved.md").rename(self.a / "notes/renamed.md")
+        write(self.a, "notes/renamed.md", "one\ntwo\nthree\nfour\n")
+        self.meet()
+        kept = [p.relative_to(self.b).as_posix() for p in (self.b / "trash").rglob("*.md")]
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(kept[0].endswith("-deleted/notes/x.md"))
+        self.assertEqual(read(self.b, kept[0]), "text\n")
+        self.assertEqual([w["paths"] for w in sync.warnings(self.a) if w["kind"] == "lost"], [kept])
+
+    def testTrashingAndEmptyingTheTrashIsNoLoss(self):
+        from trash import trash  # noqa: PLC0415
+        self.share("notes/x.md", "text\n")
+        trash.moveOne(self.a, self.a / "notes/x.md", "2026-12-22-1000")
+        self.meet()
+        (self.a / "trash/2026-12-22-1000/notes/x.md").unlink()
+        self.meet()
+        self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "lost"], [])
+        self.assertEqual(list((self.b / "trash").rglob("*.md")) if (self.b / "trash").exists() else [], [])
+
+    def testAnEmptiedNoteKeepsItsText(self):
+        self.share("notes/x.md", "text\n")
+        (self.a / "notes/x.md").write_bytes(b"\0" * 5)  # a power cut
+        self.meet()
+        self.assertEqual([p.read_text() for p in (self.b / "trash").rglob("x.md")], ["text\n"])
+
+    def many(self) -> list[str]:
+        rels = [f"notes/n{i}.md" for i in range(guard.FEW + 5)]
+        for rel in rels:
+            write(self.a, rel, f"text of {rel}\n")
+        self.meet()
+        for rel in rels:
+            (self.a / rel).unlink()
+        return rels
+
+    def testManyStopTheSync(self):
+        rels = self.many()
+        write(self.a, "notes/other.md", "o\n")
+        self.assertIn("sync now restore", sync.tick(self.a))
+        self.assertIn("sync now restore", sync.tick(self.a))
+        sync.tick(self.b)
+        self.assertTrue(all((self.b / rel).is_file() for rel in rels))
+        sync.syncNow(self.a, "restore")
+        self.meet()
+        self.assertTrue(all(read(self.a, rel) == f"text of {rel}\n" for rel in rels))
+        self.assertEqual(read(self.b, "notes/other.md"), "o\n")
+
+    def testManyOnPurpose(self):
+        rels = self.many()
+        sync.syncNow(self.a, "deleted")
+        self.meet()
+        self.assertFalse(any((self.b / rel).exists() for rel in rels))
+        self.assertEqual(len(list((self.b / "trash").rglob("n*.md"))), len(rels))
+
+    def testManyFromAnotherMachine(self):
+        """An older version there has no brake."""
+        for answer in ("restore", "deleted"):
+            rels = self.many()
+            with mock.patch.object(guard, "FEW", 1000), mock.patch.object(guard, "keepCopies", return_value=[]):
+                self.assertEqual(sync.tick(self.a), "pushed")
+            write(self.b, "notes/b.md", f"b {answer}\n")
+            self.assertIn("another machine", sync.tick(self.b))
+            self.assertTrue(all((self.b / rel).is_file() for rel in rels))
+            sync.syncNow(self.b, answer)
+            self.meet()
+            self.assertEqual([(self.a / rel).exists() for rel in rels], [answer == "restore"] * len(rels))
+            self.assertEqual(read(self.a, "notes/b.md"), f"b {answer}\n")
+
+
+class TestLimits(unittest.TestCase):
+    def testATimeLimitHoldsThoughAChildKeepsThePipe(self):
+        import tempfile  # noqa: PLC0415
+        from sync import git as brainGit  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            start = time.monotonic()
+            with self.assertRaisesRegex(brainGit.GitError, "timed out"):
+                brainGit.run(Path(d), "-c", "alias.slow=!sleep 30", "slow", timeout=1)
+            self.assertLess(time.monotonic() - start, 12)
+
+
+if __name__ == "__main__":
+    unittest.main()

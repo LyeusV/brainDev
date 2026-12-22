@@ -35,12 +35,15 @@ def background(brain: Path, what: str) -> None:
 
 
 def warningLines(brain: Path, serviceCheck: bool = True) -> list[str]:
-    """Sync warnings for the session start: another machine's at most once a day (a PC that is off is normal)."""
+    """Sync warnings for the session start: another machine's at most once a day (a PC that is off is normal), one that
+    needs no answer (a repository inside the brain, copies of deleted notes) once."""
     found = sync.warnings(brain, serviceCheck=serviceCheck)
     today = date.today().isoformat()
     seen = sync.state(brain).get("warnedOthers") or {}
-    lines = [w["text"] for w in found if w["kind"] != "other" or seen.get(w["machine"]) != today]
-    told = {w["machine"]: today for w in found if w["kind"] == "other"}
+    keys = {id(w): (w["machine"], today) if w["kind"] == "other" else ("+".join(w.get("paths") or [w.get("path", "")]), "once")
+            for w in found if w["kind"] in ("other", "repo", "lost")}
+    lines = [w["text"] for w in found if id(w) not in keys or seen.get(keys[id(w)][0]) != keys[id(w)][1]]
+    told = dict(keys.values())
     if any(seen.get(m) != d for m, d in told.items()):
         sync.updateState(brain, warnedOthers={**seen, **told})
     return lines

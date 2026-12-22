@@ -1,0 +1,477 @@
+"""The brain's files and git's trees, for sync/sync.py. Git never changes a note itself (0.25.0): until 0.24 a turn ran
+`git rebase` in the brain, and a file open in a program, a kill or a note saved at that moment left a half-changed folder
+that the next turn sent to every machine as if the user had made it. Now:
+
+  stage(brain)        the brain's changes into git's index -> what could not go in (Look)
+  merge(...)          base, ours, theirs -> one tree, worked out in git's object store; no file is touched
+  switch(...)         HEAD goes to the merged commit; its files are put in place one by one (atomic)
+  finish(brain)       puts in place what is still waiting
+
+Putting in place: .git/brain/applying.json (written first) says per file what we had and what comes. A file that is still
+what we had is replaced; one that was changed meanwhile is merged with what comes; one that cannot be written now (open in
+a program) waits and is tried again every turn. A waiting file is never taken for a change of this machine. So a kill, a
+power cut or a locked file at any moment loses nothing: the next turn goes on from the list.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+
+from core import fsUtil, names
+from sync import git, merge as notes
+from sync.git import GitError
+
+WAITING = "applying.json"  # in .git/brain/
+INCOMING = "incoming"      # .git/brain/: new contents, written there by git before they are moved into place
+OWN_WORK = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+FILE, PROGRAM, LINK, REPO = "100644", "100755", "120000", "160000"
+Tree = dict  # path -> (mode, sha)
+
+
+@dataclass
+class Look:
+    """What stage() left out, and why: it stays on this machine."""
+    big: list = field(default_factory=list)      # over the remote's limit
+    locked: list = field(default_factory=list)   # cannot be read now
+    repos: list = field(default_factory=list)    # git repositories of their own
+    changed: bool = False                        # the index differs from HEAD
+
+
+@dataclass
+class Merged:
+    tree: Tree
+    copies: list = field(default_factory=list)   # conflict copies made
+    renamed: dict = field(default_factory=dict)  # old path -> new path (a name taken twice, or not possible on Windows)
+    moved: set = field(default_factory=set)      # old paths whose edit went to the place the other side moved them to
+
+
+# ---------- reading ----------
+
+def ls(brain: Path, rev: str | None) -> Tree:
+    if not rev:
+        return {}
+    out = {}
+    for line in git.names(git.run(brain, "ls-tree", "-r", "-z", "--full-tree", rev).stdout):
+        meta, _, path = line.partition("\t")
+        mode, _, sha = meta.split(" ")
+        out[path] = (mode, sha)
+    return out
+
+
+def blob(brain: Path, sha: str) -> bytes:
+    return git.run(brain, "cat-file", "blob", sha).stdout
+
+
+def keep(brain: Path, data: bytes) -> str:
+    return git.run(brain, "hash-object", "-w", "--stdin", data=data).stdout.decode().strip()
+
+
+def ownWork(brain: Path) -> str | None:
+    """A merge or rebase the user started by hand and has not finished: brain keeps its hands off."""
+    return next((n for n in OWN_WORK if (Path(brain) / ".git" / n).exists()), None)
+
+
+# ---------- the brain's changes -> git ----------
+
+def stage(brain: Path, maxFile: int) -> Look:
+    brain, look, gone, there = Path(brain), Look(), [], []
+    waiting = readWaiting(brain).get("paths", {})
+    out = git.names(git.run(brain, "status", "--porcelain=v1", "-z", "-uall", "--no-renames", "--ignore-submodules=all").stdout)
+    for line in out:
+        state, path = line[:2], line[3:]
+        look.changed |= state[0] not in " ?"
+        if state[1] == " " or path in waiting:  # in the index already; not ours to say yet
+            continue
+        if path.endswith("/"):
+            look.repos.append(path.rstrip("/"))
+            continue
+        full = fsUtil.longPath(brain / path)
+        try:
+            if not os.path.islink(full):
+                if os.stat(full).st_size > maxFile:
+                    look.big.append(path)
+                    continue
+                with open(full, "rb"):
+                    pass
+            there.append(path)
+        except (FileNotFoundError, NotADirectoryError):
+            gone.append(path)
+        except IsADirectoryError:
+            gone.append(path)
+        except OSError:  # held by a program that lets nobody read it
+            look.locked.append(path) if os.path.lexists(full) and not os.path.isdir(full) else gone.append(path)
+    put(brain, gone + there)
+    look.changed |= bool(gone or there)
+    look.repos.sort()
+    return look
+
+
+def put(brain: Path, paths: list[str]) -> None:
+    """These files (or their absence) into the index. Files that went first: one may have become a folder."""
+    if paths:
+        git.run(brain, "update-index", "-z", "--add", "--remove", "--replace", "--stdin", data=git.lines(paths))
+
+
+def dropRepos(brain: Path) -> bool:
+    """Until 0.24 a git repository inside the brain went to the other machines as an empty folder."""
+    lines = git.names(git.run(brain, "ls-files", "-s", "-z").stdout)
+    if inner := [x.partition("\t")[2] for x in lines if x.startswith(REPO)]:
+        git.run(brain, "update-index", "-z", "--force-remove", "--stdin", data=git.lines(inner))
+    return bool(inner)
+
+
+# ---------- merging ----------
+
+def merge(brain: Path, base: Tree, ours: Tree, theirs: Tree, mine: str, other: str) -> Merged:
+    """Three trees -> one. Each file: the side that changed it wins; both changed it: sync/merge.py puts the two together;
+    what cannot be put together keeps ours in place and theirs next to it. A delete never wins over an edit; an edit follows
+    a note the other side moved. mine, other: the machines' names (for conflict copies)."""
+    out = Merged({})
+    both = []
+    for path in {**base, **ours, **theirs}:
+        b, o, t = base.get(path), ours.get(path), theirs.get(path)
+        if o and t and o[1] == t[1]:
+            now = (o[0] if not b or o[0] != b[0] else t[0], o[1])
+        elif o == b or o == t:
+            now = t
+        elif t == b:
+            now = o
+        else:
+            both.append(path)
+            continue
+        if now and now[0] != REPO:
+            out.tree[path] = now
+    for path in sorted(both, key=lambda p: (not (ours.get(p) and theirs.get(p)), p)):  # moved notes last: their place is known
+        one(brain, path, base, ours, theirs, mine, other, out)
+    newest(brain, base, ours, theirs, out)
+    portable(ours, out)
+    for path in {**ours, **theirs}:  # must never happen; if it does, nothing is written or sent
+        if path not in out.tree and path not in out.renamed and path not in out.moved and not SYSTEM.match(path) \
+                and (path not in base or base[path] not in (ours.get(path), theirs.get(path))) \
+                and REPO not in ((ours.get(path) or " ")[0], (theirs.get(path) or " ")[0]):
+            raise GitError(f"the merge would lose {path}; nothing was changed")
+    return out
+
+
+def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str, other: str, out: Merged) -> None:
+    """A file both sides changed."""
+    b, o, t = base.get(path), ours.get(path), theirs.get(path)
+    if REPO in (o and o[0], t and t[0]):
+        return
+    was = blob(brain, b[1]) if b and b[0] != REPO else None
+    if not o or not t:  # one side deleted or moved it, the other changed it
+        edited, side = (o or t), (theirs if o else ours)
+        place = movedTo(brain, path, b[1], was, base, side) if b else None
+        if place is None:
+            out.tree[path] = edited
+            return
+        there = out.tree.get(place) or side[place]
+        text, left = notes.combine(place, was, blob(brain, there[1]), blob(brain, edited[1]))  # the edit follows the move
+        out.tree[place] = (there[0], keep(brain, text))
+        out.moved.add(path)
+        if left is not None:
+            copy(brain, place, mine if o else other, left, out)
+        return
+    mode = o[0] if not b or o[0] != b[0] else t[0]
+    if LINK in (o[0], t[0]):
+        out.tree[path] = o
+        return
+    mineText, otherText = blob(brain, o[1]), blob(brain, t[1])
+    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]) and not (whole := notes.longer(mineText, otherText)):
+        out.tree[path] = t  # two notes that only got the same name (made on two machines at the same time): both stay
+        new = free(path, [ours, theirs, out.tree])
+        out.tree[new], out.renamed[path] = o, new
+        return
+    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
+        out.tree[path] = (mode, keep(brain, whole))
+        return
+    text, left = notes.combine(path, was, mineText, otherText)
+    out.tree[path] = (mode, keep(brain, text))
+    if left is not None:
+        copy(brain, path, other, left, out)
+
+
+def movedTo(brain: Path, path: str, sha: str, was: bytes, base: Tree, side: Tree) -> str | None:
+    """Where the side that no longer has path moved it: a file it did not have before with the same content, or with the
+    same name (names are unique in a brain) and at least half of its lines. A move to trash/ is a delete. Never from private/
+    to elsewhere: the text would be shown to agents."""
+    name, lines = path.rsplit("/", 1)[-1], {x.strip() for x in was.splitlines() if x.strip()}
+    found = []
+    for new, (_, now) in side.items():
+        if new in base or new.startswith("trash/") or fsUtil.isPrivate(path) and not fsUtil.isPrivate(new):
+            continue
+        if now == sha and was.strip():
+            found.append(new)
+        elif new.rsplit("/", 1)[-1] == name:
+            have = {x.strip() for x in blob(brain, now).splitlines()}
+            found += [new] if 2 * len(lines & have) >= len(lines) else []
+    return found[0] if len(found) == 1 else None
+
+
+def copy(brain: Path, path: str, machine: str, data: bytes, out: Merged) -> str:
+    p = PurePosixPath(path)
+    stem, ext = (p.stem, p.suffix) if p.suffix else (p.name, "")
+    end = f".conflict-{machine}-{datetime.now():%Y-%m-%d}"
+    n, new = 1, None
+    while new is None or new in out.tree or (Path(brain) / new).exists():
+        tail = (end if n == 1 else f"{end}-{n}") + ext
+        new = p.with_name(stem[:120 if len(stem.encode("utf-8", "replace")) > 180 else None] + tail).as_posix()
+        n += 1
+    out.tree[new] = (FILE, keep(brain, data))
+    out.copies.append(new)
+    return new
+
+
+def free(path: str, trees: list[Tree]) -> str:
+    """The same name with -2, -3 ... that no tree uses (letter case ignored)."""
+    p, used = PurePosixPath(path), {x.lower() for t in trees for x in t}
+    n = 2
+    while (new := p.with_name(f"{p.stem}-{n}{p.suffix}").as_posix()).lower() in used:
+        n += 1
+    return new
+
+
+SYSTEM = re.compile(r"\.brain/|\.(?:claude|agents)/skills/brain-")
+VERSION = ".brain/version.txt"
+
+
+def newest(brain: Path, base: Tree, ours: Tree, theirs: Tree, out: Merged) -> None:
+    """Both machines updated brain itself: the files of the newer version, all of them, and no conflict copies."""
+    b, o, t = (x.get(VERSION) for x in (base, ours, theirs))
+    if not o or not t or o == t or b in (o, t):
+        return
+    number = lambda entry: [int(x) for x in re.findall(r"\d+", blob(brain, entry[1]).decode("utf-8", "replace").split("\n")[0])]  # noqa: E731
+    side = ours if number(o) > number(t) else theirs
+    out.tree = {p: e for p, e in out.tree.items() if not SYSTEM.match(p)} | {p: e for p, e in side.items() if SYSTEM.match(p)}
+    out.copies = [c for c in out.copies if not SYSTEM.match(c)]
+
+
+def portable(ours: Tree, out: Merged) -> None:
+    """Names that every system can hold: two files whose names differ only in letter case, a file where the other side has a
+    folder, characters Windows refuses. The file this machine does not have yet (else the later one) gets another name."""
+    folders = {str(q) for p in out.tree for q in PurePosixPath(p).parents} - {"."}
+    seen: dict[str, str] = {}
+    for path in sorted(out.tree, key=lambda p: (p not in ours, p)):
+        new = path
+        if any(fsUtil.badName(part) for part in path.split("/")):
+            new = "/".join(map(plain, path.split("/")))
+        if new in folders:
+            new = PurePosixPath(new).with_name(new.rsplit("/", 1)[-1] + "-file").as_posix()
+        if new.lower() in seen or new != path and new in out.tree:
+            new = free(new, [out.tree, dict.fromkeys(seen)])
+        seen[new.lower()] = new
+        if new != path:
+            out.tree[new] = out.tree.pop(path)
+            out.renamed[path] = new
+
+
+def plain(part: str) -> str:
+    """A file name Windows can hold."""
+    new = fsUtil.BAD_CHARS.sub("-", part).rstrip(". ") or "-"
+    return new if not fsUtil.badName(new) else f"{new.split('.')[0]}-{new[len(new.split('.')[0]):]}"
+
+
+def write(brain: Path, start: str | None, was: Tree, now: Tree) -> str:
+    """The sha of the tree `now`, built from the tree-ish start (was: its content) in an index of its own."""
+    index = home(brain) / "merge.index"
+    extra = {"GIT_INDEX_FILE": str(index)}
+    try:
+        other = ("-c", "core.protectNTFS=false")  # start may hold a name Windows refuses; `now` does not (portable)
+        git.run(brain, *other, "read-tree", start or git.EMPTY_TREE, extra=extra)
+        drop = [f"0 {'0' * 40}\t{p}" for p in was if p not in now]
+        add = [f"{m} {sha}\t{p}" for p, (m, sha) in now.items() if was.get(p) != (m, sha)]
+        if drop or add:
+            git.run(brain, *other, "update-index", "-z", "--index-info", extra=extra, data=git.lines(drop + add))
+        return git.text(brain, *other, "write-tree", extra=extra)
+    finally:
+        index.unlink(missing_ok=True)
+
+
+# ---------- git -> the brain's files ----------
+
+def readWaiting(brain: Path) -> dict:
+    try:
+        data = json.loads((home(brain) / WAITING).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:  # never "nothing waits": the files would be taken for this machine's changes
+        raise GitError(f"{WAITING} cannot be read ({e.__class__.__name__})") from e
+
+
+def writeWaiting(brain: Path, data: dict) -> None:
+    file = home(brain) / WAITING
+    if data.get("paths") or data.get("started"):
+        fsUtil.atomicWrite(file, json.dumps(data))
+    else:
+        file.unlink(missing_ok=True)
+
+
+def switch(brain: Path, commit: str, was: Tree, now: Tree) -> None:
+    """HEAD and the index go to commit; the files that differ between was (ours) and now are put in place."""
+    before = readWaiting(brain).get("paths", {})
+    waiting = dict(before)
+    for path in {**was, **now}:
+        have, want = was.get(path), now.get(path)
+        if have != want:
+            waiting[path] = [before[path][0] if path in before else have, want]
+    cased = sameFileRenames(was, now) if os.name == "nt" or sys.platform == "darwin" else {}
+    for old, new in cased.items():  # one file on this system: deleting the old name would delete the new one
+        waiting[new][0] = waiting.pop(old)[0]
+    writeWaiting(brain, {"commit": commit, "started": True, "paths": waiting, "before": before})
+    git.run(brain, "update-ref", "-m", "brain sync", "HEAD", commit)
+    for old, new in cased.items():
+        try:
+            os.rename(fsUtil.longPath(Path(brain) / old), fsUtil.longPath(Path(brain) / new))
+        except OSError:
+            pass  # open in a program: only the letters of its name stay old
+    finish(brain)
+
+
+def sameFileRenames(was: Tree, now: Tree) -> dict[str, str]:
+    """old name -> new name where only upper and lower case differ."""
+    new = {p.lower(): p for p in now if p not in was}
+    return {p: new[p.lower()] for p in was if p not in now and p.lower() in new}
+
+
+def finish(brain: Path) -> list[str]:
+    """Go on with what waits (after a kill, or a file that was open). Returns the paths that still wait."""
+    data = readWaiting(brain)
+    if not data:
+        return []
+    waiting = data.get("paths", {})
+    if data.get("started"):
+        if git.text(brain, "rev-parse", "-q", "--verify", "HEAD", check=False) != data.get("commit"):
+            waiting = data.get("before", {})  # killed before HEAD moved: nothing was put in place, the turn starts over
+        git.run(brain, "read-tree", "--reset", "HEAD")
+    for _ in range(3):
+        waiting, again = apply(brain, waiting)
+        if not again:
+            break
+        waiting.update(again)
+    writeWaiting(brain, {"commit": data.get("commit"), "paths": waiting})
+    shutil.rmtree(fsUtil.longPath(home(brain) / INCOMING), ignore_errors=True)
+    return sorted(waiting)
+
+
+def home(brain: Path) -> Path:
+    return Path(brain) / ".git" / "brain"
+
+
+def apply(brain: Path, waiting: dict) -> tuple[dict, dict]:
+    """One pass. Returns (paths that must wait, paths that were changed meanwhile: merged, to put in place now)."""
+    brain, left, again = Path(brain), {}, {}
+    incoming = export(brain, {p: want for p, (_, want) in waiting.items() if want})
+    for path, (have, want) in sorted(waiting.items(), key=lambda x: (x[1][1] is not None, x[0])):  # deletes first
+        target = Path(fsUtil.longPath(brain / path))
+        try:
+            now = sha(brain, path, target, [x[1] for x in (have, want) if x])
+            if now == (want and want[1]):
+                if want:
+                    setMode(target, want[0])
+            elif now == (have and have[1]):
+                replace(brain, incoming / path, target, want)
+            elif now is None:  # deleted or moved here meanwhile, changed there: a delete never wins over an edit
+                replace(brain, incoming / path, target, want)
+            elif want:
+                text, other = notes.combine(path, blob(brain, have[1]) if have else None, blob(brain, now), blob(brain, want[1]))
+                again[path] = [[FILE, now], [want[0], keep(brain, text)]]
+                if other is not None:
+                    side = Merged({path: want})
+                    new = copy(brain, path, "late", other, side)
+                    again[new] = [None, list(side.tree[new])]
+        except OSError:
+            left[path] = [have, want]
+    return left, again
+
+
+def export(brain: Path, wanted: dict) -> Path:
+    """The new contents, written by git (its filters count) to .git/brain/incoming/<path>."""
+    folder = home(brain) / INCOMING
+    shutil.rmtree(fsUtil.longPath(folder), ignore_errors=True)
+    if wanted:
+        extra = {"GIT_INDEX_FILE": str(home(brain) / "incoming.index")}
+        try:
+            git.run(brain, "read-tree", "--empty", extra=extra)
+            git.run(brain, "update-index", "-z", "--index-info", extra=extra,
+                    data=git.lines(f"{mode} {sha_}\t{p}" for p, (mode, sha_) in wanted.items()))
+            git.run(brain, "checkout-index", "-a", "-f", f"--prefix={folder.as_posix()}/", extra=extra, timeout=600)
+        finally:
+            (home(brain) / "incoming.index").unlink(missing_ok=True)
+    return Path(fsUtil.longPath(folder))
+
+
+def sha(brain: Path, path: str, target: Path, known: list[str]) -> str | None:
+    """The file's git id, or None when it is not there. Equal to a known one as it is, else through git's filters."""
+    if os.path.islink(target):
+        data = os.fsencode(os.readlink(target))
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    try:
+        if stat.S_ISDIR(os.stat(target).st_mode):
+            raise IsADirectoryError(path)
+        h = hashlib.new("sha256" if known and len(known[0]) == 64 else "sha1", b"blob %d\0" % os.path.getsize(target))
+        with open(target, "rb") as f:
+            while piece := f.read(1 << 20):
+                h.update(piece)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if h.hexdigest() in known:
+        return h.hexdigest()
+    out = git.run(brain, "hash-object", "-w", "--", path, check=False)
+    if out.returncode != 0:
+        raise PermissionError(path)
+    return out.stdout.decode().strip()
+
+
+def replace(brain: Path, new: Path, target: Path, want) -> None:
+    """target gets the content of new (want None: it goes); all or nothing."""
+    if want is None:
+        attempt(lambda: os.unlink(target), target)
+        for folder in target.parents:  # like git: no empty folder stays
+            if folder == Path(fsUtil.longPath(brain)):
+                break
+            try:
+                folder.rmdir()
+            except OSError:
+                break
+        return
+    if not os.path.lexists(new):
+        raise FileNotFoundError(str(new))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not os.path.islink(new):
+        with open(new, "r+b") as f:  # on the disk before it replaces the old one: a power cut leaves no empty note
+            os.fsync(f.fileno())
+    attempt(lambda: os.replace(new, target), target)
+
+
+def attempt(act, target: Path) -> None:
+    """A few quick tries (Windows: an antivirus or indexer holds a file for a moment); a read-only file is not spared."""
+    for n in range(4):
+        try:
+            return act()
+        except FileNotFoundError:
+            if not os.path.lexists(target):
+                return None
+            raise
+        except PermissionError:
+            if n == 3:
+                raise
+            if fsUtil.readOnly(target):
+                os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+            time.sleep(0.05 * (n + 1))
+
+
+def setMode(target: Path, mode: str) -> None:
+    if os.name == "posix" and mode in (FILE, PROGRAM) and not os.path.islink(target):
+        now = os.stat(target).st_mode
+        new = now | 0o111 if mode == PROGRAM else now & ~0o111
+        if new != now:
+            os.chmod(target, new)

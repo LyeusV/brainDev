@@ -5,10 +5,12 @@
   daily(brain) after a sync turn: when due, now() in a background process (a backup can take minutes)
 Daily at 04:00 (this machine's clock; decision 2026-12-21): the first turn after 04:00 backs up; a failure is
 tried again every hour; the next day starts again at 04:00 (a late or retried backup does not move it).
-The remote must name a folder (`gdrive:brain`, never a bare `gdrive:`): rclone sync makes the target match the brain.
+The remote must name a folder (`gdrive:brain`, never a bare `gdrive:`): rclone sync makes the target match the brain. So
+the first backup to a folder looks into it: one that holds anything but a brain is refused (checkFolder).
 Only fixed commands run; nothing from the web page reaches the command line except the saved remote.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -78,11 +80,24 @@ def counts(output: str) -> dict:
             "delete": len(re.findall(r"Skipped delete", output))}
 
 
-def test(brain: Path) -> dict:
-    remote = configured(brain)
+def checkFolder(brain: Path, remote: str) -> None:
+    """The folder can be reached and is new, empty or a copy of a brain; other files there would be moved away."""
     probe = rclone("lsjson", "--max-depth", "1", remote, timeout=TEST_TIMEOUT)
     if probe.returncode != 0 and "directory not found" not in probe.stderr.lower():
         raise DriveError("cannot reach " + remote + ": " + (probe.stderr.strip().splitlines() or ["?"])[-1])
+    try:
+        inside = {x["Name"] for x in json.loads(probe.stdout or "[]") or []} if probe.returncode == 0 else set()
+    except (ValueError, KeyError, TypeError) as e:
+        raise DriveError(f"rclone gave an answer that cannot be read for {remote}") from e
+    if inside and ".brain" not in inside:
+        raise DriveError(f"{remote} holds other files ({', '.join(sorted(inside)[:3])} ...); a backup would move them away. "
+                         "Give a new or empty folder: brain sync drive set gdrive:brain")
+    sync.updateState(brain, driveFolder=remote)
+
+
+def test(brain: Path) -> dict:
+    remote = configured(brain)
+    checkFolder(brain, remote)
     dry = rclone("sync", str(brain), remote, "--dry-run", "-v", *excludes(), timeout=BACKUP_TIMEOUT)
     if dry.returncode != 0:
         raise DriveError("dry run failed: " + (dry.stderr.strip().splitlines() or ["?"])[-1])
@@ -102,12 +117,14 @@ def now(brain: Path) -> dict:
     if not shutil.which("rclone"):  # recorded, so the warning says why and the hourly retry is not silent
         failed(brain, "rclone is not installed (https://rclone.org/install/)")
         raise DriveError("rclone is not installed (https://rclone.org/install/)")
-    with lock.heldPath(sync.home(brain) / "drive.lock", 0, BACKUP_TIMEOUT):
+    with lock.heldPath(sync.home(brain) / "drive.lock", 0):
         sync.updateState(brain, driveRunning=time.time())
         try:
+            if sync.state(brain).get("driveFolder") != remote:
+                checkFolder(brain, remote)
             out = rclone("sync", str(brain), remote, "--backup-dir", oldDir(remote), "-v", "--stats-one-line",
                          *excludes(), timeout=BACKUP_TIMEOUT)
-        except DriveError as e:  # timed out
+        except DriveError as e:  # timed out, or not a folder for a backup
             failed(brain, str(e))
             raise
         finally:

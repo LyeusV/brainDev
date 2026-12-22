@@ -4,6 +4,7 @@
   appendTo(text, name, entry)  entry at the end of that section
   blockSpan(text, kind)        (start, end) of a marked block (BLOCKS: ## Related, ## Contents; links/auto.py writes them)
   blockStart(text)             where the first marked block starts, or None
+  foreign(block, kind)         text inside a block that brain did not write
 
 A section ends at the next `## ` heading, or where a marked block starts: the block's start mark stands above its own
 heading, so text put "at the end of the section" by headings alone would land inside the block and be wiped with it at the
@@ -17,6 +18,7 @@ BLOCKS = {
     "contents": ("<!-- brain:contents start: written by brain, edits here are replaced -->",
                  "<!-- brain:contents end -->"),
 }
+OURS = re.compile(r"^- \[\[[^\]\n]*\]\]\s*$")  # a line of our blocks
 FENCED = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[`~]*[ \t]*$")
 
 
@@ -37,6 +39,13 @@ def blockSpan(text: str, kind: str) -> tuple[int, int] | None:
 
 def blockStart(text: str) -> int | None:
     return min((span[0] for span in (blockSpan(text, kind) for kind in BLOCKS) if span), default=None)
+
+
+def foreign(block: str, kind: str) -> str:
+    """Text inside the marks that brain did not write (an agent or an older version put it there): never wiped, it goes
+    above the block (links/auto.py)."""
+    lines = block[len(BLOCKS[kind][0]):-len(BLOCKS[kind][1])].split("\n")
+    return "\n".join(x for x in lines if x.rstrip() not in ("## Related", "## Contents") and not OURS.match(x)).strip("\r\n")
 
 
 def nextHeading(text: str, at: int) -> int | None:

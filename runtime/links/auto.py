@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 from core import fsUtil, paths
-from core.sections import BLOCKS, blockSpan
+from core.sections import BLOCKS, blockSpan, foreign
 from links.parse import links as parseLinks, resolver, wikiName
 from search import index
 
@@ -39,7 +39,6 @@ KEYWORDS = 10
 MIN_SHARED = 3
 RELATIVE = 0.4
 FULL_EVERY = 7 * 86400
-OURS = re.compile(r"^- \[\[[^\]\n]*\]\]\s*$")  # a line of our blocks
 
 
 def stateFile(brain: Path) -> Path:
@@ -57,13 +56,6 @@ def readState(brain: Path) -> dict:
 def inScope(rel: str, days: bool = False) -> bool:
     parts = rel.split("/")
     return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
-
-
-def foreign(block: str, kind: str) -> str:
-    """Text inside the marks that brain did not write (an agent or an older version put it there): never wiped, it goes
-    above the block."""
-    lines = block[len(BLOCKS[kind][0]):-len(BLOCKS[kind][1])].split("\n")
-    return "\n".join(x for x in lines if x not in ("## Related", "## Contents") and not OURS.match(x)).strip("\n")
 
 
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:

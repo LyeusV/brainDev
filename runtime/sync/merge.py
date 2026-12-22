@@ -7,7 +7,8 @@ plans/ and diary/ are merged by item, not by line: a checkbox item is known by i
 side's new item and a deletion all hold (the git union merge used until 0.21.0 kept both versions of a changed line:
 a ticked item came back unticked, a deleted one came back). Every other note: git's own three-way merge.
 Nothing written on one side is ever dropped: an item both sides changed keeps both notes, an item one side deleted and
-the other changed stays.
+the other changed stays. Brain's own blocks (## Related, ## Contents) are no reason for a conflict: each machine works them
+out anew, so one side's block counts for both (oneBlock).
 """
 
 import re
@@ -15,6 +16,8 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from core.sections import blockSpan, foreign, BLOCKS
 
 DAYS = ("plans/", "diary/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
@@ -208,11 +211,29 @@ def byLine(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes, bool]:
     return out.stdout, out.returncode == 0
 
 
+def oneBlock(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes | None, bytes, bytes]:
+    """Every side with the same block (ours, or theirs when only they changed it); one with text of others in it stays."""
+    try:
+        texts = [None if x is None else x.decode("utf-8") for x in (base, ours, theirs)]
+    except UnicodeDecodeError:
+        return base, ours, theirs
+    for kind in BLOCKS:
+        spans = [x and blockSpan(x, kind) for x in texts]
+        blocks = [x[s[0]:s[1]] if s else None for x, s in zip(texts, spans)]
+        if not blocks[1] or not blocks[2] or any(b and foreign(b, kind) for b in blocks):
+            continue
+        block = blocks[2] if blocks[1] == blocks[0] else blocks[1]
+        texts = [x[:s[0]] + block + x[s[1]:] if s else x for x, s in zip(texts, spans)]
+    return tuple(None if x is None else x.encode("utf-8") for x in texts)
+
+
 def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:
     if ours == theirs or theirs == base:
         return ours, None
     if ours == base:
         return theirs, None
+    if rel.endswith(".md"):
+        base, ours, theirs = oneBlock(base, ours, theirs)
     if rel.startswith(DAYS) and rel.endswith(".md"):
         try:
             return byItem(*(x.decode("utf-8-sig") for x in (base or b"", ours, theirs))).encode("utf-8"), None
@@ -223,6 +244,12 @@ def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[b
         if clean:
             return merged, None
     return ours, theirs
+
+
+def longer(one: bytes, two: bytes) -> bytes | None:
+    """The one that holds every line of the other (the same note, written on further), else None."""
+    a, b = ([x.strip() for x in side.splitlines() if x.strip()] for side in (one, two))
+    return two if all(x in b for x in a) else one if all(x in a for x in b) else None
 
 
 def sameButMarkers(one: bytes, two: bytes) -> bool:

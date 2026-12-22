@@ -3,13 +3,14 @@ links.json). Agents' own edits are not locked (Claude's Edit refuses a file chan
 
   with lock.held(brain, "cards"):   # raises Busy after WAIT seconds
 
-The lock is a file in DATA_DIR/locks/ (K6: disposable), created with O_EXCL; it holds the owner's pid, time and
-host. A lock is broken at once when its owner is gone: same host and written before the last boot, or its pid no
-longer runs (2026-12-21: a reboot mid-turn left the sync lock and sync waited 15 min). A lock of another host
-(a web container) or without a host is broken only when older than STALE seconds. Removing a lock file never
-touches a note.
+The operating system holds the lock (0.25.0: msvcrt on Windows, flock elsewhere) on a file that stays: when the owner
+ends in any way (killed, power cut) the lock is free at once, a slow owner never loses it, and two waiters can never both
+get it. Until 0.24 the file's existence was the lock, and a leftover had to be guessed from pid, time and host.
+Where: .git/brain/locks/ of a synced brain (a web container and its host share that folder), else DATA_DIR/locks/. The
+file's text (pid, time, host) is only for people.
 """
 
+import errno
 import hashlib
 import os
 import socket
@@ -22,142 +23,101 @@ from core import paths
 
 WAIT = 3.0     # seconds to wait for a busy lock
 STEP = 0.05
-STALE = 60.0   # seconds: older lock files are left over by a killed process
+FAR = 1 << 30  # Windows locks a byte range and hides it from readers: one far behind the text
 
 
 class Busy(Exception):
     """Another process holds the lock."""
 
 
-def bootTime() -> float | None:
-    """Wall-clock time of the last boot, or None."""
-    try:
-        if sys.platform == "win32":
-            import ctypes  # noqa: PLC0415
-            k = ctypes.WinDLL("kernel32")
-            k.GetTickCount64.restype = ctypes.c_uint64
-            return time.time() - k.GetTickCount64() / 1000
-        with open("/proc/uptime", encoding="ascii") as f:
-            return time.time() - float(f.read().split()[0])
-    except (OSError, ValueError, AttributeError, IndexError):
-        return None
-
-
-def pidAlive(pid: int) -> bool:
-    """True when the process runs, or when that cannot be told (never break a lock on a guess)."""
-    if pid <= 0:
-        return True
-    if pid == os.getpid():
-        return True
-    if sys.platform == "win32":
-        try:
-            import ctypes  # noqa: PLC0415
-            k = ctypes.WinDLL("kernel32", use_last_error=True)
-            k.OpenProcess.restype = ctypes.c_void_p
-            k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-            handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if not handle:
-                return ctypes.get_last_error() != 87  # 87 (invalid parameter): no such process; 5: runs, not ours
-            try:
-                code = ctypes.c_uint32()
-                k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
-                if not k.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code)):
-                    return True
-                return code.value == 259  # STILL_ACTIVE
-            finally:
-                k.CloseHandle.argtypes = [ctypes.c_void_p]
-                k.CloseHandle(ctypes.c_void_p(handle))
-        except (OSError, AttributeError):
-            return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except (PermissionError, OSError):
-        return True
-    return True
-
-
-def ownerGone(text: str, host: str | None = None, boot: float | None = None) -> bool:
-    """The lock file text "pid time host" names a process of this host that no longer runs."""
-    parts = text.split()
-    if len(parts) < 3 or parts[2] != (host or socket.gethostname()):
-        return False
-    try:
-        pid, stamp = int(parts[0]), float(parts[1])
-    except ValueError:
-        return False
-    boot = bootTime() if boot is None else boot
-    if boot is not None and stamp < boot - 5:
-        return True
-    return not pidAlive(pid)
-
-
 def lockPath(brain: Path, name: str) -> Path:
+    shared = Path(brain) / ".git" / "brain"
+    if shared.is_dir():
+        return shared / "locks" / f"{name}.lock"
     key = hashlib.sha1(str(Path(brain).resolve()).lower().encode("utf-8")).hexdigest()[:12]
     return paths.DATA_DIR / "locks" / f"{key}-{name}.lock"
 
 
-def acquire(path: Path, wait: float = WAIT, stale: float = STALE) -> None:
+def tryLock(fd: int) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt  # noqa: PLC0415
+            os.lseek(fd, FAR, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError as e:
+        if e.errno in (errno.ENOLCK, errno.EOPNOTSUPP, errno.ENOSYS):
+            return True  # a file system without locks: better to work unlocked than never
+        return False
+
+
+def openFile(path: Path) -> int | None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    except PermissionError:  # made by another user (a container's root): flock needs no write access
+        try:
+            return os.open(path, os.O_RDONLY)
+        except OSError:
+            return None
+
+
+def acquire(path: Path, wait: float = WAIT) -> int:
+    """The locked file's descriptor, for release()."""
     end = time.monotonic() + wait
     while True:
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            with os.fdopen(fd, "w") as f:
-                f.write(f"{os.getpid()} {time.time():.0f} {socket.gethostname()}\n")
-            return
-        except FileExistsError:
-            try:
-                if time.time() - path.stat().st_mtime > stale or ownerGone(readText(path)):
-                    path.unlink()  # a killed process left it
-                    continue
-            except FileNotFoundError:
-                continue  # released meanwhile
-            except PermissionError:
-                pass
-        except PermissionError:
-            pass  # Windows: the file is being removed right now
+        fd = openFile(path)
+        if fd is not None:
+            if tryLock(fd) and sameFile(fd, path):
+                say(fd)
+                return fd
+            os.close(fd)
         if time.monotonic() >= end:
             raise Busy(path.name)
         time.sleep(STEP)
 
 
-def release(path: Path) -> None:
-    """Remove our lock file. Windows refuses while another process that waits for it reads it: try again, or the lock
-    of a process that goes on running would stay until STALE."""
-    for _ in range(100):
-        try:
-            path.unlink()
-            return
-        except FileNotFoundError:
-            return
-        except OSError:
-            time.sleep(0.01)
-
-
-def readText(path: Path) -> str:
+def sameFile(fd: int, path: Path) -> bool:
+    """Not a file that was deleted (somebody emptied the data folder) before we locked it."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return os.path.samestat(os.fstat(fd), os.stat(path))
     except OSError:
-        return ""
+        return False
+
+
+def say(fd: int) -> None:
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.truncate(fd, 0)
+        os.write(fd, f"{os.getpid()} {time.time():.0f} {socket.gethostname()}\n".encode())
+    except OSError:
+        pass
+
+
+def release(fd: int) -> None:
+    if sys.platform == "win32":  # closing frees it too, but Windows does not promise when
+        import msvcrt  # noqa: PLC0415
+        try:
+            os.lseek(fd, FAR, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    os.close(fd)
 
 
 @contextmanager
-def held(brain: Path, name: str, wait: float = WAIT):
-    path = lockPath(brain, name)
-    acquire(path, wait)
+def heldPath(path: Path, wait: float = WAIT):
+    fd = acquire(path, wait)
     try:
         yield
     finally:
-        release(path)
+        release(fd)
 
 
 @contextmanager
-def heldPath(path: Path, wait: float = WAIT, stale: float = STALE):
-    """The same lock at a given path (sync keeps its lock in the clone's .git/brain/, shared with a web container)."""
-    acquire(path, wait, stale)
-    try:
+def held(brain: Path, name: str, wait: float | None = None):
+    with heldPath(lockPath(brain, name), WAIT if wait is None else wait):
         yield
-    finally:
-        release(path)

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.24.1` · Windows, Linux · Python 3.10+, no extra packages
+`0.25.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -298,6 +298,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `web --status` / `web --stop` | running? / stop |
 | `web --server [--host H]` | server mode behind Cloudflare Access (used by the container) |
 | `sync` / `sync now` | pull and push now |
+| `sync now restore` / `sync now deleted` | after sync stopped because many notes are gone: put them back / it was on purpose (copies go to `trash/`) |
 | `sync init <repo>` / `sync on` / `sync off` | first machine / switch on in a clone / off |
 | `sync status [--json]` | mode, service (last turn and its result), what waits, other machines, warnings, last error, Drive |
 | `sync mode live\|interval\|manual` | `live` (default): a turn a minute; `interval`: every N minutes; `manual`: only `sync now` |
@@ -381,14 +382,17 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
 - **A turn** commits local changes, pulls the others' and pushes yours. With nothing new it is one small request to GitHub.
 - **Modes:** `live` (default): a turn a minute. `interval`: every N minutes. `manual`: only `brain sync now`. In the first two a session also pulls at its start and pushes at its end (Claude, Codex).
 - **Service:** turns run in a background service of its own. Windows: a `pythonw` process without a window; Linux: a systemd user service that finishes its turn when stopped. A safety task checks it at sign-in and every 4 hours, and so does each session start. It restarts itself when new code arrives.
-- **Warnings** (session start, web, `brain doctor`): the service does not run here; 3 turns in a row failed (with the reason and the notes it is stuck on); the sync settings cannot be read; a file over 95 MB (GitHub refuses it, it stays on that machine); no good turn here for 4 hours; another machine has not synced for 4 hours (once a day); the Drive backup failed or is older than 28 hours. For this each machine writes a small status record to the repo, outside the main history (`refs/brain/status/<machine>`).
-- **Lock:** one git job at a time (`.git/brain/sync.lock`). If its owner died (the machine went off, the process was killed), the next turn breaks it at once; a lock of another host (the web container) after 15 minutes.
+- **Warnings** (session start, web, `brain doctor`): the service does not run here; 3 turns in a row failed (with the reason and the notes it is stuck on); the sync settings cannot be read; a file over 95 MB (GitHub refuses it, it stays on that machine); a file that waits for more than 10 minutes because a program holds it open; a git repository inside the brain (its files are not synced); notes that disappeared; no good turn here for 4 hours; another machine has not synced for 4 hours (once a day); the Drive backup failed or is older than 28 hours. For this each machine writes a small status record to the repo, outside the main history (`refs/brain/status/<machine>`).
+- **Lock:** one sync at a time (`.git/brain/sync.lock`). The system holds it: it is free as soon as its owner ends, also after a crash.
+- **Your files are safe:** the merge is worked out inside git first, only then are the changed files put in place, one by one. A file open in a program waits and comes with a later turn; everything else goes on. If the computer goes off midway, the next turn goes on from there.
+- **Loss guard:** a note that is simply gone, without having been trashed (a program's mistake, a half-copied folder), is kept: up to 10 at once get a copy in `trash/<time>-deleted/` and you are told; if more are gone, sync stops and asks (`brain sync now restore` or `brain sync now deleted`). The same when another machine sends such a deletion, and for a note that suddenly became empty.
 - **Conflicts:**
   - `plans/` and `diary/` merge item by item: one ticked here and one added there both stay; a deleted item does not come back. If both sides changed the same item, both versions stay.
   - In any other note, if both sides changed the same place, yours stays and the other is written next to it as `name.conflict-<machine>-YYYY-MM-DD.md`. Doctor and the web page show it.
   - A delete never wins over an edit: a note trashed on one machine and edited on the other stays.
-  - If the computer goes off during a turn, what you wrote meanwhile is kept and the next turn cleans up.
-- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it.
+  - Two different notes that got the same name on two machines (`note-2026-12-22`) both stay, the second as `note-2026-12-22-2`.
+  - A file name Windows cannot hold (from Linux) gets a similar name that works everywhere.
+- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup looks into the folder: one that holds other files is refused, because a backup would move them away.
 - **`private/`** is plain text in the repo and in Drive (a private repo); agents do not read it.
 </details>
 

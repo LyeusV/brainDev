@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 from tests import helpers  # noqa: F401
 
-from sync import drive, hooks, service, sync  # noqa: E402
+from sync import drive, hooks, oldRebase, service, sync  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from doctor import doctor  # noqa: E402
 
@@ -310,7 +310,7 @@ class TestWarningsAndRecovery(SyncCase):
         write(self.b, "memory/profile.md", "# Profile\nfrom server\n")
         sync.commitLocal(self.b, sync.config(self.b))
         sync.fetch(self.b, sync.config(self.b))
-        (sync.home(self.b) / sync.REBASE_MARK).write_bytes(b"")  # the sync's own rebase ...
+        (sync.home(self.b) / oldRebase.MARK).write_bytes(b"")  # the sync's own rebase ...
         out = subprocess.run(["git", "-C", str(self.b), "rebase", "origin/main"], capture_output=True, text=True)
         self.assertNotEqual(out.returncode, 0)  # ... stopped in a conflict, as if the machine went off right here
         self.assertTrue((self.b / ".git/rebase-merge").is_dir() or (self.b / ".git/rebase-apply").is_dir())
@@ -338,9 +338,11 @@ class TestWarningsAndRecovery(SyncCase):
     def testFreshIndexLockIsLeftAlone(self):
         lockFile = self.a / ".git/index.lock"
         lockFile.write_bytes(b"")  # someone's git runs right now
+        write(self.a, "notes/n.md", "n\n")
         self.assertTrue(sync.tick(self.a).startswith("error"))
         self.assertTrue(lockFile.exists())
         lockFile.unlink()
+        self.assertEqual(sync.tick(self.a), "pushed")
 
 
 class TestModes(unittest.TestCase):
@@ -698,6 +700,36 @@ class TestDriveFailures(unittest.TestCase):
             self.assertIsNone(sync.state(brain)["driveRunning"])
             self.assertFalse(drive.due(last, time.time() + 60))  # retried an hour later, not every minute
             self.assertTrue(drive.due(last, time.time() + 3601))
+
+
+class TestDriveFolder(unittest.TestCase):
+    def testFirstBackupNeverGoesOverOtherFiles(self):
+        """rclone sync makes the folder match the brain: a wrong one had its files moved away (0.24)."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.shutil, "which", return_value="rclone"):
+            brain, calls = Path(tmp), []
+            (brain / ".git").mkdir()
+            there = {"gdrive:photos": '[{"Name": "a.jpg"}]', "gdrive:odd": "?", "gdrive:brain": '[{"Name": ".brain"}, {"Name": "notes"}]',
+                     "gdrive:empty": "[]"}
+
+            def rclone(what, *args, timeout):
+                calls.append(what)
+                if what == "sync":
+                    return subprocess.CompletedProcess([], 0, "", "")
+                found = there.get(args[-1])
+                return subprocess.CompletedProcess([], 0 if found else 3, found or "", "" if found else "directory not found")
+            with mock.patch.object(drive, "rclone", side_effect=rclone):
+                for remote, why in (("gdrive:photos", "holds other files"), ("gdrive:odd", "cannot be read")):
+                    drive.setRemote(brain, remote)
+                    with self.assertRaisesRegex(drive.DriveError, why):
+                        drive.now(brain)
+                    self.assertFalse(sync.state(brain)["lastDrive"]["ok"])
+                self.assertNotIn("sync", calls)
+                for remote in ("gdrive:brain", "gdrive:empty", "gdrive:new"):
+                    drive.setRemote(brain, remote)
+                    self.assertTrue(drive.now(brain)["ok"])
+                calls.clear()
+                drive.now(brain)
+                self.assertEqual(calls, ["sync"])  # looked at once
 
 
 class TestLinuxHost(unittest.TestCase):

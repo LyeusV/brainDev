@@ -2,6 +2,26 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.25.0 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.25.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+New:
+- Loss guard: a note that disappears without having been trashed is kept in `trash/<time>-deleted/`; when more than 10 are gone at once, sync stops and asks (`brain sync now restore` or `brain sync now deleted`).
+- Warnings for a file that waits because a program holds it open, for one that cannot be read and for a git repository inside the brain.
+
+Fixed (loss of notes): sync no longer lets git change your files. The merge is worked out first, then the changed files are put in place one by one. Before, a file open in a program or a turn cut midway could delete new notes on every machine.
+
+Fixed:
+- A big file on a slow connection arrives now (the limit was 20 seconds), a dead connection is still noticed quickly, and a file over 95 MB no longer fills the disk.
+- Two different notes with the same name from two machines both stay, instead of one becoming a conflict copy.
+- Your own git settings (signing, hooks, line ends) no longer stop or change the sync.
+- File names from Linux that Windows cannot hold get a similar name instead of stopping the PC.
+- When both machines update brain, the newer version wins without conflict copies.
+- `## Related` blocks no longer cause conflict copies.
+- The first Drive backup refuses a folder that holds other files.
+- Locks are held by the system: no waiting after a crash, and a slow program never loses its lock.
+
 ## 0.24.1 (2026-12-22)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.24.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

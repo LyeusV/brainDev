@@ -1,7 +1,5 @@
-"""core/lock.py: a lock whose owner is gone (reboot, killed process) is broken at once, not after STALE."""
+"""core/lock.py: one owner at a time, also with many waiters; free at once when the owner is killed."""
 
-import os
-import socket
 import subprocess
 import sys
 import tempfile
@@ -10,8 +8,14 @@ import time
 import unittest
 from pathlib import Path
 
-import tests.helpers  # noqa: F401 (puts runtime/ on the path)
+from tests.helpers import RUNTIME
 from core import lock
+
+HOLD = ("import sys, time; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from core import lock\n"
+        "with lock.heldPath(Path(sys.argv[2]), 0):\n    print('held', flush=True); time.sleep(60)")
+COUNT = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from core import lock\n"
+         "f = Path(sys.argv[3])\nfor _ in range(25):\n    with lock.heldPath(Path(sys.argv[2]), 60):\n"
+         "        n = int(f.read_text()); f.write_text(str(n + 1))")
 
 
 class TestLock(unittest.TestCase):
@@ -22,63 +26,52 @@ class TestLock(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def deadPid(self) -> int:
-        p = subprocess.Popen([sys.executable, "-c", "pass"])
+    def free(self) -> bool:
+        try:
+            with lock.heldPath(self.path, 0):
+                return True
+        except lock.Busy:
+            return False
+
+    def testOneOwnerAlsoInTheSameProcess(self):
+        with lock.heldPath(self.path, 0):
+            self.assertFalse(self.free())
+            self.assertIn(str(lock.os.getpid()), self.path.read_text())  # who holds it can be read
+        self.assertTrue(self.free())
+
+    def testAKilledOwnerFreesItAtOnce(self):
+        p = subprocess.Popen([sys.executable, "-c", HOLD, str(RUNTIME), str(self.path)], stdout=subprocess.PIPE)
+        self.addCleanup(p.stdout.close)
+        self.assertEqual(p.stdout.readline().strip(), b"held")
+        self.assertFalse(self.free())  # however long it takes: a slow owner keeps it
+        p.kill()
         p.wait()
-        return p.pid
-
-    def write(self, text: str) -> None:
-        self.path.write_text(text + "\n", encoding="utf-8")
-
-    def testWritesHost(self):
-        with lock.heldPath(self.path, 0, 900):
-            parts = self.path.read_text(encoding="utf-8").split()
-        self.assertEqual((int(parts[0]), parts[2]), (os.getpid(), socket.gethostname()))
-        self.assertFalse(self.path.exists())
-
-    def testDeadPidBrokenAtOnce(self):
-        self.write(f"{self.deadPid()} {time.time():.0f} {socket.gethostname()}")
-        with lock.heldPath(self.path, 0, 900):
+        with lock.heldPath(self.path, 2):
             pass
 
-    def testBeforeBootBrokenAtOnce(self):
-        boot = lock.bootTime()
-        self.assertIsNotNone(boot)
-        self.write(f"{os.getppid()} {boot - 60:.0f} {socket.gethostname()}")  # pid alive, but from before the boot
-        with lock.heldPath(self.path, 0, 900):
-            pass
+    def testManyProcessesNeverHoldItTogether(self):
+        count = Path(self.tmp.name) / "count"
+        count.write_text("0")
+        ps = [subprocess.Popen([sys.executable, "-c", COUNT, str(RUNTIME), str(self.path), str(count)]) for _ in range(5)]
+        self.assertEqual([p.wait(90) for p in ps], [0] * 5)
+        self.assertEqual(count.read_text(), "125")
 
-    def testLiveOwnerHolds(self):
-        self.write(f"{os.getppid()} {time.time():.0f} {socket.gethostname()}")
-        with self.assertRaises(lock.Busy):
-            with lock.heldPath(self.path, 0, 900):
-                pass
+    def testWaitsForAShortOwner(self):
+        fd = lock.acquire(self.path, 0)
+        threading.Timer(0.2, lock.release, [fd]).start()
+        start = time.monotonic()
+        with lock.heldPath(self.path, 5):
+            self.assertLess(time.monotonic() - start, 3)
 
-    def testOtherHostOrOldFormatWaitsForStale(self):
-        for text in (f"{self.deadPid()} {time.time():.0f} someContainer", f"{self.deadPid()} {time.time():.0f}"):
-            self.write(text)
-            with self.assertRaises(lock.Busy):
-                with lock.heldPath(self.path, 0, 900):
-                    pass
-            old = time.time() - 1000
-            os.utime(self.path, (old, old))
-            with lock.heldPath(self.path, 0, 900):
-                pass
+    def testALeftoverFileOfAnOldVersionIsNoLock(self):
+        self.path.write_text("1234 1 someHost\n")
+        self.assertTrue(self.free())
 
-    def testOwnerGone(self):
-        me = socket.gethostname()
-        self.assertTrue(lock.ownerGone(f"{os.getpid()} 100 {me}", boot=1000))
-        self.assertFalse(lock.ownerGone(f"{os.getpid()} 2000 {me}", boot=1000))
-        self.assertFalse(lock.ownerGone("garbage"))
-        self.assertFalse(lock.ownerGone(f"x y {me}"))
-        self.assertTrue(lock.pidAlive(os.getpid()))
-        self.assertFalse(lock.pidAlive(self.deadPid()))
-
-    def testReleaseWhileAWaiterReadsTheFile(self):  # Windows refuses the delete then: the lock stayed for a minute
-        with lock.heldPath(self.path):
-            reader = open(self.path, encoding="utf-8")
-            threading.Timer(0.15, reader.close).start()
-        self.assertFalse(self.path.exists())
+    def testASyncedBrainKeepsItsLocksInItsOwnGitFolder(self):
+        brain = Path(self.tmp.name) / "brain"
+        self.assertEqual(lock.lockPath(brain, "cards").parent, lock.paths.DATA_DIR / "locks")
+        (brain / ".git" / "brain").mkdir(parents=True)
+        self.assertEqual(lock.lockPath(brain, "cards"), brain / ".git" / "brain" / "locks" / "cards.lock")
 
 
 if __name__ == "__main__":
