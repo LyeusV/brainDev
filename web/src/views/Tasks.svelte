@@ -150,7 +150,7 @@
 {#snippet dayList(day: any)}
   <section class="day" class:today={day.today} class:late={!day.today && !day.later && day.open}>
     <h2>
-      <span>{dayName(day.day)}</span><span class="muted small date">{day.day}</span>
+      <span>{dayName(day.day)}</span><span class="muted small date">{day.path.slice(day.path.lastIndexOf("/") + 1, -3)}</span>
       {#if day.items.length}<span class="muted small count">{day.items.filter((i: any) => i.done).length}/{day.items.length}</span>{/if}
     </h2>
     {#if day.items.length}

@@ -113,14 +113,29 @@ class TestStore(Brain):
         self.assertNotIn("private", notes.tree(Store(self.brain, showPrivate=False))["folders"])
 
     def testListTitleAndPreview(self):
-        self.write("notes/a.md", "---\ntype: idea\n---\n# Tea plan\n\nBuy **green** tea.\n## Later\nmore\n")
-        self.write("notes/b.md", "---\ntitle: \"From front\"\n---\n# Other\ntext\n")
-        self.write("notes/c.md", "just text\n" + "x" * 5000)
-        got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
-        self.assertEqual((got["notes/a.md"]["title"], got["notes/a.md"]["preview"]), ("Tea plan", "Buy green tea. Later more"))
-        self.assertEqual(got["notes/b.md"]["title"], "From front")
-        self.assertEqual(got["notes/c.md"]["title"], "just text")  # no heading: the first line
-        self.assertEqual(len(got["notes/c.md"]["preview"]), notes.PREVIEW)
+        self.write("notes/note-aaaaaaa1.md", "---\ntype: idea\n---\n# Tea plan\n\nBuy **green** tea.\n## Later\nmore\n")
+        self.write("notes/note-aaaaaaa2.md", "---\ntitle: \"From front\"\n---\n# Other\ntext\n")
+        self.write("notes/note-aaaaaaa3.md", "just text\n" + "x" * 5000)
+        self.write("notes/tryMobile.md", "# try Mobile\nok\n")  # a name that says something is the title
+        self.write("plans/plan-2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n")
+        self.write("memory/threads.md", "# Open Threads\n\ntext\n")
+        got = {n["path"]: (n["title"], n["preview"]) for n in notes.tree(self.store)["notes"]}
+        self.assertEqual(got["notes/note-aaaaaaa1.md"], ("Tea plan", "Buy green tea. Later more"))
+        self.assertEqual(got["notes/note-aaaaaaa2.md"][0], "From front")
+        self.assertEqual(got["notes/note-aaaaaaa3.md"][0], "note-aaaaaaa3")  # the first line is content, no title
+        self.assertEqual(len(got["notes/note-aaaaaaa3.md"][1]), notes.PREVIEW)
+        self.assertEqual(got["notes/tryMobile.md"], ("tryMobile", "ok"))
+        self.assertEqual(got["plans/plan-2026-12-16.md"], ("plan-2026-12-16", "Plan a"))
+        self.assertEqual(got["memory/threads.md"], ("threads", "Open Threads text"))
+
+    def testSameTitleOnEveryScreen(self):
+        from web.panels import files, graph  # noqa: PLC0415
+        rel = "notes/note-aaaaaaa1.md"
+        self.write(rel, "# Tea plan\n\nzebra\n")
+        self.assertEqual(notes.data(self.store, {"path": rel})["title"], "Tea plan")
+        self.assertEqual(next(n["name"] for n in graph.data(self.store, {})["nodes"] if n["id"] == rel), "Tea plan")
+        self.assertEqual(next(e["title"] for e in files.data(self.store, {"path": "notes"})["entries"] if e["path"] == rel), "Tea plan")
+        self.assertEqual([r["title"] for r in search.data(self.store, {"q": "zebra"})["results"]], ["Tea plan"])
 
     def testCreateWithoutTitle(self):
         got = notes.create(self.store, {"text": "buy tea\r\nand cups\n"})  # no folder: notes/
@@ -149,7 +164,7 @@ class TestStore(Brain):
         self.write("notes/note-cccccccc.md", "")
         got = {n["path"]: n for n in notes.tree(self.store)["notes"]}
         a, b, c = (got[f"notes/note-{x * 8}.md"] for x in "abc")
-        self.assertEqual((a["title"], a["preview"]), ("call the bank", "more words"))
+        self.assertEqual((a["title"], a["preview"]), ("note-aaaaaaaa", "call the bank more words"))
         self.assertEqual((b["title"], b["preview"]), ("Real title", "first line rest"))
         self.assertEqual(c["title"], "note-cccccccc")  # empty: the file name
 
@@ -383,11 +398,11 @@ class TestReadPanels(Brain):
         import os
         os.utime(p, (0, datetime(2026, 11, 1).timestamp()))
         d = review.data(self.store, {})
-        self.assertEqual([(i["title"], i["captured"]) for i in d["inbox"]], [("A link", "2026-12-01")])
+        self.assertEqual([(i["title"], i["captured"]) for i in d["inbox"]], [("link", "2026-12-01")])
         self.assertEqual([(t["topic"], t["stale"], t["next"]) for t in d["threads"]],
                          [("web", True, "code"), ("fresh", False, "")])
         self.assertEqual([n["path"] for n in d["due"]], ["knowledge/due.md", "private/due.md"])
-        self.assertEqual([p["title"] for p in d["stale"]], ["Old"])
+        self.assertEqual([p["title"] for p in d["stale"]], ["README"])
 
     def testSearch(self):
         self.write("knowledge/python.md", "# Python\nLists and Dicts in Python.\n")

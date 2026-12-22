@@ -5,9 +5,9 @@ brain root also has the folder counts and the broken links (the doctor's check).
 
 import json
 
-from core import fsUtil
+from core import fsUtil, names
 from doctor import doctor
-from web.panels.base import PanelError
+from web.panels.base import PanelError, titleOf
 from web.panels.notes import digest
 from web.store import HIDDEN, NotAllowed
 
@@ -40,7 +40,8 @@ def brokenLinks(store) -> list[str]:
 def entry(store, path) -> dict:
     st = path.stat()
     folder = path.is_dir()
-    return {"name": path.name, "path": store.rel(path), "dir": folder, "size": 0 if folder else st.st_size,
+    title = titleOf(path) if not folder and names.ID_NAME.match(path.name) else ""
+    return {"name": path.name, "title": "" if title == path.stem else title, "path": store.rel(path), "dir": folder, "size": 0 if folder else st.st_size,
             "modified": st.st_mtime, "text": not folder and path.suffix.lower() in TEXT,
             "count": sum(1 for x in path.iterdir() if visible(x)) if folder else 0}
 

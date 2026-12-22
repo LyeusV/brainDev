@@ -240,8 +240,39 @@ class TestSources(unittest.TestCase):
             self.assertEqual(sources.lastClipboard(Path(t)), 42)
 
 
+def readableCards(test):
+    """Cards named after their title, so the tests below can find them; the real names (capture-<id>) have their own
+    test, testCardNames."""
+    def path(inbox, title=""):
+        stem, n = capture.camelName(title, "note"), 1
+        while True:
+            p = inbox / f"{stem}{n if n > 1 else ''}.md"
+            if not p.exists() and not (inbox / ".raw" / p.name).exists():
+                return p
+            n += 1
+    patch = mock.patch.object(capture, "cardPath", path)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
+class TestCardNames(unittest.TestCase):
+    def testCardNames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp)
+            capture.capture(brain, "short idea")
+            capture.capture(brain, "Long text " + "x" * capture.RAW_CHARS)
+            cards = sorted(p.name for p in (brain / "inbox").glob("*.md"))
+            self.assertEqual(len(cards), 2)
+            for name in cards:
+                self.assertRegex(name, r"^capture-[a-z0-9]{8}\.md$")
+            raw = [p.name for p in (brain / "inbox" / ".raw").glob("*.md")]
+            self.assertEqual(len(raw), 1)
+            self.assertIn(raw[0], cards)  # the raw text has its card's name
+
+
 class TestSelection(unittest.TestCase):
     def setUp(self):
+        readableCards(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
         (self.brain / "inbox").mkdir(parents=True)
@@ -326,6 +357,7 @@ class TestTitleFetch(unittest.TestCase):
 
 class TestCapture(unittest.TestCase):
     def setUp(self):
+        readableCards(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
         (self.brain / "inbox").mkdir(parents=True)
@@ -510,20 +542,21 @@ class TestCapture(unittest.TestCase):
         r = helpers.run("capture", f"secret thing\ntoken {FAKE_GH}", "--note", "why text", "--brain", str(self.brain))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("warning: possible GitHub token", r.stderr)
-        self.assertIn("why: why text", (self.brain / "inbox" / "secretThing.md").read_text(encoding="utf-8"))
+        self.assertIn("why: why text", next((self.brain / "inbox").glob("capture-*.md")).read_text(encoding="utf-8"))
 
     def testReservedTitleGetsSafeName(self):
         for value, name in [("nul", "noteNul.md"), ("Con", "noteCon.md"), ("aux stuff", "auxStuff.md")]:
             msg = capture.capture(self.brain, value)
             self.assertIn(f"inbox/{name}", msg)
         capture.fetchTitle = lambda url: "PRN"
-        self.assertIn("inbox/capturePrn.md", capture.capture(self.brain, "https://example.com/prn"))
+        self.assertIn("inbox/notePrn.md", capture.capture(self.brain, "https://example.com/prn"))
 
 
 class TestReview5(unittest.TestCase):
     """Regression tests for review 5 (frontmatter injection, re-capture, window keys, limits)."""
 
     def setUp(self):
+        readableCards(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
         (self.brain / "inbox").mkdir(parents=True)

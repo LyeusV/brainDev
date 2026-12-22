@@ -1,24 +1,27 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
 hotkey), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
-from datetime import datetime
-
-from web.panels.base import PanelError
+from core import names
+from web.panels.base import PanelError, titleOf
 
 NAME = "capture"
 LOCK = "capture"
 MAX_TEXT = 100_000
+SHOW = 20  # newest notes listed
 
 
-def slug(text: str) -> str:
-    from capture.capture import camelName  # noqa: PLC0415
-    return camelName(" ".join(text.split()[:6]), "note")
+def newest(store, folder: str) -> list[dict]:
+    found = []
+    for rel, path in store.notes(folder):
+        try:
+            found.append((path.stat().st_mtime, rel, path))
+        except OSError:
+            pass
+    return [{"path": rel, "title": titleOf(path)} for _, rel, path in sorted(found, reverse=True)[:SHOW]]
 
 
 def data(store, query: dict) -> dict:
-    inbox = sorted((rel for rel, _ in store.notes("inbox")), reverse=True)
-    private = sorted((rel for rel, _ in store.notes("private/inbox")), reverse=True)
-    return {"inbox": inbox[:20], "privateInbox": private[:20]}
+    return {"inbox": newest(store, "inbox"), "privateInbox": newest(store, "private/inbox")}
 
 
 def add(store, body: dict) -> dict:
@@ -35,7 +38,7 @@ def add(store, body: dict) -> dict:
             raise PanelError(400, "captureFailed") from e
         return {"saved": out.split(": ", 1)[-1], **data(store, {})}
     now = store.now()
-    rel = f"private/inbox/{now:%Y-%m-%d-%H%M}-{slug(value)}.md"
+    rel = store.rel(names.fresh(store.brain / "private" / "inbox", "private"))
     head = f"# {value.strip().splitlines()[0][:80]}\n\ndate: {now:%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
     store.write(rel, head + "\n" + value.strip() + "\n", LOCK)
     return {"saved": rel, **data(store, {})}

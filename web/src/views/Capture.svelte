@@ -42,10 +42,10 @@
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>
-      {#if p.data.inbox.length}<ul class="list">{#each p.data.inbox as rel}<li><NoteLink path={rel} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
+      {#if p.data.inbox.length}<ul class="list">{#each p.data.inbox as n}<li><NoteLink path={n.path} label={n.title} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
     </section>
     <section class="card"><h2>{t("capture.recentPrivate")}</h2>
-      {#if p.data.privateInbox.length}<ul class="list">{#each p.data.privateInbox as rel}<li><NoteLink path={rel} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
+      {#if p.data.privateInbox.length}<ul class="list">{#each p.data.privateInbox as n}<li><NoteLink path={n.path} label={n.title} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
     </section>
   </div>
 {/if}

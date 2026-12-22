@@ -14,12 +14,12 @@ def data(store, query: dict) -> dict:
     built = context.build(store.brain, store.now(), session=cards.UNKNOWN_SESSION, report=sizes)
     trimmed = set(context.truncated(built))
     files = []
-    for key, heading in doctor.MEMORY.items():
+    for key in doctor.MEMORY:
         rel = f"memory/{key}.md"
         path = store.brain / rel
         text = store.text(path) if path.is_file() else ""
         body, short = cut(text)
-        files.append({"key": key, "title": heading, "path": rel, "exists": path.is_file(), "text": body,
+        files.append({"key": key, "title": path.stem, "path": rel, "exists": path.is_file(), "text": body,
                       "truncated": short, "chars": len(text), "limit": LIMITS.get(key),
                       "inContext": sizes.get(rel, 0), "trimmed": rel in trimmed})
     return {"files": files, "maxRules": doctor.MAX_RULES, "contextBudget": context.TOTAL_BUDGET}

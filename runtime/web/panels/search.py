@@ -3,7 +3,7 @@ any word), and one note's text for the preview. Without FTS5 in this Python's SQ
 appear, case ignored)."""
 
 from search import index
-from web.panels.base import PanelError, cut
+from web.panels.base import PanelError, cut, titleOf
 from web.store import NotAllowed
 
 NAME = "search"
@@ -43,7 +43,7 @@ def data(store, query: dict) -> dict:
         showPrivate = index.PRIVATE not in store.hidden
         found = index.search(store.brain, q, LIMIT + 1, private=showPrivate, prefix=bool(query.get("prefix")))
         found = [h for h in found if not store.hiddenRel(h["path"])]
-        return {"q": q, "results": [{"path": h["path"], "hits": h["score"], "snippet": h["snippet"]}
+        return {"q": q, "results": [{"path": h["path"], "title": titleOf(store.brain / h["path"]), "hits": h["score"], "snippet": h["snippet"]}
                                     for h in found[:LIMIT]], "more": len(found) > LIMIT}
     return scan(store, q, words)
 
@@ -61,7 +61,7 @@ def scan(store, q: str, words: list) -> dict:
                 when = 0
             hits.append((count, when, rel, text))
     hits.sort(key=lambda h: (-h[0], -h[1]))
-    results = [{"path": rel, "hits": count, "snippet": snippet(text, words[0])}
+    results = [{"path": rel, "title": titleOf(store.brain / rel), "hits": count, "snippet": snippet(text, words[0])}
                for count, _, rel, text in hits[:LIMIT]]
     return {"q": q, "results": results, "more": len(hits) > LIMIT}
 

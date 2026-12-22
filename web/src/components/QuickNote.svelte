@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
+  import { backCloses } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
@@ -63,7 +64,7 @@
         try { await navigator.clipboard.writeText(text); } catch { /* no clipboard */ }
         onClose(path);
       }
-      triedOnce = true; closing = false; return;
+      triedOnce = true; closing = false; return false;
     }
     if (path && !text.trim()) {  // emptied again: the made note goes away (to the trash, K17)
       try { await api.act("notes", "trash", { path }); } catch { /* left as an empty note */ }
@@ -71,6 +72,7 @@
     }
     onClose(path);
   }
+  backCloses(() => true, close);
 
   function keys(e: KeyboardEvent) {
     if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); }

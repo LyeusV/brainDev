@@ -9,6 +9,7 @@
   // A task note has title, notes (its `## Notes`), due date, status, project and done-when (done then needs a proof).
   import { onMount, tick } from "svelte";
   import { t } from "../lib/i18n";
+  import { backCloses } from "../lib/nav.svelte";
 
   let { start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
     start: Draft; projects: string[]; today: string; readOnly?: boolean;
@@ -45,9 +46,10 @@
     onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() });
   }
   function close() {
-    if (dirty && !confirm(t("taskSheet.discard"))) return;
+    if (dirty && !confirm(t("taskSheet.discard"))) return false;
     onClose();
   }
+  backCloses(() => true, close);
   function keys(e: KeyboardEvent) {  // on the window: works wherever the focus is; Tab stays inside the panel
     if (e.key === "Escape") { e.preventDefault(); close(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save(e);

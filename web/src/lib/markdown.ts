@@ -1,10 +1,11 @@
 // Notes as HTML: marked, then DOMPurify (a note is data, never code). [[wiki links]] become note links.
+// A line end is a line end (breaks), as in the editor and in Obsidian.
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { prepare } from "./mdTasks";
 export { taskLines, flipTask } from "./mdTasks";
 
-marked.setOptions({ gfm: true, breaks: false });
+marked.setOptions({ gfm: true, breaks: true });
 
 export function render(text: string): string {
   const html = marked.parse(prepare(text), { async: false }) as string;

@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
-from core import fsUtil
+from core import fsUtil, names
 from safety import secretScan, textClean
 
 MAX_NAME = 40
@@ -66,6 +66,11 @@ def camelName(text: str, fallback: str = "capture") -> str:
     if not name or name[0].isdigit() or fsUtil.badName(name):  # badName: con, nul, aux ... (Windows)
         name = fallback + name[:1].upper() + name[1:] if name else fallback
     return name[:MAX_NAME]
+
+
+def cardPath(inbox: Path, title: str = "") -> Path:
+    """A new card: inbox/capture-<id>.md, its name free in inbox/.raw/ too. The title is in the card (core/names.py)."""
+    return names.fresh(inbox, "capture", taken=lambda p: (inbox / ".raw" / p.name).exists())
 
 
 def uniquePath(folder: Path, stem: str, ext: str) -> Path:
@@ -356,14 +361,6 @@ def warnings(value: str) -> list[str]:
     return out
 
 
-def _freePair(inbox: Path, stem: str) -> tuple[Path, Path]:
-    """Card path and raw path whose names are both free."""
-    path, n = inbox / f"{stem}.md", 2
-    while path.exists() or (inbox / ".raw" / path.name).exists():
-        path, n = inbox / f"{stem}{n}.md", n + 1
-    return path, inbox / ".raw" / path.name
-
-
 def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
     """At most limit characters, cut at the last space (no half word); one long word is cut hard."""
     if len(text) <= limit:
@@ -383,12 +380,13 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     # the first line names the card: keep a secret out of the file name and heading (whole line scanned)
     first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else shortTitle(first)
     if len(value) <= RAW_CHARS:
-        path = uniquePath(inbox, camelName(first, "note"), ".md")
+        path = cardPath(inbox, first)
         fsUtil.atomicWrite(path, card("text", first, why, appLine(app), body=fenced(value)), root=brain)
         return path
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
     (inbox / ".raw").mkdir(exist_ok=True)
-    path, raw = _freePair(inbox, camelName(first, "note"))
+    path = cardPath(inbox, first)
+    raw = inbox / ".raw" / path.name
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     rawText = "\n".join(["---", "type: raw", f"card: \"[[{path.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
                          "usedIn: []", "---", ""]) + fenced(value)
@@ -427,7 +425,7 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
             return existing, f"already captured, added a dated line: {existing.relative_to(brain).as_posix()}"
         if existing:  # filed already: a new inbox card, so the new note is seen when the inbox is processed
             rel = existing.relative_to(brain).as_posix()
-            path = uniquePath(inbox, existing.stem, ".md")
+            path = cardPath(inbox, existing.stem)
             body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
             fsUtil.atomicWrite(path, card(sourceOf(fsUtil.readText(existing)), existing.stem, why, body=body), root=brain)
             return path, f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
@@ -436,7 +434,7 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
         # a title the window showed wins: a fetch sees the logged-out page ("Sign in")
         title = textClean.clean(oneLine(title) or (None if local else fetchTitle(url))
                                 or urlsplit(url).netloc + urlsplit(url).path)
-        path = uniquePath(inbox, camelName(title), ".md")
+        path = cardPath(inbox, title)
         fsUtil.atomicWrite(path, card(url, title, why, appLine(app)), root=brain)
 
     elif kind == "file":
@@ -447,7 +445,7 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
         stem = camelName(src.stem, "file")
         copy = uniquePath(inbox, stem, src.suffix.lower())
         fsUtil.copyFile(src, copy, root=brain)
-        path = uniquePath(inbox, copy.stem, ".md")
+        path = cardPath(inbox, copy.stem)
         fsUtil.atomicWrite(path, card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]), root=brain)
 
     else:
@@ -488,7 +486,7 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
     else:
         image = images.pop(0)
         png = saveImage(brain, inbox, image, app)
-        path = uniquePath(inbox, png.stem, ".md")
+        path = cardPath(inbox, png.stem)
         fsUtil.atomicWrite(path, card(image.get("label", "image").lower(), png.stem, why,
                                       [f"file: {png.name}", appLine(app)], body=f"![[{png.name}]]\n"), root=brain)
         msg = f"captured image: {path.relative_to(brain).as_posix()}"

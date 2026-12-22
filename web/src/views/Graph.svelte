@@ -4,7 +4,7 @@
   import Head from "../components/Head.svelte";
   import { panel } from "../lib/load.svelte";
   import { t } from "../lib/i18n";
-  import { go } from "../lib/nav.svelte";
+  import { go, backCloses } from "../lib/nav.svelte";
   import { graphColors } from "../lib/colors";
   import { settings, effectiveTheme, remember, recall } from "../lib/settings.svelte";
 
@@ -25,6 +25,7 @@
   let box: HTMLDivElement | undefined = $state();
   let width = $state(0), height = $state(0);
   let showSettings = $state(false);
+  backCloses(() => showSettings && window.innerWidth <= 760, () => { showSettings = false; });
   let graph: any = null;
   let hover: Node | null = null;
   let near = new Set<string>();

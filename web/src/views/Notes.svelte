@@ -5,7 +5,7 @@
   import { untrack } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
-  import { nav, go } from "../lib/nav.svelte";
+  import { nav, go, backCloses } from "../lib/nav.svelte";
   import { render, taskLines, flipTask } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { remember, recall } from "../lib/settings.svelte";
@@ -17,7 +17,7 @@
   const PAGE = 60;
 
   type Entry = { path: string; folder: string; name: string; title: string; preview: string; modified: number; private: boolean };
-  type Note = { path: string; text: string; hash: string; modified: number; private: boolean };
+  type Note = { path: string; title: string; text: string; hash: string; modified: number; private: boolean };
 
   let tree = $state<{ folders: string[]; notes: Entry[] } | null>(null);
   let query = $state("");
@@ -62,9 +62,7 @@
   }
   function resetFilter() { chosen = [...DEFAULT_FILTER]; remember("notesFilter", JSON.stringify(chosen)); }
 
-  const ID_NAME = /^(note|private|task)-[a-z0-9]{8}$/;  // core/names.py: a name, not a title
-  function untitled(n: Entry): boolean { return !n.title || (n.title === n.name && ID_NAME.test(n.name)); }
-  function titleOf(n: Entry): string { return untitled(n) ? t("notes.untitled") : n.title; }
+  backCloses(() => filterOpen, () => { filterOpen = false; });
   function matches(n: Entry, q: string): boolean {
     return n.title.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.preview.toLowerCase().includes(q);
   }
@@ -82,7 +80,7 @@
   // Where a quick note may go: notes, private, every project.
   let places = $derived([
     { value: "notes", label: "notes" },
-    { value: "private", label: t("notes.private") },
+    { value: "private", label: "private" },
     ...(tree?.folders ?? []).filter((f) => /^projects\/[^/]+$/.test(f)).map((f) => ({ value: f, label: f.slice(9) + " · " + t("notes.project") })),
   ]);
 
@@ -296,11 +294,11 @@
 
 {#snippet card(n: Entry, snippet: string = "")}
   <a href={"#notes/" + n.path} class="card noteCard" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
-    <span class="cardTitle" class:untitled={untitled(n)}>{titleOf(n)}</span>
+    <span class="cardTitle">{n.title}</span>
     {#if snippet || n.preview}<span class="cardText">{snippet || n.preview}</span>{/if}
     <span class="cardMeta">
       <span>{short(n.modified)}</span>
-      {#if n.folder !== "notes"}<span class="chip" class:priv={n.private}>{n.private ? t("notes.private") : n.folder}</span>{/if}
+      {#if n.folder !== "notes"}<span class="chip" class:priv={n.private}>{n.folder}</span>{/if}
     </span>
   </a>
 {/snippet}
@@ -367,8 +365,8 @@
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="grow where">
-          <span class="path">{note.path}</span>
-          <span class="muted small meta"><span class="state" class:warn={failed || conflict}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span> · {when(note.modified)}</span>
+          <strong class="noteTitle">{note.title}</strong>
+          <span class="muted small meta">{note.path} · <span class="state" class:warn={failed || conflict}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span> · {when(note.modified)}</span>
         </div>
         {#if !readOnly}
           <button class="btn small" class:ghost={!editing} onclick={() => (editing ? stopEdit() : startEdit())} title={editing ? "Esc" : "e"}>{editing ? t("notes.done") : t("edit")}</button>
@@ -425,7 +423,6 @@
   .noteCard:hover { border-color: var(--c-primary); color: var(--c-text); }
   .noteCard.active { border-color: var(--c-primary); background: var(--c-primarySoft); }
   .cardTitle { font-weight: 600; font-size: 0.97rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cardTitle.untitled { color: var(--c-textMuted); font-style: italic; font-weight: 500; }
   .cardText { font-size: 0.85rem; color: var(--c-textMuted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .cardMeta { display: flex; gap: 0.5rem; align-items: center; font-size: 0.74rem; color: var(--c-textMuted); flex-wrap: wrap; }
@@ -440,7 +437,7 @@
   .noteBar { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; position: sticky; top: var(--headH, 57px); z-index: 4;
     background: color-mix(in srgb, var(--c-bg) 92%, transparent); backdrop-filter: blur(8px); padding: 0.4rem 0; }
   .where { display: grid; min-width: 0; }
-  .where .path, .where .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where .noteTitle, .where .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state.warn { color: var(--c-danger); }
   .back { display: none; }
   .paper { background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; padding: clamp(1rem, 3vw, 2rem);

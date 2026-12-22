@@ -42,7 +42,7 @@
   </section>
   <div class="two">
     <section class="card">
-      <h2>{t("overview.today")}</h2>
+      <h2>{t("overview.today")} <span class="muted small">{d.today.path.slice(6, -3)}</span></h2>
       {#if d.today.items.length}
         <ul class="list">
           {#each d.today.items as i}<li class:done={i.done}>{i.done ? "✓" : "○"} {i.text}</li>{/each}

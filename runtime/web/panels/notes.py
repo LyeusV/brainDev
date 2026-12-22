@@ -8,7 +8,7 @@ import hashlib
 import re
 
 from core import names
-from web.panels.base import PanelError, frontmatter
+from web.panels.base import PanelError, head
 from web.store import NotAllowed
 
 NAME = "notes"
@@ -38,32 +38,24 @@ def tree(store) -> dict:
             modified = path.stat().st_mtime
         except OSError:
             modified = 0
-        title, preview = head(path)
-        notes.append({"path": rel, "folder": folder, "name": path.stem, "title": title or path.stem,
+        title, preview = summary(path)
+        notes.append({"path": rel, "folder": folder, "name": path.stem, "title": title,
                       "preview": preview, "modified": modified, "private": store.isPrivate(rel)})
     return {"folders": sorted(folders), "notes": notes}
 
 
-def head(path) -> tuple[str, str]:
-    """The note's `# title` (frontmatter title first) and its first words of text, from its first HEAD bytes."""
-    try:
-        with open(path, "rb") as f:
-            text = f.read(HEAD).decode("utf-8-sig", errors="ignore")
-    except OSError:
-        return "", ""
-    fm = frontmatter(text)
+def summary(path) -> tuple[str, str]:
+    """(title, preview) from the note's first HEAD bytes: core/names.py title(), and the first words of the text. The
+    heading that only repeats the title is not in the preview."""
+    text = head(path, HEAD)
+    title = names.title(path.stem, text)
     if text.startswith("---"):  # frontmatter longer than HEAD: nothing of the text was read
         end = text.find("\n---", 3)
         text = text[end + 4:] if end != -1 else ""
-    title = fm.get("title", "").strip("\"'")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not title:  # the first `# ` line, else the first line (core/names.py: the title is in the text)
-        at = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
-        if at is None and lines:
-            title = MARKS.sub("", lines[0]).strip()
-            lines = lines[1:]
-        elif at is not None:
-            title = lines.pop(at)[2:].strip()
+    same = {squash(title), squash(names.dayOf(path.name) or title)}
+    if (at := next((i for i, x in enumerate(lines) if x.startswith("# ") and squash(x) in same), None)) is not None:
+        del lines[at]
     words = []
     for line in lines:
         line = plain(MARKS.sub("", line))
@@ -72,7 +64,11 @@ def head(path) -> tuple[str, str]:
         if sum(len(w) for w in words) > PREVIEW:
             break
     preview = " ".join(" ".join(words).split())
-    return plain(title)[:MAX_TITLE], preview[:PREVIEW]
+    return plain(title)[:MAX_TITLE] or path.stem, preview[:PREVIEW]
+
+
+def squash(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
 
 
 def plain(line: str) -> str:
@@ -86,7 +82,9 @@ def note(store, rel: str) -> dict:
         modified = store.path(rel).stat().st_mtime
     except NotAllowed as e:
         raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
-    return {"path": rel, "text": text, "hash": digest(text), "modified": modified, "private": store.isPrivate(rel)}
+    stem = rel.rsplit("/", 1)[-1][:-3]
+    return {"path": rel, "title": names.title(stem, text), "text": text, "hash": digest(text), "modified": modified,
+            "private": store.isPrivate(rel)}
 
 
 def data(store, query: dict) -> dict:

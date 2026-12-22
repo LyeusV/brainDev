@@ -31,7 +31,7 @@
   <section class="card">
     <h2>{t("search.results", { n: result.results.length })}</h2>
     {#if result.results.length}
-      <ul class="list">{#each result.results as r}<li><NoteLink path={r.path} /><div class="small">{r.snippet}</div></li>{/each}</ul>
+      <ul class="list">{#each result.results as r}<li><NoteLink path={r.path} label={r.title} /><div class="small">{r.snippet}</div></li>{/each}</ul>
     {:else}<p class="muted">{t("search.none")}</p>{/if}
     {#if result.more}<p class="muted small">{t("search.more")}</p>{/if}
   </section>

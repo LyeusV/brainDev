@@ -3,8 +3,9 @@
 import re
 from datetime import date
 
+from core import names
+
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-HEADING = re.compile(r"^#\s+(.+?)\s*$", re.M)
 MAX_TEXT = 20000  # characters of one note sent to the page
 
 
@@ -24,12 +25,18 @@ def frontmatter(text: str) -> dict:
     return {k.strip().lower(): v.strip() for k, v in pairs}
 
 
-def title(text: str, fallback: str) -> str:
-    fm = frontmatter(text)
-    if fm.get("title"):
-        return fm["title"].strip("\"'")
-    m = HEADING.search(text)
-    return m.group(1) if m else fallback
+def head(path, size: int = 4096) -> str:
+    """The first size bytes of a note as text ('' when unreadable): enough for its title and frontmatter."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(size).decode("utf-8-sig", errors="ignore")
+    except OSError:
+        return ""
+
+
+def titleOf(path) -> str:
+    """The note's title (core/names.py title()); the file is opened only when its name is an id."""
+    return names.title(path.stem, head(path) if names.ID_NAME.match(path.name) else "")
 
 
 def day(value) -> date | None:

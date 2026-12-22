@@ -3,7 +3,8 @@
   import { api, setCsrf } from "./lib/api";
   import { t, errorText } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
-  import { nav, go, fromHash } from "./lib/nav.svelte";
+  import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
+  import { backPressed } from "./lib/layers";
   import { toast, show, act } from "./lib/toast.svelte";
   import { flush, pending } from "./lib/queue";
   import Overview from "./views/Overview.svelte";
@@ -64,18 +65,20 @@
       }
     })();
     const onHash = () => { fromHash(); moreOpen = false; };
+    const onPop = () => { if (!backPressed()) onHash(); };
     const onOnline = async () => { const n = await flush(); if (n) show(t("capture.sent", { n }), "ok"); };
     window.addEventListener("hashchange", onHash);
-    window.addEventListener("popstate", onHash);
+    window.addEventListener("popstate", onPop);
     window.addEventListener("online", onOnline);
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
-    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onHash);
+    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
       window.removeEventListener("online", onOnline); clearInterval(ping); };
   });
 
   $effect(() => { if (nav.status) remember("panel", nav.panel); });
+  backCloses(() => moreOpen, () => { moreOpen = false; });
 
   async function stop() {
     if (!confirm(t("stop.confirm"))) return;

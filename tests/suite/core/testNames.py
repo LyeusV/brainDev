@@ -49,5 +49,17 @@ class TestNames(unittest.TestCase):
             self.assertTrue(re.fullmatch(r"[a-z0-9]{8}", names.newId()))
 
 
+class TestTitle(unittest.TestCase):
+    def testRule(self):
+        t = names.title
+        self.assertEqual(t("plan-2026-12-22", "# 2026-12-22\n"), "plan-2026-12-22")
+        self.assertEqual(t("threads", "# Open Threads\n"), "threads")
+        self.assertEqual(t("note-abcd1234", "text\n# Real\n"), "Real")
+        self.assertEqual(t("capture-abcd1234", "---\r\ntype: capture\r\n---\r\n# A link\r\n"), "A link")
+        self.assertEqual(t("note-abcd1234", "---\ntitle: 'Front'\n---\n# Other\n"), "Front")
+        self.assertEqual(t("note-abcd1234", "```\n# comment\n```\ntext"), "note-abcd1234")
+        self.assertEqual(t("note-abcd1234", "#tag\n#\n"), "note-abcd1234")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,10 +2,13 @@
 
   plans/plan-YYYY-MM-DD.md, diary/diary-YYYY-MM-DD.md,
   lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<session8>.md,
-  notes/note-<id>.md, private/private-<id>.md, tasks/task-<id>.md (also projects/<p>/task-<id>.md).
-id: ID_LEN random lowercase letters and digits. The title lives in the text (first `# ` line, else the first line),
-so a name never changes and links never break. Single files with their own name (memory/profile.md, project notes
+  notes/note-<id>.md, private/private-<id>.md, tasks/task-<id>.md (also projects/<p>/task-<id>.md),
+  inbox/capture-<id>.md (its raw text: inbox/.raw/ with the same name).
+id: ID_LEN random lowercase letters and digits. Single files with their own name (memory/profile.md, project notes
 <p>.md, knowledge/index.md ...) and the user's older notes keep their names.
+The title everywhere (title()): a name that says something is the title itself (plan-2026-12-22, threads, tryMobile);
+only an id name shows the title written in the note (frontmatter `title:`, else its first `# ` line), and without
+one the name again. Never the first line of text: that is content.
 """
 
 import re
@@ -18,7 +21,7 @@ DAY_KINDS = {"plans": "plan", "diary": "diary"}  # folder -> kind of its day not
 SESSION = "session"
 DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
 OLD_DAY_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")  # before 0.15.0
-ID_NAME = re.compile(r"^(note|private|task)-[a-z0-9]{%d}\.md$" % ID_LEN)
+ID_NAME = re.compile(r"^(note|private|task|capture)-[a-z0-9]{%d}\.md$" % ID_LEN)
 
 
 def dayName(folder: str, day: str) -> str:
@@ -47,6 +50,24 @@ def dayOf(name: str, folder: str | None = None) -> str | None:
 def dayLink(folder: str, day: str) -> str:
     """The wiki link of a day note: [[plans/plan-2026-12-22]]."""
     return f"[[{folder}/{DAY_KINDS[folder]}-{day}]]"
+
+
+FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
+FENCE = re.compile(r"(?ms)^(```|~~~).*?(?:^\1|\Z)")
+
+
+def written(text: str) -> str:
+    """The title written in a note: frontmatter `title:`, else the first `# ` line (not one inside a code block)."""
+    front = FRONT.match(text)
+    if front and (m := re.search(r"(?mi)^title:[ \t]*(\S.*?)[ \t]*\r?$", front.group(1))):
+        return m.group(1).strip("\"'")
+    m = re.search(r"(?m)^#[ \t]+(\S.*?)[ \t]*\r?$", FENCE.sub("", text[front.end():] if front else text))
+    return m.group(1) if m else ""
+
+
+def title(stem: str, text: str) -> str:
+    """What a note is called on every screen: its file name, or for an id name the title written in it."""
+    return written(text) or stem if ID_NAME.match(f"{stem}.md") else stem
 
 
 def newId() -> str:
