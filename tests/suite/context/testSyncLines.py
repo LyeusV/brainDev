@@ -14,7 +14,7 @@ class TestSyncLines(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp) / "brain"
             run("init", str(brain))
-            (brain / "memory" / "rules.md").write_text("".join(f"- {'\u015f' * 90} {n}\n" for n in range(60)), encoding="utf-8")
+            (brain / "memory" / "rules.md").write_text("".join("- " + "\u015f" * 90 + f" {n}\n" for n in range(60)), encoding="utf-8")
             line = "brain sync: the last 3 turns failed"
             for agent in ("claude", "codex", "antigravity"):
                 text = build.output(build.build(brain, agent=agent, warnings=[line]), agent)
