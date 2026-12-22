@@ -209,12 +209,33 @@ class TestTurns(Brain):
         self.assertEqual(self.text("knowledge/a.md"), "old A\n")
         self.assertFalse((self.brain / "knowledge/e.md").exists())
 
+    def testFolderInTheFilesPlace(self):
+        self.put("knowledge/b.md", "B\n")
+        before = self.files()
+
+        def work():
+            for n in ("a", "b"):
+                (self.brain / f"knowledge/{n}.md").rename(self.brain / f"projects/{n}2.md")
+                self.put(f"knowledge/{n}.md/deep/x.md", "x\n")
+            self.put("projects/b2.md", "changed\n")  # moved and changed: comes back from the record, not by a move
+            (self.brain / "knowledge/a.md/deep/x.md").unlink()  # an empty folder is left
+        self.turn("sessFOLD", work)
+        self.undo("sessFOLD", "--apply")
+        self.assertEqual(self.files(), before)
+
     def testCaseOnlyRename(self):
         self.turn("sessCASE", lambda: os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/A.md"))
         self.undo("sessCASE", "--apply")
         self.assertIn("a.md", os.listdir(self.brain / "knowledge"))
         self.assertNotIn("A.md", os.listdir(self.brain / "knowledge"))
         self.assertIn("nothing to undo", self.undo("sessCASE").stdout)
+
+    @unittest.skipUnless(os.name == "nt", "names that differ only in case are two files elsewhere")
+    def testAnothersFileOfTheSameNameInOtherCase(self):
+        self.turn("sessLOWR", lambda: (self.brain / "knowledge/a.md").unlink())
+        self.turn("codexUPR", lambda: self.put("knowledge/A.MD", "codex\n"), "codex")
+        self.assertIn("skipped knowledge/a.md: there is a new file at its place", self.undo("sessLOWR", "--apply").stdout)
+        self.assertEqual(self.text("knowledge/A.MD"), "codex\n")
 
     def testTurnGoesOnWhileAStopHookSendsTheAgentBack(self):
         self.hook("start", "codexGGG", "codex")
@@ -443,6 +464,14 @@ class TestContent(Brain):
         self.write("sessVVVV", "private/made.md", "made\n")
         items = self.plan("sessVVVV")[1]
         self.assertEqual({rel: i["action"] for rel, i in items.items()}, {"private/keys.md": "skip", "private/made.md": "trash"})
+
+    def testNoTextIsNotCompared(self):
+        self.put("projects/long.md", "a\n" * (cli.LINES + 1))
+        self.put("projects/x.bin", b"\0\1")
+        self.turn("sessLONG", lambda: (self.put("projects/long.md", "b\n"), self.put("projects/x.bin", b"\0\2")))
+        out = self.undo("sessLONG", "--diff").stdout
+        self.assertIn("put back    projects/long.md  (changed)", out)
+        self.assertIn("put back    projects/x.bin  (changed)", out)
 
     def testBigFiles(self):
         with mock.patch.object(store, "MAX_COPY", 1000):

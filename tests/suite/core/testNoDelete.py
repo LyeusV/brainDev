@@ -39,7 +39,8 @@ ALLOW = {
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),
     "undo/store.py": (3, "a broken undo file and old undo records in %LOCALAPPDATA%"),
-    "undo/journal.py": (1, "folders left empty when undo takes a new note out of them (never a file)"),
+    "undo/journal.py": (2, "empty folders: left when undo takes a new note out, or in the place of a file that comes back "
+                           "(rmdir: never a file)"),
 }
 SUBPROCESS_ARG = re.compile(r"subprocess\.\w+\(\s*([^\s,)]+)")
 

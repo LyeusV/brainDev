@@ -273,9 +273,9 @@ class Store:
         found = self.meta("writing").split()
         if not found:
             return ""
-        from core import lock  # noqa: PLC0415  (its imports cost time in every hook)
+        import host  # noqa: PLC0415  (its imports cost time in every hook)
         name, pid, since = found
-        return name if self.now - float(since) < BUSY_MAX and lock.pidAlive(int(pid)) else ""
+        return name if self.now - float(since) < BUSY_MAX and host.alive(int(pid)) else ""
 
     def copyable(self, rel: str, st, big: bool) -> bool:
         return (st.st_size <= (SMALL if big else MAX_COPY) and not fsUtil.isPrivate(rel)

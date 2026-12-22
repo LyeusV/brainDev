@@ -35,6 +35,7 @@ LIMIT = 0.25  # seconds a hook may read changed files; the rest is read by a bac
 IDLE_MAX = 2 * 3600  # seconds without a sign of life (hook, transcript): the session's turn is over
 SETTLE = 2.0  # seconds after an announced write of the web page: it is done
 TIDY_EVERY = 86400
+READER_MAX = 10  # seconds without a step: the background reader is gone
 
 
 def relIn(brain: Path, path: str, cwd=None) -> str | None:
@@ -136,8 +137,8 @@ def started(brain: Path, agent: str, data: dict) -> None:
             look(st)
         else:
             begin(st, brain, agent, data, prompt=False)
-        due = st.left or st.now - float(st.meta("tidied") or 0) > TIDY_EVERY
-    if due:
+        due = st.now - float(st.meta("tidied") or 0) > TIDY_EVERY
+    if due or st.left:
         later(brain)
 
 
@@ -286,6 +287,9 @@ def tidy(brain: Path) -> None:
     left, same = -1, 0
     while same < 3:
         with Store(brain, wait=30) as st:
+            if left < 0 and st.now - float(st.meta("reading") or 0) < READER_MAX:
+                return  # another one is at it
+            st.setMeta("reading", f"{st.now:.3f}")
             st.scan(running(st), limit=LIMIT, patient=True)
         same = same + 1 if st.left == left else 0
         left = st.left
@@ -293,6 +297,7 @@ def tidy(brain: Path) -> None:
             break
         time.sleep(LIMIT / 2)
     with Store(brain, wait=30) as st:
+        st.setMeta("reading", "0")
         due = st.now - float(st.meta("tidied") or 0) > TIDY_EVERY
         if due:
             st.setMeta("tidied", f"{st.now:.0f}")
@@ -444,6 +449,13 @@ def dropEmpty(brain: Path, rel: str) -> None:
             return  # not empty
 
 
+def dropEmptyTree(path: Path) -> None:
+    """A folder took the place of the file that comes back: it goes when there is no file in it, else OSError."""
+    if path.is_dir() and not fsUtil.isLink(path):
+        for folder, _, _ in os.walk(path, topdown=False):
+            os.rmdir(folder)
+
+
 def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[str]:
     """Undo the items; returns what was done, a line per file. Recorded as a session of its own (undo-<time>)."""
     brain = Path(brain).resolve()
@@ -472,6 +484,7 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
                 report.append(f"{rel}: made by the session, moved to {toTrash(brain, rel, stamp, True)}")
             elif it["action"] == "move":
                 to = brain / it["to"]
+                dropEmptyTree(to)
                 if to.exists() and not to.samefile(path):  # samefile: only upper and lower case differ
                     report.append(f"skipped {rel}: there is a new file at its old place {it['to']}")
                     continue
@@ -483,8 +496,10 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
             elif olds[it["old"]] is None:
                 report.append(f"failed {rel}: its old copy is gone or damaged; the file stays as it is")
             else:
-                for folder, _, _ in os.walk(path, topdown=False):  # a folder took the file's place: only an empty one goes
-                    os.rmdir(folder)
+                dropEmptyTree(path)
+                if not it["now"] and path.exists():  # Windows: M0.md of somebody else stands where m0.md was
+                    report.append(f"skipped {rel}: there is a new file at its place")
+                    continue
                 kept = toTrash(brain, rel, stamp, False) if path.exists() else None
                 fsUtil.atomicWrite(path, olds[it["old"]], root=brain)
                 report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))

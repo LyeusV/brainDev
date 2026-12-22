@@ -10,18 +10,22 @@ from undo import journal
 from undo.store import Store
 
 SHOWN = 60  # files listed (an agent pays for every line)
+LINES = 5000  # a longer text is not compared (difflib would take minutes)
 WORDS = {"restore": "put back  ", "trash": "to trash/ ", "recreate": "bring back", "move": "move back ", "skip": "leave     "}
 HINT = {"restore": "changed", "trash": "new", "recreate": "it was deleted", "move": "", "skip": ""}
 
 
-def texts(brain: Path, st: Store, it: dict) -> tuple[list[str], list[str]]:
-    """The file's lines before the session and now."""
+def texts(brain: Path, st: Store, it: dict) -> tuple[list[str], list[str]] | None:
+    """The file's lines before the session and now; None: no text, or too long to compare."""
     try:
         path = brain / it["rel"]
-        now = fsUtil.decode(path.read_bytes()).splitlines() if path.is_file() else []
+        now = path.read_bytes() if path.is_file() else b""
     except OSError:
-        now = []
-    return fsUtil.decode(st.content(it["old"]) or b"").splitlines(), now
+        now = b""
+    both = st.content(it["old"]) or b"", now
+    if any(b"\0" in data or data.count(b"\n") > LINES for data in both):
+        return None
+    return tuple(fsUtil.decode(data).splitlines() for data in both)
 
 
 def counted(old: list[str], now: list[str]) -> str:
@@ -31,21 +35,20 @@ def counted(old: list[str], now: list[str]) -> str:
 
 
 def describe(brain: Path, st: Store, it: dict, diff: bool) -> list[str]:
-    old, now = texts(brain, st, it) if it["action"] in ("restore", "recreate") else ([], [])
+    both = texts(brain, st, it) if it["action"] in ("restore", "recreate") else None
     if it["action"] == "move":
         to = "private/" if fsUtil.isPrivate(it["to"]) else it["to"]
         line = f"  {WORDS['move']}  {it['rel']} -> {to}"
     else:
         line = f"  {WORDS[it['action']]}  {it['rel']}"
-    notes = [HINT[it["action"]] + (f" {counted(old, now)}" if it["action"] == "restore" else ""), it["why"]]
+    notes = [HINT[it["action"]] + (f" {counted(*both)}" if both and it["action"] == "restore" else ""), it["why"]]
     if line_ := ", ".join(n for n in notes if n):
         line += f"  ({line_})"
     if it.get("conflict") and it["action"] != "skip":
         line += f"\n                not without --force: {it['conflict']}"
     out = [line]
-    if diff and it["action"] in ("restore", "recreate"):
-        if fsUtil.isPrivate(it["rel"]):
-            return [*out, "     (private: its text is not shown)"]
+    if diff and both:
+        old, now = both
         out += ["     " + x for x in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]]
     return out
 
