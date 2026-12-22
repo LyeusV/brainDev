@@ -2,7 +2,8 @@
 
 import json
 import os
-import sys
+import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -10,7 +11,7 @@ from pathlib import Path
 from tests import helpers  # noqa: F401
 
 import host  # noqa: E402
-from clients import agents  # noqa: E402
+from clients import agents, hookFile  # noqa: E402
 from context import build as context  # noqa: E402
 from memory import cardReminder  # noqa: E402
 
@@ -20,18 +21,127 @@ class TestAgentFiles(unittest.TestCase):
         files = agents.brainFiles(Path("C:/b/brain"))
         codex = json.loads(files[".codex/hooks.json"])
         start = codex["hooks"]["SessionStart"][0]["hooks"][0]
-        self.assertEqual(start["command"], f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/sessionStart.py" --agent codex')
+        self.assertTrue(start["command"].startswith(f'{host.PYTHON} -I -c "'))
+        self.assertEqual(hookFile.script(start["command"]), "C:/b/brain/.brain/hooks/sessionStart.py")
+        self.assertIn("sys.argv+=['--agent','codex'];", start["command"])
         self.assertEqual(start["commandWindows"], start["command"])
-        self.assertEqual(codex["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
-                         f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/userPrompt.py" --agent codex')
+        self.assertEqual(hookFile.script(codex["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]),
+                         "C:/b/brain/.brain/hooks/userPrompt.py")
         agy = json.loads(files[".agents/hooks.json"])
-        self.assertEqual(agy["brain"]["Stop"][0]["command"],
-                         f'{host.PYTHON} -I "C:/b/brain/.brain/hooks/stop.py" --agent antigravity')
+        self.assertEqual(hookFile.script(agy["brain"]["Stop"][0]["command"]), "C:/b/brain/.brain/hooks/stop.py")
+        self.assertTrue(agy["brain"]["Stop"][0]["command"].endswith("else print('{}')\""))  # agy: "nothing to say"
 
     def testAntigravityOutputIsInjectSteps(self):
         out = json.loads(context.output("hello ç", "antigravity"))
         self.assertEqual(out["injectSteps"][0]["systemMessage"]["systemMessage"], "hello ç")
         self.assertEqual(context.output("hello", "codex"), "hello")
+
+
+def shells() -> dict:
+    """The shells an agent may start a hook with on this computer: name -> how it runs one line."""
+    found = {}
+    if os.name == "nt":
+        found["cmd"] = lambda line: f'cmd /d /s /c "{line}"'
+        found["cmdOfCodex"] = lambda line: f'cmd /Q /D /C "{line}"'
+        for name in ("powershell", "pwsh"):
+            if exe := shutil.which(name):
+                found[name] = lambda line, exe=exe: [exe, "-NoProfile", "-NonInteractive", "-Command", line + "; exit $LASTEXITCODE"]
+        git = shutil.which("git")
+        bash = Path(git).parent.parent / "bin" / "bash.exe" if git else None  # not System32's bash: that one is WSL
+        if bash and bash.is_file():
+            found["gitBash"] = lambda line: [str(bash), "-c", line]
+    else:
+        for name in ("sh", "bash"):
+            if exe := shutil.which(name):
+                found[name] = lambda line, exe=exe: [exe, "-c", line]
+    return found
+
+
+class TestHookCommand(unittest.TestCase):
+    """The hook commands run in every shell, and a brain that is not there never blocks the agent (exit 2 would)."""
+
+    NAMES = ["brain", "a b & c's %PATH% $HOME `x` (1);{2}=,^!~#@+ \u015f\u0131\u011e"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def runIn(self, shell, line, **env):
+        r = subprocess.run(shell(line), input="stdin text", capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8", **env})
+        return r.returncode, r.stdout.strip(), r.stderr
+
+    def testEveryShellAndFolderName(self):
+        name = self.NAMES[1]
+        brain = Path(self.tmp.name) / name
+        script = brain / ".brain" / "hooks" / "stop.py"
+        script.parent.mkdir(parents=True)
+        code = "import sys\nprint(ascii(sys.argv[1:]), sys.stdin.read(), __file__ == sys.argv[0])\nsys.exit(2)\n"
+        commands = {"linked": agents.command(brain, "stop.py", "codex", name), "agy": agents.command(brain, "stop.py", "antigravity"),
+                    "own": agents.claudeHooks()["Stop"][0]["hooks"][0]["command"]}
+        for shellName, shell in shells().items():
+            for kind, line in commands.items():
+                with self.subTest(shell=shellName, kind=kind):
+                    script.write_text(code, encoding="utf-8")
+                    status, out, err = self.runIn(shell, line, CLAUDE_PROJECT_DIR=str(brain))
+                    args = {"linked": ["--agent", "codex", "--project", name], "agy": ["--agent", "antigravity"], "own": []}[kind]
+                    self.assertEqual((status, out == f"{ascii(args)} stdin text True"), (2, True), (out, err))
+                    script.unlink()
+                    status, out, err = self.runIn(shell, line, CLAUDE_PROJECT_DIR=str(brain))
+                    self.assertEqual((status, out, err), (0, "{}" if kind == "agy" else "", ""))
+
+    def testMissingBrainIsSaidOnceAtTheStart(self):
+        line = agents.claudeHooks(Path(self.tmp.name) / "gone", "app")["SessionStart"][0]["hooks"][0]["command"]
+        shell = next(iter(shells().values()))
+        self.assertEqual(self.runIn(shell, line)[:2], (0, agents.GONE))
+
+    def testNothingAShellReads(self):
+        for name in self.NAMES:
+            line = agents.command(Path("C:/") / name, "stop.py", "codex", "$(whoami)`x`\"; calc")
+            self.assertRegex(line.split(' -I -c "')[1], r"^[^\"$%`^!&|<>~#]*\"$")
+            self.assertEqual(hookFile.script(line), f"C:/{name}/.brain/hooks/stop.py")
+            self.assertTrue(hookFile.runs(line, Path("C:/") / name))
+
+
+class TestBrainFilesKeepTheUsers(unittest.TestCase):
+    """.claude/settings.json of the brain is the user's file too (permissions, own hooks); 0.24.1 and before replaced it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.brain = Path(self.tmp.name) / "brain"
+        (self.brain / ".claude").mkdir(parents=True)
+        self.file = self.brain / ".claude" / "settings.json"
+
+    def testUserEntriesStayAsWritten(self):
+        self.file.write_bytes(b'{\r\n    "permissions": { "allow": ["Bash(ls)"] },\r\n    "hooks": {"Stop": [\r\n        {"hooks": [{"type": "command", '
+                              b'"command": "echo mine"}]},\r\n        {"hooks": [{"type": "command", "command": "python -I '
+                              b'\\"$CLAUDE_PROJECT_DIR/.brain/hooks/stop.py\\""}]}]}\r\n}')
+        self.assertEqual(agents.writeBrainFiles(self.brain), [agents.CLAUDE, agents.CODEX, agents.AGY])
+        raw = self.file.read_bytes()
+        self.assertTrue(raw.startswith(b'{\r\n    "permissions": { "allow": ["Bash(ls)"] },\r\n'))
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
+        data = json.loads(raw)
+        self.assertEqual(data["hooks"]["Stop"], [{"hooks": [{"type": "command", "command": "echo mine"}]}, *agents.claudeHooks()["Stop"]])
+        self.assertEqual(agents.writeBrainFiles(self.brain), [])
+
+    def testBrainMovedAndUserEntries(self):
+        old = agents.codexHooks(Path("C:/old/brain"))
+        mine = {"hooks": [{"type": "command", "command": "echo mine"}]}
+        (self.brain / ".codex").mkdir()
+        (self.brain / ".codex" / "hooks.json").write_text(json.dumps({"hooks": {**old, "Stop": [mine, *old["Stop"]]}}))
+        (self.brain / ".agents").mkdir()
+        (self.brain / ".agents" / "hooks.json").write_text(json.dumps({"lint": {}, "brain": agents.agyHooks(Path("C:/old/brain"))}))
+        agents.writeBrainFiles(self.brain)
+        new = agents.codexHooks(self.brain)
+        self.assertEqual(json.loads((self.brain / ".codex" / "hooks.json").read_text()), {"hooks": {**new, "Stop": [mine, *new["Stop"]]}})
+        self.assertEqual(json.loads((self.brain / ".agents" / "hooks.json").read_text()), {"lint": {}, "brain": agents.agyHooks(self.brain)})
+
+    def testBrokenFileGoesToTrash(self):
+        self.file.write_text('{"permissions": ')
+        agents.writeBrainFiles(self.brain)
+        self.assertEqual(json.loads(self.file.read_text()), {"hooks": agents.claudeHooks()})
+        self.assertEqual([f.read_text() for f in self.brain.glob("trash/*/.claude/settings.json")], ['{"permissions": '])
 
 
 class TestStateReminder(unittest.TestCase):

@@ -6,26 +6,44 @@ Stop {"decision":"continue"}; its continuationActive flag stays false, so memory
 Antigravity "nothing to say" is `{}` on every path (no reminder, BRAIN_SKIP, crash); not yet checked with agy -p.
 UserPromptSubmit (correction hint, memory/corrections.py): Codex only. Both binaries name the event (2026-12-13), but
 Antigravity's handler config and input fields are unverified, so it gets none yet (not run with codex exec either).
-Neither gives a project dir variable, so commands use absolute paths written at deploy/link time.
+Codex and Antigravity give no project dir variable, so their commands hold absolute paths written at deploy/link time.
 SessionEnd (sync push, sync/hooks.py): Claude (seen 2026-12-16 with claude -p) and Codex (the binary names it and clamps
 its timeout to 3 s; firing to confirm with the user's hook trust). Antigravity: not registered until verified.
-All three files are machine-local (brain sync ignores them): the python command and paths differ per machine
-(host.PYTHON); deploy, doctor --fix and `brain setup` write them for this machine.
+The brain's own three files are machine-local (brain sync ignores them): the python command and paths differ per machine
+(host.PYTHON); deploy, doctor --fix and `brain setup` write them for this machine. They are the user's too (permissions, own
+hooks): only our handlers in them are changed (brainFiles).
 """
 
 import json
 from pathlib import Path
 
-import host
+from clients import hookFile
+from clients.hookFile import Skip
+from core import fsUtil
+from trash import trash
 
 AGENTS = ["claude", "codex", "antigravity"]
 TIMEOUT = 20
 AGY_KEY = "brain"  # top-level key in .agents/hooks.json
+MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit"}  # Claude, linked project: run the secret check only on edits
+SHELL_TOO = "Write|Edit|MultiEdit|Bash|PowerShell"  # in the brain also on shell commands
+CLAUDE, CODEX, AGY = ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"  # in the brain
+GONE = "brain: its folder cannot be reached now, so nothing about the user is loaded. Tell the user (moved, or a disk not connected?)."
+
+
+def claudeHooks(brain: Path | None = None, project: str = "", matcher: str = SHELL_TOO) -> dict:
+    """The "hooks" value of Claude Code. brain None: the brain's own file, no absolute path in it."""
+    def group(event: str, script: str, *args) -> list:
+        h = {"type": "command", "command": hookFile.command(script, brain, args, GONE if event == "SessionStart" else "")}
+        return [{**({"matcher": matcher} if event == "PreToolUse" else {}), "hooks": [h]}]
+    return {"SessionStart": group("SessionStart", "sessionStart.py", *(["--project", project] if project else [])),
+            "UserPromptSubmit": group("UserPromptSubmit", "userPrompt.py"), "Stop": group("Stop", "stop.py"),
+            "SessionEnd": group("SessionEnd", "sessionEnd.py"), "PreToolUse": group("PreToolUse", "preToolUse.py")}
 
 
 def command(brain: Path, script: str, agent: str, project: str | None = None) -> str:
-    cmd = f'{host.PYTHON} -I "{(brain / ".brain" / script).as_posix()}" --agent {agent}'
-    return cmd + (f' --project "{project}"' if project else "")
+    gone = "{}" if agent == "antigravity" else GONE if script == "sessionStart.py" else ""
+    return hookFile.command(script, brain, ("--agent", agent, *(["--project", project] if project else [])), gone)
 
 
 def codexHandler(cmd: str, context: bool = False) -> dict:
@@ -38,10 +56,10 @@ def codexHandler(cmd: str, context: bool = False) -> dict:
 def codexHooks(brain: Path, project: str | None = None) -> dict:
     """Value of the "hooks" key in .codex/hooks.json."""
     return {
-        "SessionStart": [{"hooks": [codexHandler(command(brain, "hooks/sessionStart.py", "codex", project), True)]}],
-        "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "hooks/userPrompt.py", "codex"), True)]}],
-        "Stop": [{"hooks": [codexHandler(command(brain, "hooks/stop.py", "codex"))]}],
-        "SessionEnd": [{"hooks": [codexHandler(command(brain, "hooks/sessionEnd.py", "codex"))]}],
+        "SessionStart": [{"hooks": [codexHandler(command(brain, "sessionStart.py", "codex", project), True)]}],
+        "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "userPrompt.py", "codex"), True)]}],
+        "Stop": [{"hooks": [codexHandler(command(brain, "stop.py", "codex"))]}],
+        "SessionEnd": [{"hooks": [codexHandler(command(brain, "sessionEnd.py", "codex"))]}],
     }
 
 
@@ -50,26 +68,60 @@ def agyHooks(brain: Path, project: str | None = None) -> dict:
     def h(cmd: str) -> dict:
         return {"type": "command", "command": cmd, "timeout": TIMEOUT}
     return {
-        "SessionStart": [h(command(brain, "hooks/sessionStart.py", "antigravity", project))],
-        "Stop": [h(command(brain, "hooks/stop.py", "antigravity"))],
+        "SessionStart": [h(command(brain, "sessionStart.py", "antigravity", project))],
+        "Stop": [h(command(brain, "stop.py", "antigravity"))],
     }
 
 
-def claudeSettings() -> dict:
-    """The brain's .claude/settings.json: hooks through $CLAUDE_PROJECT_DIR (no absolute path), python per OS."""
-    def group(script: str, matcher: str | None = None) -> list:
-        g = {"hooks": [{"type": "command", "command": f'{host.PYTHON} -I "$CLAUDE_PROJECT_DIR/.brain/hooks/{script}"'}]}
-        return [{"matcher": matcher, **g} if matcher else g]
-    return {"hooks": {"SessionStart": group("sessionStart.py"), "UserPromptSubmit": group("userPrompt.py"),
-                      "Stop": group("stop.py"), "SessionEnd": group("sessionEnd.py"),
-                      "PreToolUse": group("preToolUse.py", "Write|Edit|MultiEdit|Bash|PowerShell")}}
+def fresh(brain: Path) -> dict[str, dict]:
+    """The brain's own hook files without anything of the user."""
+    return {CLAUDE: {"hooks": claudeHooks()}, CODEX: {"hooks": codexHooks(brain)}, AGY: {AGY_KEY: agyHooks(brain)}}
 
 
 def brainFiles(brain: Path) -> dict[str, str]:
-    """Generated (machine-local) hook files inside the brain (path relative to the brain: content)."""
-    dump = lambda d: json.dumps(d, indent=2) + "\n"  # noqa: E731
-    return {
-        ".claude/settings.json": dump(claudeSettings()),
-        ".codex/hooks.json": dump({"hooks": codexHooks(brain)}),
-        ".agents/hooks.json": dump({AGY_KEY: agyHooks(brain)}),
-    }
+    """The brain's own (machine-local) hook files as they must be: path relative to the brain -> text. The user's entries stay
+    as they are, letter for letter. A file that cannot be read as one is written anew (unreadable() names them)."""
+    out = {}
+    for rel, new in fresh(brain).items():
+        try:
+            data, text = hookFile.load(brain / rel, rel)
+            if rel == AGY:
+                data = {**data, **new}
+            else:
+                hookFile.checkHooks(data.get("hooks"), rel)
+                data["hooks"] = data.get("hooks") or {}
+                hookFile.place(data["hooks"], lambda c: hookFile.isHook(c, brain), new["hooks"])
+        except (Skip, OSError):
+            data, text = new, ""
+        out[rel] = hookFile.patch(text, data) if text.strip() else json.dumps(data, indent=2) + "\n"
+    return out
+
+
+def outdated(brain: Path) -> list[str]:
+    """Hook files of the brain that are missing or whose brain handlers are not today's."""
+    return [rel for rel, text in brainFiles(brain).items()
+            if not (brain / rel).is_file() or (brain / rel).read_bytes() != text.encode("utf-8")]
+
+
+def writeBrainFiles(brain: Path, rels: list[str] | None = None) -> list[str]:
+    """Write the brain's hook files that are not as they must be (rels: only these); returns them. One that cannot be read is
+    copied to trash/ first."""
+    texts, damaged = brainFiles(brain), unreadable(brain)
+    done = [rel for rel in outdated(brain) if rels is None or rel in rels]
+    for rel in done:
+        if rel in damaged:
+            fsUtil.copyFile(brain / rel, trash.freePlace(brain, rel), root=brain)
+        fsUtil.atomicWrite(brain / rel, texts[rel], root=brain)
+    return done
+
+
+def unreadable(brain: Path) -> list[str]:
+    """Hook files of the brain that are there but brainFiles would write anew."""
+    out = []
+    for rel in fresh(brain):
+        try:
+            data, _ = hookFile.load(brain / rel, rel)
+            hookFile.checkHooks(data.get("hooks") if rel != AGY else None, rel)
+        except (Skip, OSError):
+            out.append(rel)
+    return out

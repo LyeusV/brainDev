@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from tests.helpers import ROOT, run
 
-from clients import agents as agentsModule, link  # noqa: E402
+from clients import agents as agentsModule, hookFile, link  # noqa: E402
 from context import build as context  # noqa: E402
 
 
@@ -40,18 +40,18 @@ class TestLink(unittest.TestCase):
         self.assertIn(self.brain.as_posix(), data["permissions"]["additionalDirectories"])
         cmds = self.commands()
         self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
-        self.assertTrue(any('hooks/sessionStart.py" --project "myApp"' in c for c in cmds))
+        self.assertTrue(any("hooks/sessionStart.py';sys.argv+=['--project','myApp'];" in c for c in cmds))
         self.assertEqual(data["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit")
         self.assertIn(str(self.project), json.loads(link.LINKS_FILE.read_text()))
         self.assertEqual(json.loads(link.LINKS_FILE.read_text())[str(self.project)]["hookSet"], link.HOOK_SET)
-        self.assertTrue(any(c.endswith('hooks/userPrompt.py"') for c in cmds))
+        self.assertTrue(any(hookFile.script(c).endswith("/hooks/userPrompt.py") for c in cmds))
 
     def testLinkTwiceIsIdempotent(self):
         link.link(self.project, self.brain, None)
         link.link(self.project, self.brain, "other")
         cmds = self.commands()
         self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
-        self.assertTrue(any('--project "other"' in c for c in cmds))
+        self.assertTrue(any("'--project','other'" in c for c in cmds))
 
     def testUnlinkMovesProjectOnlyWhenAsked(self):  # decision 2026-12-13
         note = self.brain / "projects" / "myApp" / "myApp.md"
@@ -158,11 +158,11 @@ class TestLink(unittest.TestCase):
         link.link(self.project, self.brain, None)
         codex = json.loads((self.project / ".codex" / "hooks.json").read_text(encoding="utf-8"))
         cmds = [h["command"] for gs in codex["hooks"].values() for g in gs for h in g["hooks"]]
-        self.assertTrue(any("--agent codex" in c and '--project "myApp"' in c for c in cmds))
+        self.assertTrue(any("['--agent','codex','--project','myApp']" in c for c in cmds))
         toml = (self.project / ".codex" / "config.toml").read_text(encoding="utf-8")
         self.assertIn(f'writable_roots = ["{self.brain.as_posix()}"]', toml)
         agy = json.loads((self.project / ".agents" / "hooks.json").read_text(encoding="utf-8"))
-        self.assertIn("--agent antigravity", agy["brain"]["SessionStart"][0]["command"])
+        self.assertIn("'--agent','antigravity'", agy["brain"]["SessionStart"][0]["command"])
         link.unlink(self.project, self.brain)
         self.assertEqual(list(self.project.iterdir()), [])
 
@@ -278,7 +278,7 @@ class TestLink(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows only: paths without case")
     def testOursFoundWithOtherCaseAndSlashes(self):
-        old = link.hookCommands(self.brain, "myApp")["Stop"]
+        old = f'python -I "{self.brain.as_posix()}/.brain/hooks/stop.py"'  # as until 0.24.1, edited by hand
         variant = old.replace("/", "\\").upper().replace("PYTHON -I", "python -I")
         self.assertTrue(link.isOurs(variant, self.brain))
         self.assertFalse(link.isOurs(old.replace("brain/.brain", "brain2/.brain"), self.brain))
@@ -305,7 +305,10 @@ class TestLink(unittest.TestCase):
         self.assertEqual(bak.read_text(encoding="utf-8"), '{"model": "opus"}')
         linked = self.settings.read_bytes()
         link.link(self.project, self.brain, "other", ["claude"])
-        self.assertEqual(bak.read_bytes(), linked)  # one .bak, overwritten
+        self.assertEqual(bak.read_text(encoding="utf-8"), '{"model": "opus"}')  # only brain wrote since: still the user's own file
+        self.writeSettings(linked.replace(b"opus", b"mine"))
+        link.link(self.project, self.brain, "third", ["claude"])
+        self.assertEqual(bak.read_bytes(), linked.replace(b"opus", b"mine"))  # one .bak, overwritten
         self.assertEqual(sorted(p.name for p in self.settings.parent.iterdir()),
                          ["settings.local.json", "settings.local.json.bak"])
 
@@ -316,8 +319,8 @@ class TestLink(unittest.TestCase):
         self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
         self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
 
-    def testAgyKeyOfAnotherBrainIsSkipped(self):
-        other = {"brain": agentsModule.agyHooks(Path(self.tmp.name) / "otherBrain")}
+    def testAgyKeyThatIsNotBrainsIsSkipped(self):
+        other = {"brain": {"Stop": [{"type": "command", "command": "npm run brain"}]}}
         agy = self.project / ".agents" / "hooks.json"
         agy.parent.mkdir()
         agy.write_text(json.dumps(other), encoding="utf-8")
@@ -325,6 +328,108 @@ class TestLink(unittest.TestCase):
         self.assertEqual(json.loads(agy.read_text(encoding="utf-8")), other)
         link.unlink(self.project, self.brain)
         self.assertEqual(json.loads(agy.read_text(encoding="utf-8")), other)
+
+    # ---- one project, one brain ----
+
+    def hookTexts(self):
+        return "".join(f.read_text(encoding="utf-8") for f in sorted(self.project.rglob("*")) if f.is_file() and f.suffix != ".bak")
+
+    def testLinkingToAnotherBrainMovesTheProject(self):
+        other = Path(self.tmp.name) / "otherBrain"
+        (other / "memory").mkdir(parents=True)
+        for forget in (False, True):  # also when links.json is lost (it is disposable) or the brain was moved
+            link.link(self.project, other, None)
+            if forget:
+                link.LINKS_FILE.unlink()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                link.link(self.project, self.brain, None)
+            self.assertIn("otherBrain", out.getvalue())
+            self.assertNotIn("otherBrain", self.hookTexts())
+            self.assertEqual(len(self.commands()), 5)
+            self.assertEqual(link.loadLinks()[str(self.project)]["brain"], str(self.brain))
+            link.unlink(self.project, self.brain)
+            self.assertEqual(list(self.project.iterdir()), [], forget)
+
+    def testUnlinkOfTheFirstBrainLeavesTheSecond(self):  # links made before 0.25.0: both brains' hooks in one file
+        other = Path(self.tmp.name) / "otherBrain"
+        link.link(self.project, self.brain, None, ["claude"])
+        both = json.loads(self.settings.read_text(encoding="utf-8"))
+        for event, groups in link.claudeGroups(other, "myApp").items():
+            both["hooks"][event] += groups
+        both["permissions"]["additionalDirectories"].append(other.as_posix())
+        self.settings.write_text(json.dumps(both), encoding="utf-8")
+        links = link.loadLinks()
+        links[str(self.project)] = {"brain": str(other), "name": "myApp", "agents": ["claude"]}
+        link.LINKS_FILE.write_text(json.dumps(links), encoding="utf-8")
+        self.assertEqual(link.linksOf(self.brain), {})
+        self.assertEqual(link.projectsOf(self.brain), [str(self.project)])  # brain delete finds it
+        self.assertTrue(link.unlink(self.project, self.brain))
+        self.assertEqual({hookFile.brainOf(c) for c in self.commands()}, {other})
+        self.assertNotIn(f'"{self.brain.as_posix()}"', self.hookTexts())
+        self.assertEqual(link.loadLinks()[str(self.project)]["brain"], str(other))
+
+    # ---- unlink gives the files back byte for byte ----
+
+    ODD_FILES = {".claude/settings.local.json": [b'{"model":"opus" ,"hooks":{}}', b"{}", b"", b" \r\n", b'\xef\xbb\xbf{\r\n\t"a": [ 1,2 ]\r\n}',
+                                                 b'{"hooks": {"Stop": []}, "permissions": {"additionalDirectories": []}}'],
+                 ".codex/hooks.json": [b'{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo \xc3\xa7"}]}]}}\n\n'],
+                 ".codex/config.toml": [b'model = "x"', b"", b"\n\n", b'model = "x"\r\n\r\n\r\n', b"[sandbox_workspace_write]\n"],
+                 ".agents/hooks.json": [b'{ "lint" : {} }', b'{"brain": {}}']}
+
+    def testUnlinkGivesTheSameBytes(self):
+        for n in range(max(map(len, self.ODD_FILES.values()))):
+            files = {rel: texts[n % len(texts)] for rel, texts in self.ODD_FILES.items()}
+            for relink in (False, True):
+                with self.subTest(n=n, relink=relink):
+                    for rel, data in files.items():
+                        (self.project / rel).parent.mkdir(exist_ok=True)
+                        (self.project / rel).write_bytes(data)
+                    link.link(self.project, self.brain, None)
+                    if relink:
+                        link.link(self.project, self.brain, "renamed")
+                    self.assertTrue(link.unlink(self.project, self.brain))
+                    self.assertEqual({f.relative_to(self.project).as_posix(): f.read_bytes() for f in self.project.rglob("*") if f.is_file()}, files)
+
+    def testUnlinkKeepsEmptyFoldersOfTheUser(self):
+        (self.project / ".claude").mkdir()
+        link.link(self.project, self.brain, None)
+        link.unlink(self.project, self.brain)
+        self.assertEqual([p.name for p in self.project.iterdir()], [".claude"])
+
+    def testUnlinkKeepsWhatTheUserChangedSince(self):
+        self.writeSettings('{\n   "model": "opus"\n}')
+        link.link(self.project, self.brain, None, ["claude"])
+        self.writeSettings(self.settings.read_text(encoding="utf-8").replace('"opus"', '"fable",\n   "mine": [1,2]'))
+        link.unlink(self.project, self.brain)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), '{\n   "model": "fable",\n   "mine": [1,2]\n}')
+
+    def testExcludeWithoutLastLineEnd(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        exclude = self.project / ".git" / "info" / "exclude"
+        with unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name, "HOME": self.tmp.name, "USERPROFILE": self.tmp.name}):
+            for text in (b"*.log", b"", b"\n\n", b"caf\xe9.txt\n", b"a\r\nb"):
+                exclude.write_bytes(text)
+                link.link(self.project, self.brain, None)
+                self.assertTrue(link.gitIgnored(self.project), text)
+                link.unlink(self.project, self.brain)
+                self.assertEqual(exclude.read_bytes(), text)
+
+    # ---- old links ----
+
+    def testRefreshBringsOldLinksUpToDate(self):  # until 0.24.1 a missing brain blocked the agent (exit 2)
+        runtime = f"{self.brain.as_posix()}/.brain"
+        old = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f'python -I "{runtime}/hooks/stop.py"'},
+                                             {"type": "command", "command": f'python "{runtime}/brain.py" sync now'}]}]}}
+        (self.brain / ".brain").mkdir()
+        (self.brain / ".brain" / "brain.py").write_text("")
+        self.writeSettings(json.dumps(old))
+        link.LINKS_FILE.parent.mkdir(parents=True)
+        link.LINKS_FILE.write_text(json.dumps({str(self.project): {"brain": str(self.brain), "name": "myApp", "agents": ["claude"]},
+                                               str(self.project / "gone"): {"brain": str(self.brain), "name": "x"}}))
+        self.assertEqual(len(link.refresh(self.brain)), 1)
+        self.assertEqual(self.commands(), [link.hookCommands(self.brain, "myApp")["Stop"], f'python "{runtime}/brain.py" sync now'])
+        self.assertEqual(link.refresh(self.brain), [])
 
     def testCodexInvalidHooksLeavesTomlAlone(self):
         (self.project / ".codex").mkdir()

@@ -222,10 +222,7 @@ def main() -> None:
         sys.exit(syncCli.run(resolveBrain(args.brain), args.action, args.values, args.asJson))
     if args.command == "setup":
         brain = resolveBrain(args.brain)
-        written = [rel for rel, text in agents.brainFiles(brain).items()
-                   if not (brain / rel).is_file() or fsUtil.readText(brain / rel) != text]
-        for rel in written:
-            fsUtil.atomicWrite(brain / rel, agents.brainFiles(brain)[rel], root=brain)
+        written = agents.writeBrainFiles(brain)
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         if done := obsidian.apply(brain):
             print(f"Obsidian settings: {', '.join(done)}")

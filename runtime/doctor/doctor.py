@@ -9,10 +9,9 @@ private, at any depth) are only counted, never named. A fix is offered (fixable)
 
 Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), regenerate the Codex/Antigravity hook files
 (deploy-owned), drop links.json entries whose project folder is gone (not when its drive or share is missing),
-rewrite the commands of brain's own hook handlers in linked folders that still point to old script paths or lack
-`python -I` (never adds back what the user removed), add once a hook event that brain link began writing after the
-folder was linked (links.json hookSet), remove brain's own temp files
-left by interrupted writes. Everything else is reported.
+rewrite the commands of brain's own hook handlers in linked folders that are not in today's form (never adds back what the
+user removed), add once a hook event that brain link began writing after the folder was linked (links.json hookSet),
+remove brain's own temp files left by interrupted writes. Everything else is reported.
 """
 
 import difflib
@@ -24,8 +23,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote
 
-from clients import agents, link as linkTool
-from clients.link import LINKS_FILE, readJson, writeJson
+from clients import agents, hookFile, link as linkTool
+from clients.link import readJson
 from context import build as context
 from core import fsUtil, hookSafe, names, pythonCheck
 from install import manifest, update, userBlock
@@ -69,9 +68,6 @@ COPY_NAME = re.compile(r"^(.+?) \(\d+\)$")  # Drive/OneDrive/Windows: "name (1).
 NUM_COPY = re.compile(r"^(.+?) \d+$")         # iCloud/macOS: "name 2.md"; also a normal title ("python 3"), so the
 COPY_SIMILAR = 0.8                            # content must match too (line similarity at least this)
 GIT_MARK = re.compile(r"^(<{7}|>{7})(?: |$)", re.M)
-SCRIPT = re.compile(r'"([^"]*[/\\]\.brain[/\\][^"]*?\.py)"|(\S*[/\\]\.brain[/\\]\S*?\.py)')
-ISOLATED = re.compile(r"\s-\w*I\w*\s")
-PROJECT_DIR = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%")
 CLAUDE_FILES = [Path(".claude") / "settings.json", linkTool.SETTINGS]
 
 
@@ -197,11 +193,10 @@ def checkSystem(d: Doctor) -> None:
     for rel in SYSTEM:
         if not (brain / rel).is_file():
             d.add("error", f"missing {rel}: run brain update --force (or deploy from brainDev)")
-    for rel, content in agents.brainFiles(brain).items():
-        file = brain / rel
-        if not file.is_file() or fsUtil.readText(file) != content:
-            d.repair(f"{rel} is missing or points elsewhere (brain moved?)", lambda f=file, c=content: (
-                fsUtil.atomicWrite(f, c, root=brain)))
+    damaged = agents.unreadable(brain)
+    for rel in agents.outdated(brain):
+        what = "cannot be read (the old file goes to trash/)" if rel in damaged else "is missing or lacks brain's hooks of today (brain moved?)"
+        d.repair(f"{rel} {what}", lambda r=rel: agents.writeBrainFiles(brain, [r]))
     agentsFile = brain / userBlock.FILE
     if agentsFile.is_file() and userBlock.broken(readBytes(agentsFile)):
         d.add("warn", "AGENTS.md: user rules markers are broken (one missing, doubled or in the wrong order); "
@@ -250,8 +245,8 @@ def hookCommands(path: Path, agy: bool = False) -> list[tuple[str, str]]:
 def hookProblems(folder: Path, brain: Path) -> dict:
     """Brain hook commands (scripts in some .brain/ folder) of a folder: problems by kind.
     unreadable: [file]; gone: [script] (other brains' paths; this brain's old paths: link.staleFound);
-    python: [(exe, what is wrong)]; noIsolate: [agent]; twice: [(event, script)]."""
-    out = {"unreadable": [], "gone": [], "python": [], "noIsolate": [], "twice": []}
+    python: [(exe, what is wrong)]; other: [brain] (another brain's hooks too); twice: [(event, script)]."""
+    out = {"unreadable": [], "gone": [], "python": [], "other": [], "twice": []}
     files = {"claude": CLAUDE_FILES, "codex": [linkTool.CODEX_HOOKS], "antigravity": [linkTool.AGY_HOOKS]}
     ownRuntime = f"{(brain / '.brain').as_posix()}/".lower()
     for agent, rels in files.items():
@@ -265,19 +260,18 @@ def hookProblems(folder: Path, brain: Path) -> dict:
                 out["unreadable"].append((rel.as_posix(), type(e).__name__))
                 continue
             for event, cmd in commands:
-                cmd = PROJECT_DIR.sub(folder.as_posix(), cmd)
-                if not (m := SCRIPT.search(cmd)):
+                if not (script := hookFile.script(cmd, folder)):
                     continue
-                script = (m.group(1) or m.group(2)).replace("\\", "/")
                 key = (event, os.path.normcase(script))
                 seen[key] = (seen.get(key, (0, ""))[0] + 1, Path(script).name)
-                if not script.lower().startswith(ownRuntime) and not Path(script).is_file():
-                    out["gone"].append(script)
+                if not script.lower().startswith(ownRuntime):
+                    if not Path(script).is_file():
+                        out["gone"].append(script)
+                    elif hookFile.isHook(cmd, folder):
+                        out["other"].append(script[:script.lower().rfind("/.brain/")])
                 exe = cmd[1:].split('"', 1)[0] if cmd.startswith('"') else cmd.split(" ", 1)[0]
                 if wrong := pythonCheck.problem(exe):
                     out["python"].append((exe, wrong))
-                if not ISOLATED.search(cmd[:m.start()] + " ") and linkTool.isOurs(cmd, brain):
-                    out["noIsolate"].append(agent)  # only this brain's handlers: --fix can rewrite only those
         out["twice"] += [(e, name) for (e, _), (n, name) in seen.items() if n > 1]
     return {k: list(dict.fromkeys(v)) for k, v in out.items()}
 
@@ -287,6 +281,8 @@ def reportHooks(d: Doctor, problems: dict, where: str) -> None:
         d.add("warn", f"{where}: hook file {rel} could not be read ({error}); its hooks do not run")
     for s in problems["gone"]:
         d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? run brain link again)")
+    for other in problems["other"]:
+        d.add("warn", f"{where}: the hooks of another brain run too ({other}); run brain link again to keep only this one")
     for exe, wrong in problems["python"]:
         d.add("warn", f"{where}: hook command starts {exe}, {wrong}; brain hooks do not run")
     for event, script in problems["twice"]:
@@ -296,9 +292,6 @@ def reportHooks(d: Doctor, problems: dict, where: str) -> None:
 def checkHooks(d: Doctor) -> None:
     problems = hookProblems(d.brain, d.brain)
     reportHooks(d, problems, "brain")
-    if problems["noIsolate"]:
-        d.add("warn", f"brain: hook commands without python -I ({', '.join(problems['noIsolate'])}); "
-                      "brain update --force writes them again")
     since = ago(d.today, HOOK_ERROR_DAYS)
     if recent := [e for e in hookSafe.errors(d.brain) if str(e.get("time", "")) >= since]:
         last = recent[-1]
@@ -312,23 +305,20 @@ def checkTemps(d: Doctor) -> None:
 
 
 def dropLink(path: str) -> None:
-    """Remove one entry from links.json; everything else stays as it is."""
-    links = readJson(LINKS_FILE)
-    if isinstance(links, dict) and links.pop(path, None) is not None:
-        writeJson(LINKS_FILE, links)
+    linkTool.saveLinks(lambda links: links.pop(path, None))
 
 
 def checkLinks(d: Doctor) -> None:
     """Linked folders of this brain (links.json is disposable, K6: broken or wrong-shaped counts as empty)."""
     brain = d.brain
     try:
-        raw = readJson(LINKS_FILE)
+        raw = readJson(linkTool.LINKS_FILE)
     except (OSError, ValueError, RecursionError, UnicodeDecodeError):
         raw = None
     if raw is None or not isinstance(raw, dict):
-        d.add("info", f"{LINKS_FILE.name} could not be read or has the wrong shape; counted as empty "
+        d.add("info", f"{linkTool.LINKS_FILE.name} could not be read or has the wrong shape; counted as empty "
                       "(brain link in each project folder writes it again)")
-    ours = linkTool.linksOf(brain, LINKS_FILE)
+    ours = linkTool.linksOf(brain)
     for p, info in ours.items():
         project = Path(p)
         if not project.is_dir():
@@ -342,27 +332,18 @@ def checkLinks(d: Doctor) -> None:
         problems = hookProblems(project, brain)
         reportHooks(d, problems, f"linked folder {p}")
         newHooks(d, p, info)
-        stale = linkTool.staleHooks(project, brain)
-        old = [f"old brain hook paths ({', '.join(stale)})"] if stale else []
-        old += ["hook commands without python -I"] if problems["noIsolate"] else []
-        if not old:
-            continue
-        msg = f"linked folder runs {' and '.join(old)}: {p}"
-        agentList = list(dict.fromkeys([a for a, _ in linkTool.staleFound(project, brain)] + problems["noIsolate"]))
-        name = info["name"] if isinstance(info.get("name"), str) and info["name"] else project.name
-        if linkTool.rewriteHooks(project, brain, name, agentList, dry=not d.fix):  # only what would really change
-            d.add("fixed" if d.fix else "fixable", msg)
-        else:
-            d.add("warn", f"{msg}; --fix cannot rewrite it (file tracked by git, not valid JSON, .claude/settings.json "
-                          "or an event brain link does not write), change it by hand or run brain link there again")
+        name, stale = linkTool.linkName(p, info), linkTool.staleHooks(project, brain)
+        what = f"runs old brain hook paths ({', '.join(stale)})" if stale else "runs brain's hooks with an older form of the command"
+        if linkTool.rewriteHooks(project, brain, name, list(linkTool.FILES), dry=not d.fix):  # only what would really change
+            d.add("fixed" if d.fix else "fixable", f"linked folder {what}: {p}")
+        elif stale or linkTool.oldForm(project, brain, name):
+            d.add("warn", f"linked folder {what}: {p}; --fix cannot rewrite it (file tracked by git, not valid JSON, "
+                          ".claude/settings.json or an event brain link does not write), change it by hand or run brain link there again")
 
 
 def markHookSet(path: str) -> None:
-    """links.json: this link now has every hook event of link.HOOK_SET; everything else stays as it is."""
-    links = readJson(LINKS_FILE)
-    if isinstance(links, dict) and isinstance(links.get(path), dict):
-        links[path]["hookSet"] = linkTool.HOOK_SET
-        writeJson(LINKS_FILE, links)
+    """links.json: this link now has every hook event of link.HOOK_SET."""
+    linkTool.saveLinks(lambda links: links[path].update(hookSet=linkTool.HOOK_SET) if path in links else None)
 
 
 def newHooks(d: Doctor, p: str, info: dict) -> None:
@@ -371,7 +352,7 @@ def newHooks(d: Doctor, p: str, info: dict) -> None:
     pending = {a: e for a in agentList if isinstance(a, str) and (e := linkTool.newEvents(info, a))}
     if not pending:
         return
-    name = info["name"] if isinstance(info.get("name"), str) and info["name"] else Path(p).name
+    name = linkTool.linkName(p, info)
     done, blocked = linkTool.addNewHooks(Path(p), d.brain, name, pending, dry=not d.fix)
     events = ", ".join(dict.fromkeys(e for a in done for e in pending[a]))
     if done:

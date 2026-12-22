@@ -22,7 +22,7 @@ class Base(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.brain = self.root / "brain"
         run("init", str(self.brain))
-        doctor.LINKS_FILE = self.root / "links.json"
+        linkTool.LINKS_FILE = self.root / "links.json"
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -137,18 +137,18 @@ class TestDoctor(Base):
 
     def testGoneLinkRemovedOnFix(self):
         gone, kept = str(self.root / "gone"), str(self.root)
-        doctor.LINKS_FILE.write_text(json.dumps({
+        linkTool.LINKS_FILE.write_text(json.dumps({
             gone: {"brain": str(self.brain), "name": "gone"},
             kept: {"brain": str(self.brain), "name": "kept"},
             "other": {"brain": "elsewhere", "name": "x"}}))
         self.assertTrue(self.has(self.levels(), "fixable", gone))
         self.levels(fix=True)
-        self.assertEqual(set(json.loads(doctor.LINKS_FILE.read_text())), {kept, "other"})
+        self.assertEqual(set(json.loads(linkTool.LINKS_FILE.read_text())), {kept, "other"})
 
     def testAntigravityOnlyLinkIsFine(self):
         project = self.root / "proj"
         project.mkdir()
-        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj", "agents": ["antigravity"]}}))
+        linkTool.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj", "agents": ["antigravity"]}}))
         self.assertTrue(self.has(self.levels(), "warn", "no brain settings"))
         (project / ".agents").mkdir()
         (project / ".agents" / "hooks.json").write_text(json.dumps({"brain": {}}))
@@ -161,7 +161,7 @@ class TestDoctor(Base):
         settings.parent.mkdir(parents=True)
         settings.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": old}]}]},
                                         "permissions": {"additionalDirectories": [self.brain.as_posix()]}}))
-        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj",
+        linkTool.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj",
                                                                 "agents": ["claude"]}}))
         self.assertTrue(self.has(self.levels(), "fixable", "old brain hook paths (context.py)"))
         self.levels(fix=True)
@@ -267,12 +267,12 @@ class TestDoctorRedesign(Base):
         runtime = (self.brain / ".brain").as_posix()
         hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": f'python "{runtime}/hooks/sessionStart.py"'}]}]}
         settings = self.write(".claude/settings.local.json", json.dumps({"hooks": hooks}), project)
-        doctor.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj"}}))
-        self.assertTrue(self.has(self.levels(), "fixable", "hook commands without python -I"))
+        linkTool.LINKS_FILE.write_text(json.dumps({str(project): {"brain": str(self.brain), "name": "proj"}}))
+        self.assertTrue(self.has(self.levels(), "fixable", "runs brain's hooks with an older form of the command"))
         self.levels(fix=True)
         self.assertIn(" -I ", settings.read_text(encoding="utf-8"))
         found = self.levels()
-        self.assertFalse(self.has(found, "fixable", "python -I"))
+        self.assertFalse(self.has(found, "fixable", "older form"))
         self.write(".claude/settings.json", json.dumps({"hooks": json.loads(settings.read_text())["hooks"]}), project)
         self.assertTrue(self.has(self.levels(), "warn", "hook SessionStart sessionStart.py is registered twice"))
 
@@ -375,7 +375,7 @@ class TestReview4(Base):
         return doctor.collect(self.brain, fix, date(2026, 12, 10))
 
     def link(self, project, info=None):
-        doctor.LINKS_FILE.write_text(json.dumps({str(project): info or {"brain": str(self.brain), "name": "proj"}}))
+        linkTool.LINKS_FILE.write_text(json.dumps({str(project): info or {"brain": str(self.brain), "name": "proj"}}))
 
     def testPrivateIsNeverNamed(self):  # bug 1, nit 10
         old = [self.write("knowledge/private/bankAccounts.md", "x"),
@@ -413,15 +413,15 @@ class TestReview4(Base):
         self.write(".claude/settings.local.json", "{}", project)
         self.link(project)
         found = self.items()
-        self.assertTrue(any(i["level"] == "warn" and "python -I" in i["message"] for i in found), found)
+        self.assertTrue(any(i["level"] == "warn" and "older form of the command" in i["message"] for i in found), found)
         self.assertFalse([i for i in found if i["level"] == "fixable"])
 
     def testBrokenLinksFile(self):  # bug 3
         for text in ("{bad", "[1, 2]", json.dumps({"x": {"brain": 123}}), json.dumps({"x": "y"}), '"text"'):
-            doctor.LINKS_FILE.write_text(text)
+            linkTool.LINKS_FILE.write_text(text)
             found = self.items(fix=True)
             self.assertFalse([i for i in found if "failed" in i["message"]], text)
-        doctor.LINKS_FILE.write_text("[1, 2]")
+        linkTool.LINKS_FILE.write_text("[1, 2]")
         self.assertTrue(self.has(self.levels(), "info", "links.json could not be read or has the wrong shape"))
 
     def testFixKeepsWhatTheUserRemoved(self):  # risk 15: only fix what is there
@@ -456,7 +456,7 @@ class TestReview4(Base):
         self.assertEqual(list(data["hooks"]), ["SessionStart", "Stop", "UserPromptSubmit", "SessionEnd"])
         self.assertIn("/.brain/hooks/userPrompt.py", data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
         self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0], user)
-        self.assertEqual(json.loads(doctor.LINKS_FILE.read_text())[str(project)]["hookSet"], linkTool.HOOK_SET)
+        self.assertEqual(json.loads(linkTool.LINKS_FILE.read_text())[str(project)]["hookSet"], linkTool.HOOK_SET)
         del data["hooks"]["UserPromptSubmit"]  # the user removes it: never added back
         settings.write_text(json.dumps(data), encoding="utf-8")
         found = self.items(fix=True)
@@ -480,7 +480,7 @@ class TestReview4(Base):
         self.link(gone)
         found = self.items(fix=True)
         self.assertTrue(any(i["level"] == "info" and "not reachable" in i["message"] for i in found))
-        self.assertIn(gone, json.loads(doctor.LINKS_FILE.read_text()))
+        self.assertIn(gone, json.loads(linkTool.LINKS_FILE.read_text()))
 
     def testLinkCheckDoesNotNag(self):  # risk 4
         self.write("attachments/img.png", "x")
