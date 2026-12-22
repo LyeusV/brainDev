@@ -152,7 +152,7 @@ brainDev/
 - 0.23.1 (2026-12-22): bağımsız incelemenin bulguları. Plan birleştirme maddeyi üstündeki maddeyle birlikte tanır (iki maddenin altındaki aynı metin karışmaz); kod bloğu, tablo ve alt satırlı madde bölünmez. Repodayken 95 MB'ı aşan dosya gönderilmez. "Taşındı" sayılmak için notun satırlarının en az yarısı aynı olmalı; `private/`dan dışarı taşınma sayılmaz. Tek bozuk byte notun kalanını bozmaz. `brain update` eski sürüme dönmez (`--force` ile de). Obsidian ayarlarını `brain setup` da yazar. Web: kaydederken yazılan silinmez; başka sekmede açık metni gönderen sekme olmaz (`navigator.locks`).
 
 **Sıradaki:**
-1. Kullanıcı web'i dener, düzeltmeler biter; ilk release; arkadaşlar eski beyni silip yenisini kurar.
+1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.
 2. 1.0.0: her şey istendiği gibi çalışınca. Sonra aktif geliştirme ihtiyaç olana kadar durur.
 
 ## Vizyon (uzun vade, 2026-12-09)
