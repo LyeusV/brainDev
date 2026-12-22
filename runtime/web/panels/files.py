@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from core import fsUtil, names
 from doctor import doctor
+from web import once
 from web.panels.base import PanelError
 from web.panels.notes import digest, swapped
 from web.store import HIDDEN, NotAllowed
@@ -60,6 +61,8 @@ def attach(store, body: dict) -> dict:
     suffix = posixpath.splitext(name)[1].lower()
     if not SHOWN.get(suffix, "").startswith("image/"):
         raise PanelError(400, "notImage")
+    if made := once.before(store, body.get("id")):  # sent again, its answer was lost
+        return {"name": posixpath.basename(made), "path": made}
     from core import lock  # noqa: PLC0415
     folder = store.brain / ("private/attachments" if body.get("private") == "1" else "attachments")
     with lock.held(store.brain, LOCK):
@@ -70,6 +73,7 @@ def attach(store, body: dict) -> dict:
         path = folder / (free + suffix)
         store.journal([store.rel(path)])
         fsUtil.atomicWrite(path, data, root=store.brain)
+    once.done(store, body.get("id"), store.rel(path))
     return {"name": path.name, "path": store.rel(path)}
 
 

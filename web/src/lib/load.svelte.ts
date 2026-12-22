@@ -1,4 +1,4 @@
-// Load a panel's data with loading and error state: const p = panel("tasks"); p.data, p.error, p.reload().
+// Load a panel's data with loading and error state: const p = panel("tasks"); p.data, p.error, p.reload(), p.send(action, body).
 import { api, ApiError } from "./api";
 import { errorText } from "./i18n";
 import { show } from "./toast.svelte";
@@ -7,10 +7,15 @@ export const SHOWN = "brain:shown";  // the tab is looked at again after a while
 
 export function panel<T = any>(name: string, query: () => Record<string, string> = () => ({}), live = true) {
   const state = $state({ data: null as T | null, error: "", loading: true });
+  // Answers may come in another order than they were asked: an older one is never shown over a newer one, nor one that
+  // does not know a change that is on its way yet.
+  let asked = 0, shown = 0, changing = 0;
+  function take(n: number, data: T) { if (n > shown && n >= changing) { shown = n; state.data = data; } }
   async function reload() {
+    const n = ++asked;
     state.loading = true;
     try {
-      state.data = await api.panel<T>(name, query());
+      take(n, await api.panel<T>(name, query()));
       state.error = "";
     } catch (e) {
       if (state.data && e instanceof ApiError && e.code === "network") show(errorText(e), "error");  // what is shown stays
@@ -19,9 +24,25 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
       state.loading = false;
     }
   }
+  /** A change the page shows at once; the answer (the new data) replaces it, a refusal reloads it. null: refused. */
+  async function send(action: string, body: any, undo: (() => void) | null = null): Promise<any> {
+    const n = changing = ++asked, ended = () => { if (changing === n) changing = 0; };
+    try {
+      const out = await api.act(name, action, body);
+      take(n, out);
+      ended();
+      return out;
+    } catch (err) {
+      ended();
+      undo?.();
+      show(errorText(err), "error");
+      await reload();
+      return null;
+    }
+  }
   reload();
   // live: loaded again when the tab is looked at after a while (not a screen that would lose its place)
   if (live) $effect(() => { window.addEventListener(SHOWN, reload); return () => window.removeEventListener(SHOWN, reload); });
-  return { get data() { return state.data; }, set data(v) { state.data = v; }, get error() { return state.error; },
-    get loading() { return state.loading; }, reload };
+  return { get data() { return state.data; }, set data(v) { shown = ++asked; state.data = v; }, get error() { return state.error; },
+    get loading() { return state.loading; }, reload, send };
 }

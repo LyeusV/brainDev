@@ -74,13 +74,14 @@ def data(store, query: dict) -> dict:
 
 
 def add(store, body: dict) -> dict:
-    """`- [ ] text` into the `## Plan` of body.day (default today)."""
+    """`- [ ] text` into the `## Plan` of body.day (default today), with body.notes under it."""
     entry, when = oneLine(body.get("text")), body.get("day") or f"{store.today():%Y-%m-%d}"
+    under, mark = noteLines(body.get("notes") or "", ""), "x" if body.get("done") is True else " "
     if day(when) is None:
         raise PanelError(400, "badInput")
     when = f"{day(when):%Y-%m-%d}"
     if once.before(store, body.get("id")) is None:
-        store.update(names.dayRel("plans", when), lambda t: addItem(t, entry), LOCK, store.fromTemplate("plans", when))
+        store.update(names.dayRel("plans", when), lambda t: addItem(t, entry, mark, under), LOCK, store.fromTemplate("plans", when))
         once.done(store, body.get("id"))
     return data(store, {})
 
@@ -92,10 +93,11 @@ def setDone(store, body: dict) -> dict:
 
 
 def itemAt(text: str, body: dict):
-    """The item at body.line whose text is still body.text (and its notes body.wasNotes, when the page sends what it saw),
-    else 409: the file changed since the page read it."""
-    item = next((b for b in planItems.items(text) if type(body.get("line")) is int and b.start == body["line"]), None)
-    if item is None or item.text != body.get("text") or body.get("wasNotes") not in (None, notesOf(text.split("\n"), item)):
+    """The item with body.text at body.line, or on another line when it is the only one with that text (an item above it
+    came or went); its notes must be body.wasNotes, when the page sends what it saw. Else 409: the plan changed."""
+    same = [b for b in planItems.items(text) if b.text == body.get("text")]
+    item = next((b for b in same if b.start == body.get("line")), same[0] if len(same) == 1 else None)
+    if item is None or body.get("wasNotes") not in (None, notesOf(text.split("\n"), item)):
         raise PanelError(409, "changedMeanwhile")
     return item
 

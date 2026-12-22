@@ -7,10 +7,11 @@
   // Edit one task: a wide panel on the right (PC) or a full page (phone). A plan item (a `- [ ]` line of a day) has
   // title, notes (the lines under it), day and done; "Make it a task" turns it into a task note (kind: task).
   // A task note has title, notes (its `## Notes`), due date, status, project and done-when (done then needs a proof).
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { t } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
-  import { keep, kept, forget } from "../lib/drafts";
+  import { keep, adopt, forget, merge } from "../lib/drafts";
+  import { show } from "../lib/toast.svelte";
 
   let { name, start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
     name: string; start: Draft; projects: string[]; today: string; readOnly?: boolean;
@@ -20,12 +21,21 @@
   const BOARD = ["inbox", "active", "waiting", "blocked"];
   // The panel edits its own copy, kept in this browser until it is saved: a closed tab loses nothing.
   const FORM = () => "form:" + name;
+  // svelte-ignore state_referenced_locally
+  let from: Draft = { ...start };  // what d was typed on; the file may change meanwhile
+  function onNow(was: Draft, mine: Draft): Draft {
+    const m = merge(was, mine, { ...start });
+    from = { ...start };
+    if (m.both) show(t("taskSheet.both"), "error");
+    return m.form;
+  }
   function first(): Draft {
-    const d = kept(FORM());
-    try { if (d && d.hash === JSON.stringify(start)) return { ...start, ...JSON.parse(d.text) }; } catch { /* old value */ }
+    const d = adopt(FORM());
+    try { if (d?.hash) return onNow(JSON.parse(d.hash), JSON.parse(d.text)); } catch { /* old value */ }
     return { ...start };
   }
   let d = $state<Draft>(first());
+  $effect(() => { const now = JSON.stringify(start); untrack(() => { if (now !== JSON.stringify(from)) d = onNow(from, { ...d }); }); });
   let sending = $state(false);
   let titleBox: HTMLTextAreaElement | undefined = $state();
   let sheet: HTMLDivElement | undefined = $state();

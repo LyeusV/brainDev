@@ -12,6 +12,8 @@
     return () => window.removeEventListener(RESTORED, p.reload);
   });
   let readOnly = $derived(!!nav.status?.readOnly);
+  let busy = $state(false);
+  const PART = 1000;  // ids in one request
 
   function size(n: number): string {
     return n < 1024 ? `${fmt(n)} B` : n < 1048576 ? `${fmt(Math.round(n / 1024))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
@@ -33,16 +35,20 @@
     if (!confirm(t("trash.confirmOne", { path: item.item || item.path }))) return;
     const before = p.data.items;
     p.data.items = before.filter((x: any) => x !== item);
-    act("deleteForever", { id: item.id, confirm: true }, () => show(t("trash.deleted"), "ok"), () => (p.data.items = before));
+    act("deleteForever", { ids: [item.id], confirm: true }, gone, () => (p.data.items = before));
   }
-  function emptyAll() {
-    if (!confirm(t("trash.confirmAll", { n: p.data.count }))) return;
-    act("emptyAll", { confirm: true, count: p.data.count }, () => show(t("trash.deleted"), "ok"), () => {});
+  async function emptyAll() {  // exactly the files shown here: one that came meanwhile stays
+    const ids: string[] = p.data.items.map((x: any) => x.id);
+    if (!confirm(t("trash.confirmAll", { n: ids.length }))) return;
+    busy = true;
+    for (let i = 0; i < ids.length; i += PART) await act("deleteForever", { ids: ids.slice(i, i + PART), confirm: true }, gone, () => { i = ids.length; });
+    busy = false;
   }
+  const gone = (out: any) => out.left ? show(t("trash.left", { n: out.left }), "error") : show(t("trash.deleted"), "ok");
 </script>
 
 <Head title={t("panel.trash")} onRefresh={p.reload}>
-  {#if p.data?.count && !readOnly}<button class="btn danger small" onclick={emptyAll}>{t("trash.emptyAll")}</button>{/if}
+  {#if p.data?.items.length && !readOnly}<button class="btn danger small" disabled={busy} onclick={emptyAll}>{t("trash.emptyAll")}</button>{/if}
 </Head>
 <p class="muted small help">{t("trash.help")}</p>
 {#if p.error}<div class="card">{p.error}</div>

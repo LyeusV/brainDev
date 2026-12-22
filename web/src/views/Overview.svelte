@@ -1,9 +1,15 @@
 <script lang="ts">
   import Head from "../components/Head.svelte";
+  import { api } from "../lib/api";
   import { panel } from "../lib/load.svelte";
-  import { t } from "../lib/i18n";
+  import { t, errorText } from "../lib/i18n";
   import { go } from "../lib/nav.svelte";
   const p = panel("overview");
+  let health = $state<any>(null), healthError = $state("");
+  async function check() {  // it reads every note (seconds in a big brain): the page does not wait for it
+    try { health = await api.panel("overview", { health: "1" }, 120_000); healthError = ""; } catch (e) { healthError = errorText(e); }
+  }
+  $effect(() => { if (p.data) check(); });
   let open = $derived(p.data ? p.data.today.items.filter((i: any) => !i.done).length : 0);
 </script>
 
@@ -30,15 +36,17 @@
   </div>
   <section class="card">
     <h2>{t("overview.health")}</h2>
-    <div class="big health" class:fine={!d.doctor.needYou}>{d.doctor.needYou ? t("overview.needYou", { n: d.doctor.needYou }) : t("overview.allFine")}</div>
-    {#if d.doctor.items.length}
-      <ul class="list">
-        {#each d.doctor.items as i}
-          <li class="row top"><span class="tag {i.level === 'error' ? 'error' : i.level === 'warn' || i.level === 'fixable' ? 'warn' : ''}">{i.level}</span><span class="grow small">{i.message}</span></li>
-        {/each}
-      </ul>
-    {/if}
-    {#if d.doctor.more}<p class="muted small">{t("more", { n: d.doctor.more })} · {t("overview.doctorHint")}</p>{/if}
+    {#if health}
+      <div class="big health" class:fine={!health.needYou}>{health.needYou ? t("overview.needYou", { n: health.needYou }) : t("overview.allFine")}</div>
+      {#if health.items.length}
+        <ul class="list">
+          {#each health.items as i}
+            <li class="row top"><span class="tag {i.level === 'error' ? 'error' : i.level === 'warn' || i.level === 'fixable' ? 'warn' : ''}">{i.level}</span><span class="grow small">{i.message}</span></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if health.more}<p class="muted small">{t("more", { n: health.more })} · {t("overview.doctorHint")}</p>{/if}
+    {:else}<p class="muted">{healthError || t("loading")}</p>{/if}
   </section>
   <div class="two">
     <section class="card">

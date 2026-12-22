@@ -29,7 +29,7 @@
   async function act(action: string) {
     busy = true;
     try {
-      const r = await api.act("sync", action);
+      const r = await api.act("sync", action, {}, 600_000);  // a first sync of a big brain takes minutes
       p.data = r;
       if (action === "now") show(t("sync.done", { pulled: r.result.pulled, pushed: r.result.pushed ? t("sync.pushedYes") : t("sync.pushedNo") }), "ok");
     } catch (e) { show(errorText(e), "error"); p.reload(); }

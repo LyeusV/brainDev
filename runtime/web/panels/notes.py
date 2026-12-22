@@ -45,7 +45,8 @@ def note(store, rel: str) -> dict:
         text = store.read(rel)
         modified = store.path(rel).stat().st_mtime
     except NotAllowed as e:
-        raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
+        missing = str(e) == "missing"
+        raise PanelError(404 if missing else 403, "notFound" if missing else "notAllowed")
     return {"path": rel, "title": rel.rsplit("/", 1)[-1][:-3], "text": text.replace("\r\n", "\n"), "hash": digest(text), "modified": modified,
             "private": store.isPrivate(rel)}
 

@@ -981,6 +981,15 @@ class TestSentTwice(Brain):
         self.assertEqual([i["text"] for i in days[0]["items"]], ["buy milk"])
         self.assertEqual([x["title"] for x in found], ["big job"])
 
+    def testFiles(self):
+        for action, folder in ((files.attach, "attachments"), (capturePanel.upload, "inbox/.raw"), (capturePanel.upload, "private/inbox")):
+            body = {"name": "a.png", "bytes": b"\x89PNG", "target": folder.split("/")[0], "id": f"66666666-{folder.replace('/', '-').replace('.', '')}"}
+            before = {p for p in self.brain.rglob("*") if p.is_file()}
+            first, second = action(self.store, body), action(self.store, body)
+            self.assertEqual(first, second)
+            made = [p for p in self.brain.rglob("*.png") if p not in before]
+            self.assertEqual(len(made), 1, folder)
+
     def testServerFilesAreOnlyText(self):  # a text that is a path on the server must not bring that file
         secret = Path(self.tmp.name) / "serverSecret.txt"
         secret.write_text("zzSecret", encoding="utf-8")
@@ -1106,6 +1115,24 @@ class TestPlanTrees(Brain):
         self.assertEqual(self.items(), [("a", False, shown)])
         plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "newText": "b", "notes": shown})
         self.assertEqual(self.items(), [("b", False, shown)])
+
+    def testAddWithNotes(self):
+        """A quick add that could not be sent waits with everything typed into its form."""
+        plans.add(self.store, {"text": "a", "day": self.DAY, "notes": "one\n  two", "done": True})
+        plans.add(self.store, {"text": "b", "day": self.DAY})
+        self.assertEqual(self.items(), [("a", True, "one\n  two"), ("b", False, "")])
+
+    def testLineMovedMeanwhile(self):
+        """An item above came or went: the one with the text the page showed is still meant, unless two have it."""
+        self.plan("## Plan\n- [ ] new\n- [ ] a\n- [ ] twin\n- [ ] twin\n")
+        plans.setDone(self.store, {"day": self.DAY, "line": 1, "text": "a", "done": True})
+        self.assertEqual([i[:2] for i in self.items()], [("new", False), ("a", True), ("twin", False), ("twin", False)])
+        for body in ({"line": 1, "text": "twin"}, {"line": 1, "text": "gone"}):
+            with self.assertRaises(PanelError) as e:
+                plans.setDone(self.store, {"day": self.DAY, "done": True, **body})
+            self.assertEqual(e.exception.status, 409)
+        plans.setDone(self.store, {"day": self.DAY, "line": 4, "text": "twin", "done": True})
+        self.assertEqual([i[1] for i in self.items()], [False, True, False, True])
 
     def testNotesAnotherOneWrote(self):
         """The page shows old notes of an item: nothing is written over the new ones."""

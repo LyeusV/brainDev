@@ -14,13 +14,24 @@ export function linked<T extends { path: string }>(notes: T[], target: string): 
   return notes.find((n) => path(n) === want) ?? notes.find((n) => path(n).endsWith("/" + want));
 }
 
+/** The address of a Markdown link inside the brain, seen from the note it stands in: ../a/b.md in notes/x.md is a/b.md. */
+export function resolved(href: string, from: string): string {
+  let name = href.replace(/[?#].*$/, "");
+  try { name = decodeURIComponent(name); } catch { /* a plain % in the name */ }
+  const parts = name.startsWith("/") ? [] : from.split("/").slice(0, -1);
+  for (const p of name.split("/")) { if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p); }
+  return parts.join("/");
+}
+
 let source = "";  // the note being drawn: its pictures are looked for next to it first
 
 /** from: the note's path. */
 export function render(text: string, from = ""): string {
   source = from;
   const html = marked.parser(keepGaps(marked.lexer(prepare(text))));
-  return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"] });
+  // no style sheets and no popovers: they reach out of the note (inline styles stay inside it: .md in app.css)
+  return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"], FORBID_TAGS: ["style"],
+    FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus"] });
 }
 
 /** A picture's address in a note is a file of the brain; one on the web stays as written (the page loads nothing from there). */
@@ -36,11 +47,27 @@ function picture(img: Element): void {
   img.setAttribute("loading", "lazy");
 }
 
+/** A link that would leave the page for an address the server does not have: [text](other.md) opens the note, a picture
+ *  or PDF opens as it is, [text](#part) goes nowhere (the notes' headings have no names). */
+function link(a: Element): void {
+  const href = a.getAttribute("href") ?? "";
+  if (/^https?:/i.test(href)) {
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+  } else if (!a.hasAttribute("data-wiki") && href && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+    const name = resolved(href, source);
+    if (/\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i.test(name)) {
+      a.setAttribute("href", "/api/files/raw?" + new URLSearchParams({ name: "/" + name, from: source }));
+      a.setAttribute("target", "_blank");
+    } else {
+      a.setAttribute("href", "#");
+      a.setAttribute("data-wiki", href.startsWith("#") ? "" : name);
+    }
+  }
+}
+
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "IMG") picture(node);
-  if (node.tagName === "INPUT") node.removeAttribute("disabled");  // task boxes: Notes flips the line on click
-  if (node.tagName === "A" && node.getAttribute("href")?.match(/^https?:/)) {
-    node.setAttribute("target", "_blank");
-    node.setAttribute("rel", "noopener noreferrer");
-  }
+  if (node.tagName === "INPUT" && !node.hasAttribute("data-task")) node.setAttribute("disabled", "");  // task boxes: Notes flips the line on click
+  if (node.tagName === "A") link(node);
 });
