@@ -1,4 +1,4 @@
-"""Run the web app (standard library: ThreadingHTTPServer, one lock around the app). `brain web` starts this with
+"""Run the web app (standard library: ThreadingHTTPServer, a thread per connection). `brain web` starts this with
 the same Python; the server container runs it directly:
 python -I .brain/web/serve.py --brain /brain --server --host 0.0.0.0 --port 7373
 
@@ -25,7 +25,6 @@ from web.app import Request, Web, maxBody  # noqa: E402
 from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
 
-LOCK = threading.Lock()  # one request at a time inside the app: panel writes and the Gate never race
 CODE_CHECK = 15  # seconds between two looks at .brain/version.txt (server mode)
 TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
 
@@ -40,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         pass  # nothing about requests is written anywhere
 
     def answer(self, method: str) -> None:
-        body = None  # read before the lock, so a slow upload does not hold up the others; the app checks the length
+        body = None  # the app checks the length
         length = self.headers.get("content-length") or ""
         if method == "POST" and length.isdecimal() and int(length) <= maxBody(self.path) and not self.headers.get("transfer-encoding"):
             body = self.rfile.read(int(length))
@@ -54,8 +53,7 @@ class Handler(BaseHTTPRequestHandler):
                 BUSY.count -= 1
 
     def reply(self, method: str, request: Request) -> None:
-        with LOCK:
-            r = self.web.handle(request)
+        r = self.web.handle(request)
         self.send_response_only(r.status)
         for k, v in r.headers.items():
             self.send_header(k, v)
@@ -181,7 +179,6 @@ def main() -> int:
     gate = security.Gate(port)
     web = Web(store, overview.version(store), args.readOnly, gate, access, port)
     server = makeServer(web, sock)
-    web.lock = LOCK
     web.onStop = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     folder = control.stateDir(brain)
     stopped = threading.Event()

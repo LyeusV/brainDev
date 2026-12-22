@@ -23,7 +23,7 @@ def run(brain: Path, action: str, values: list[str], opts: dict) -> int:
             if opts.get("status"):
                 found = [t for t in found if t["status"] == opts["status"]]
             if opts.get("project"):
-                found = [t for t in found if t["project"] == opts["project"]]
+                found = [t for t in found if tasks.ofProject(t, opts["project"])]
             if opts.get("asJson"):
                 print(json.dumps(found, ensure_ascii=False))
                 return 0

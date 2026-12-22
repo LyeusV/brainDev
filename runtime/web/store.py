@@ -7,7 +7,10 @@ only) under a lock, are kept for `brain undo` (undo/journal.py: one "web" sessio
 the sync service's next turn. Delete = trash/ (K17).
 """
 
+import hashlib
 import os
+import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -17,6 +20,7 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_READ = 2_000_000  # bytes: a bigger file is not a note
+FRESH = 300  # seconds a slow check counts (Store.checked)
 
 
 class NotAllowed(ValueError):
@@ -28,6 +32,9 @@ class Store:
         self.brain = Path(brain).resolve()
         self.clock = clock
         self.hidden = HIDDEN if showPrivate else HIDDEN | {PRIVATE}
+        self.previews: dict = {}  # rel -> (mtime, size, first line): the list of notes reads only what changed
+        self.checks: dict = {}  # name -> (mark, time, answer) of checked()
+        self.checking = threading.Lock()
 
     def now(self) -> datetime:
         return self.clock()
@@ -110,16 +117,45 @@ class Store:
             raise NotAllowed("missing")
         if path.stat().st_size > MAX_READ:
             raise NotAllowed("tooBig")
-        return fsUtil.decode(path.read_bytes())
+        raw = fsUtil.currentBytes(path)
+        if raw is None:
+            raise NotAllowed("missing")
+        return fsUtil.decode(raw).replace("\r\n", "\n")
 
     def text(self, path: Path) -> str:
         """A file the server itself chose (already visible); empty when missing or unreadable."""
         try:
             if path.stat().st_size > MAX_READ:
                 return ""
-            return fsUtil.decode(path.read_bytes())
+            return fsUtil.decode(fsUtil.currentBytes(path) or b"")
         except OSError:
             return ""
+
+    def mark(self) -> str:
+        """Another one when any file of the brain changed: names, sizes and times (no file is read)."""
+        h, todo = hashlib.sha1(), [str(self.brain)]
+        while todo:
+            try:
+                with os.scandir(todo.pop()) as found:
+                    for e in found:
+                        if e.is_dir(follow_symlinks=False):
+                            todo += [] if e.name in (".git", "__pycache__") or fsUtil.isLink(e.path) else [e.path]
+                        else:
+                            st = e.stat(follow_symlinks=False)
+                            h.update(f"{e.path}|{st.st_size}|{st.st_mtime_ns}\n".encode("utf-8", "surrogatepass"))
+            except OSError:
+                pass
+        return h.hexdigest()
+
+    def checked(self, name: str, check):
+        """check() reads the whole brain (seconds): done once for all who ask at the same time, and again only when a file
+        changed or FRESH seconds passed."""
+        with self.checking:
+            mark, now = self.mark(), time.monotonic()
+            known = self.checks.get(name)
+            if known is None or known[0] != mark or now - known[1] > FRESH:
+                known = self.checks[name] = (mark, now, check())
+            return known[2]
 
     # --- writing ---
     def journal(self, rels: list[str]) -> None:
@@ -148,17 +184,12 @@ class Store:
             path.parent.mkdir(parents=True, exist_ok=True)
             fsUtil.atomicWrite(path, text, root=self.brain)
 
-    def update(self, rel: str, change, lockName: str, start: str = "") -> str:
-        """Read the note (start if missing), apply change(text) -> text, write it back, all under one lock."""
+    def update(self, rel: str, change, lockName: str, start: str | None = "") -> str:
+        """Read the note (LF; start if missing, None: it must be there), apply change(text) -> text, write it back, all under
+        one lock; never over what sync or an agent wrote in between (fsUtil.rewrite)."""
         path = self.path(rel)
         with lock.held(self.brain, lockName):
-            old = fsUtil.decode(path.read_bytes()) if path.is_file() else start
-            new = change(old)
-            if new != old:
-                self.journal([rel])
-                path.parent.mkdir(parents=True, exist_ok=True)
-                fsUtil.atomicWrite(path, new, root=self.brain)
-        return new
+            return fsUtil.rewrite(path, change, self.brain, start, lambda: self.journal([rel]))
 
     def fromTemplate(self, name: str, day: str) -> str:
         """templates/<name>.md with its date tags filled, or a plain `# day` heading."""

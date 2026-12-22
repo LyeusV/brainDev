@@ -4,10 +4,11 @@
   (a second trash of the same path in the same minute: YYYY-MM-DD-HHmm-2/, so nothing is overwritten)
   a deleted plan item is a small file there too; restoring it puts its lines back into the plan (tasks/planItems.py)
 
-The functions without sys.exit (moveOne, restoreOne, deleteOne, entries) serve the web page's Trash screen; deleting
+The functions without sys.exit (moveOne, restoreOne, deleteForGood, entries) serve the web page's Trash screen; deleting
 for good there is the user's own act: one file or the whole trash, each confirmed on the page (K17).
 """
 
+import os
 import shutil
 import sys
 from datetime import datetime
@@ -20,7 +21,7 @@ TRASH = "trash"
 
 
 class TrashError(Exception):
-    """A refusal for the user; code: cannotTrash, notFound, exists, notAllowed."""
+    """A refusal for the user; code: cannotTrash, notFound, exists, notAllowed, busy."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -54,11 +55,25 @@ def putItemBack(brain: Path, rel: str, f: Path) -> str | None:
     m = planItems.TRASHED.match(rel)
     if not m:
         return None
-    plan = names.dayPath(brain, "plans", m.group(1))
-    old = plan.read_bytes().decode("utf-8-sig") if plan.is_file() else f"# {m.group(1)}\n\n## Plan\n"
-    fsUtil.atomicWrite(plan, planItems.putBack(old, int(m.group(2)), fsUtil.readText(f)), root=brain)
-    f.unlink()  # its text is in the plan again
+    raw = fsUtil.readNote(f)
+    fsUtil.rewrite(names.dayPath(brain, "plans", m.group(1)), lambda old: planItems.putBack(old, int(m.group(2)), raw), brain,
+                   f"# {m.group(1)}\n\n## Plan\n")
+    unlink(f)  # its text is in the plan again
     return names.dayRel("plans", m.group(1))
+
+
+def carry(src: Path, dst: Path) -> None:
+    """Move src to dst, never over a file. A rename: one that another program holds open moves whole or not at all."""
+    src, dst = Path(fsUtil.longPath(src)), Path(fsUtil.longPath(dst))
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fsUtil.replace(src, dst, expect=None)
+    except fsUtil.Changed:
+        raise TrashError("exists", f"{dst.name}: a file is already there; not overwritten") from None
+    except PermissionError:
+        raise TrashError("busy", f"{src.name} is open in another program; close it and try again") from None
+    except OSError:  # a folder of the brain on another disk
+        shutil.move(str(src), str(dst))
 
 
 def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
@@ -77,8 +92,11 @@ def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
         fsUtil.check(dst, brain)
     except fsUtil.WriteRefused as e:
         raise TrashError("notAllowed", str(e)) from None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dst))
+    try:
+        carry(src, dst)
+    except TrashError:
+        removeEmpty(brain / TRASH)  # the folder made for it
+        raise
     return dst.relative_to(brain).as_posix()
 
 
@@ -116,13 +134,13 @@ def entries(brain: Path) -> list[dict]:
     """Every trashed file for the page: id (stamp/old path), stamp, path, size, modified; newest first."""
     out = []
     for stamp, rel in items(brain):
-        f = brain / TRASH / stamp / rel
+        f = Path(fsUtil.longPath(brain / TRASH / stamp / rel))
         try:
             st = f.stat()
         except OSError:
             continue
         item = planItems.TRASHED.match(rel)  # a plan item shows its own text
-        text = planItems.ITEM.match(fsUtil.readText(f).split("\n")[0]) if item else None
+        text = planItems.ITEM.match(fsUtil.readNote(f).split("\n")[0]) if item else None
         out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime,
                     "item": text.group(4) if text else "", "day": item.group(1) if item else ""})
     return out
@@ -135,8 +153,8 @@ def trashed(brain: Path, ident: str) -> tuple[str, str, Path]:
     if not stamp or not rel or any(p in ("", ".", "..") for p in ident.split("/")) or ":" in ident:
         raise TrashError("notAllowed", "bad trash id")
     root = (brain / TRASH).resolve()
-    f = (root / stamp / rel)
-    if not fsUtil.inside(f, root) or fsUtil.isLink(f) or not f.is_file():
+    f = Path(fsUtil.longPath(root / stamp / rel))
+    if not fsUtil.inside(root / stamp / rel, root) or fsUtil.isLink(f) or not f.is_file():
         raise TrashError("notFound", f"{ident} is not in the trash")
     return stamp, rel, f
 
@@ -154,18 +172,33 @@ def restoreOne(brain: Path, ident: str) -> str:
         fsUtil.check(dst, brain)
     except fsUtil.WriteRefused as e:
         raise TrashError("notAllowed", str(e)) from None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(f), str(dst))
+    carry(f, dst)
     removeEmpty(brain / TRASH)
     return rel
 
 
-def deleteOne(brain: Path, ident: str) -> str:
-    """Delete one trashed file for good (the user's own act on the Trash screen)."""
-    _, rel, f = trashed(brain, ident)
-    f.unlink()
+def unlink(f: Path) -> None:
+    """Windows refuses to delete a read-only file."""
+    try:
+        os.unlink(fsUtil.longPath(f))
+    except PermissionError:
+        fsUtil.writableRetry(os.unlink, fsUtil.longPath(f), None)
+
+
+def deleteForGood(brain: Path, idents: list[str]) -> list[str]:
+    """Delete these trashed files for good (the user's own act on the Trash screen); the ids that could not be deleted
+    (another program holds them). One that is gone already counts as deleted."""
+    left = []
+    for ident in idents:
+        try:
+            unlink(trashed(brain, ident)[2])
+        except TrashError as e:
+            if e.code != "notFound":
+                raise
+        except OSError:
+            left.append(ident)
     removeEmpty(brain / TRASH)
-    return rel
+    return left
 
 
 def restore(brain: Path, path: str | None) -> None:
@@ -192,8 +225,7 @@ def restore(brain: Path, path: str | None) -> None:
             print(f"skipped {rel}: a file is already there; not overwritten")
             continue
         refused(brain, dst)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(brain / TRASH / s / rel), str(dst))
+        carry(brain / TRASH / s / rel, dst)
         print(f"restored {rel}")
         moved += 1
     removeEmpty(brain / TRASH)
@@ -216,6 +248,7 @@ def empty(brain: Path, yes: bool) -> None:
 
 
 def removeEmpty(root: Path) -> None:
+    root = Path(fsUtil.longPath(root))
     if not root.is_dir():
         return
     for d in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):

@@ -105,10 +105,11 @@ def trashTask(store, body: dict) -> dict:
     if t["hash"] != version:
         raise PanelError(409, "changedMeanwhile")
     from trash import trash  # noqa: PLC0415
+    from web.panels.trash import refusal  # noqa: PLC0415
     try:
         dst = store.trash(rel, taskNotes.LOCK)
     except trash.TrashError as e:
-        raise PanelError(403, "cannotTrash" if e.code == "cannotTrash" else "notAllowed")
+        raise refusal(e) from None
     return {**data(store, {}), "trashed": dst.removeprefix("trash/")}  # the Trash id: the page offers Undo
 
 

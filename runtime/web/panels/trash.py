@@ -1,5 +1,5 @@
 """Trash: what was moved to trash/ (the page's deletes, `brain trash`, undo's copies). Put a file back, or delete it
-for good: one file or everything, each only with confirm: true from the page after the user said yes (K17: deleting
+for good: one file or all that is shown, only with confirm: true from the page after the user said yes (K17: deleting
 for good is the user's own act, only here). private/ entries follow the store (hidden when it hides private/)."""
 
 from core import names
@@ -17,8 +17,8 @@ def data(store, query: dict) -> dict:
 
 
 def refusal(e: trash.TrashError) -> PanelError:
-    return PanelError({"notFound": 404, "exists": 409}.get(e.code, 403),
-                      {"notFound": "notFound", "exists": "exists"}.get(e.code, "notAllowed"))
+    status = {"notFound": 404, "exists": 409, "busy": 503, "cannotTrash": 403}
+    return PanelError(status.get(e.code, 403), e.code if e.code in status else "notAllowed")
 
 
 def ident(store, body: dict) -> str:
@@ -45,32 +45,19 @@ def restore(store, body: dict) -> dict:
 
 
 def deleteForever(store, body: dict) -> dict:
-    if body.get("confirm") is not True:
-        raise PanelError(400, "needConfirm")
+    """Delete exactly the files of body.ids for good: what the page showed when the user said yes, nothing that came
+    since. `left`: how many another program holds open."""
+    ids = body.get("ids")
+    if body.get("confirm") is not True or not isinstance(ids, list):
+        raise PanelError(400, "needConfirm" if body.get("confirm") is not True else "badInput")
+    ids = [ident(store, {"id": i}) for i in ids]
     from core import lock  # noqa: PLC0415
-    value = ident(store, body)
     try:
         with lock.held(store.brain, LOCK):
-            trash.deleteOne(store.brain, value)
+            left = trash.deleteForGood(store.brain, ids)
     except trash.TrashError as e:
         raise refusal(e) from None
-    return data(store, {})
+    return {**data(store, {}), "left": len(left)}
 
 
-def emptyAll(store, body: dict) -> dict:
-    """Delete every shown trashed file for good; count must be what the page showed (nothing new goes unseen)."""
-    shown = data(store, {})
-    if body.get("confirm") is not True or body.get("count") != shown["count"]:
-        raise PanelError(409 if body.get("confirm") is True else 400,
-                         "changedMeanwhile" if body.get("confirm") is True else "needConfirm")
-    from core import lock  # noqa: PLC0415
-    with lock.held(store.brain, LOCK):
-        for e in shown["items"]:
-            try:
-                trash.deleteOne(store.brain, e["id"])
-            except trash.TrashError:
-                pass
-    return data(store, {})
-
-
-ACTIONS = {"restore": restore, "deleteForever": deleteForever, "emptyAll": emptyAll}
+ACTIONS = {"restore": restore, "deleteForever": deleteForever}

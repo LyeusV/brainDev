@@ -6,8 +6,9 @@ import re
 from datetime import timedelta
 
 from core import names
+from tasks import planItems
 from tasks import tasks as taskNotes
-from tasks.planItems import ITEM, addItem, noteCount, trashRel
+from tasks.planItems import addItem, addLines
 from trash import trash
 from web import once
 from web.panels.base import PanelError, day, oneLine
@@ -16,32 +17,30 @@ from web.panels.tasks import MAX_NOTES, optional, taskCall
 NAME = "plans"
 DAYS = 14
 LOCK = "plans"
+ESCAPED = re.compile(r"^(\s*)\\(?=[-*]\s+\[[ xX]\])")
 
 
-def items(text: str) -> list[dict]:
-    lines = text.split("\n")  # like the writers below: splitlines() also cuts at U+2028
-    out = []
-    for n, line in enumerate(lines):
-        m = ITEM.match(line)
-        if m and m.group(4):  # `- [ ]` alone: the template's empty line
-            out.append({"line": n, "text": m.group(4), "done": m.group(2) != " ",
-                        "notes": "\n".join(unescape(x.strip()) for x in lines[n + 1:n + 1 + noteCount(lines, n)])})
+def itemsOf(text: str) -> list[dict]:
+    lines, out = text.split("\n"), []  # like the writers below: splitlines() also cuts at U+2028
+    for b in planItems.items(text):
+        out.append({"line": b.start, "text": b.text, "done": b.done, "notes": notesOf(lines, b)})
     return out
 
 
-def unescape(line: str) -> str:
-    return line[1:] if line.startswith("\\") and ITEM.match(line[1:]) else line
+def notesOf(lines: list[str], item) -> str:
+    """The lines under an item as the page shows them: not indented, a line that only looks like an item as it was typed."""
+    under = planItems.shifted(lines[item.start + 1:item.start + 1 + planItems.noteCount(lines, item)])
+    return "\n".join(ESCAPED.sub(r"\1", x.rstrip()) for x in under)
 
 
 def noteLines(notes: str, lead: str) -> list[str]:
-    """An item's notes as lines indented under it (blank lines dropped: they would end the item)."""
+    """An item's notes as lines indented under it (blank lines dropped: other Markdown programs would end the item there)."""
     if not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "tooLong" if isinstance(notes, str) else "badInput")
     out = []
     for x in notes.replace("\r\n", "\n").split("\n"):
-        x = x.strip()
-        if x:  # a note line that looks like a checkbox item is escaped: it would become an item
-            out.append(lead + "  " + ("\\" + x if ITEM.match(x) else x))
+        if x.strip():  # a note line that looks like a checkbox item is escaped: it would become an item
+            out.append(lead + "  " + (planItems.lead(x) + "\\" + x.lstrip() if planItems.ITEM.match(x) else x).rstrip())
     return out
 
 
@@ -58,13 +57,14 @@ def planDays(store) -> dict:
 
 def data(store, query: dict) -> dict:
     """days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
-    done ones too (they stay, ticked). `open`: items not done."""
+    done ones too (they stay, ticked). `open`: items not done; `rest`: moveOpen has something to move."""
     today = f"{store.today():%Y-%m-%d}"
     days = {today: {"day": today, "path": names.dayRel("plans", today), "items": []}}
     for d, rel in planDays(store).items():
-        found = items(store.read(rel))
+        text = store.read(rel)
+        found = itemsOf(text)
         if found or d == today:
-            days[d] = {"day": d, "path": rel, "items": found}
+            days[d] = {"day": d, "path": rel, "items": found, "rest": bool(planItems.openParts(text))}
     for d in days.values():
         d.update(today=d["day"] == today, later=d["day"] > today, open=sum(1 for i in d["items"] if not i["done"]))
     order = [days[today]] + sorted((d for d in days.values() if d["later"]), key=lambda d: d["day"]) \
@@ -86,31 +86,18 @@ def add(store, body: dict) -> dict:
 
 
 def setDone(store, body: dict) -> dict:
-    d, line, text, done = day(body.get("day")), body.get("line"), body.get("text"), body.get("done")
-    if d is None or type(line) is not int or not isinstance(text, str) or not isinstance(done, bool):
+    if not isinstance(body.get("done"), bool):
         raise PanelError(400, "badInput")
-
-    def change(old: str) -> str:
-        lines = old.split("\n")
-        m = ITEM.match(lines[line]) if 0 <= line < len(lines) else None
-        if not m or m.group(4) != text:
-            raise PanelError(409, "changedMeanwhile")
-        lines[line] = m.group(1) + ("x" if done else " ") + m.group(3) + m.group(4) + lines[line][m.end(4):]
-        return "\n".join(lines)
-
-    rel = names.dayRel("plans", f"{d:%Y-%m-%d}")
-    if not store.path(rel).is_file():
-        raise PanelError(404, "notFound")
-    store.update(rel, change, LOCK)
-    return data(store, {})
+    return editItem(store, {k: body.get(k) for k in ("day", "line", "text", "done")})
 
 
-def lineAt(lines: list[str], line, text) -> re.Match:
-    """The item at line whose text is still text, else 409 (the file changed since the page read it)."""
-    m = ITEM.match(lines[line]) if type(line) is int and 0 <= line < len(lines) else None
-    if not m or m.group(4) != text:
+def itemAt(text: str, body: dict):
+    """The item at body.line whose text is still body.text (and its notes body.wasNotes, when the page sends what it saw),
+    else 409: the file changed since the page read it."""
+    item = next((b for b in planItems.items(text) if type(body.get("line")) is int and b.start == body["line"]), None)
+    if item is None or item.text != body.get("text") or body.get("wasNotes") not in (None, notesOf(text.split("\n"), item)):
         raise PanelError(409, "changedMeanwhile")
-    return m
+    return item
 
 
 def dayRel(store, value, must: bool = True) -> str:
@@ -124,68 +111,70 @@ def dayRel(store, value, must: bool = True) -> str:
 
 
 def editItem(store, body: dict) -> dict:
-    """Change one plan item: newText, done, notes (lines under it), newDay (moves it with its notes to the end of
-    that day's Plan). Checked by its text."""
-    rel, line, text = dayRel(store, body.get("day")), body.get("line"), body.get("text")
-    if not isinstance(text, str):
+    """Change one plan item: newText, done, notes (lines under it), newDay (moves it with all that is under it to the end of
+    that day's Plan)."""
+    rel, text, done, notes = dayRel(store, body.get("day")), body.get("text"), body.get("done"), body.get("notes")
+    if not isinstance(text, str) or type(body.get("line")) is not int or done is not None and not isinstance(done, bool):
         raise PanelError(400, "badInput")
     newText = oneLine(body["newText"]) if body.get("newText") is not None else text
-    done = body.get("done")
-    if done is not None and not isinstance(done, bool):
-        raise PanelError(400, "badInput")
-    notes = body.get("notes")
     target = dayRel(store, body["newDay"], must=False) if body.get("newDay") else rel
-    moved = {}
+
+    def changed(old: str) -> tuple[list[str], int, list[str], int]:
+        """(all lines, where the item's tree begins, its new lines, where it ends)"""
+        lines, item = old.split("\n"), itemAt(old, body)
+        m = planItems.ITEM.match(lines[item.start])
+        head = m.group(1) + (m.group(2) if done is None else "x" if done else " ") + m.group(3) + newText
+        n = item.start + 1 + planItems.noteCount(lines, item)
+        under = lines[item.start + 1:n] if notes is None else noteLines(notes, planItems.lead(lines[item.start]))
+        return lines, item.start, [head, *under, *lines[n:item.end]], item.end
 
     def change(old: str) -> str:
-        lines = old.split("\n")
-        m = lineAt(lines, line, text)
-        lead = m.group(1)[:len(m.group(1)) - len(m.group(1).lstrip())]
-        count = noteCount(lines, line)
-        under = noteLines(notes, lead) if notes is not None else lines[line + 1:line + 1 + count]
-        mark = ("x" if done else " ") if done is not None else m.group(2)
-        if target != rel:
-            if not moved:  # the first pass only reads: the target is written before the item leaves
-                moved.update(mark=mark, notes=[x[len(lead):] for x in under])
-                return old
-            del lines[line:line + 1 + count]
-            return "\n".join(lines)
-        lines[line:line + 1 + count] = [m.group(1) + mark + m.group(3) + newText + lines[line][m.end(4):], *under]
-        return "\n".join(lines)
+        lines, start, new, end = changed(old)
+        return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
-    store.update(rel, change, LOCK)
     if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
-        when = names.dayOf(target.rsplit("/", 1)[-1], "plans")
-        store.update(target, lambda t: addItem(t, newText, moved["mark"], moved["notes"]), LOCK,
-                     store.fromTemplate("plans", when))
-        store.update(rel, change, LOCK)
+        _, _, new, _ = changed(store.read(rel))
+        put(store, target, planItems.shifted(new))
+    store.update(rel, change, LOCK)
     return data(store, {})
 
 
+def put(store, rel: str, new: list[str]) -> None:
+    day = names.dayOf(rel.rsplit("/", 1)[-1], "plans")
+    store.update(rel, lambda t: addLines(t, new), LOCK, store.fromTemplate("plans", day))
+
+
 def moveOpen(store, body: dict) -> dict:
-    """Every open item of body.day (with its notes) to the end of body.newDay's Plan, in the same order."""
+    """What is still open in body.day's Plan to the end of body.newDay's Plan (what goes and what stays: planItems.openParts).
+    The other day is written first; a tree that changed in between stays here too."""
     rel, target = dayRel(store, body.get("day")), dayRel(store, body.get("newDay"), must=False)
     if target == rel:
         raise PanelError(400, "badInput")
-    moved = 0
-    for _ in items(store.read(rel)):
-        left = next((i for i in items(store.read(rel)) if not i["done"]), None)
-        if left is None:
-            break
-        editItem(store, {"day": body["day"], "newDay": body["newDay"], "line": left["line"], "text": left["text"]})
-        moved += 1
-    return {**data(store, {}), "moved": moved}
+    going = [moved for moved, _ in planItems.openParts(store.read(rel))]
+    if going:
+        put(store, target, [x for moved in going for x in moved])
+
+    def cut(old: str) -> str:
+        lines, left = old.split("\n"), list(going)
+        for moved, cuts in reversed(planItems.openParts(old)):
+            if moved in left:
+                left.remove(moved)
+                for a, b in reversed(cuts):
+                    del lines[a:b]
+        return "\n".join(lines)
+    store.update(rel, cut, LOCK)
+    count = sum(1 for moved in going for b in planItems.items("\n".join(moved)) if not b.done)
+    return {**data(store, {}), "moved": count}
 
 
 def promote(store, body: dict) -> dict:
     """Make a plan item a task note (Tasks screen): title, notes, due, status, project, doneWhen; then the item goes from
     the plan (the note is written first: a failure leaves both, never neither)."""
-    rel, line, text = dayRel(store, body.get("day")), body.get("line"), body.get("text")
-    status = body.get("status") or "inbox"
+    rel, text, status = dayRel(store, body.get("day")), body.get("text"), body.get("status") or "inbox"
     status = "inbox" if status == "open" else status  # an open day item becomes an inbox task
     if not isinstance(text, str) or status not in taskNotes.STATUSES:
         raise PanelError(400, "badInput")
-    lineAt(store.read(rel).split("\n"), line, text)  # still there, before anything is written
+    itemAt(store.read(rel), body)  # still there, before anything is written
     title, due, notes = oneLine(body.get("title") or text), body.get("due") or "", body.get("notes") or ""
     if not isinstance(due, str) or due and day(due) is None or not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "badInput")
@@ -209,18 +198,15 @@ def promote(store, body: dict) -> dict:
 
 def takeItem(store, body: dict, keep: bool) -> str:
     """Take one item (with its notes) out of the plan. keep: a copy goes to the trash first; its trash id."""
-    rel, line, text = dayRel(store, body.get("day")), body.get("line"), body.get("text")
-    out = {"id": ""}
+    rel, out = dayRel(store, body.get("day")), {"id": "", "raw": None}
 
     def change(old: str) -> str:
-        lines = old.split("\n")
-        lineAt(lines, line, text)
-        n = 1 + noteCount(lines, line)
-        if keep and not out["id"]:
-            raw = "\n".join(x.rstrip("\r") for x in lines[line:line + n]) + "\n"
-            out["id"] = trash.keepText(store.brain, trashRel(f"{day(body['day']):%Y-%m-%d}", line), raw)
-        del lines[line:line + n]
-        return "\n".join(lines)
+        item = itemAt(old, body)
+        raw, left = planItems.takeOut(old.split("\n"), item)
+        if keep and raw != out["raw"]:
+            out["raw"] = raw
+            out["id"] = trash.keepText(store.brain, planItems.trashRel(f"{day(body['day']):%Y-%m-%d}", item.start), "\n".join(raw) + "\n")
+        return "\n".join(left)
     store.update(rel, change, LOCK)
     return out["id"]
 

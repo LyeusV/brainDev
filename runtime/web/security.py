@@ -12,6 +12,7 @@
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 
 HOST = "127.0.0.1"
@@ -42,7 +43,7 @@ def proof(token: str, nonce: str) -> str:
 
 
 class Gate:
-    """Tokens and sessions of one server. Not thread-safe by design: the server handles one request at a time."""
+    """Tokens and sessions of one server (used by many threads: a launch token is spent once)."""
 
     def __init__(self, port: int, token: str | None = None, clock=time.monotonic):
         self.port = port
@@ -51,6 +52,7 @@ class Gate:
         self.sessions: dict[str, str] = {}  # cookie -> csrf
         self.clock = clock
         self.lastUse = clock()
+        self.spending = threading.Lock()
 
     # --- names and addresses ---
     @property
@@ -102,9 +104,10 @@ class Gate:
 
     def useLaunchToken(self, token: str) -> str | None:
         """A new session cookie if token is the current launch token (it is spent), else None."""
-        if not token or not self.launchToken or not same(token, self.launchToken):
-            return None
-        self.launchToken = None
+        with self.spending:
+            if not token or not self.launchToken or not same(token, self.launchToken):
+                return None
+            self.launchToken = None
         while len(self.sessions) >= MAX_SESSIONS:
             self.sessions.pop(next(iter(self.sessions)))
         cookie = secrets.token_urlsafe(32)
