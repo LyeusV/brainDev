@@ -31,3 +31,11 @@ DATA_DIR = dataDir()
 
 def isBrain(target: Path) -> bool:
     return (target / "AGENTS.md").is_file() and (target / "memory").is_dir()
+
+
+ROLLING = ".btRollback.tmp"  # in the brain while `rollback --all` runs; the name of a temp file: sync, search, backups skip it
+
+
+def rollingBack(brain: Path) -> bool:
+    """A `rollback --all` runs now or was cut short: some folders may be missing until it is finished (install/rollback.py)."""
+    return (Path(brain) / ROLLING / "plan.json").is_file()

@@ -7,8 +7,8 @@ Each check runs in its own try/except: a crashing check is one "check <name> fai
 A note that cannot be read is reported as unreadable, never treated as empty. private/ files (any folder named
 private, at any depth) are only counted, never named. A fix is offered (fixable) only if it would change something.
 
-Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), regenerate the Codex/Antigravity hook files
-(deploy-owned), drop links.json entries whose project folder is gone (not when its drive or share is missing),
+Safe repairs: create missing folders, memory files and knowledge/index.md, move due session cards to diary/ (brain cards), put brain's own entries
+into the agents' hook files of the brain, drop links.json entries whose project folder is gone (not when its drive or share is missing),
 rewrite the commands of brain's own hook handlers in linked folders that are not in today's form (never adds back what the
 user removed), add once a hook event that brain link began writing after the folder was linked (links.json hookSet),
 remove brain's own temp files left by interrupted writes. Everything else is reported.
@@ -26,7 +26,7 @@ from urllib.parse import unquote
 from clients import agents, hookFile, link as linkTool
 from clients.link import readJson
 from context import build as context
-from core import fsUtil, hookSafe, names, pythonCheck
+from core import fsUtil, hookSafe, names, paths, pythonCheck
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
@@ -175,6 +175,9 @@ def checkUnreadable(d: Doctor) -> None:
         elif n.text and (n.text.count("\ufffd") or "\0" in n.text):
             try:
                 readBytes(n.path).decode("utf-8")
+                if "\0" in n.text:
+                    d.add("warn", f"{n.rel}: holds zero bytes instead of text (the computer went off while a program wrote it?); look "
+                                  "for an older copy in trash/, the backups (brain rollback --list) or the GitHub history")
             except UnicodeDecodeError:  # another program's code page: git, search and the web page read it wrong
                 d.repair(f"{n.rel} is not UTF-8 (the old file goes to trash/)", lambda n=n: toUtf8(d.brain, n))
             except OSError:
@@ -201,6 +204,8 @@ def checkSystem(d: Doctor) -> None:
     if agentsFile.is_file() and userBlock.broken(readBytes(agentsFile)):
         d.add("warn", "AGENTS.md: user rules markers are broken (one missing, doubled or in the wrong order); "
                       "the next deploy copies the file to trash/ and writes an empty block. Fix the markers first")
+    if update.unfinished(brain):
+        d.add("error", "the last update was cut short, brain's program files are half old, half new: run brain update --force")
     version = update.installed(brain).get("version")
     d.add("info", f"version {version}") if version else d.add("warn", "no version in .brain/version.txt")
 
@@ -209,12 +214,13 @@ def checkManifest(d: Doctor) -> None:
     """Managed files changed in the brain since the last deploy (deploy backs them up to trash/ and warns)."""
     known = manifest.read(d.brain).get("files")
     if not isinstance(known, dict):
+        d.add("warn", f"{paths.RUNTIME_DIR}/{manifest.FILE} is missing or cannot be read, so changed system files are not noticed: "
+                      "brain update --force writes it again")
         return
-    generated = set(agents.brainFiles(d.brain))  # checkSystem regenerates them
     changed, missing = [], []
     for rel, digest in sorted(known.items()):
         file = d.brain / rel
-        if rel in generated or not isinstance(digest, str):
+        if not isinstance(digest, str):
             continue
         if not file.is_file():
             missing += [] if rel in SYSTEM else [rel]
@@ -302,6 +308,9 @@ def checkHooks(d: Doctor) -> None:
 def checkTemps(d: Doctor) -> None:
     if temps := fsUtil.staleTemps(d.brain):  # count only: a path could name a private/ folder
         d.repair(f"{len(temps)} temp files left by interrupted writes", lambda: [fsUtil.removeTemp(t) for t in temps])
+    if (d.brain / paths.ROLLING).is_dir():
+        from install import rollback  # noqa: PLC0415  (it imports deploy, which imports this module)
+        d.repair("a copy left by a rollback that was cut short", lambda: rollback.dropCopy(d.brain))
 
 
 def dropLink(path: str) -> None:

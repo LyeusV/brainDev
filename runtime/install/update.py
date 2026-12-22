@@ -4,7 +4,8 @@ Where a new version comes from: the newest published GitHub release of REPO and 
 archive GitHub makes of the release's tag.
 
 Data that can be lost without harm lives in DATA_DIR (K6):
-  backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain
+  backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain, and the last one of another version
+  backups/<brain key>/unfinished.json    while an update runs: its backup, and what version.txt said (unfinished)
   update.json                            notice on/off, the last check date per brain, the newest version seen
   update/                                a downloaded release while it is being installed, then removed
 """
@@ -20,7 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from pathlib import Path
 
@@ -30,6 +31,7 @@ DATA_DIR = paths.DATA_DIR
 BACKUPS = DATA_DIR / "backups"
 STATE_FILE = DATA_DIR / "update.json"
 KEEP_BACKUPS = 3
+UNFINISHED = "unfinished.json"
 PARTIAL = ".partial"  # a backup that is still being copied, or was interrupted
 VERSION_FILE = "version.txt"  # in <brain>/.brain/
 REPO = "LyeusV/brainDev"
@@ -47,11 +49,16 @@ def parse(version: str) -> tuple[int, ...]:
 
 def installed(brain: Path) -> dict:
     """Fields of <brain>/.brain/version.txt (version, deployed, commit; older deploys also wrote source)."""
-    file = brain / ".brain" / VERSION_FILE
-    if not file.is_file():
-        return {}
-    pairs = (line.split(":", 1) for line in fsUtil.readText(file).splitlines() if ":" in line)
+    pairs = (line.split(":", 1) for line in versionText(brain).splitlines() if ":" in line)
     return {k.strip(): v.strip() for k, v in pairs}
+
+
+def versionText(brain: Path) -> str:
+    """version.txt; "" when it is missing or damaged (then the version is unknown: any release is newer)."""
+    try:
+        return fsUtil.readText(brain / ".brain" / VERSION_FILE).replace("\0", "")
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 class UpdateError(Exception):
@@ -115,6 +122,9 @@ def opened(found: dict):
     """The files of the release, unpacked in DATA_DIR/update/ and removed at the end."""
     base = DATA_DIR / "update"
     base.mkdir(parents=True, exist_ok=True)
+    for old in base.iterdir():  # of an update that was killed
+        if time.time() - old.stat().st_mtime > 3600:
+            shutil.rmtree(old, ignore_errors=True)
     work = Path(tempfile.mkdtemp(dir=base))
     try:
         archive = work / "release"
@@ -159,8 +169,10 @@ def noteCheck(newest: str = "", error: str = "") -> None:
 
 
 def notice(brain: Path, now: datetime | None = None) -> str:
-    """One line if a newer version exists; checks at most once a day per brain. Never raises."""
+    """One line if the last update was cut short or a newer version exists; checks at most once a day per brain. Never raises."""
     try:
+        if unfinished(brain):
+            return "brain: its last update was cut short; tell the user to run `brain update --force`."
         state = loadState()
         today = f"{(now or datetime.now()):%Y-%m-%d}"
         checked = state.setdefault("checked", {})
@@ -262,10 +274,34 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
     fsUtil.replace(part, dst)
     if links:
         print(f"note: links are not in the backup: {', '.join(links[:5])}{' ...' if len(links) > 5 else ''}")
-    for old in backups(brain)[KEEP_BACKUPS:]:
-        if old != protect:
+    found, version = backups(brain), installed(brain).get("version")
+    keep = {*found[:KEEP_BACKUPS], protect, next((b for b in found if installed(b).get("version") != version), None)}
+    for old in found:  # the last one of another version: installing this one again and again never pushes it out
+        if old not in keep:
             drop(old)
     return dst
+
+
+def begun(brain: Path) -> None:
+    """An update starts to write; its backup is there."""
+    if not unfinished(brain):
+        fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps({"backup": backups(brain)[0].name, "version": versionText(brain)}))
+
+
+def unfinished(brain: Path) -> Path | None:
+    """The backup of an update that was cut short, so some system files are new and some old. Trying again keeps using it: a new
+    backup would hold the mix. version.txt is written last: once it changed, the update was complete."""
+    try:
+        mark = json.loads(fsUtil.readText(backupDir(brain) / UNFINISHED))
+        saved = backupDir(brain) / mark["backup"]
+        return saved if saved.is_dir() and mark["version"] == versionText(brain) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def finished(brain: Path) -> None:
+    with suppress(OSError):
+        (backupDir(brain) / UNFINISHED).unlink(missing_ok=True)
 
 
 # ---- brain update ----

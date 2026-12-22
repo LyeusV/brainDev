@@ -13,7 +13,8 @@ from tests.helpers import run
 
 
 from clients import link as linkTool  # noqa: E402
-from doctor import doctor  # noqa: E402
+from doctor import doctor, status  # noqa: E402
+from install import update  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -285,6 +286,30 @@ class TestDoctorRedesign(Base):
                                                         ".claude/skills/brain-doctor/SKILL.md"))
         (self.brain / ".agents" / "skills" / "brain-recap" / "SKILL.md").unlink()
         self.assertTrue(self.has(self.levels(), "warn", "brain-owned files missing: .agents/skills/brain-recap/SKILL.md"))
+
+    def testDamagedManifestAndZeroBytes(self):  # both said "All fine" until 0.24.1
+        (self.brain / ".brain" / "manifest.json").write_bytes(b"\0" * 50)
+        (self.brain / "memory" / "threads.md").write_bytes(b"\0" * 200)
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "manifest.json is missing or cannot be read"))
+        self.assertTrue(self.has(found, "warn", "memory/threads.md: holds zero bytes"))
+
+    def testCutShortUpdateAndRollback(self):
+        with mock.patch.object(update, "BACKUPS", self.root / "backups"):
+            update.backup(self.brain)
+            update.begun(self.brain)
+            (self.brain / ".btRollback.tmp" / "new").mkdir(parents=True)
+            found = self.levels()
+            self.assertTrue(self.has(found, "error", "the last update was cut short"))
+            self.assertIn("cut short", update.notice(self.brain))
+            self.assertTrue(self.has(found, "fixable", "a copy left by a rollback"))
+            self.levels(fix=True)
+            self.assertFalse((self.brain / ".btRollback.tmp").exists())
+            (self.brain / ".brain" / "version.txt").write_text("version: 9.9.9\n")  # written last: it was complete
+            self.assertFalse(self.has(self.levels(), "error", "cut short"))
+        (self.brain / ".brain" / "version.txt").write_bytes(b"\xff\0\0")
+        self.assertTrue(self.has(self.levels(), "warn", "no version"))
+        self.assertIn("version  ?", "\n".join(status.lines(self.brain)))
 
     def testUserBlockBroken(self):
         f = self.brain / "AGENTS.md"

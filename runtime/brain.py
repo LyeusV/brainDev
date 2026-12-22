@@ -43,6 +43,7 @@ Notes and memory are never touched by deploy.
 """
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -50,19 +51,43 @@ if sys.version_info < (3, 10):  # before the imports below, which an older Pytho
     sys.exit("error: brain needs Python 3.10 or newer; this is " + sys.version.split()[0])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runtime folder; also under python -I
 
-from capture import capture, hotkey  # noqa: E402
-from clients import agents, link as links  # noqa: E402
-from core import fsUtil, paths, pythonCheck  # noqa: E402
-from doctor import doctor, tokenReport  # noqa: E402
-from install import deploy, init, obsidian, pathSetup, rollback, update  # noqa: E402
-from memory import cards  # noqa: E402
-from trash import trash  # noqa: E402
-from search import cli as searchCli  # noqa: E402
-from links import cli as linksCli  # noqa: E402
-from tasks import cli as taskCli  # noqa: E402
-from undo import cli as undoCli  # noqa: E402
-from sync import cli as syncCli  # noqa: E402
-from web import control as web  # noqa: E402
+
+def incomplete(error: Exception) -> None:
+    """The program files around this one do not fit together: an update was killed, or one is missing. brain update and brain
+    rollback still work: they run with the files of the newest backup, which are complete (install/swap.py)."""
+    brain = Path(__file__).resolve().parent.parent
+    text = (f"error: brain's program files in {brain / '.brain'} are not complete ({type(error).__name__}: {error}). "
+            "Your notes are not touched.\n")
+    try:
+        from install import update  # noqa: PLC0415
+        runtime = next(r for b in update.backups(brain) if (r := b / ".brain" / "brain.py").is_file())
+    except Exception:
+        sys.exit(text + "Repair: unpack the newest release (github.com/LyeusV/brainDev/releases) and run in its folder: "
+                 f"python runtime/brain.py deploy \"{brain}\"")
+    if sys.argv[1:2] not in (["update"], ["rollback"]):
+        sys.exit(text + "Repair: brain update --force   (without internet: brain rollback)")
+    args = [] if "--brain" in sys.argv else ["--brain", str(brain)]
+    sys.exit(subprocess.run([sys.executable, "-B", str(runtime), *sys.argv[1:], *args]).returncode)
+
+
+try:
+    from capture import capture, hotkey
+    from clients import agents, link as links
+    from core import fsUtil, paths, pythonCheck
+    from doctor import doctor, tokenReport
+    from install import deploy, init, obsidian, pathSetup, rollback, update
+    from memory import cards
+    from trash import trash
+    from search import cli as searchCli
+    from links import cli as linksCli
+    from tasks import cli as taskCli
+    from undo import cli as undoCli
+    from sync import cli as syncCli
+    from web import control as web
+except Exception as e:  # not only ImportError: any two versions can meet
+    if Path(__file__).resolve().parent.name != ".brain":
+        raise  # brainDev
+    incomplete(e)
 
 DEPLOYED = paths.DEPLOYED  # running from a brain, not from brainDev
 DEV_ROOT = paths.ROOT
@@ -217,6 +242,12 @@ def main() -> None:
     p.add_argument("--json", dest="asJson", action="store_true", help="with status / drive test: JSON")
     p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
+
+    here = getattr(args, "brain", None) or getattr(args, "dir", None) or (paths.ROOT if DEPLOYED else None)
+    if here and paths.rollingBack(here.resolve()):
+        rollback.resume(here.resolve())
+        if args.command == "rollback":
+            return
 
     if args.command == "sync":
         sys.exit(syncCli.run(resolveBrain(args.brain), args.action, args.values, args.asJson))

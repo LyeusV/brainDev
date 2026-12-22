@@ -83,7 +83,7 @@ def keep(brain: Path, rels: list[str]) -> list[str]:
     return out
 
 
-def write(brain: Path, version: str, files: dict[str, bytes], fmt: int, templates: dict[str, str]) -> None:
+def content(version: str, files: dict[str, bytes], fmt: int, templates: dict[str, str]) -> bytes:
     data = {"format": fmt, "version": version, "files": {rel: digest(rel, c) for rel, c in sorted(files.items())},
             "templates": templates}
-    fsUtil.atomicWrite(path(brain), json.dumps(data, indent=2) + "\n", root=brain)
+    return (json.dumps(data, indent=2) + "\n").encode()

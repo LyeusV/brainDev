@@ -25,12 +25,12 @@ class TestManifest(unittest.TestCase):
         self.assertEqual(data["format"], manifest.brainFormat(self.target))
         self.assertTrue(data["version"])
         files = data["files"]
-        for rel in ["AGENTS.md", ".claude/settings.json", ".brain/brain.py", ".brain/hooks/sessionStart.py",
-                    ".claude/skills/brain-doctor/SKILL.md", ".codex/hooks.json"]:
+        for rel in ["AGENTS.md", ".brain/brain.py", ".brain/hooks/sessionStart.py", ".claude/skills/brain-doctor/SKILL.md"]:
             self.assertEqual(files[rel], manifest.digest(rel, (self.target / rel).read_bytes()), rel)
         self.assertNotIn(".brain/manifest.json", files)
         self.assertNotIn(".brain/version.txt", files)
-        self.assertNotIn("memory/profile.md", files)
+        for rel in ("memory/profile.md", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"):  # the user's too
+            self.assertNotIn(rel, files)
 
     def testLocalChangeGoesToTrash(self):
         agents = self.target / "AGENTS.md"

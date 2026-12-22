@@ -34,7 +34,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, lock
+from core import fsUtil, lock, paths
 from sync import git, merge
 from sync.git import GitError
 
@@ -165,7 +165,7 @@ def updateState(brain: Path, **values) -> dict:
 
 
 def enabled(brain: Path) -> bool:
-    return (Path(brain) / ".git").is_dir() and bool(config(brain).get("enabled"))
+    return (Path(brain) / ".git").is_dir() and bool(config(brain).get("enabled")) and not paths.rollingBack(brain)
 
 
 def held(brain: Path, wait: float):
