@@ -228,8 +228,8 @@ def staleTemps(root: Path, now: float | None = None) -> list[Path]:
 
 
 def sideBySide(work, items: list):
-    """work(item) for each item, results in order. Only many items are worth threads: opening or writing a file waits
-    for the disk and the virus scanner, milliseconds each."""
+    """work(item) for each item: an iterator over the results in order (read it, or nothing runs). Only many items are
+    worth threads: opening or writing a file waits for the disk and the virus scanner, milliseconds each."""
     if len(items) < 2 * SIDE_BY_SIDE:
         yield from map(work, items)
         return

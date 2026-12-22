@@ -267,6 +267,33 @@ class TestArchive(unittest.TestCase):
         cards.archive(self.brain, NOW)
         self.assertEqual(self.read("diary/diary-2026-12-01.md").count("- one"), 1)
 
+    def testCardThatIsNotUtf8IsShownAndStays(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"))
+        bad = self.folder / "session-2026-12-01-1000-claude-abcd0001.md"
+        raw = "## 2026-12-01 10:00 \u00b7 a\u011fa\u00e7 \u00b7 abcd0001\n- \u0131\u015f\u0131k\n".encode("cp1254")
+        bad.write_bytes(raw)
+        self.assertIn("\u0131\u015f\u0131k", self.live())
+        self.assertEqual(cards.archive(self.brain, NOW), 0)
+        self.assertEqual(bad.read_bytes(), raw)
+        bad.write_bytes(raw.decode("cp1254").encode("utf-8"))
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+
+    def testThreadUndoneByAParallelEditIsWrittenAgain(self):
+        """An editor that saves its older text right after the archive's write: the card stays until all of it is there."""
+        threads = self.brain / "memory" / "threads.md"
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** o"))
+        real, undone = cards.fsUtil.atomicWrite, []
+
+        def undo(path, *a, **k):
+            old = threads.read_bytes() if threads.is_file() else b"# Open Threads\n"
+            real(path, *a, **k)
+            if Path(path) == threads and not undone:
+                undone.append(threads.write_bytes(old))
+        with mock.patch.object(cards.fsUtil, "atomicWrite", undo):
+            self.assertEqual(cards.archive(self.brain, NOW), 1)
+        self.assertEqual(self.read("memory/threads.md").count("### t\n"), 1)
+        self.assertEqual(len(undone), 1)
+
     def testNoteEditedDuringTheArchiveIsKept(self):
         """A parallel session saves threads.md between the archive's read and its write: both texts stay."""
         threads = self.brain / "memory" / "threads.md"

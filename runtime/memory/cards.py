@@ -20,8 +20,9 @@ Where a moving card goes, oldest first:
   - each `**Decision:**` line -> projects/<p>/<p>.md `## Decisions` as `- <card date>: <text>`, once; <p> from a
     `**Project:** <p>` line, else a topic equal to a project name; no such project note: skipped (no guessing).
 All of these are written first, each only if it still has the text it was read with (else everything is read again: a
-parallel session edits threads.md too); the card file is removed last, and only if nobody changed it meanwhile (its text
-is in the diary by then: nothing is lost, K17). After a crash the next run skips what is already there.
+parallel session edits threads.md too), and looked up again. The card file is removed last, and only if nobody changed it
+meanwhile (its text is in the diary by then: nothing is lost, K17). After a crash the next run skips what is already
+there. A card that is not UTF-8 is shown but stays where it is until `brain doctor --fix` has converted it.
 The whole run holds the brain's "cards" lock (core/lock.py): two session starts never archive at once.
 """
 
@@ -153,14 +154,17 @@ def headings(text: str) -> list[str]:
 
 
 def load(brain: Path) -> list[dict]:
-    """Card files of lastSessions/, newest first: {path, text, info (date, time, topic, session, keep), heading}.
+    """Card files of lastSessions/, newest first: {path, text, info (date, time, topic, session, keep), heading, utf8}.
     A file without a card heading takes date and time from its name; a file with neither is no card (left alone)."""
     folder = brain / DIR
     out = []
     for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        utf8 = True
         try:
             text = fsUtil.readText(f)
-        except (OSError, UnicodeDecodeError):
+        except UnicodeDecodeError:
+            text, utf8 = fsUtil.readNote(f), False
+        except OSError:
             continue
         first = next((line for line in text.splitlines() if line.startswith("## ")), "")
         info, heading = parse(first), True
@@ -177,7 +181,7 @@ def load(brain: Path) -> list[dict]:
                     "began": own + info["time"]}
         if heading and info["session"] is None and named and named["session"]:
             info["session"] = named["session"]
-        out.append({"path": f, "text": text, "info": info, "heading": heading})
+        out.append({"path": f, "text": text, "info": info, "heading": heading, "utf8": utf8})
     return sorted(out, key=lambda c: (c["info"]["date"], c["info"]["time"], c["path"].name), reverse=True)
 
 
@@ -226,12 +230,12 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
     lastDay = max((c["info"]["date"] for c in cards if c["info"]["date"] < today), default=None)
     for c in cards:
         i = c["info"]
-        if not (i["keep"] or i["date"] >= today or i["date"] == lastDay):
+        if c["utf8"] and not (i["keep"] or i["date"] >= today or i["date"] == lastDay):
             c["why"] = "date"
     stay = [c for c in cards if "why" not in c]
     size = lambda: sum(len(c["text"]) for c in stay)  # noqa: E731
-    for c in [c for c in reversed(stay[1:]) if not c["info"]["keep"]] + \
-             [c for c in reversed(stay[1:]) if c["info"]["keep"]]:  # oldest first, [keep] last, newest never
+    for c in [c for c in reversed(stay[1:]) if c["utf8"] and not c["info"]["keep"]] + \
+             [c for c in reversed(stay[1:]) if c["utf8"] and c["info"]["keep"]]:  # oldest first, [keep] last, newest never
         if size() <= CAP:
             break
         c["why"] = "cap"
@@ -301,17 +305,21 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
     next session start does it."""
     try:
         with lock.held(brain, "cards"):
+            first = {}  # card path: its text at the first look
             for _ in range(TRIES):
                 result = plan(brain, now)
                 if not result or not result["moves"]:
                     return 0
-                try:
-                    for path, text in result["writes"].items():
-                        if text != result["read"][path]:
-                            fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
-                            if written is not None:
-                                written.append(path)
+                for c in result["moves"]:
+                    first.setdefault(c["path"], c["text"])
+                todo = [(path, text) for path, text in result["writes"].items() if text != result["read"][path]]
+                if not todo:  # all of it is there, read again after the writes: a parallel edit may have undone them
                     break
+                try:
+                    for path, text in todo:
+                        fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
+                        if written is not None:
+                            written.append(path)
                 except fsUtil.ChangedMeanwhile:  # a parallel edit: plan again with the new text
                     continue
             else:
@@ -319,7 +327,7 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
             moved = 0
             for c in result["moves"]:
                 try:
-                    if fsUtil.readText(c["path"]) != c["text"]:
+                    if not fsUtil.readText(c["path"]) == c["text"] == first[c["path"]]:
                         continue  # its session wrote meanwhile: stays, the next run moves the new text
                     c["path"].unlink()  # its text is in the diary now (K17: nothing lost)
                     moved += 1
