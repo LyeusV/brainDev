@@ -1,6 +1,6 @@
 """HTTP layer of `brain web` (standard library only, served by serve.py): security, the built page (static/) and
 routing. It knows no panel:
-GET /api/<panel> -> panel.data(store, query), POST /api/<panel>/<action> -> panel.ACTIONS[action](store, body).
+GET /api/<panel> -> panel.data(store, query) (GET /api/files/raw: a picture or PDF as it is), POST /api/<panel>/<action> -> panel.ACTIONS[action](store, body).
 
 Two modes, one app:
 - local (default): this computer only. security.Gate: 127.0.0.1, Host/Origin/Sec-Fetch-Site checks, one-time launch
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core import settings
 from web import security
-from web.panels import PANELS
+from web.panels import PANELS, files
 from web.panels.base import PanelError
 from web.store import NotAllowed
 
@@ -31,6 +31,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
 UPLOAD = "/api/capture/upload"  # the only POST whose body is a file, not JSON; its name, note, target: the query
+RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
@@ -213,6 +214,8 @@ class Web:
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
                                    "panels": list(PANELS), "csrf": csrf})
+        if name == RAW:
+            return self.route(lambda: self.send(200, *files.raw(self.store, query)))
         panel = PANELS.get(name)
         return self.route(lambda: panel.data(self.store, query) if panel else None)
 
@@ -240,6 +243,8 @@ class Web:
             return self.fail(403, "notAllowed")
         except Exception as e:  # the page shows a short reason; nothing else leaves the process
             return self.json(500, {"error": "serverError", "detail": f"{type(e).__name__}: {e}"[:300]})
+        if isinstance(result, Response):
+            return result
         return self.fail(404, "notFound") if result is None else self.json(200, result)
 
     def post(self, h, path: str, body: bytes, who, bearer: bool, query: dict) -> Response:

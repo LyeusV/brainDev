@@ -1,7 +1,7 @@
 <script lang="ts">
   // Files: the whole brain as a file browser. PC: folder tree on the left, the open folder or file on the right.
   // Phone: one column, a path bar to go up. A text file opens; Markdown shows rendered and edits in the editor,
-  // other text files edit as plain text. Saves check the version (never over a newer file).
+  // other text files edit as plain text. A picture shows here, a PDF opens in a new tab (the browser's own viewer). Saves check the version (never over a newer file).
   import { untrack } from "svelte";
   import { api, ApiError } from "../lib/api";
   import { t, errorText, when, fmt } from "../lib/i18n";
@@ -11,10 +11,10 @@
   import { undoable } from "../lib/undo";
   import { loadEditor } from "../lib/editorLoad";
 
-  type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; count: number };
+  type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; shown: string; count: number };
   type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; folders?: any[]; brokenLinks?: string[] };
   type File = { kind: "file"; path: string; name: string; size: number; modified: number; private: boolean; text: string | null; hash: string;
-    notUtf8?: boolean };
+    notUtf8?: boolean; shown: string };
 
   let view = $state<Dir | File | null>(null);
   let tree = $state<string[]>([]);
@@ -86,6 +86,7 @@
       undoable(t("notes.trashed", { name: path }), out.trashed, () => go("files", path));
     } catch (e) { show(errorText(e), "error"); }
   }
+  function raw(f: File): string { return `/api/files/raw?path=${encodeURIComponent(f.path)}&v=${f.modified}`; }
   function size(n: number): string {
     return n < 1024 ? `${n} B` : n < 1048576 ? `${fmt(Math.round(n / 102.4) / 10)} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
   }
@@ -148,7 +149,7 @@
         <ul class="entries">
           {#each dir.entries as e (e.path)}
             <li>
-              <a href={"#files/" + e.path} class="ent" class:dim={!e.dir && !e.text} onclick={(ev) => { ev.preventDefault(); openPath(e.path); }}>
+              <a href={"#files/" + e.path} class="ent" class:dim={!e.dir && !e.text && !e.shown} onclick={(ev) => { ev.preventDefault(); openPath(e.path); }}>
                 {#if e.dir}
                   <svg class="ico folderIco" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
                 {:else}
@@ -187,7 +188,11 @@
         {/if}
       </div>
       {#if conflict}<div class="card conflictBox">{t("files.conflict")}</div>{/if}
-      {#if file.text === null}
+      {#if file.shown === "image"}
+        <a class="picture" href={raw(file)} target="_blank" rel="noopener" title={t("files.newTab")}><img src={raw(file)} alt={file.name} /></a>
+      {:else if file.shown === "pdf"}
+        <div class="card"><a class="btn" href={raw(file)} target="_blank" rel="noopener">{t("files.openPdf")}</a></div>
+      {:else if file.text === null}
         <div class="card"><p class="muted">{file.notUtf8 ? t("files.notUtf8") : t("files.noPreview")}</p></div>
       {:else if editing && isMd}
         {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}
@@ -244,6 +249,8 @@
   .fileInfo { display: grid; min-width: 0; }
   .fileName { overflow-wrap: anywhere; }
   .paper { background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; padding: clamp(1rem, 3vw, 2rem); min-height: 40vh; }
+  .picture { display: block; }
+  .picture img { display: block; max-width: 100%; max-height: 80vh; border: 1px solid var(--c-border); border-radius: 12px; }
   .plainView { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.86rem; margin: 0; }
   .plain { min-height: 60vh; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.86rem; line-height: 1.55; }
   .conflictBox { border-color: var(--c-warning); }

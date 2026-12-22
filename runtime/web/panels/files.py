@@ -1,9 +1,11 @@
 """Files: a browser of the whole brain (what the web may show: web/store.py). A folder lists its folders and files;
-a text file (TEXT) is shown and can be saved with a version check, like a note; other files are only listed. The
+a text file (TEXT) is shown and can be saved with a version check, like a note; a picture or PDF (SHOWN) opens as it
+is (raw); other files are only listed. The
 brain root also has the folder counts and the broken links (the doctor's check). Move to trash = brain trash (K17).
 """
 
 import json
+from urllib.parse import quote
 
 from core import fsUtil
 from doctor import doctor
@@ -15,6 +17,9 @@ NAME = "files"
 LOCK = "notes"
 TEXT = {".md", ".txt", ".json", ".csv", ".yml", ".yaml", ".log", ".ini", ".toml"}
 MAX_TEXT = 1_000_000  # bytes of a text file shown or saved
+SHOWN = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+         ".bmp": "image/bmp", ".avif": "image/avif", ".pdf": "application/pdf"}  # never svg or html: they can run scripts
+MAX_SHOWN = 50 * 1024 * 1024
 
 
 def folders(store) -> list[dict]:
@@ -37,11 +42,30 @@ def brokenLinks(store) -> list[str]:
     return [i["message"] for i in d.items]
 
 
+def shown(path, size: int) -> str:
+    """"image", "pdf" or "" (cannot be shown)."""
+    kind = SHOWN.get(path.suffix.lower(), "") if size <= MAX_SHOWN else ""
+    return "pdf" if kind.endswith("/pdf") else "image" if kind else ""
+
+
+def raw(store, query: dict) -> tuple[bytes, str, dict]:
+    """A picture or PDF: its bytes, content type and headers (the name it is saved with)."""
+    try:
+        path = store.anyPath(query.get("path", ""))
+    except NotAllowed:
+        raise PanelError(403, "notAllowed")
+    if not path.is_file() or not shown(path, path.stat().st_size):
+        raise PanelError(404, "notFound")
+    return (path.read_bytes(), SHOWN[path.suffix.lower()],
+            {"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name, safe='')}"})
+
+
 def entry(store, path) -> dict:
     st = path.stat()
     folder = path.is_dir()
     return {"name": path.name, "path": store.rel(path), "dir": folder, "size": 0 if folder else st.st_size,
             "modified": st.st_mtime, "text": not folder and path.suffix.lower() in TEXT,
+            "shown": "" if folder else shown(path, st.st_size),
             "count": sum(1 for x in path.iterdir() if visible(x)) if folder else 0}
 
 
@@ -57,7 +81,8 @@ def listing(store, path) -> list[dict]:
 def file(store, path) -> dict:
     rel, st = store.rel(path), path.stat()
     out = {"kind": "file", "path": rel, "name": path.name, "size": st.st_size, "modified": st.st_mtime,
-           "private": store.isPrivate(rel), "text": None, "hash": ""}
+           "private": store.isPrivate(rel), "text": None, "hash": "",
+           "shown": shown(path, st.st_size)}
     if path.suffix.lower() in TEXT and st.st_size <= MAX_TEXT:
         try:  # only UTF-8 opens: saving another encoding back as UTF-8 would change its bytes
             text = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")

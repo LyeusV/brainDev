@@ -223,12 +223,15 @@ def run(brain: Path, clock=time.time, sleep=time.sleep, turn=None, loops: int | 
             if isinstance(pid, int) and pid != me:
                 return  # another service owns the brain
             setInfo(brain, me, pid=me, beat=time.time())  # also writes the file again if it was removed
+    thread = threading.Thread(target=beater, daemon=True)
     if beat:
-        threading.Thread(target=beater, daemon=True).start()
+        thread.start()
     try:
         return loop(brain, me, stopFile, stopping, clock, sleep, turn, loops)
     finally:
         stopping.set()
+        if beat:
+            thread.join(5)  # a last heartbeat being written ends first
         if oldHandler is not None:
             signal.signal(signal.SIGTERM, oldHandler)
 

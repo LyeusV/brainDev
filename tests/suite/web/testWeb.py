@@ -560,6 +560,11 @@ class TestServer(Brain):
         status, body = post("/api/capture/upload?name=pic%20%C4%B1.JPG&target=private", data)
         self.assertEqual(status, 200, body[:200])
         self.assertEqual((self.brain / json.loads(body)["saved"]).read_bytes(), data)
+        raw = "/api/files/raw?path=" + json.loads(body)["saved"]
+        status, headers, got = self.call("GET", raw, Cookie=ok["Cookie"])  # and it opens on the web, as it was sent
+        self.assertEqual((status, headers["content-type"], headers["x-content-type-options"], got), (200, "image/jpeg", "nosniff", data))
+        self.assertEqual(self.call("GET", raw)[0], 401)
+        self.assertEqual(self.call("GET", raw, Cookie=ok["Cookie"], Sec_Fetch_Site="cross-site")[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"Content-Type": "application/json"})[0], 415)
         self.assertEqual(post("/api/plans/add", b"x")[0], 415)

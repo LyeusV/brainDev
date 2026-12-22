@@ -24,6 +24,21 @@ class TestFilesPanel(Brain):
         self.assertEqual((f["kind"], f["text"]), ("file", "# A\n"))
         self.assertIsNone(files.data(self.store, {"path": "projects/demo/data.bin"})["text"])
 
+    def testPictureAndPdf(self):
+        (self.brain / "inbox").mkdir(exist_ok=True)
+        for name in ("a.JPG", "b.pdf", "c.svg", "d.html", "e.md"):
+            (self.brain / "inbox" / name).write_bytes(b"\xff\x00" + name.encode())
+        self.assertEqual({e["name"]: e["shown"] for e in files.data(self.store, {"path": "inbox"})["entries"]},
+                         {"a.JPG": "image", "b.pdf": "pdf", "c.svg": "", "d.html": "", "e.md": ""})
+        self.assertEqual(files.raw(self.store, {"path": "inbox/a.JPG"}),
+                         (b"\xff\x00a.JPG", "image/jpeg", {"Content-Disposition": "inline; filename*=UTF-8''a.JPG"}))
+        self.write("trash/x/p.png", "x")
+        self.write(".brain/p.png", "x")
+        for bad in ("inbox/c.svg", "inbox/d.html", "inbox/e.md", "inbox", "", "trash/x/p.png", ".brain/p.png", "../p.png"):
+            with self.assertRaises(PanelError, msg=bad) as e:
+                files.raw(self.store, {"path": bad})
+            self.assertIn(e.exception.status, (403, 404))
+
     def testRefused(self):
         self.write("trash/x/a.md", "gone\n")
         for bad in (".brain/manifest.json", "../x", "a/../../x", ".git", "C:/Windows", "Trash", "Trash/x/a.md",

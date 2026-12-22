@@ -146,6 +146,7 @@ brainDev/
 - 0.19.0 (2026-12-22): başlık kalktı (K17): notun adı dosya adı, `note-<gün>`; hızlı notta ve not sayfasında başlık alanı yok, `# ` satırları metnin parçası. Eski rastgele adlar deploy'da bir kez güne çevrilir (tarih git'teki ilk commit'ten). Listede tek satır: ilk dolu satır (plan ve günlükte başlıklar atlanır). Fazla boş satırlar notta yazıldığı gibi görünür (`mdTasks.ts` `keepGaps`). Görev panelinde başlık etiketli giriş alanı. Telefonda araç çubuğu ile klavye arasındaki boşluk kapandı.
 
 - 0.20.0 (2026-12-22): Planlar ve Görevler ayrı ekran (`panels/plans.py`, `panels/tasks.py`); plan maddesi "Göreve çevir" ile taşınır. Silinen plan maddesi artık çöpe gider (`plan-<gün>.item<satır>.md`, `tasks/planItems.py`), geri yükleyince satırına döner. Not metnine tıklamak düzenlemeyi açmaz (Dosyalar gibi), metin alanı çerçeveli. Yakala'dan dosya yükleme (`/api/capture/upload`, ham gövde, 20 MB). `brain delete`. Eski geçiş kodları kalktı, güncelleme denetimi geldi (K24). Sunucu konteyneri host'un saatini kullanır (UTC günü yanlış yazıyordu).
+- 0.21.0 (2026-12-22): Dosyalar'da fotoğraf ve PDF açılır (`GET /api/files/raw`; svg ve html hiç, script çalıştırabilirler).
 
 **Sıradaki:**
 1. Kullanıcı web'i dener, düzeltmeler biter; repo public, ilk release; arkadaşlar eski beyni silip yenisini kurar.
