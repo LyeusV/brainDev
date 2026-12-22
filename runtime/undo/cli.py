@@ -1,6 +1,7 @@
 """`brain undo`: list sessions, preview one session's changes, undo them (undo/journal.py)."""
 
 import difflib
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from core import fsUtil
 from undo import journal
 from undo.store import Store
 
-SHOWN = 60  # files listed in a preview (an agent pays for every line)
+SHOWN = 60  # files listed (an agent pays for every line)
 WORDS = {"restore": "put back  ", "trash": "to trash/ ", "recreate": "bring back", "move": "move back ", "skip": "leave     "}
 HINT = {"restore": "changed", "trash": "new", "recreate": "it was deleted", "move": "", "skip": ""}
 
@@ -64,11 +65,21 @@ def show(brain: Path, s: dict, items: list[dict], diff: bool) -> list[dict]:
         print(f"  {len(same)} files are as they were before the session")
     if secret:
         print(f"  {secret} files in private/ changed in that time too: not kept, not shown, not touched")
+    if not all(i["exact"] for i in rest):
+        print("note: what you changed by hand " + ("between its answers" if s["agent"] == "antigravity" else "while it worked")
+              + " is in this list too")
     return [i for i in rest if i["action"] != "skip"]
 
 
 def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, diff: bool) -> int:
-    brain = Path(brain).resolve()
+    try:
+        return undo(Path(brain).resolve(), ident, doIt, force, listAll, diff)
+    except sqlite3.OperationalError as e:
+        print(f"error: the undo record is in use or cannot be written ({e}); try again in a moment. Nothing was changed.")
+        return 1
+
+
+def undo(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, diff: bool) -> int:
     if listAll:
         found = [s for s in journal.sessions(brain) if s["files"]]
         if not found:
@@ -92,5 +103,8 @@ def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, 
         print(f"preview only: {len(free)} files{extra}. To undo: brain undo {s['id']} --apply")
         return 0
     lines = journal.apply(brain, s, todo, force)
-    print("\n".join(lines))
+    more = set([x for x in lines[:-1] if not x.startswith(("failed ", "skipped "))][SHOWN:])
+    print("\n".join(x for x in lines if x not in more))
+    if more:
+        print(f"... and {len(more)} more files undone")
     return 1 if any(line.startswith("failed ") for line in lines) else 0

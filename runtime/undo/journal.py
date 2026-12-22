@@ -187,7 +187,7 @@ def preToolUse(data: dict, brain: Path) -> None:
     if tool in secretScan.EDIT_TOOLS and isinstance(toolInput.get("file_path"), str):
         rel = relIn(brain, toolInput["file_path"], data.get("cwd"))
         if rel:
-            note(brain, "claude", identOf("claude", data)[0], [rel])
+            note(brain, "claude", identOf("claude", data)[0], [rel], edit=True)
     elif tool in secretScan.SHELL_TOOLS:
         with Store(brain) as st:
             ident = sessionOf(st, "claude", *identOf("claude", data))
@@ -198,20 +198,20 @@ def preToolUse(data: dict, brain: Path) -> None:
             later(brain)
 
 
-def note(brain: Path, agent: str, sid: str, rels: list[str], new: bool = False) -> None:
+def note(brain: Path, agent: str, sid: str, rels: list[str], new: bool = False, edit: bool = False) -> None:
     """Before a write: keep each file as it is and expect the session's change. new: files just made (names.claim),
-    still empty."""
+    still empty. edit: a Write or Edit, which never removes a file."""
     if rels:
         with Store(brain) as st:
-            announce(st, sessionOf(st, agent, sid), rels, new)
+            announce(st, sessionOf(st, agent, sid), rels, new, edit)
 
 
-def announce(st: Store, who: str, rels: list[str], new: bool) -> None:
+def announce(st: Store, who: str, rels: list[str], new: bool, edit: bool = False) -> None:
     if new:
         st.con.executemany("INSERT OR IGNORE INTO file VALUES(?,'','')", [(rel,) for rel in rels])
     else:
         st.scan(running(st), rels=rels)
-    st.con.executemany("INSERT OR REPLACE INTO claim VALUES(?,?,?)", [(rel, who, st.now) for rel in rels])
+    st.con.executemany("INSERT OR REPLACE INTO claim VALUES(?,?,?,?)", [(rel, who, st.now, edit) for rel in rels])
 
 
 def settle(brain: Path, agent: str, sid: str, rels: list[str]) -> None:
@@ -347,7 +347,8 @@ def label(who: str) -> str:
 
 def plan(brain: Path, s: dict) -> list[dict]:
     """What undo would do, per file: rel, action (restore | trash | recreate | move | skip), old and now (states), to (move:
-    the old place), why, conflict (somebody else's work would go too)."""
+    the old place), why, conflict (somebody else's work would go too), exact (only announced writes), secret (a file in
+    private/: not to be named)."""
     with Store(brain, wait=10) as st:
         now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
         rows: dict[str, list] = {}
@@ -361,7 +362,8 @@ def plan(brain: Path, s: dict) -> list[dict]:
             continue
         old, state = mine[0][0], now.get(rel, ("", ""))[0]
         first[rel] = mine[0][1]
-        item = {"rel": rel, "old": old, "now": state, "why": "", "secret": fsUtil.isPrivate(rel) and not mine[0][3]}
+        item = {"rel": rel, "old": old, "now": state, "why": "", "exact": all(c[3] for c in mine),
+                "secret": fsUtil.isPrivate(rel) and not mine[0][3]}
         if item["secret"]:  # the user's own area: only an exact write is surely the session's
             item.update(action="skip", why="private")
         elif state == old:
@@ -481,11 +483,16 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
             elif olds[it["old"]] is None:
                 report.append(f"failed {rel}: its old copy is gone or damaged; the file stays as it is")
             else:
+                for folder, _, _ in os.walk(path, topdown=False):  # a folder took the file's place: only an empty one goes
+                    os.rmdir(folder)
                 kept = toTrash(brain, rel, stamp, False) if path.exists() else None
                 fsUtil.atomicWrite(path, olds[it["old"]], root=brain)
                 report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))
         except (OSError, fsUtil.WriteRefused) as e:
             report.append(f"failed {rel}: {e}")
-    settle(brain, "undo", sid, rels)
+    try:
+        settle(brain, "undo", sid, rels)
+    except sqlite3.Error:
+        pass  # announced already: the next look at the brain records it
     report.append(f"to take this undo back: brain undo {sid} --apply")
     return report

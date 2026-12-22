@@ -13,13 +13,16 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from tests.helpers import DATA, RUNTIME, run  # noqa: F401
 
 from core import paths  # noqa: E402
-from undo import journal, store  # noqa: E402
+from sync import sync  # noqa: E402
+from tests.suite.sync.testSync import SyncCase, read, write  # noqa: E402
+from undo import cli, journal, store  # noqa: E402
 
 HOOKS = {"start": "sessionStart", "prompt": "userPrompt", "tool": "preToolUse", "stop": "stop"}
 
@@ -129,6 +132,7 @@ class TestTurns(Brain):
                 self.assertIn("to trash/   projects/new/deep/n.md  (new)", out)
                 self.assertIn("bring back  projects/p/d.md", out)
                 self.assertIn("preview only: 5 files.", out)
+                self.assertIn("note: what you changed by hand", out)  # it cannot be told apart
                 self.assertEqual(self.undo(sid, "--apply").returncode, 0)
                 self.assertEqual(self.files(), before)
                 self.assertFalse((self.brain / "projects/new").exists())
@@ -162,6 +166,16 @@ class TestTurns(Brain):
         self.assertIn("restored knowledge/a.md", out)
         self.assertEqual([self.text(f"knowledge/{n}.md") for n in ("a", "b", "user", "claude")],
                          ["old A\n", "the user's B\n", "the user's own\n", "x\n"])
+
+    def testManyFilesAreNotAllListed(self):
+        for i in range(70):
+            self.put(f"projects/n{i}.md", "x\n")
+        self.turn("sessMANY", lambda: shutil.rmtree(self.brain / "projects"))
+        self.assertIn("... and 10 more files", self.undo("sessMANY").stdout)
+        out = self.undo("sessMANY", "--apply").stdout
+        self.assertIn("... and 10 more files undone", out)
+        self.assertIn("to take this undo back", out)
+        self.assertEqual(len(list((self.brain / "projects").iterdir())), 70)
 
     def testChangedLaterIsSkippedUnlessForced(self):
         self.turn("sessAAAA", lambda: (self.put("knowledge/a.md", "by A\n"), self.put("knowledge/n.md", "new\n")))
@@ -253,6 +267,7 @@ class TestWhoWroteIt(Brain):
         self.write("sessBBBB", "knowledge/b.md", "by B\n")
         for sid in ("sessAAAA", "sessBBBB"):
             self.hook("stop", sid)
+        self.assertNotIn("note:", self.undo("sessAAAA").stdout)
         self.assertEqual([(sorted(p), [i.get("conflict") for i in p.values()]) for p in
                           (self.plan("sessAAAA")[1], self.plan("sessBBBB")[1])],
                          [(["knowledge/a.md"], [None]), (["knowledge/b.md"], [None])])
@@ -268,6 +283,11 @@ class TestWhoWroteIt(Brain):
         self.assertEqual(self.text("knowledge/a.md"), "whose?\n")
         self.undo("sessYYYY", "--apply", "--force")
         self.assertEqual(self.text("knowledge/a.md"), "old A\n")
+
+    def testAnnouncedEditIsNoDeletion(self):  # its session never came to an end; another one removes the file
+        self.hook("tool", "sessDEAD", tool_name="Edit", tool_input={"file_path": str(self.brain / "knowledge/a.md")})
+        self.turn("sessREMO", lambda: (self.brain / "knowledge/a.md").unlink())
+        self.assertEqual(self.plan("sessREMO")[1]["knowledge/a.md"]["action"], "recreate")
 
     def testSessionWithoutAShellIsNotSuspected(self):
         self.hook("prompt", "sessREAD", prompt="x")
@@ -539,6 +559,14 @@ class TestStore(Brain):
         self.turn("sessNEXT", lambda: self.put("knowledge/a.md", "y\n"))
         self.assertEqual(self.plan("sessNEXT")[1]["knowledge/a.md"]["action"], "restore")
 
+    def testUndoSaysThatTheRecordIsInUse(self):
+        self.write("sessLOCK", "knowledge/a.md", "x\n")
+        with store.Store(self.brain), mock.patch.object(journal, "Store", lambda brain, wait=0: store.Store(brain, 0.1)), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.run(self.brain, None, True, False, False, False), 1)
+        self.assertIn("in use", out.getvalue())
+        self.assertEqual(self.text("knowledge/a.md"), "x\n")
+
     def testBusyFileNeverStopsAHook(self):
         with store.Store(self.brain) as st:
             st.scan([])
@@ -590,6 +618,18 @@ class TestStore(Brain):
         for d in dirs.values():
             shutil.rmtree(d, ignore_errors=True)
 
+    def testRecordOfADeletedBrainIsNoOtherBrain(self):  # brain delete: may the whole data folder go?
+        from install import remove  # noqa: PLC0415
+        dead = store.root(self.brain).parent / "bbbbbbbbbbbb"
+        dead.mkdir(parents=True)
+        try:
+            with mock.patch.object(remove, "KEYED", ("undo",)):
+                self.assertTrue(remove.otherBrains(self.brain))
+                (dead / "brain.txt").write_text(str(self.brain.parent / "deleted"), encoding="utf-8")
+                self.assertFalse(remove.otherBrains(self.brain))
+        finally:
+            shutil.rmtree(dead)
+
     def testTrialRecordsNothing(self):  # deploy --trial runs the hooks in a copy of the brain
         self.hook("prompt", "sessTRIL", prompt="x", env={"BRAIN_NO_SYNC": "1"})
         self.assertFalse(store.exists(self.brain))
@@ -605,6 +645,30 @@ class TestStore(Brain):
         self.put("knowledge/a.md", "the user in another program\n")
         item = self.plan(f"{time.strftime('%Y%m%d')}")[1]["knowledge/a.md"]
         self.assertIn("changed later by you", item["conflict"])
+
+
+@unittest.skipUnless(shutil.which("git"), "no git")
+class TestWithSync(SyncCase):
+    def testWhatTheOtherMachineSentIsNotTakenBack(self):
+        write(self.a, "knowledge/both.md", "one\ntwo\nthree\n")
+        sync.syncNow(self.a)
+        sync.syncNow(self.b)
+        data = {"session_id": "codexNET", "cwd": str(self.a)}
+        journal.prompted(self.a, "codex", data)
+        write(self.a, "knowledge/agent.md", "agent\n")
+        write(self.a, "knowledge/both.md", "one, agent\ntwo\nthree\n")
+        write(self.b, "knowledge/remote.md", "remote\n")
+        write(self.b, "knowledge/both.md", "one\ntwo\nthree, remote\n")
+        sync.syncNow(self.b)
+        sync.syncNow(self.a)  # the background service, in the middle of the turn
+        self.assertEqual(read(self.a, "knowledge/both.md"), "one, agent\ntwo\nthree, remote\n")
+        journal.stopped(self.a, "codex", data)
+        s = journal.find(self.a, "codexNET")
+        out = "\n".join(journal.apply(self.a, s, journal.plan(self.a, s)))
+        self.assertIn("skipped knowledge/both.md: changed later by sync (another machine)", out)
+        self.assertEqual([read(self.a, "knowledge/" + n) for n in ("remote.md", "both.md")],
+                         ["remote\n", "one, agent\ntwo\nthree, remote\n"])
+        self.assertFalse((self.a / "knowledge/agent.md").exists())
 
 
 if __name__ == "__main__":

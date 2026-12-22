@@ -40,7 +40,7 @@ CREATE TABLE file(rel TEXT PRIMARY KEY, sig TEXT, state TEXT) WITHOUT ROWID;
 CREATE TABLE blob(hash TEXT PRIMARY KEY, data BLOB);
 CREATE TABLE change(id INTEGER PRIMARY KEY, time REAL, rel TEXT, old TEXT, new TEXT, who TEXT, exact INTEGER);
 CREATE INDEX changeRel ON change(rel);
-CREATE TABLE claim(rel TEXT, who TEXT, time REAL, PRIMARY KEY(rel, who)) WITHOUT ROWID;
+CREATE TABLE claim(rel TEXT, who TEXT, time REAL, edit INTEGER, PRIMARY KEY(rel, who)) WITHOUT ROWID;
 CREATE TABLE session(id TEXT PRIMARY KEY, agent TEXT, session TEXT, seen REAL, running INTEGER DEFAULT 0,
   shell INTEGER DEFAULT 0, prompts INTEGER DEFAULT 0, stopped REAL DEFAULT 0, transcript TEXT DEFAULT '', about TEXT DEFAULT '');
 """
@@ -210,9 +210,9 @@ class Store:
                         found[rel] = st
                 except OSError:
                     unknown.append(rel)
-        claims: dict[str, list[str]] = {}
-        for rel, who in self.con.execute("SELECT rel, who FROM claim ORDER BY who"):
-            claims.setdefault(rel, []).append(who)
+        claims: dict[str, list[tuple]] = {}
+        for rel, who, edit in self.con.execute("SELECT rel, who, edit FROM claim ORDER BY who"):
+            claims.setdefault(rel, []).append((who, edit))
         by = by or self.writing()
         big = self.size() > STORE_MAX
         deadline = start + limit if limit else 1e18
@@ -247,10 +247,10 @@ class Store:
                 files.append((rel, "", ""))  # known not to be there: a write of it is announced
             else:
                 gone.append((rel,))
-        nobody = by or " ".join(running)
-        self.con.executemany("INSERT INTO change(time, rel, old, new, who, exact) VALUES(?,?,?,?,?,?)",
-                             [(self.now, rel, old, new, " ".join(claims.get(rel, ())) or nobody, len(claims.get(rel, ())) == 1)
-                              for rel, old, new in changes])
+        for rel, old, new in changes:
+            sure = [who for who, edit in claims.get(rel, ()) if new or not edit]  # an edit never removes a file
+            self.con.execute("INSERT INTO change(time, rel, old, new, who, exact) VALUES(?,?,?,?,?,?)",
+                             (self.now, rel, old, new, " ".join(sure) or by or " ".join(running), len(sure) == 1))
         self.con.executemany("INSERT OR REPLACE INTO file VALUES(?,?,?)", files)
         self.con.executemany("DELETE FROM file WHERE rel=?", gone)
         self.con.executemany("DELETE FROM claim WHERE rel=?", [(rel,) for rel, _, _ in changes if rel in claims])
