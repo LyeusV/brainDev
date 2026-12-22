@@ -416,7 +416,7 @@ class TestArchiveBeforeStart(unittest.TestCase):
                                   input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
                                   env=env, cwd=self.brain)
         hourAgo = time.time() - 3600
-        for f in self.brain.rglob("*.md"):  # also where the project was downloaded a moment ago (GitHub's machines)
+        for f in filter(Path.is_file, self.brain.rglob("*")):  # also where the project was downloaded a moment ago (GitHub's machines)
             os.utime(f, (hourAgo, hourAgo))
         a = "5555aaaa-0000"
         self.assertEqual(hook("sessionStart.py", {"session_id": a}).returncode, 0)
