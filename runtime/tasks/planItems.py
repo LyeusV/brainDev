@@ -6,6 +6,8 @@ holds its raw lines; restoring it writes them back into that day's plan, not a f
 
 import re
 
+from core.sections import section
+
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 PLAN = re.compile(r"(?m)^##\s+Plan\s*$")
 TRASHED = re.compile(r"^plans/plan-(\d{4}-\d{2}-\d{2})\.item(\d+)\.md$")
@@ -34,11 +36,11 @@ def addItem(text: str, entry: str, mark: str = " ", notes: list[str] | None = No
     empty `- [ ]`)."""
     line = "\n".join([f"- [{mark}] {entry}", *(notes or [])])
     lines = text.split("\n")
-    m = PLAN.search(text)
-    if not m:
+    span = section(text, "Plan")
+    if not span:
         return text.rstrip("\n") + f"\n\n## Plan\n{line}\n"
-    start = text[:m.start()].count("\n") + 1
-    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    start = text[:span[0]].count("\n") + 1
+    end = text[:span[1]].count("\n") if span[1] < len(text) else len(lines)
     for i in range(start, end):
         if re.fullmatch(r"\s*[-*]\s+\[ \]\s*", lines[i]):
             lines[i] = line

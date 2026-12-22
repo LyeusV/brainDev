@@ -2,6 +2,12 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.24.1 (2026-12-22)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.24.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+- Fixed (loss of notes): a session card, a decision or a plan item could be written inside the `## Related` block at the end of a note and was wiped by the next links pass. New text now always lands above the block, and text that is already inside one is moved out instead of wiped.
+
 ## 0.24.0 (2026-12-22)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.24.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

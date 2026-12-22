@@ -39,4 +39,3 @@
 ## Açık sorular
 
 - 1.0 kapsamı: kullanıcı karar verecek (Obsidian ayarları zaten var).
-- **Public repo öncesi** (2026-12-22): (1) lisans: dosyası yoksa başkası yasal olarak kullanamaz, MIT gibi biri seçilir; (2) K14 döneminde başka projelerden birebir alınan kod var mı: varsa kaynağının lisansı atıf ister ya da o parça yeniden yazılır; (3) git geçmişi ve belgelerde kişisel bilgi taraması.

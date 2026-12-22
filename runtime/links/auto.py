@@ -6,8 +6,8 @@
   last pass get their Related block; project folders with notes besides the project note get Contents; never run:
   everything (first pass on a machine, or older than FULL_EVERY days)
 
-Only the marked block is written; text outside it is never changed, and a note changed while its block was worked out
-is left alone (next pass). Block:
+Only the marked block is written; text outside it is never changed, text of others inside it is moved above it, and a
+note changed while its block was worked out is left alone (next pass). Block:
   <!-- brain:related start: written by brain, edits here are replaced -->
   ## Related
   - [[noteName]]
@@ -23,10 +23,12 @@ State (K6): <data>/links/<brain key>.json = {"lastPass": time, "lastFull": time}
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
 from core import fsUtil, paths
+from core.sections import BLOCKS, blockSpan
 from links.parse import links as parseLinks, resolver, wikiName
 from search import index
 
@@ -37,11 +39,7 @@ KEYWORDS = 10
 MIN_SHARED = 3
 RELATIVE = 0.4
 FULL_EVERY = 7 * 86400
-BLOCKS = {
-    "related": ("<!-- brain:related start: written by brain, edits here are replaced -->", "<!-- brain:related end -->"),
-    "contents": ("<!-- brain:contents start: written by brain, edits here are replaced -->",
-                 "<!-- brain:contents end -->"),
-}
+OURS = re.compile(r"^- \[\[[^\]\n]*\]\]\s*$")  # a line of our blocks
 
 
 def stateFile(brain: Path) -> Path:
@@ -61,19 +59,11 @@ def inScope(rel: str, days: bool = False) -> bool:
     return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
 
 
-def blockSpan(text: str, kind: str):
-    """(start, end) of the first complete block: a start mark whose next mark is its end. A start without its end (cut
-    by hand, or quoted in the text) is no block: what follows it is the user's."""
-    start, end = BLOCKS[kind]
-    i = text.find(start)
-    while i >= 0:
-        j, again = text.find(end, i), text.find(start, i + 1)
-        if j < 0:
-            return None
-        if again < 0 or j < again:
-            return i, j + len(end)
-        i = again
-    return None
+def foreign(block: str, kind: str) -> str:
+    """Text inside the marks that brain did not write (an agent or an older version put it there): never wiped, it goes
+    above the block."""
+    lines = block[len(BLOCKS[kind][0]):-len(BLOCKS[kind][1])].split("\n")
+    return "\n".join(x for x in lines if x not in ("## Related", "## Contents") and not OURS.match(x)).strip("\n")
 
 
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
@@ -83,6 +73,8 @@ def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
     block = f"{start}\n## {heading}\n" + "".join(f"{line}\n" for line in lines) + end if lines else ""
     if span:
         before, after = text[:span[0]], text[span[1]:]
+        if own := foreign(text[span[0]:span[1]], kind):
+            before = before.rstrip("\n") + ("\n" if before.strip() else "") + own + "\n\n"
         if not block:
             return before.rstrip("\n") + "\n" + after.lstrip("\n") if after.strip() else before.rstrip("\n") + "\n"
         return before + block + after

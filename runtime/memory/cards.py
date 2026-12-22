@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
+from core.sections import appendTo, section
 
 DIR = "lastSessions"
 CAP = 3000  # characters of all card files together
@@ -72,24 +73,6 @@ def split(text: str) -> tuple[str, list[str]]:
         else:
             (parts[-1] if parts else head).append(line)
     return "".join(head), ["".join(p) for p in parts]
-
-
-def section(text: str, name: str) -> tuple[int, int] | None:
-    """(start, end) of the `## name` section (heading line included), or None."""
-    m = re.search(rf"(?m)^## {re.escape(name)}[ \t]*$", text)
-    if not m:
-        return None
-    nxt = re.search(r"(?m)^## ", text[m.end():])
-    return m.start(), (m.end() + nxt.start() if nxt else len(text))
-
-
-def appendTo(text: str, name: str, entry: str) -> str:
-    """text with entry at the end of section `## name` (the section is added at the end if missing)."""
-    if section(text, name) is None:
-        text = text.rstrip("\n") + f"\n\n## {name}\n"
-    start, end = section(text, name)
-    body = text[start:end].rstrip("\n") + "\n" + entry
-    return text[:start] + body + ("\n" + text[end:] if end < len(text) else "")
 
 
 def same(decision: str) -> str:

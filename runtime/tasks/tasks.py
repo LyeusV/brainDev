@@ -20,6 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
+from core.sections import blockStart
 
 STATUSES = ("inbox", "active", "waiting", "blocked", "done", "cancelled")
 OPEN = ("inbox", "active", "waiting", "blocked")
@@ -121,12 +122,12 @@ def load(brain: Path, path: Path) -> dict | None:
 NOTES = re.compile(r"(?m)^## Notes[ \t]*$")
 END = re.compile(r"(?m)^## (?:Done|Notes)[ \t]*$")  # the Notes body ends only here: its own `## ` headings stay in it
 MARK = re.compile(r"<!-- brain:\w+ (?:start|end)[^\n]*?-->\n?")
-BLOCK = re.compile(r"(?m)^<!-- brain:(\w+) start[^\n]*-->(?=(?:(?!<!-- brain:\1 start).)*?<!-- brain:\1 end -->)", re.S)  # links/auto.py
 
 
 def notesEnd(rest: str) -> int:
     """Where the `## Notes` body ends in rest: at `## Done`, or at a block brain writes (## Related), else at its end."""
-    return min(m.start() if m else len(rest) for m in (END.search(rest), BLOCK.search(rest)))
+    m, block = END.search(rest), blockStart(rest)
+    return min(m.start() if m else len(rest), len(rest) if block is None else block)
 
 
 def description(text: str) -> str:
