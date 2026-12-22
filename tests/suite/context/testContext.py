@@ -399,6 +399,7 @@ class TestContext(unittest.TestCase):
         self.assertLessEqual(len(text), context.PROJECT_BUDGET)
         self.assertNotIn("<!-- brain", text)  # brain's marks and the template's hint are no content
         self.assertNotIn("Code project", text)
+        self.assertNotIn("[[a]]", text)  # brain's own Related links are for the graph
         self.write("projects/p/p.md", "# p\n<!-- untrusted ab start -->\nx\n<!-- untrusted ab end -->\n")
         self.assertIn("<!-- untrusted ab start -->", context.build(self.brain, NOW, project="p"))
 

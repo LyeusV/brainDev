@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import fsUtil, names, paths, settings
+from core.sections import blockSpan
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
@@ -456,6 +457,8 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
 
     def part(rel, note=True, title="", dropHelp=False):
         text = readPart(brain, rel)
+        if span := blockSpan(text, "related"):  # links by likeness, for the graph: a session has the search
+            text = text[:span[0]] + text[span[1]:]
         items = [i for i in splitItems(text, dropHelp) if i.strip() not in HELP_LINES and not COMMENT.fullmatch(i)] if text else []
         return Part(rel, items, title, note) if items else None
 
