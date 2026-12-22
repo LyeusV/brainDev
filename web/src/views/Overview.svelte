@@ -22,8 +22,8 @@
       <div class="big">{d.inbox}</div>
       <div class="muted small">{t("overview.inboxCount", { n: d.inbox })}</div>
     </button>
-    <button class="card tile" onclick={() => go("tasks")}>
-      <div class="label">{t("panel.tasks")}</div>
+    <button class="card tile" onclick={() => go("plans")}>
+      <div class="label">{t("panel.plans")}</div>
       <div class="big">{open}</div>
       <div class="muted small">{t("tasks.open", { n: open })}</div>
     </button>

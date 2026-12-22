@@ -173,7 +173,6 @@ def setNotice(on: bool) -> None:
 def noteCheck(newest: str = "", error: str = "") -> None:
     """Keep the result of a check for the doctor. No published release yet is no failure."""
     state = loadState()
-    state.pop("source", None)  # before 0.16.0
     if error and error != NO_RELEASE:
         state["failing"] = {"since": f"{date.today():%Y-%m-%d}", **state.get("failing", {}), "error": error}
     else:

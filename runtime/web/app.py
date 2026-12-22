@@ -30,6 +30,8 @@ from web.store import NotAllowed
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
+UPLOAD = "/api/capture/upload"  # the only POST whose body is a file, not JSON; its name, note, target: the query
+MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'")  # inline styles: the editor (CodeMirror) injects its theme
@@ -44,6 +46,10 @@ MANIFEST = "manifest.webmanifest"
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
          ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
          ".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon", ".html": "text/html; charset=utf-8"}
+
+
+def maxBody(target: str) -> int:
+    return MAX_UPLOAD if target.partition("?")[0] == UPLOAD else MAX_BODY
 
 
 @dataclass
@@ -155,7 +161,7 @@ class Web:
             length = h.get("content-length")
             if length is None or not length.isdecimal() or h.get("transfer-encoding"):
                 return self.fail(411 if length is None else 400, "badBody")
-            if int(length) > MAX_BODY:
+            if int(length) > maxBody(request.target):
                 return self.fail(413, "bodyTooBig")
             body = request.read(int(length)) if request.read else b""
             if len(body) != int(length):
@@ -176,7 +182,7 @@ class Web:
                 return self.fail(403, why)
         if request.method in ("GET", "HEAD"):
             return self.get(h, path, query, who)
-        return self.post(h, path, body, who, bearer)
+        return self.post(h, path, body, who, bearer, query)
 
     def get(self, h, path: str, query: dict, who) -> Response:
         server = self.access is not None
@@ -236,7 +242,7 @@ class Web:
             return self.json(500, {"error": "serverError", "detail": f"{type(e).__name__}: {e}"[:300]})
         return self.fail(404, "notFound") if result is None else self.json(200, result)
 
-    def post(self, h, path: str, body: bytes, who, bearer: bool) -> Response:
+    def post(self, h, path: str, body: bytes, who, bearer: bool, query: dict) -> Response:
         server = self.access is not None
         if bearer:  # the CLI (brain web --status/--stop)
             if path == "/api/stop":
@@ -256,12 +262,13 @@ class Web:
             if h.get("origin") is None:
                 return self.fail(403, "noOrigin")
             csrfOk = self.gate.csrfOk(who, h)
-        if (h.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
+        kind = "application/octet-stream" if path == UPLOAD else "application/json"
+        if (h.get("content-type") or "").split(";")[0].strip().lower() != kind:
             return self.fail(415, "notJson")
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = json.loads(body.decode("utf-8") or "{}")
+            data = {**query, "bytes": body} if path == UPLOAD else json.loads(body.decode("utf-8") or "{}")
         except (UnicodeDecodeError, ValueError):
             data = None
         if not isinstance(data, dict):

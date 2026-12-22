@@ -1,7 +1,8 @@
 """Build brainUpdate<version>.zip (what `brain update` installs) from the committed files, and publish it.
 
   python tools/release.py            dist/brainUpdate<version>.zip (dist/ is not in git)
-  python tools/release.py --publish  also makes the GitHub release v<version> with the zip (needs gh; outward-facing)
+  python tools/release.py --publish  also makes the GitHub release v<version> with the zip (needs gh; outward-facing);
+                                     refused when an update from the last release differs from a new install
 
 The zip is HEAD's system files only (runtime, template, skills, README, VERSION): no tests, docs or web source, and
 never a note. The same zip works by hand: brain update --source <zip or its folder>.
@@ -14,6 +15,8 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+
+import updateCheck
 
 ROOT = Path(__file__).resolve().parent.parent
 PARTS = ["runtime", "template", "skills", "README.md", "VERSION"]
@@ -42,6 +45,9 @@ def publish(path: Path) -> None:
     version = path.stem.removeprefix("brainUpdate")
     if git("rev-list", "origin/main..HEAD").strip():
         sys.exit("error: HEAD is not pushed yet")
+    git("fetch", "-q", "--tags", "origin")  # the last release, also one made on another machine
+    if updateCheck.check():
+        sys.exit("error: an update to this version leaves junk or misses files; fix deploy first")
     subject = git("log", "-1", "--format=%s").decode().strip()
     subprocess.run(["gh", "release", "create", f"v{version}", str(path), "--repo", "LyeusV/brainDev", "--target",
                     git("rev-parse", "HEAD").decode().strip(), "--title", f"brain {version}", "--notes", subject], check=True)

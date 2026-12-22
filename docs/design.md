@@ -36,8 +36,8 @@
 | K20 | Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) dışında her özellik tek komutla açılır/kapanır, açılmazsa iz bırakmaz. README'deki "İsteğe bağlı özellikler" tablosunda yazılıdır. |
 | K21 | Yakalama penceresi: arka plan dinleyicisi (pythonw, `RegisterHotKey`, Başlangıç kısayolu), pencere görüntüsü WGC, Chromium sekme linki, `Ctrl+F` Recall, İngilizce pencere, başlık beynin adı (`settings.json`, varsayılan "Brain"; 0.11.0), sağ altta "designed by LyeusV", mor tema. |
 | K22 | 0.8.0: SQLite FTS5 + BM25 arama, Recall, kodla yazılan `## Related` linkleri (onaysız), `brain undo`, `extract`, `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu yok: inbox yalnız kullanıcı söyleyince işlenir. |
-
 | K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. geçiş gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
+| K24 | Güncelleme çöp bırakmaz (2026-12-22, kullanıcı: "release ile değişmiyor, çöp kalıyor ya da çakışıyorsa sistemi bozar"). Güncellenen beyin, aynı sürümden yeni kurulan beyinle dosya dosya aynı olmalı, notlar aynen kalmalı. Denetim `tools/updateCheck.py` (son release etiketinden); `release.py --publish` fark varsa durur. Sistem dosyaları manifest ile silinir; bunun dışında bir şey değişirse (şablon ya da iskelet dosyası, veri biçimi, beyin dışına yazılan iz, ayar adı) aynı sürümde temizlik/geçiş adımı ve testi yazılır. İlk release'ten önceki beyinler desteklenmez (deploy reddeder): `brain delete` + yeni kurulum. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -49,7 +49,7 @@ K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
 ## Beyin veri biçimi (format 4)
 
-Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek biçim format 4'tür (4: 0.19.0, rastgele adlar oluşturulma gününe çevrilir, yalnız format 3 beyinde: başka yerde `note-shopping` kullanıcının kendi adıdır; 3: 0.15.0: gün ve kart dosyalarının adı türle başlar; deploy eski adları bir kez taşır, `install/renameDays.py`: önce yedek, linkler önce düzeltilir, hedef varsa satırlar birleştirilip eski dosya çöpe, tekrar çalışsa da zararsız; `doctor --fix` de yapar). 0.13.2'de eski düzen (format 0: `daily/`, proje `README.md`; format 1: tek `memory/lastSession.md`) kodu ve `brain migrate` kaldırıldı (bütün beyinler zaten format 2). Biçim bir gün değişirse geçiş o zaman yeniden yazılır (önce salt okunur plan, sonra aynı planı uygulama, önce tam yedek, hiçbir şey silinmez). `manifest.json` `format` alanı kalır: beyin bu koddan yeni bir biçimdeyse deploy uyarır. `VERSION` kodun sürümüdür, `format` verinin.
+Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek biçim format 4'tür, ilk release'in biçimi; eski biçimlerin geçiş kodu 0.20.0'da kaldırıldı ve deploy eski biçimli beyni reddeder (K24). Biçim bir gün değişirse geçiş o zaman yeniden yazılır (önce salt okunur plan, sonra aynı planı uygulama, önce tam yedek, hiçbir şey silinmez). `manifest.json` `format` alanı kalır: beyin bu koddan yeni bir biçimdeyse deploy uyarır. `VERSION` kodun sürümüdür, `format` verinin.
 
 **Klasörler:**
 - `inbox/`: yakalama kartları (`type: capture`). Uzun ham metin (2000+ karakter) `inbox/.raw/`'a gider (`.ignore`'da, `trust: untrusted`).
@@ -145,10 +145,11 @@ brainDev/
 - 0.18.0 (2026-12-22): Notlar ve Görevler yeni tasarım, tek commit (beğenilmezse `git revert` ile geri alınır). Notlar: kutusuz liste, zamana göre gruplu, klasörler görünür etiket; not bir sayfa gibi (tek büyük başlık, frontmatter altında küçük bilgi satırı, editör çerçevesiz); id'li notun başlığı sayfada tıklanıp yazılır (`# ` satırı, `mdTasks.ts` `pageOf`/`withTitle`). Görevler: ekleme satırı + 7 günlük şerit, geçmiş günlerin açık maddeleri "Geciken"de ("Bugüne al"), bugünün ilerleme çizgisi; pano PC'de yanda, dar ekranda ayrı sekme. Yeni renk adı `primaryText` (koyu temada okunur mor yazı).
 - 0.19.0 (2026-12-22): başlık kalktı (K17): notun adı dosya adı, `note-<gün>`; hızlı notta ve not sayfasında başlık alanı yok, `# ` satırları metnin parçası. Eski rastgele adlar deploy'da bir kez güne çevrilir (tarih git'teki ilk commit'ten). Listede tek satır: ilk dolu satır (plan ve günlükte başlıklar atlanır). Fazla boş satırlar notta yazıldığı gibi görünür (`mdTasks.ts` `keepGaps`). Görev panelinde başlık etiketli giriş alanı. Telefonda araç çubuğu ile klavye arasındaki boşluk kapandı.
 
+- 0.20.0 (2026-12-22): Planlar ve Görevler ayrı ekran (`panels/plans.py`, `panels/tasks.py`); plan maddesi "Göreve çevir" ile taşınır. Silinen plan maddesi artık çöpe gider (`plan-<gün>.item<satır>.md`, `tasks/planItems.py`), geri yükleyince satırına döner. Not metnine tıklamak düzenlemeyi açmaz (Dosyalar gibi), metin alanı çerçeveli. Yakala'dan dosya yükleme (`/api/capture/upload`, ham gövde, 20 MB). `brain delete`. Eski geçiş kodları kalktı, güncelleme denetimi geldi (K24). Sunucu konteyneri host'un saatini kullanır (UTC günü yanlış yazıyordu).
+
 **Sıradaki:**
-1. Kullanıcı web'i dener, düzeltmeler biter; arkadaşlara tek seferlik güncelleme zip'i, repo public, ilk release.
-2. Arkadaşlar güncelledikten sonra eski web venv temizliği kalkar (candidates).
-3. 1.0.0: her şey istendiği gibi çalışınca. Sonra aktif geliştirme ihtiyaç olana kadar durur.
+1. Kullanıcı web'i dener, düzeltmeler biter; repo public, ilk release; arkadaşlar eski beyni silip yenisini kurar.
+2. 1.0.0: her şey istendiği gibi çalışınca. Sonra aktif geliştirme ihtiyaç olana kadar durur.
 
 ## Vizyon (uzun vade, 2026-12-09)
 

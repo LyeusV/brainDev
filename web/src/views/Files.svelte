@@ -8,6 +8,7 @@
   import { nav, go } from "../lib/nav.svelte";
   import { render } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
+  import { undoable } from "../lib/undo";
   import { loadEditor } from "../lib/editorLoad";
 
   type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; count: number };
@@ -82,9 +83,7 @@
     try {
       const out = await api.act("files", "trash", { path });
       go("files", parent);
-      show(t("notes.trashed", { name: path }), "info", { label: t("undo"), run: async () => {
-        try { await api.act("trash", "restore", { id: out.trashed }); go("files", path); } catch (err) { show(errorText(err), "error"); }
-      } });
+      undoable(t("notes.trashed", { name: path }), out.trashed, () => go("files", path));
     } catch (e) { show(errorText(e), "error"); }
   }
   function size(n: number): string {

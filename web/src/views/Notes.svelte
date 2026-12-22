@@ -1,7 +1,7 @@
 <script lang="ts">
   // Notes: one plain list, newest first, grouped by when it changed, with folder choices on top (default notes +
   // private, remembered on this device) and search in names and text. The note is a page on the right (PC) or
-  // full screen (phone): its file name on top (it never changes); a click on the text writes, and it saves by itself. New note: a quick
+  // full screen (phone): its file name on top (it never changes); the text is for reading and copying, Edit (e) writes, and it saves by itself. New note: a quick
   // popup (+ or n).
   import { untrack } from "svelte";
   import { api, ApiError } from "../lib/api";
@@ -9,6 +9,7 @@
   import { nav, go, backCloses } from "../lib/nav.svelte";
   import { render, taskLines, flipTask, pageOf } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
+  import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
   import QuickNote from "../components/QuickNote.svelte";
@@ -141,7 +142,7 @@
       await inflight;
       const fresh = hashes[n.path] && hashes[n.path] !== n.hash ? await api.panel<Note>("notes", { path }) : n;
       hashes[fresh.path] = fresh.hash;
-      note = fresh; draft = fresh.text; conflict = false; failed = false; editing = editNext; editNext = false; startAt = -1;
+      note = fresh; draft = fresh.text; conflict = false; failed = false; editing = editNext; editNext = false;
     } catch (e) { show(errorText(e), "error"); note = null; }
   }
 
@@ -199,10 +200,7 @@
     try {
       const out = await api.act("notes", "trash", { path });
       tree = out; note = null; go("notes");
-      show(t("notes.trashed", { name: path }), "info", { label: t("undo"), run: async () => {
-        try { await api.act("trash", "restore", { id: out.trashed }); await loadTree(); go("notes", path); }
-        catch (err) { show(errorText(err), "error"); }
-      } });
+      undoable(t("notes.trashed", { name: path }), out.trashed, async () => { await loadTree(); go("notes", path); });
     } catch (e) { show(errorText(e), "error"); }
   }
 
@@ -243,29 +241,6 @@
       if (hit) select(hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki || "" }));
       return;
     }
-    if (a || window.getSelection()?.toString()) return;
-    startAt = clickOffset(e);
-    startEdit();
-  }
-
-  // Where a click in the preview lands in the Markdown: the clicked text (a few letters around the point) found in
-  // the draft, else -1 (the editor then starts at the end).
-  let startAt = $state(-1);
-  function clickOffset(e: MouseEvent): number {
-    const d = document as any;
-    const pos = d.caretPositionFromPoint?.(e.clientX, e.clientY);
-    const range = pos ? null : d.caretRangeFromPoint?.(e.clientX, e.clientY);
-    const node: Node | null = pos?.offsetNode ?? range?.startContainer ?? null;
-    const at: number = pos?.offset ?? range?.startOffset ?? 0;
-    const text = node?.nodeType === Node.TEXT_NODE ? node.textContent ?? "" : "";
-    if (!text.trim()) return -1;
-    for (const len of [text.length, 48, 24, 12, 6]) {  // longest first: the whole text piece is the surest match
-      const from = Math.max(0, Math.min(at, text.length - len)), piece = text.slice(from, from + len);
-      if (piece.length < 3) continue;
-      const first = draft.indexOf(piece);
-      if (first >= 0 && draft.indexOf(piece, first + 1) < 0) return first + (at - from);
-    }
-    return -1;
   }
 
   // Keys: n new, / or Ctrl+K search, e edit, Delete to the trash, Esc back. Not while typing (Ctrl+K always).
@@ -400,10 +375,10 @@
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
         </p>
       {#if editing}
-        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} {startAt} />{/await}
+        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} />{/await}
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <article class="md paper" class:writable={!readOnly} onclick={previewClick} title={readOnly ? "" : t("notes.clickToEdit")}>
+        <article class="md paper" onclick={previewClick}>
           {#if page?.body.trim()}{@html render(page.body)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
         </article>
       {/if}
@@ -458,14 +433,15 @@
   .state.warn { color: var(--c-danger); }
   .back { display: none; }
   .page { max-width: 46rem; margin: 0 auto; }
-  /* the file name: apart from the note's own headings by size, color and the line under it */
+  /* the file name: apart from the note's own headings by size, color and the frame around the text */
   .pageTitle { font-size: 1.1rem; line-height: 1.3; letter-spacing: 0; color: var(--c-primaryText); overflow-wrap: anywhere; }
-  .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.15rem 0 1.2rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--c-divider); }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.15rem 0 0.9rem; }
   .factKey { opacity: 0.75; }
-  .paper { min-height: 50vh; font-size: 1.06rem; line-height: 1.75; padding-bottom: 4rem; }
+  .paper, .page :global(.editor) { min-height: 50vh; padding: clamp(1rem, 3vw, 2rem); background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 14px; }
+  .page :global(.editor:focus-within) { border-color: var(--c-primary); }
+  .paper { font-size: 1.06rem; line-height: 1.75; }
   .paper :global(> :first-child) { margin-top: 0; }
   .paper :global(input[type="checkbox"]) { cursor: pointer; }
-  .md.writable { cursor: text; }
   .conflict { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; border-color: var(--c-warning); }
   .blank { display: grid; justify-items: center; gap: 0.6rem; padding: 22vh 1rem; color: var(--c-textMuted); text-align: center; }
   @media (max-width: 860px) {

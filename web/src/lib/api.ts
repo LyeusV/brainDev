@@ -1,4 +1,4 @@
-// The only way to the server: JSON in, JSON out, the CSRF token on every POST.
+// The only way to the server: JSON in (a file as it is), JSON out, the CSRF token on every POST.
 export class ApiError extends Error {
   constructor(public code: string, public detail = "", public status = 0, public data: any = null) { super(code); }
 }
@@ -12,8 +12,8 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
     response = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: method === "POST" ? { "Content-Type": "application/json", "X-Brain-CSRF": csrf } : {},
-      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      headers: method === "POST" ? { "Content-Type": body instanceof Blob ? "application/octet-stream" : "application/json", "X-Brain-CSRF": csrf } : {},
+      body: method === "POST" ? (body instanceof Blob ? body : JSON.stringify(body ?? {})) : undefined,
     });
   } catch {
     throw new ApiError("network");
@@ -30,4 +30,6 @@ export const api = {
   panel: <T = any>(name: string, query: Record<string, string> = {}) =>
     call<T>("GET", `/api/${name}` + (Object.keys(query).length ? "?" + new URLSearchParams(query) : "")),
   act: <T = any>(panel: string, action: string, body: unknown = {}) => call<T>("POST", `/api/${panel}/${action}`, body),
+  upload: <T = any>(file: File, query: Record<string, string>) =>
+    call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file),
 };

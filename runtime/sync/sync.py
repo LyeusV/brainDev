@@ -46,7 +46,6 @@ DRIVE_STALE = 28 * 3600    # seconds: an older last Drive backup is a warning (d
 LOCK_STALE = 900
 STATUS_REF = "refs/brain/status/"
 STATUS_BRANCH = "brainStatus-"  # fallback when a remote refuses refs outside heads/tags
-OLD_PRESENCE = ("refs/brain/presence/", "refs/heads/brainPresence-")  # before 0.14.0; removed once per machine
 SEEN = "refs/brainSeen/"
 REBASE_MARK = "rebasing"  # .git/brain/: a sync rebase is running (or was killed midway)
 UNION_LINES = ["diary/** merge=union", "plans/** merge=union"]  # append-only notes: both sides' lines are kept
@@ -115,13 +114,10 @@ def config(brain: Path) -> dict:
     if data is None:
         raise ConfigUnreadable("config.json cannot be read right now")
     cfg = {"enabled": False, "mode": DEFAULT_MODE, "intervalMinutes": DEFAULT_INTERVAL, "machine": machineName(),
-           "drive": "", "service": None}  # service: True installed, False removed, None not decided (before 0.14.0)
+           "drive": "", "service": None}  # service: True installed, False removed, None not decided yet
     cfg.update(data)
-    if cfg["mode"] == "auto":  # before 0.14.0: pull every tick, push when idle; now the same turn every N minutes
-        cfg["mode"] = "interval"
     if cfg["mode"] not in MODES:
         cfg["mode"] = DEFAULT_MODE
-    cfg.pop("idleMinutes", None)
     minutes = cfg.get("intervalMinutes")
     if not isinstance(minutes, int) or isinstance(minutes, bool) or minutes < 1:
         cfg["intervalMinutes"] = DEFAULT_INTERVAL
@@ -367,11 +363,7 @@ def publishStatus(brain: Path, cfg: dict) -> None:
             updateState(brain, statusBranch=True)
     if not ok:
         raise SyncError("status push failed")
-    if not st.get("oldPresenceGone"):  # the presence ref of 0.13 and before: deleted once (a missing ref is fine)
-        for prefix in OLD_PRESENCE:
-            pushRef(brain, "", f"{prefix}{cfg['machine']}")
-    updateState(brain, lastStatus=time.time(), statusDrive=last.get("stamp"), statusMode=cfg["mode"],
-                oldPresenceGone=True)
+    updateState(brain, lastStatus=time.time(), statusDrive=last.get("stamp"), statusMode=cfg["mode"])
 
 
 def statusDue(cfg: dict, st: dict, now: float) -> bool:

@@ -19,7 +19,8 @@ ROOT = RUNTIME.parent
 
 from core import settings  # noqa: E402
 from web import access, control, security  # noqa: E402
-from web.panels import PANELS, files, graph, memory, notes, overview, review, search, sessions, tasks, usage  # noqa: E402
+from web.panels import trash as trashPanel  # noqa: E402
+from web.panels import PANELS, files, graph, memory, notes, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels import settings as settingsPanel  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
@@ -181,92 +182,100 @@ class TestTasks(Brain):
     def testListAddToggle(self):
         self.write("plans/plan-2026-12-10.md", "# 2026-12-10\n\n## Plan\n- [ ] old open\n- [x] old done\n")
         self.write("plans/plan-2026-11-01.md", "## Plan\n- [ ] too old\n")
-        d = tasks.data(self.store, {})
+        d = plans.data(self.store, {})
         self.assertEqual(d["days"][0]["day"], "2026-12-16")
         self.assertEqual([i["text"] for day in d["days"] for i in day["items"]], ["old open", "old done"])
         self.assertEqual((d["days"][1]["open"], d["openCount"]), (1, 1))
-        tasks.add(self.store, {"text": "later", "day": "2026-12-20"})
-        tasks.add(self.store, {"text": "tomorrow", "day": "2026-12-17"})
-        d = tasks.data(self.store, {})
+        plans.add(self.store, {"text": "later", "day": "2026-12-20"})
+        plans.add(self.store, {"text": "tomorrow", "day": "2026-12-17"})
+        d = plans.data(self.store, {})
         self.assertEqual([x["day"] for x in d["days"]], ["2026-12-16", "2026-12-17", "2026-12-20", "2026-12-10"])
         self.assertTrue(d["days"][1]["later"])
         self.assertIn("- [ ] later", (self.brain / "plans/plan-2026-12-20.md").read_text(encoding="utf-8"))
-        tasks.add(self.store, {"text": "big one", "day": "2026-12-18", "doneWhen": "shipped"})
-        self.assertEqual([(x["title"], x["due"]) for x in tasks.data(self.store, {})["board"]["tasks"]], [("big one", "2026-12-18")])
         for p in ("plans/plan-2026-12-20.md", "plans/plan-2026-12-17.md"):
             (self.brain / p).unlink()
-        d = tasks.add(self.store, {"text": "  new   task "})
+        d = plans.add(self.store, {"text": "  new   task "})
         today = self.brain / "plans" / "plan-2026-12-16.md"
         text = today.read_text(encoding="utf-8")
         self.assertIn("## Plan\n- [ ] new task\n", text)
         self.assertEqual(text.count("- [ ]"), 1)  # the template's empty item was replaced
-        tasks.add(self.store, {"text": "second"})
+        plans.add(self.store, {"text": "second"})
         text = today.read_text(encoding="utf-8")
         self.assertLess(text.index("new task"), text.index("second"))
         self.assertLess(text.index("second"), text.index("## Notes"))
-        item = next(i for i in tasks.data(self.store, {})["days"][0]["items"] if i["text"] == "second")
-        tasks.setDone(self.store, {"day": "2026-12-16", "line": item["line"], "text": "second", "done": True})
+        item = next(i for i in plans.data(self.store, {})["days"][0]["items"] if i["text"] == "second")
+        plans.setDone(self.store, {"day": "2026-12-16", "line": item["line"], "text": "second", "done": True})
         self.assertIn("- [x] second", today.read_text(encoding="utf-8"))
-        tasks.setDone(self.store, {"day": "2026-12-16", "line": item["line"], "text": "second", "done": False})
+        plans.setDone(self.store, {"day": "2026-12-16", "line": item["line"], "text": "second", "done": False})
         self.assertIn("- [ ] second", today.read_text(encoding="utf-8"))
 
     def testRefusals(self):
         for body in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {}, {"text": "a", "day": "../x"}, {"text": "a", "day": "2026-13-01"}):
             with self.assertRaises(PanelError):
-                tasks.add(self.store, body)
+                plans.add(self.store, body)
         self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n")
         with self.assertRaises(PanelError) as e:
-            tasks.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "changed", "done": True})
+            plans.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "changed", "done": True})
         self.assertEqual(e.exception.code, "changedMeanwhile")
         for body in ({"day": "../x", "line": 1, "text": "a", "done": True},
                      {"day": "2026-12-16", "line": "1", "text": "a", "done": True},
                      {"day": "2026-12-01", "line": 0, "text": "a", "done": True}):
             with self.assertRaises(PanelError):
-                tasks.setDone(self.store, body)
+                plans.setDone(self.store, body)
 
     def itemAt(self, day, text):
-        d = next(x for x in tasks.data(self.store, {})["days"] if x["day"] == day)
+        d = next(x for x in plans.data(self.store, {})["days"] if x["day"] == day)
         return next(i for i in d["items"] if i["text"] == text)
 
     def testEditMoveDeleteRestoreItem(self):
         self.write("plans/plan-2026-12-16.md", "# 2026-12-16\n\n## Plan\n- [ ] a\n- [ ] b\n- [x] c\n\n## Notes\nkeep\n")
         plan = self.brain / "plans/plan-2026-12-16.md"
         i = self.itemAt("2026-12-16", "a")
-        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "  a  better "})
+        plans.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "  a  better "})
         self.assertIn("- [ ] a better\n", plan.read_text(encoding="utf-8"))
         with self.assertRaises(PanelError) as e:  # the page's old text: refused, nothing written
-            tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "x"})
+            plans.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "a", "newText": "x"})
         self.assertEqual(e.exception.code, "changedMeanwhile")
         i = self.itemAt("2026-12-16", "c")
-        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "c", "newDay": "2026-12-18"})
+        plans.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "c", "newDay": "2026-12-18"})
         self.assertNotIn("- [x] c", plan.read_text(encoding="utf-8"))
         self.assertIn("- [x] c", (self.brain / "plans/plan-2026-12-18.md").read_text(encoding="utf-8"))  # done mark kept
         i = self.itemAt("2026-12-16", "b")
-        tasks.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b", "done": True})
+        plans.editItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b", "done": True})
         self.assertIn("- [x] b", plan.read_text(encoding="utf-8"))
         before = plan.read_bytes()
-        out = tasks.deleteItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b"})
-        self.assertEqual(out["removed"]["raw"], "- [x] b")
+        out = plans.deleteItem(self.store, {"day": "2026-12-16", "line": i["line"], "text": "b"})
         self.assertNotIn("b", [x["text"] for x in out["days"][0]["items"]])
-        tasks.restoreItem(self.store, out["removed"])
+        self.assertNotIn("- [x] b", plan.read_text(encoding="utf-8"))
+        entry = trashPanel.data(self.store, {})["items"][0]  # it is in the trash, with its own text
+        self.assertEqual((entry["id"], entry["item"], entry["day"]), (out["trashed"], "b", "2026-12-16"))
+        trashPanel.restore(self.store, {"id": out["trashed"]})
         self.assertEqual(plan.read_bytes(), before)  # back on its own line
-        self.assertIn("keep", plan.read_text(encoding="utf-8"))
-        for bad in ({"day": "2026-12-16", "line": 3, "raw": "not an item"},
-                    {"day": "2026-12-16", "line": 3, "raw": "- [ ] a\n- [ ] injected"},
-                    {"day": "../x", "line": 3, "raw": "- [ ] a"}):
-            with self.assertRaises(PanelError):
-                tasks.restoreItem(self.store, bad)
-        tasks.restoreItem(self.store, {"day": "2026-12-20", "line": 99, "raw": "- [ ] new day"})  # no file: made
-        self.assertIn("- [ ] new day", (self.brain / "plans/plan-2026-12-20.md").read_text(encoding="utf-8"))
+        self.assertEqual(trashPanel.data(self.store, {})["count"], 0)
+        self.assertFalse((self.brain / "trash").exists())
+
+    def testTrashedItemWithNotes(self):
+        from trash import trash  # noqa: PLC0415
+        self.write("plans/plan-2026-12-16.md", "## Plan\r\n- [ ] a\r\n  note\r\n  - bullet\r\n- [ ] b\r\n")
+        for _ in range(2):  # twice in the same minute: both stay
+            out = plans.deleteItem(self.store, {"day": "2026-12-16", "line": 1, "text": "a"})
+            self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n  note\n  - bullet\n- [ ] b\n")
+        self.assertEqual(len(trash.entries(self.brain)), 2)
+        (self.brain / "plans/plan-2026-12-16.md").unlink()  # the plan is gone meanwhile: made again
+        self.assertEqual(trash.restoreOne(self.brain, out["trashed"]), "plans/plan-2026-12-16.md")
+        self.assertIn("- [ ] a\n  note\n  - bullet", (self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8"))
+        trash.restore(self.brain, "plans")  # brain restore: into the plan too, never a stray file
+        self.assertEqual([p.name for p in (self.brain / "plans").glob("*item*")], [])
+        self.assertEqual((self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8").count("- [ ] a"), 2)
 
     def testBoardEditAndTrash(self):
         (self.brain / "projects" / "web").mkdir(parents=True)
         tasks.addTask(self.store, {"title": "Ship it", "due": "2026-12-20"})
-        t = tasks.data(self.store, {})["board"]["tasks"][0]
-        self.assertIn("web", tasks.data(self.store, {})["board"]["projects"])
+        t = tasks.data(self.store, {})["tasks"][0]
+        self.assertIn("web", tasks.data(self.store, {})["projects"])
         d = tasks.editTask(self.store, {"path": t["path"], "hash": t["hash"], "title": "Ship it now", "due": "2026-12-22",
                                         "status": "active", "doneWhen": "tests pass"})
-        t2 = d["board"]["tasks"][0]
+        t2 = d["tasks"][0]
         self.assertEqual((t2["title"], t2["due"], t2["status"], t2["doneWhen"]), ("Ship it now", "2026-12-22", "active", "tests pass"))
         with self.assertRaises(PanelError) as e:
             tasks.editTask(self.store, {"path": t["path"], "hash": t["hash"], "title": "x"})  # old version
@@ -275,7 +284,7 @@ class TestTasks(Brain):
             tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "status": "done"})
         self.assertEqual(e.exception.code, "needProof")
         d = tasks.editTask(self.store, {"path": t2["path"], "hash": t2["hash"], "project": "web"})
-        t3 = d["board"]["tasks"][0]
+        t3 = d["tasks"][0]
         name = Path(t["path"]).name
         self.assertRegex(name, r"^task-\d{4}-\d\d-\d\d(-\d+)*\.md$")
         self.assertEqual((t3["path"], t3["project"]), (f"projects/web/{name}", "web"))
@@ -285,13 +294,13 @@ class TestTasks(Brain):
         with self.assertRaises(PanelError):
             tasks.editTask(self.store, {"path": t3["path"], "hash": t3["hash"], "project": "nope"})
         d = tasks.editTask(self.store, {"path": t3["path"], "hash": t3["hash"], "status": "done", "proof": "CI green"})
-        t4 = next(x for x in d["board"]["tasks"] if x["path"] == t3["path"])
+        t4 = next(x for x in d["tasks"] if x["path"] == t3["path"])
         self.assertEqual(t4["status"], "done")
         self.assertIn("CI green", (self.brain / t4["path"]).read_text(encoding="utf-8"))
         with self.assertRaises(PanelError):
             tasks.trashTask(self.store, {"path": t4["path"], "hash": "old"})
         d = tasks.trashTask(self.store, {"path": t4["path"], "hash": t4["hash"]})
-        self.assertEqual(d["board"]["tasks"], [])
+        self.assertEqual(d["tasks"], [])
         self.assertTrue(list((self.brain / "trash").rglob(name)))
 
     def testWebWritesAreUndoable(self):
@@ -300,7 +309,7 @@ class TestTasks(Brain):
         journal.WRITER = "web"
         try:
             self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n")
-            tasks.add(self.store, {"text": "b"})
+            plans.add(self.store, {"text": "b"})
             s = journal.find(self.brain, f"{datetime.now():%Y%m%d}")
             self.assertEqual((s["agent"], list(s["files"])), ("web", ["plans/plan-2026-12-16.md"]))
             journal.apply(self.brain, s, journal.plan(self.brain, s))
@@ -310,20 +319,48 @@ class TestTasks(Brain):
 
     def testCrlfKept(self):
         self.write("plans/plan-2026-12-16.md", "## Plan\r\n- [ ] a\r\n")
-        tasks.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "a", "done": True})
+        plans.setDone(self.store, {"day": "2026-12-16", "line": 1, "text": "a", "done": True})
         self.assertEqual((self.brain / "plans/plan-2026-12-16.md").read_bytes(), b"## Plan\r\n- [x] a\r\n")
 
     def testParallelAdds(self):
-        with ThreadPoolExecutor(8) as pool:
-            list(pool.map(lambda n: tasks.add(self.store, {"text": f"task {n}"}), range(16)))
+        with ThreadPoolExecutor(3) as pool:  # the server runs one request at a time; more only starves the lock's wait
+            list(pool.map(lambda n: plans.add(self.store, {"text": f"task {n}"}), range(16)))
         text = (self.brain / "plans" / "plan-2026-12-16.md").read_text(encoding="utf-8")
         self.assertEqual(sorted(l for l in text.splitlines() if l.startswith("- [ ] task")),
                          sorted(f"- [ ] task {n}" for n in range(16)))
 
 
+class TestUpload(Brain):
+    def testInboxAndPrivate(self):
+        from web.panels import capture as panel  # noqa: PLC0415
+        out = panel.upload(self.store, {"name": "C:\\x\\Fatura \u0131 2026.PDF", "bytes": b"%PDF\x00\xff", "note": "tax\nyear"})
+        self.assertRegex(out["saved"], r"^inbox/capture-[\d-]+\.md$")
+        file = next((self.brain / "inbox").glob("*.pdf"))
+        self.assertEqual(file.read_bytes(), b"%PDF\x00\xff")
+        card = (self.brain / out["saved"]).read_text(encoding="utf-8")
+        for part in (f"file: {file.name}", "trust: untrusted", "why: tax year"):
+            self.assertIn(part, card)
+        again = panel.upload(self.store, {"name": "a.pdf", "bytes": b"2", "target": "private"})
+        twice = panel.upload(self.store, {"name": "a.pdf", "bytes": b"3", "target": "private"})
+        self.assertNotEqual(again["saved"], twice["saved"])  # never over another file
+        self.assertEqual((self.brain / again["saved"]).read_bytes(), b"2")
+        self.assertEqual(len(list((self.brain / "inbox").iterdir())), 2 + (self.brain / "inbox/.gitkeep").exists() + (self.brain / "inbox/.raw").exists())
+        self.assertIn(Path(twice["saved"]).name, [n["first"] for n in twice["privateInbox"]])
+
+    def testNamesAndRefusals(self):
+        from web.panels import capture as panel  # noqa: PLC0415
+        for name in ("../../evil.md", "..", ".env", "con.txt", "a.b/../c.<x>", "\u202egnp.exe"):
+            saved = self.brain / panel.upload(self.store, {"name": name, "bytes": b"x", "target": "private"})["saved"]
+            self.assertEqual(saved.resolve().parent, (self.brain / "private/inbox").resolve(), name)
+            self.assertRegex(saved.name, r"^[A-Za-z0-9]+(\.[a-z0-9]{1,10})?$")
+        for bad in ({"name": "a", "bytes": ""}, {"name": "a", "bytes": b""}, {"name": "", "bytes": b"x"}, {"name": "a", "bytes": "text"},
+                    {"name": "a", "bytes": b"x", "target": "../x"}, {"name": "a" * 256, "bytes": b"x"}):
+            with self.assertRaises(PanelError):
+                panel.upload(self.store, bad)
+
+
 class TestTrashPanel(Brain):
     def testRestoreAndDeleteForever(self):
-        from web.panels import trash as trashPanel  # noqa: PLC0415
         self.write("notes/a.md", "A")
         self.write("notes/b.md", "B")
         self.write("private/p.md", "P")
@@ -459,7 +496,7 @@ class TestReadPanels(Brain):
         self.assertNotIn("private/s.md", {n["id"] for n in hidden["nodes"]})
 
     def testRegistry(self):
-        self.assertEqual(list(PANELS), ["overview", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
+        self.assertEqual(list(PANELS), ["overview", "plans", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
                                        "files", "memory", "graph", "trash", "settings"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
@@ -508,6 +545,31 @@ class TestServer(Brain):
         self.proc.wait(10)
         self.proc.stdout.close()
         super().tearDown()
+
+    def upload(self, ok):
+        """A file as the raw body: bigger than a JSON body may be, with the same checks; only on its own address."""
+        def post(path, data, **extra):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+            conn.request("POST", path, body=data, headers={"Host": f"127.0.0.1:{self.port}", **{k.replace("_", "-"): v for k, v in ok.items()},
+                                                           "Content-Type": "application/octet-stream", **extra})
+            r = conn.getresponse()
+            out = r.status, r.read()
+            conn.close()
+            return out
+        data = os.urandom(3_000_000)
+        status, body = post("/api/capture/upload?name=pic%20%C4%B1.JPG&target=private", data)
+        self.assertEqual(status, 200, body[:200])
+        self.assertEqual((self.brain / json.loads(body)["saved"]).read_bytes(), data)
+        self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)
+        self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"Content-Type": "application/json"})[0], 415)
+        self.assertEqual(post("/api/plans/add", b"x")[0], 415)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)  # too big: refused before it is read
+        conn.putrequest("POST", "/api/capture/upload?name=a", skip_host=True)
+        for k, v in {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/octet-stream", "Content-Length": str(21 * 1024 * 1024)}.items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        self.assertEqual(conn.getresponse().status, 413)
+        conn.close()
 
     def call(self, method, path, body=None, **extra):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -558,14 +620,15 @@ class TestServer(Brain):
             self.assertEqual(status, 200, (name, body))
         origin = f"http://127.0.0.1:{self.port}"
         ok = {"Cookie": cookie, "Origin": origin, "X-Brain-CSRF": csrf}
-        status, _, body = self.call("POST", "/api/tasks/add", {"text": "from web"}, **ok)
+        status, _, body = self.call("POST", "/api/plans/add", {"text": "from web"}, **ok)
         self.assertEqual(status, 200, body)
         today = f"{datetime.now():%Y-%m-%d}"
         self.assertIn("from web", (self.brain / "plans" / f"plan-{today}.md").read_text(encoding="utf-8"))
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X-Brain-CSRF": "bad"})[0], 403)
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, Cookie=cookie, X_Brain_CSRF=csrf)[0], 403)
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Origin": "http://evil.com"})[0], 403)
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "X-Brain-CSRF": "bad"})[0], 403)
+        self.upload(ok)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, Cookie=cookie, X_Brain_CSRF=csrf)[0], 403)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "Origin": "http://evil.com"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.call("POST", "/api/review/nothing", {}, **ok)[0], 404)
         status, _, body = self.call("POST", "/api/notes/create", {"folder": "private"}, **ok)
         self.assertEqual(status, 200, body)
@@ -708,14 +771,14 @@ class TestServerMode(Brain):
         self.assertEqual(self.call("GET", "/", **nav)[0], 200)  # back from the Access login page
         fetch = {**nav, "Sec_Fetch_Mode": "cors"}
         self.assertEqual(self.call("GET", "/api/tasks", **fetch)[0], 403)  # another site's script
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **nav)[0], 403)  # cross-site form post
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **nav)[0], 403)  # cross-site form post
 
     def testPostNeedsOriginAndUserCsrf(self):
         csrf = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["csrf"]
         ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": csrf}
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "phone"}, **ok)[0], 200)
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "Origin": "https://evil.com"})[0], 403)
-        self.assertEqual(self.call("POST", "/api/tasks/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "phone"}, **ok)[0], 200)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "Origin": "https://evil.com"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
         self.assertEqual(self.call("POST", "/api/stop", {}, **ok)[0], 404)  # docker stops the container
 
 

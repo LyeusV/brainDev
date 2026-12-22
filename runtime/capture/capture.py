@@ -455,6 +455,25 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
     return path, f"captured {kind}: {path.relative_to(brain).as_posix()}"
 
 
+def saveBytes(brain: Path, folder: Path, name: str, data: bytes) -> Path:
+    """A file sent from the web page into folder, under a safe camelCase name; never over another file."""
+    base = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
+    suffix = base.suffix.lower() if re.fullmatch(r"\.[a-z0-9]{1,10}", base.suffix.lower()) else ""
+    path = uniquePath(folder, camelName(base.stem, "file"), suffix)
+    fsUtil.atomicWrite(path, data, root=brain)
+    return path
+
+
+def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
+    """A file from the web page: into inbox/ with its card, like `brain capture <file>`."""
+    inbox = brain / "inbox"
+    inbox.mkdir(exist_ok=True)
+    copy = saveBytes(brain, inbox, name, data)
+    path = cardPath(inbox, copy.stem)
+    fsUtil.atomicWrite(path, card("web upload", oneLine(textClean.clean(name)) or copy.name, why, f"file: {copy.name}"), root=brain)
+    return path
+
+
 def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:
     """A PNG from the window (window image, copied image) into inbox/, named after the program."""
     stem = camelName(f"{image.get('label', 'image')} {app}", "image")

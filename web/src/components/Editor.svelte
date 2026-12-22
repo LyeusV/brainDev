@@ -11,9 +11,9 @@
   import { t } from "../lib/i18n";
   import { applyTool, applySlash, type ToolId, type Edit } from "../lib/editTools";
 
-  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, startAt = -1, onSubmit = null }: {
+  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null }: {
     value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; autofocusEnd?: boolean;
-    startAt?: number; onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)  // where the cursor starts (a click in the preview); -1: the end (autofocusEnd) or the start
+    onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)
     compact?: boolean;  // in a popup: smaller, toolbar at the top of the popup
   } = $props();
   let host: HTMLDivElement;
@@ -151,8 +151,7 @@
     view = new EditorView({ parent: host, doc: value, extensions });
     if (focus) {
       view.focus();
-      const at = startAt >= 0 ? Math.min(startAt, view.state.doc.length) : autofocusEnd ? view.state.doc.length : -1;
-      if (at >= 0) view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+      if (autofocusEnd) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
     }
     const vv = window.visualViewport;
     vv?.addEventListener("resize", place); vv?.addEventListener("scroll", place);

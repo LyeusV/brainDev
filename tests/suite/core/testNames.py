@@ -64,9 +64,9 @@ class TestNames(unittest.TestCase):
             self.assertEqual(len(set(got)), 24)
 
     def testMadeName(self):
-        for name in ("note-2026-12-23.md", "task-2026-12-23-1405.md", "capture-2026-12-23-1405-2.md", "note-rdfmmzoi.md"):
+        for name in ("note-2026-12-23.md", "task-2026-12-23-1405.md", "capture-2026-12-23-1405-2.md"):
             self.assertTrue(names.MADE_NAME.match(name), name)
-        for name in ("plan-2026-12-23.md", "note-tea.md", "tryMobile.md", "note-2026-12-23-tea.md"):
+        for name in ("plan-2026-12-23.md", "note-tea.md", "note-shopping.md", "tryMobile.md", "note-2026-12-23-tea.md"):
             self.assertFalse(names.MADE_NAME.match(name), name)
 
 

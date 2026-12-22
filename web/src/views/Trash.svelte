@@ -5,7 +5,12 @@
   import { nav } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { t, errorText, fmt } from "../lib/i18n";
+  import { RESTORED } from "../lib/undo";
   const p = panel("trash");
+  $effect(() => {  // an Undo pressed while this screen is open
+    window.addEventListener(RESTORED, p.reload);
+    return () => window.removeEventListener(RESTORED, p.reload);
+  });
   let readOnly = $derived(!!nav.status?.readOnly);
 
   function size(n: number): string {
@@ -25,7 +30,7 @@
     act("restore", { id: item.id }, (out) => show(t("trash.restored", { path: out.restored }), "ok"), () => (p.data.items = before));
   }
   function forever(item: any) {
-    if (!confirm(t("trash.confirmOne", { path: item.path }))) return;
+    if (!confirm(t("trash.confirmOne", { path: item.item || item.path }))) return;
     const before = p.data.items;
     p.data.items = before.filter((x: any) => x !== item);
     act("deleteForever", { id: item.id, confirm: true }, () => show(t("trash.deleted"), "ok"), () => (p.data.items = before));
@@ -49,8 +54,8 @@
       {#each p.data.items as item (item.id)}
         <li class="row wrap">
           <div class="grow">
-            <div class="path">{item.path}</div>
-            <div class="small muted">{t("trash.when", { when: deleted(item.stamp) })} · {size(item.size)}</div>
+            <div class:path={!item.item} class="name">{item.item || item.path}</div>
+            <div class="small muted">{#if item.item}{t("trash.planItem", { day: item.day }) + " · "}{/if}{t("trash.when", { when: deleted(item.stamp) })}{#if !item.item} · {size(item.size)}{/if}</div>
           </div>
           {#if !readOnly}
             <button class="btn small" onclick={() => restore(item)}>{t("trash.restore")}</button>
@@ -67,5 +72,5 @@
   .rows { list-style: none; padding: 0.3rem 1rem; }
   .rows li { padding: 0.6rem 0; border-bottom: 1px solid var(--c-divider); gap: 0.5rem; }
   .rows li:last-child { border-bottom: none; }
-  .path { font-weight: 500; word-break: break-all; }
+  .name { font-weight: 500; overflow-wrap: anywhere; }
 </style>

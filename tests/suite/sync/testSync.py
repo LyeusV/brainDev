@@ -245,13 +245,6 @@ class TestTurnAndStatus(SyncCase):
         sync.updateState(self.a, lastDrive={"time": "now", "stamp": time.time(), "ok": False})
         self.assertTrue(any(w["kind"] == "drive" and w["failed"] for w in sync.warnings(self.a)))
 
-    def testOldPresenceRefIsRemoved(self):
-        sha = git(self.a, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "{}")
-        git(self.a, "push", "-q", "origin", f"{sha}:refs/brain/presence/pc")
-        sync.tick(self.a)
-        self.assertNotIn("refs/brain/presence/pc", git(self.remote, "for-each-ref", "--format=%(refname)"))
-        self.assertIn("refs/brain/status/pc", git(self.remote, "for-each-ref", "--format=%(refname)"))
-
     def testOwnStaleWarning(self):
         self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "self"], [])
         later = time.time() + sync.STALE + 3600
@@ -367,12 +360,6 @@ class TestModes(unittest.TestCase):
         self.assertEqual(cfg["mode"], "live")
         self.assertEqual(sync.turnSeconds(cfg), 60)
         self.assertEqual(sync.turnSeconds({**cfg, "mode": "interval"}), 15 * 60)
-
-    def testOldAutoBecomesInterval(self):
-        self.writeConfig({"enabled": True, "mode": "auto", "idleMinutes": 60, "machine": "pc", "drive": "gdrive:b"})
-        cfg = sync.config(self.brain)
-        self.assertEqual((cfg["mode"], cfg["intervalMinutes"], cfg["drive"]), ("interval", 15, "gdrive:b"))
-        self.assertNotIn("idleMinutes", cfg)
 
     def testBadValuesFallBack(self):
         for bad in [0, -5, "10", True, None]:

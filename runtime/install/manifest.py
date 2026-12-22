@@ -1,9 +1,9 @@
 """<brain>/.brain/manifest.json: the brain's data format and every file deploy owns, with its sha256.
 
-  {"format": 3, "version": "0.15.0", "files": {"AGENTS.md": "<sha256>", ...}}
+  {"format": 4, "version": "1.0.0", "files": {"AGENTS.md": "<sha256>", ...}}
 
 format is the version of the brain's data (docs/design.md, brain format section); a brain without a manifest has the
-current one (older formats are no longer supported). A managed file whose hash differs
+current one (an older one is from before the first release: deploy refuses it). A managed file whose hash differs
 from the manifest was changed in the brain: deploy copies it to trash/ before it replaces or removes it.
 Hashes ignore line endings (CRLF = LF); AGENTS.md is hashed without its user block (install/userBlock.py).
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 from core import fsUtil, paths
 from install import userBlock
 
-FORMAT = 4  # 3: 0.15.0 file names, 4: 0.19.0 dates in them (core/names.py, install/renameDays.py); the newest data format this runtime knows (docs/design.md, brain format section)
+FORMAT = 4  # the data format of the first release (docs/design.md, brain format section). Raise it only with a migration in deploy
 FILE = "manifest.json"  # in <brain>/.brain/
 
 

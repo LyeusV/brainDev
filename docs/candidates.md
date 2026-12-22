@@ -21,10 +21,6 @@
 - Codex/Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Antigravity'de düzeltme ipucu doğrulanmadı.
 - `Ctrl+Alt+B` gerçek tuşla ile pencerenin Edge'den sürüklenmesi ve Web Clipper içe aktarma elle denenmedi.
 
-## 1.0.0'dan önce yapılacak (unutulmasın)
-
-- **Eski web venv temizliği kalkar** (2026-12-21, 0.10.0): `runtime/install/deploy.py` `dropOldWebVenv` ve `OLD_WEB_VENV`, testi `tests/suite/install/testOldWebVenv.py`. Yalnız 0.10.x öncesinden güncellemede gerekli; arkadaşlar 0.9.x'te, onlar güncelledikten sonra kalkar (kullanıcı, 2026-12-22).
-
 ## 1.0'dan sonra (unutulmasın)
 
 - Bağlam doluluk hatırlatıcısı, PreCompact kart hatırlatıcısı.

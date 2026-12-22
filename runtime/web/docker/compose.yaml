@@ -21,6 +21,7 @@ services:
       - ${HOME}/.ssh/brainDeploy:/keys/brainDeploy:ro      # GitHub deploy key of the brain repo
       - ${HOME}/.ssh/known_hosts:/keys/known_hosts:ro
       - ${HOME}/.config/rclone:/rclone                     # read-write: rclone refreshes its Drive token
+      - /etc/localtime:/etc/localtime:ro                 # the host's clock: days and note names by your time, not UTC
       - brainState:/state                                  # disposable data (K6)
 volumes:
   brainState:

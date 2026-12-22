@@ -2,6 +2,7 @@
 
   trash/YYYY-MM-DD-HHmm/<old path>   where and when it came from is in the path; no list file
   (a second trash of the same path in the same minute: YYYY-MM-DD-HHmm-2/, so nothing is overwritten)
+  a deleted plan item is a small file there too; restoring it puts its lines back into the plan (tasks/planItems.py)
 
 The functions without sys.exit (moveOne, restoreOne, deleteOne, entries) serve the web page's Trash screen; deleting
 for good there is the user's own act: one file or the whole trash, each confirmed on the page (K17).
@@ -12,7 +13,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil
+from core import fsUtil, names
+from tasks import planItems
 
 TRASH = "trash"
 
@@ -31,6 +33,34 @@ def refusedRel(rel: Path) -> bool:
             or len(rel.parts) == 1 and rel.suffix == ".md" and rel.stem.isupper())
 
 
+def freePlace(brain: Path, rel: str, stamp: str | None = None) -> Path:
+    """trash/<stamp>/<rel>, not used yet."""
+    stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M")
+    folder, n = stamp, 2
+    while (brain / TRASH / folder / rel).exists():
+        folder, n = f"{stamp}-{n}", n + 1
+    return brain / TRASH / folder / rel
+
+
+def keepText(brain: Path, rel: str, text: str) -> str:
+    """Write text to the trash as rel (a deleted part of a note, not a file of its own); its id (stamp/rel)."""
+    dst = freePlace(brain, rel)
+    fsUtil.atomicWrite(dst, text, root=brain)
+    return dst.relative_to(brain / TRASH).as_posix()
+
+
+def putItemBack(brain: Path, rel: str, f: Path) -> str | None:
+    """rel is a deleted plan item: its lines go back into that day's plan; the plan's path. None: an ordinary file."""
+    m = planItems.TRASHED.match(rel)
+    if not m:
+        return None
+    plan = names.dayPath(brain, "plans", m.group(1))
+    old = plan.read_bytes().decode("utf-8-sig") if plan.is_file() else f"# {m.group(1)}\n\n## Plan\n"
+    fsUtil.atomicWrite(plan, planItems.putBack(old, int(m.group(2)), fsUtil.readText(f)), root=brain)
+    f.unlink()  # its text is in the plan again
+    return names.dayRel("plans", m.group(1))
+
+
 def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
     """Move one file or folder inside the brain to trash/<stamp>/<old path>; returns the trash path (rel)."""
     brain = brain.resolve()
@@ -42,11 +72,7 @@ def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
         raise TrashError("cannotTrash", f"{rel.as_posix()} cannot go to the trash.")
     if not src.exists():
         raise TrashError("notFound", f"{rel.as_posix()} does not exist.")
-    stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M")
-    folder, n = stamp, 2
-    while (brain / TRASH / folder / rel).exists():
-        folder, n = f"{stamp}-{n}", n + 1
-    dst = brain / TRASH / folder / rel
+    dst = freePlace(brain, rel.as_posix(), stamp)
     try:
         fsUtil.check(dst, brain)
     except fsUtil.WriteRefused as e:
@@ -95,7 +121,10 @@ def entries(brain: Path) -> list[dict]:
             st = f.stat()
         except OSError:
             continue
-        out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime})
+        item = planItems.TRASHED.match(rel)  # a plan item shows its own text
+        text = planItems.ITEM.match(fsUtil.readText(f).split("\n")[0]) if item else None
+        out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime,
+                    "item": text.group(4) if text else "", "day": item.group(1) if item else ""})
     return out
 
 
@@ -115,6 +144,9 @@ def trashed(brain: Path, ident: str) -> tuple[str, str, Path]:
 def restoreOne(brain: Path, ident: str) -> str:
     """Put one trashed file back at its old path (never over an existing file); returns that path."""
     stamp, rel, f = trashed(brain, ident)
+    if plan := putItemBack(brain, rel, f):
+        removeEmpty(brain / TRASH)
+        return plan
     dst = brain / rel
     if dst.exists():
         raise TrashError("exists", f"{rel}: a file is already there; not overwritten")
@@ -150,6 +182,10 @@ def restore(brain: Path, path: str | None) -> None:
     moved = 0
     for s, rel in match:
         if s != stamp:
+            continue
+        if plan := putItemBack(brain, rel, brain / TRASH / s / rel):
+            print(f"restored a plan item into {plan}")
+            moved += 1
             continue
         dst = brain / rel
         if dst.exists():

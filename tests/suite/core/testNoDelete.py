@@ -14,16 +14,17 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 # Files that may delete: number of delete calls and why. Everything else in runtime/ must never delete;
 # a new delete call in a listed file fails too until its count is raised here (review every new one).
 ALLOW = {
-    "trash/trash.py": (4, "trash empty (user command), one file on the web Trash screen (user, confirmed), empty trash folders"),
-    "install/deploy.py": (7, "deploy's own files, __pycache__, empty runtime folders, trial copy; "
-                             "0.10.x only: the old web venv (packages) in %LOCALAPPDATA% and its empty web/ folder"),
+    "trash/trash.py": (5, "trash empty (user command), one file on the web Trash screen (user, confirmed), empty trash folders, a "
+                           "trashed plan item once its lines are back in the plan"),
+    "install/deploy.py": (5, "deploy's own files, __pycache__, empty runtime folders, trial copy"),
+    "install/remove.py": (2, "brain delete: the whole brain, only after the user typed its name in a terminal"),
     "install/rollback.py": (2, "system files it puts back (never notes; --whole moves notes to trash/)"),
     "install/update.py": (3, "old backups in %LOCALAPPDATA%, its own unpacked release folder there"),
     "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
-    "capture/hotkey.py": (4, "the hotkey shortcut files (Startup, old Start Menu) and its losable data files"),
+    "capture/hotkey.py": (3, "the hotkey shortcut file (Startup) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
     "core/lock.py": (3, "its own lock files in %LOCALAPPDATA% or .git/brain/ (release, stale lock)"),
     "sync/sync.py": (4, "its own temp file of a failed state write and its rebase marker in .git/brain/; a git "

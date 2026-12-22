@@ -2,6 +2,8 @@
 for good: one file or everything, each only with confirm: true from the page after the user said yes (K17: deleting
 for good is the user's own act, only here). private/ entries follow the store (hidden when it hides private/)."""
 
+from core import names
+from tasks import planItems
 from trash import trash
 from web.panels.base import PanelError
 
@@ -32,8 +34,10 @@ def restore(store, body: dict) -> dict:
     from core import lock  # noqa: PLC0415
     value = ident(store, body)
     try:
-        with lock.held(store.brain, LOCK):
-            store.journal([value.partition("/")[2]])  # brain undo can trash it again
+        with lock.held(store.brain, LOCK), lock.held(store.brain, "plans"):  # plans: a plan item goes back into its day
+            rel = value.partition("/")[2]
+            item = planItems.TRASHED.match(rel)
+            store.journal([names.dayRel("plans", item.group(1)) if item else rel])  # brain undo can take it back
             rel = trash.restoreOne(store.brain, value)
     except trash.TrashError as e:
         raise refusal(e) from None

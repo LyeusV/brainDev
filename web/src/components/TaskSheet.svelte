@@ -5,7 +5,7 @@
 
 <script lang="ts">
   // Edit one task: a wide panel on the right (PC) or a full page (phone). A plan item (a `- [ ]` line of a day) has
-  // title, notes (the lines under it), day and done; choosing a project or a board status makes it a task note.
+  // title, notes (the lines under it), day and done; "Make it a task" turns it into a task note (kind: task).
   // A task note has title, notes (its `## Notes`), due date, status, project and done-when (done then needs a proof).
   import { onMount, tick } from "svelte";
   import { t } from "../lib/i18n";
@@ -23,8 +23,11 @@
   let sheet: HTMLDivElement | undefined = $state();
   let proofBox: HTMLInputElement | undefined = $state();
   let dirty = $derived(JSON.stringify(d) !== JSON.stringify(start));
-  let becomesTask = $derived(d.kind === "item" && (BOARD.includes(d.status) || !!d.project));
-  let needsProof = $derived(d.status === "done" && !!d.doneWhen.trim() && (d.kind === "task" || becomesTask)
+  let becomesTask = $derived(start.kind === "item" && d.kind === "task");
+  function makeTask(on: boolean) {
+    Object.assign(d, on ? { kind: "task", status: "inbox" } : { kind: "item", status: "open", project: "", doneWhen: "", date: d.date || start.date });
+  }
+  let needsProof = $derived(d.status === "done" && !!d.doneWhen.trim() && d.kind === "task"
     && (start.was ?? start.status) !== "done");
 
   function shift(day: string, n: number): string {
@@ -85,7 +88,7 @@
       <button type="button" class="iconBtn" onclick={close} aria-label={t("close")}>
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
-      <span class="kind small muted">{d.kind === "task" ? t("taskSheet.taskNote") : t("taskSheet.planItem")}</span>
+      <span class="kind small muted">{start.kind === "task" ? t("taskSheet.taskNote") : t("taskSheet.planItem")}</span>
       <span class="grow"></span>
       {#if !readOnly}<button class="btn" type="submit" disabled={!d.title.trim()}>{t("save")}</button>{/if}
     </header>
@@ -104,17 +107,17 @@
 
       <div class="grid2">
         <div class="field">
-          <span class="lbl" id="dateLbl">{d.kind === "item" && !becomesTask ? t("taskSheet.day") : t("board.due")}</span>
+          <span class="lbl" id="dateLbl">{d.kind === "item" ? t("taskSheet.day") : t("board.due")}</span>
           <div class="dateRow">
             <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, -1))} aria-label={t("tasks.dayBefore")}>&#8592;</button>
             <label class="dateShown"><span>{d.date || t("taskSheet.noDate")}</span>
-              <input type="date" bind:value={d.date} aria-labelledby="dateLbl" required={d.kind === "item" && !becomesTask} /></label>
+              <input type="date" bind:value={d.date} aria-labelledby="dateLbl" required={d.kind === "item"} /></label>
             <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, 1))} aria-label={t("tasks.dayAfter")}>&#8594;</button>
           </div>
           <div class="chips">
             <button type="button" class="chip" class:on={d.date === today} onclick={() => (d.date = today)}>{t("tasks.today")}</button>
             <button type="button" class="chip" class:on={d.date === shift(today, 1)} onclick={() => (d.date = shift(today, 1))}>{t("tasks.tomorrow")}</button>
-            {#if d.kind === "task" || becomesTask}<button type="button" class="chip" class:on={!d.date} onclick={() => (d.date = "")}>{t("taskSheet.noDate")}</button>{/if}
+            {#if d.kind === "task"}<button type="button" class="chip" class:on={!d.date} onclick={() => (d.date = "")}>{t("taskSheet.noDate")}</button>{/if}
           </div>
         </div>
         <label class="field">
@@ -123,22 +126,19 @@
             {#if d.kind === "item"}
               <option value="open">{t("taskSheet.open")}</option>
               <option value="done">{t("board.done")}</option>
-              <optgroup label={t("taskSheet.toBoard")}>
-                {#each BOARD as s}<option value={s}>{t("board." + s)}</option>{/each}
-              </optgroup>
             {:else}
-              {#each [...BOARD, "done", "cancelled"] as s}<option value={s}>{t("board." + s)}</option>{/each}
+              {#each becomesTask ? BOARD : [...BOARD, "done", "cancelled"] as s}<option value={s}>{t("board." + s)}</option>{/each}
             {/if}
           </select>
         </label>
-        <label class="field">
-          <span class="lbl">{t("board.project")}</span>
-          <select bind:value={d.project}>
-            <option value="">{d.kind === "item" ? t("taskSheet.noProjectItem") : t("board.noProject")}</option>
-            {#each projects as pr}<option value={pr}>{pr}</option>{/each}
-          </select>
-        </label>
-        {#if d.kind === "task" || becomesTask}
+        {#if d.kind === "task"}
+          <label class="field">
+            <span class="lbl">{t("board.project")}</span>
+            <select bind:value={d.project}>
+              <option value="">{t("board.noProject")}</option>
+              {#each projects as pr}<option value={pr}>{pr}</option>{/each}
+            </select>
+          </label>
           <label class="field">
             <span class="lbl">{t("board.doneWhenShort")}</span>
             <input type="text" maxlength="300" bind:value={d.doneWhen} placeholder={t("board.doneWhen")} />
@@ -152,9 +152,12 @@
           <input type="text" maxlength="300" bind:value={d.proof} bind:this={proofBox} required />
         </label>
       {/if}
-      {#if becomesTask}<p class="hint small">{t("taskSheet.becomesTask")}</p>{/if}
+      {#if becomesTask}
+        <div class="hint small"><span>{t("taskSheet.becomesTask")}</span> <button type="button" class="btn ghost small" onclick={() => makeTask(false)}>{t("taskSheet.stayItem")}</button></div>
+      {/if}
 
       <div class="foot">
+        {#if d.kind === "item" && !readOnly}<button type="button" class="btn small" onclick={() => makeTask(true)}>{t("taskSheet.makeTask")}</button>{/if}
         {#if openNote}<button type="button" class="btn ghost small" onclick={openNote}>{t("taskSheet.openNote")}</button>{/if}
         <span class="grow"></span>
         {#if !readOnly}<button type="button" class="btn danger small" onclick={onDelete}>{t("tasks.delete")}</button>{/if}
@@ -191,7 +194,7 @@
     font: inherit; font-size: 0.8rem; cursor: pointer; }
   .chip.on { border-color: var(--c-primary); color: var(--c-primary); background: var(--c-primarySoft); }
   .proof .lbl { white-space: pre-line; color: var(--c-text); }
-  .hint { margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--c-primarySoft); color: var(--c-text); }
+  .hint { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--c-primarySoft); color: var(--c-text); }
   .foot { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; padding-top: 0.4rem; border-top: 1px solid var(--c-divider); }
   .keys { margin: 0; }
   @media (max-width: 640px) {

@@ -21,7 +21,6 @@ from core import paths
 
 PROGRAMS = Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
 STARTUP = PROGRAMS / "Startup" / "brainCapture.lnk"
-OLD_LNK = PROGRAMS / "brainCapture.lnk"
 DEFAULT_KEY = "ctrl+alt+b"
 APPROVED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"  # HKCU
 SETTINGS = "captureListener.json"  # brain and key of the running listener (deploy restarts it)
@@ -186,10 +185,9 @@ def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
         return
     if action == "off":
         stopped = listener.stop()
-        for lnk in (STARTUP, OLD_LNK):
-            if lnk.exists():
-                lnk.unlink()
-                print(f"removed {lnk}")
+        if STARTUP.exists():
+            STARTUP.unlink()
+            print(f"removed {STARTUP}")
         clearStartupMark()
         try:
             (paths.DATA_DIR / SETTINGS).unlink()
@@ -207,9 +205,6 @@ def run(action: str, brain: Path, key: str = DEFAULT_KEY) -> None:
         sys.exit("error: this Python has no tkinter; install Python from python.org (tkinter included).")
     if not listener.stop():
         sys.exit("error: the running listener did not stop; sign out and in, then try again.")
-    if OLD_LNK.exists():
-        OLD_LNK.unlink()
-        print(f"removed the old shortcut {OLD_LNK}")
     writeStartup(brain, key)
     clearStartupMark()
     remember(brain, key)

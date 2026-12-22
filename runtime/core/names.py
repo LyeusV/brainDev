@@ -19,9 +19,7 @@ from core import fsUtil
 DAY_KINDS = {"plans": "plan", "diary": "diary"}  # folder -> kind of its day notes
 SESSION = "session"
 DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
-OLD_DAY_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")  # before 0.15.0
-RANDOM_NAME = re.compile(r"^(note|private|task)-[a-z0-9]{8}\.md$")  # 0.15.0 - 0.18.0 (install/renameDays.py)
-MADE_NAME = re.compile(r"^(?:note|private|task|capture)-(?:\d{4}-\d{2}-\d{2}(?:-\d+){0,2}|[a-z0-9]{8})\.md$")  # says only when
+MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,2}\.md$")  # says only when
 
 
 def dayName(folder: str, day: str) -> str:

@@ -457,17 +457,13 @@ def checkConflicts(d: Doctor) -> None:
 
 
 def checkNames(d: Doctor) -> None:
-    from install import renameDays  # noqa: PLC0415
-    if old := renameDays.moves(d.brain):  # 0.15.0 names; a machine with older code wrote one
-        d.repair(f"{len(old)} files with the old name (plans/diary/lastSessions before 0.15.0), e.g. {next(iter(old))}",
-                 lambda: renameDays.run(d.brain))
     for n in d.notes():
         if n.private:
             continue
         if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
             d.add("warn", f"name with space or special character: {n.rel}")
         if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix == ".md" \
-                and not names.dayOf(n.path.name, n.parts[0]) and not names.OLD_DAY_FILE.match(n.path.name):
+                and not names.dayOf(n.path.name, n.parts[0]):
             d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
 

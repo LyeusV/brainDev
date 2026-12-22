@@ -3,7 +3,7 @@
 from core import paths
 from doctor import doctor
 from install import update
-from web.panels import review, sessions, tasks
+from web.panels import plans, review, sessions
 
 NAME = "overview"
 SHOW = 5
@@ -22,7 +22,7 @@ def data(store, query: dict) -> dict:
     counts = {lv: sum(1 for i in items if i["level"] == lv) for lv in doctor.ORDER}
     need = [i for i in items if i["level"] in doctor.NEED]
     remind = [i for i in items if i["level"] == "remind"]
-    plan = tasks.data(store, {})["days"][0]
+    plan = plans.data(store, {})["days"][0]
     return {"version": version(store), "brain": store.brain.name,
             "doctor": {"needYou": len(need), "counts": counts, "items": need[:SHOW] + remind,
                        "more": max(0, len(need) - SHOW)},

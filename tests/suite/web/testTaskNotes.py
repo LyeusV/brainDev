@@ -1,10 +1,11 @@
-"""0.15.0 Tasks screen: plan item notes, promote, task descriptions (the review cases)."""
+"""Plans screen: plan item notes, promote, task descriptions (the review cases)."""
 
 import unittest
 
 from tests.suite.web.testWeb import NOW, Brain
 from tasks import tasks as taskNotes
-from web.panels import tasks
+from web.panels import plans
+from web.panels import trash as trashPanel
 from web.panels.base import PanelError
 
 DAY = f"{NOW:%Y-%m-%d}"
@@ -12,49 +13,49 @@ DAY = f"{NOW:%Y-%m-%d}"
 
 class TestTaskNotes(Brain):
     def item(self, text, day=DAY):
-        d = next(x for x in tasks.data(self.store, {})["days"] if x["day"] == day)
+        d = next(x for x in plans.data(self.store, {})["days"] if x["day"] == day)
         return next(i for i in d["items"] if i["text"] == text)
 
     def plan(self, day=DAY):
         return (self.brain / f"plans/plan-{day}.md").read_text(encoding="utf-8")
 
     def testNotesWithListLines(self):
-        tasks.add(self.store, {"text": "one", "day": DAY})
+        plans.add(self.store, {"text": "one", "day": DAY})
         notes = "first\n- bullet\n# head\n- [ ] not an item"
         for _ in range(2):  # saved twice: never copied again
             i = self.item("one")
-            tasks.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "notes": notes})
+            plans.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "notes": notes})
         self.assertEqual(self.item("one")["notes"], notes)
         self.assertEqual(self.plan().count("- bullet"), 1)
-        self.assertEqual([x["text"] for d in tasks.data(self.store, {})["days"] for x in d["items"]], ["one"])
+        self.assertEqual([x["text"] for d in plans.data(self.store, {})["days"] for x in d["items"]], ["one"])
 
     def testMoveKeepsNotesAndLeavesNothing(self):
-        tasks.add(self.store, {"text": "one", "day": DAY})
+        plans.add(self.store, {"text": "one", "day": DAY})
         i = self.item("one")
-        tasks.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "notes": "a\n- b"})
+        plans.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "notes": "a\n- b"})
         i = self.item("one")
-        tasks.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "newDay": "2026-12-20"})
+        plans.editItem(self.store, {"day": DAY, "line": i["line"], "text": "one", "newDay": "2026-12-20"})
         self.assertNotIn("one", self.plan())
         self.assertNotIn("  a", self.plan())
         self.assertEqual(self.item("one", "2026-12-20")["notes"], "a\n- b")
 
     def testDeleteRestoreCrlf(self):
-        tasks.add(self.store, {"text": "one", "day": DAY})
+        plans.add(self.store, {"text": "one", "day": DAY})
         path = self.brain / f"plans/plan-{DAY}.md"
         path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
         i = self.item("one")
-        out = tasks.deleteItem(self.store, {"day": DAY, "line": i["line"], "text": "one"})
-        tasks.restoreItem(self.store, out["removed"])
+        out = plans.deleteItem(self.store, {"day": DAY, "line": i["line"], "text": "one"})
+        trashPanel.restore(self.store, {"id": out["trashed"]})
         self.assertEqual(self.item("one")["text"], "one")
 
     def testPromoteDoneNeedsProof(self):
-        tasks.add(self.store, {"text": "ship", "day": DAY})
+        plans.add(self.store, {"text": "ship", "day": DAY})
         i = self.item("ship")
         body = {"day": DAY, "line": i["line"], "text": "ship", "status": "done", "doneWhen": "it runs"}
         with self.assertRaises(PanelError) as e:
-            tasks.promote(self.store, body)
+            plans.promote(self.store, body)
         self.assertEqual(e.exception.code, "needProof")
-        out = tasks.promote(self.store, {**body, "proof": "seen running", "notes": "n1"})
+        out = plans.promote(self.store, {**body, "proof": "seen running", "notes": "n1"})
         t = taskNotes.find(self.brain, out["task"])
         self.assertEqual(t["status"], "done")
         self.assertTrue(t["done"])

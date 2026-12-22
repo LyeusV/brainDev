@@ -12,7 +12,7 @@ One per brain: the service keeps its pid and a heartbeat (a side thread, also du
 so `brain sync mode` / `interval` apply at once; it leaves when sync is off, manual or the service removed; it
 restarts when deploy or a pulled change brings new code (.brain/version.txt changed). A failing turn never ends it.
 Stop: the file .git/brain/service.stop (Windows) or SIGTERM (systemctl); the running turn finishes first.
-A brain from before 0.14.0 (config without "service") counts as wanting the service: the first session start,
+A clone whose config has no "service" yet counts as wanting the service: the first session start,
 deploy or old scheduled tick installs it.
 """
 
@@ -113,7 +113,7 @@ def ensure(brain: Path) -> str:
         return "off"
     try:
         if not sync.config(brain).get("service") or sync.state(brain).get("serviceRev") != host.SERVICE_REV:
-            install(brain)  # a brain from before 0.14.0, or an older task / unit form
+            install(brain)  # none yet, or an older task / unit form
             return "installed"
         if running(brain):
             return "running"
@@ -167,7 +167,7 @@ def remove(brain: Path) -> str:
 
 
 def restart(brain: Path) -> str | None:
-    """After a deploy: an installed (or, from before 0.14.0, wanted) service runs the new code."""
+    """After a deploy: an installed (or wanted) service runs the new code."""
     if not allowed() or not wanted(brain):
         return None
     try:

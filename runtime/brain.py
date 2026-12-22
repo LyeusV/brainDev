@@ -98,6 +98,8 @@ def main() -> None:
     p.add_argument("paths", nargs="+", help="note files or folders, or the word empty")
     p.add_argument("--yes", action="store_true", help="with empty: do not ask")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("delete", help="delete a whole brain and everything it wrote on this computer (asks for its name)")
+    p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("restore", help="list the trash, or put a trashed path back")
     p.add_argument("path", nargs="?", help="path as listed (stamp/old path) or the old path")
     p.add_argument("--brain", type=Path, help="brain folder")
@@ -269,6 +271,10 @@ def main() -> None:
     if args.command == "trash":
         brain = resolveBrain(args.brain)
         trash.empty(brain, args.yes) if args.paths == ["empty"] else trash.move(brain, args.paths)
+        return
+    if args.command == "delete":
+        from install import remove  # noqa: PLC0415
+        remove.run(resolveBrain(args.brain))
         return
     if args.command == "restore":
         trash.restore(resolveBrain(args.brain), args.path)

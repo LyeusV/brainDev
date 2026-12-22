@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
 
 from web import control, security  # noqa: E402
-from web.app import MAX_BODY, Request, Web  # noqa: E402
+from web.app import Request, Web, maxBody  # noqa: E402
 from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
 
@@ -38,7 +38,7 @@ class Handler(BaseHTTPRequestHandler):
     def answer(self, method: str) -> None:
         body = None  # read before the lock, so a slow upload does not hold up the others; the app checks the length
         length = self.headers.get("content-length") or ""
-        if method == "POST" and length.isdecimal() and int(length) <= MAX_BODY and not self.headers.get("transfer-encoding"):
+        if method == "POST" and length.isdecimal() and int(length) <= maxBody(self.path) and not self.headers.get("transfer-encoding"):
             body = self.rfile.read(int(length))
         request = Request(method, self.path, self.headers, (lambda n: body) if body is not None else None)
         with LOCK:

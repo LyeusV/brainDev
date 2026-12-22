@@ -20,7 +20,7 @@ from pathlib import Path
 from clients import agents
 from core import fsUtil, lock, paths
 from doctor import doctor
-from install import manifest, obsidian, renameDays, update, userBlock
+from install import manifest, obsidian, update, userBlock
 from sync import sync as syncCore
 
 DEV_ROOT = paths.ROOT
@@ -45,7 +45,6 @@ MERGED = {IGNORE_FILE: IGNORE_LINES, ATTR_FILE: ATTR_LINES}  # the user's files:
 # Files deploy owns in the brain (brain path: source). Do not edit them in the brain (AGENTS.md: only its
 # user block); personal Claude settings go to .claude/settings.local.json.
 SEEDS = ["memory/*.md", "knowledge/index.md"]  # added when missing (older brains), never replaced
-OLD_WEB_VENV = paths.DATA_DIR / "web" / "venv"  # the web's packages before 0.10.0; remove this cleanup before 1.0.0
 MANAGED_FILES = {
     "AGENTS.md": TEMPLATE / "AGENTS.md",
     "CLAUDE.md": TEMPLATE / "CLAUDE.md",
@@ -280,17 +279,17 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     fmt = manifest.brainFormat(target)
     if fmt > manifest.FORMAT:
         print(f"warning: brain data format {fmt} is newer than this brainDev knows ({manifest.FORMAT}); update brainDev first")
-    renames = renameDays.plan(target, fmt == 3)
+    if fmt < manifest.FORMAT:
+        sys.exit(f"error: this brain is from before the first release (data format {fmt}, now {manifest.FORMAT}); it cannot be "
+                 "updated. Copy your notes out if you need them, then: brain delete, and a new brain with init.")
     if check:
-        print("\n".join(plan + renames) if plan or renames else "no file changes")
+        print("\n".join(plan) if plan else "no file changes")
         return []
-    if not plan and not renames and have == new and manifest.read(target).get("version") == new and manifestFiles(target):
+    if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target):
         print("already up to date")
         return []
     if makeBackup:
         print(f"backup: {update.backup(target)}")
-    for line in renameDays.run(target, fmt == 3):  # 0.15.0 and 0.19.0 names (after the backup; a second run does nothing)
-        print(line)
     fmt = max(fmt, manifest.FORMAT)
     files = wanted(target)
     broken = brokenBlock(target)
@@ -343,25 +342,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     from sync import service as syncService  # noqa: PLC0415  the running sync service too (new code, new task form)
     if note := syncService.restart(target):
         print(note)
-    dropOldWebVenv()
     return kept
-
-
-def dropOldWebVenv(venv: Path = OLD_WEB_VENV) -> None:
-    """0.10.0: brain web needs no packages any more, so the venv it made in the disposable data folder (K6) goes.
-    Only packages are in it, never notes. Remove this function before 1.0.0 (docs/candidates.md)."""
-    if not (venv / "pyvenv.cfg").is_file():
-        return
-    try:
-        shutil.rmtree(venv, **fsUtil.RMTREE_READONLY)
-        print(f"removed the old web packages folder {venv} (not needed since 0.10.0)")
-    except OSError:
-        print(f"note: could not remove the old web packages folder {venv} (in use? stop brain web); the next update tries again")
-        return
-    try:
-        venv.parent.rmdir()  # web/ when nothing else is in it (no residue)
-    except OSError:
-        pass
 
 
 def trial(target: Path, folder: Path | None, keep: bool) -> None:

@@ -76,10 +76,10 @@ class TestTasks(unittest.TestCase):
     def testBoard(self):
         store = Store(self.brain)
         data = panel.addTask(store, {"title": "Board task", "due": "", "doneWhen": "it works"})
-        task = data["board"]["tasks"][0]
+        task = data["tasks"][0]
         self.assertEqual(task["status"], "inbox")
         data = panel.moveTask(store, {"path": task["path"], "status": "active", "hash": task["hash"]})
-        task = data["board"]["tasks"][0]
+        task = data["tasks"][0]
         with self.assertRaises(PanelError) as e:
             panel.moveTask(store, {"path": task["path"], "status": "done", "hash": task["hash"]})
         self.assertEqual(e.exception.code, "needProof")
@@ -87,7 +87,7 @@ class TestTasks(unittest.TestCase):
             panel.moveTask(store, {"path": task["path"], "status": "done", "hash": "old", "proof": "x"})
         self.assertEqual(e.exception.code, "changedMeanwhile")
         data = panel.moveTask(store, {"path": task["path"], "status": "done", "hash": task["hash"], "proof": "ran it"})
-        self.assertEqual(data["board"]["tasks"][0]["status"], "done")
+        self.assertEqual(data["tasks"][0]["status"], "done")
         with self.assertRaises(PanelError):
             panel.addTask(store, {"title": "x", "due": "tomorrow"})
 

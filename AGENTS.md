@@ -19,6 +19,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Ask before anything else outward-facing (new GitHub repos, releases, repo visibility, other pushes, server access) or touching global configs.
 - Git: no `Co-Authored-By` or other AI attribution lines in commits or PRs (may be enabled later).
 - The repo becomes public (K14, user 2026-12-22): no personal data, machine or host names, secrets; no code copied from other projects without a license that allows it. New versions reach brains only as a GitHub release (`tools/release.py --publish`): publish only when the user says so.
+- An update never leaves junk (K24): a brain updated from the last release must equal a new install, file by file. Changing a template or skeleton file, the data format, a setting's name or anything written outside the brain needs its cleanup or migration step, with a test, in the same version. Check: `python tools/updateCheck.py`.
 - Keep `docs/design.md` (decisions, roadmap, open questions) up to date when decisions change.
 
 ## Testing

@@ -1,5 +1,5 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
-hotkey), or a private note into private/inbox/ (never read by agents unless the user asks)."""
+hotkey), a file (upload), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
 from web.panels.base import PanelError, firstLine
 from web.panels.notes import fresh
@@ -42,4 +42,24 @@ def add(store, body: dict) -> dict:
     return {"saved": rel, **data(store, {})}
 
 
-ACTIONS = {"add": add}
+def upload(store, body: dict) -> dict:
+    """A file (the request's raw body, web/app.py) into inbox/ with a card, or into private/inbox/ with a small note
+    naming it."""
+    raw, name, note, target = body.get("bytes"), body.get("name"), body.get("note") or "", body.get("target", "inbox")
+    if not isinstance(raw, bytes) or not raw or not isinstance(name, str) or not name.strip() or target not in ("inbox", "private"):
+        raise PanelError(400, "badInput")
+    if len(note) > 500 or len(name) > 255:
+        raise PanelError(400, "tooLong")
+    from capture import capture  # noqa: PLC0415
+    note = " ".join(note.split())
+    if target == "inbox":
+        return {"saved": store.rel(capture.captureUpload(store.brain, name, raw, note)), **data(store, {})}
+    folder = store.brain / "private" / "inbox"
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = capture.saveBytes(store.brain, folder, name, raw)
+    text = f"{copy.name}\n\ndate: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note}\n" if note else "")
+    fresh(store, "private/inbox", text)
+    return {"saved": store.rel(copy), **data(store, {})}
+
+
+ACTIONS = {"add": add, "upload": upload}

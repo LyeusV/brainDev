@@ -336,10 +336,8 @@ class TestUpdate(unittest.TestCase):
 
     def testFailingCheckReachesTheDoctorAfterDays(self):
         with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"):
-            (self.root / "state.json").write_text(json.dumps({"source": "C:/gone"}))
             with mock.patch.object(update, "release", side_effect=update.UpdateError("no network")):
                 self.assertEqual(update.notice(self.brain), "")
-            self.assertNotIn("source", update.loadState())  # the remembered path of older versions goes
             self.assertIsNone(update.health(self.brain, date.today()))
             level, text = update.health(self.brain, date.today() + timedelta(days=3))
             self.assertEqual(level, "warn")
@@ -374,7 +372,7 @@ class TestTrialSafety(unittest.TestCase):
         from unittest import mock
         from sync import hooks
         with mock.patch.object(hooks.sync, "enabled", return_value=True), \
-                mock.patch.object(hooks.sync, "config", return_value={"mode": "auto"}):
+                mock.patch.object(hooks.sync, "config", return_value={"mode": "interval"}):
             self.assertTrue(hooks.active(Path(".")))
             with mock.patch.dict(os.environ, {"BRAIN_NO_SYNC": "1"}):
                 self.assertFalse(hooks.active(Path(".")))
