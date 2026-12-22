@@ -182,7 +182,7 @@
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
   .side a.active { background: var(--c-primarySoft); color: var(--c-primary); }
   .idle { padding: 0.8rem 0.75rem; }
-  main { padding: 1.5rem clamp(1rem, 3vw, 2.4rem) 3rem; min-width: 0; max-width: 1240px; width: 100%; }
+  main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem) 3rem; min-width: 0; max-width: 1240px; width: 100%; }
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
@@ -211,12 +211,15 @@
       background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
       border-top: 1px solid var(--c-divider); padding: 0.35rem 0 calc(0.35rem + env(safe-area-inset-bottom));
     }
-    .bottom a { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.68rem; color: var(--c-textMuted); padding: 0.2rem 0.4rem; }
+    /* equal shares of the width; at a very large font the labels stop growing instead of pushing each other out */
+    .bottom a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: min(0.68rem, 3.1vw);
+      color: var(--c-textMuted); padding: 0.2rem 0.1rem; }
+    .bottom a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bottom a.active { color: var(--c-primary); }
     .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
     /* large fonts: the title shrinks (ellipsis), the buttons keep their size and stay on screen */
     .top { gap: 0.3rem; padding-inline: 0.6rem; }
-    .brand { min-width: 0; flex: 0 1 auto; }
+    .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
     .top > :not(.brand):not(.grow) { flex-shrink: 0; }
     .name { max-width: none; min-width: 1.8em; }
     /* in the page flow under the content: never over a card; the space below clears the bottom menu */

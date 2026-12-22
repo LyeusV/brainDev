@@ -6,7 +6,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.17.0` · Windows, Linux · Python 3, ek paket yok
+`0.17.1` · Windows, Linux · Python 3, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
