@@ -10,40 +10,46 @@ usedIn: [], filled when used); the card keeps a short preview and names its path
 Windows name (con, nul ...) gets a prefix. Links are stored canonical (canonicalUrl); the same link again appends
 a dated line to its card while it is in inbox/, else a new inbox card links the filed note. Frontmatter values
 are one line, quoted when needed (yamlValue): outside text cannot end the frontmatter. Secrets and odd links only
-warn (warnings()); the user decides.
+warn (warnings()); the user decides. A copied file never gets a name an agent loads as instructions (AGENT_FILES),
+and a file of the brain's private/ is not copied. Captures may run side by side: every new file is claimed (made
+empty) before it is filled.
 The AI reads and files it later ("process the inbox", brain-process-inbox skill).
 """
 
 import html
 import ipaddress
 import json
+import os
 import re
 import secrets
 import shutil
-import ssl
+import stat
 import subprocess
 import sys
 import unicodedata
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
-from core import fsUtil, names
+from capture import fetch
+from core import fsUtil, lock, names
 from safety import secretScan, textClean
 
 MAX_NAME = 40
 RAW_CHARS = 2000  # captured text longer than this goes to inbox/.raw/
 PREVIEW_CHARS = 300
+LINK_TITLE = 200
+LINK_WAIT = 30  # seconds: many captures at once wait their turn
 TRACKING = {"fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "igshid", "igsh", "si", "mc_cid",
             "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "ref_src"}  # plus every utm_*
 LOCAL_NAMES = ("localhost", ".localhost", ".local", ".lan", ".internal", ".home", ".corp", ".intranet")
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 BIG_FILE = 20 * 1024 * 1024  # asked about before it is copied
 BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
-TITLE_TIMEOUT = 5
+AGENT_FILES = {"claude.md", "agents.md", "gemini.md", "skill.md"}  # agents load these as instructions
+SCANNED_FILE = 1024 * 1024  # a copied text file up to this size is checked for secrets
+LINE_SCANNED = 2000  # of the first line, for the title
 TITLE_CHARS = 60  # a text capture's title: its first line, cut at a space
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 FRONT_KEYS = re.compile(r"\A---\n(.*?)\n---\n", re.S)
@@ -84,11 +90,61 @@ def journaled(brain: Path, path: Path, new: bool = False) -> Path:
     return path
 
 
-def uniquePath(folder: Path, stem: str, ext: str) -> Path:
+def claimFile(brain: Path, folder: Path, stem: str, ext: str) -> Path:
+    """A new empty folder/<stem><ext> (else <stem>2, 3 ...): made at once, so two captures at the same moment never
+    get the same name. A name an agent would load as instructions gets "captured" in front."""
+    if f"{stem}{ext}".lower() in AGENT_FILES:
+        stem = "captured" + stem[0].upper() + stem[1:]
     path, n = folder / f"{stem}{ext}", 2
-    while path.exists():
-        path, n = folder / f"{stem}{n}{ext}", n + 1
+    fsUtil.check(path, brain)
+    while True:
+        try:
+            path.touch(exist_ok=False)
+            return journaled(brain, path, new=True)
+        except FileExistsError:
+            path, n = folder / f"{stem}{n}{ext}", n + 1
+
+
+def fill(path: Path, write) -> Path:
+    """write(path) for a claimed file; when it fails, the still empty claim goes again."""
+    try:
+        write(path)
+    except BaseException:
+        unclaim(path)
+        raise
     return path
+
+
+def unclaim(path: Path) -> None:
+    """A claimed file whose write failed: removed while it is still empty."""
+    if path.is_file() and not path.stat().st_size:
+        path.unlink()
+
+
+def fillText(brain: Path, path: Path, text: str) -> Path:
+    return fill(path, lambda p: fsUtil.atomicWrite(p, text, root=brain))
+
+
+def copyIn(brain: Path, folder: Path, src: Path) -> Path:
+    """A copy of the file in folder under a camelCase name (the card keeps the original one)."""
+    if isPrivateFile(brain, src):
+        raise fsUtil.WriteRefused(f"{src.name} is in private/: it stays there")
+    copy = fill(claimFile(brain, folder, camelName(src.stem, "file"), safeSuffix(src.name)),
+                lambda p: fsUtil.copyFile(src, p, root=brain))
+    os.chmod(copy, stat.S_IMODE(copy.stat().st_mode) | stat.S_IWRITE)  # a read-only source: the copy is a note
+    return copy
+
+
+def safeSuffix(name: str) -> str:
+    suffix = Path(name).suffix.lower()
+    return suffix if re.fullmatch(r"\.[a-z0-9_+~-]{1,16}", suffix) else ""
+
+
+def isPrivateFile(brain: Path, src: Path) -> bool:
+    try:
+        return fsUtil.isPrivate(src.resolve().relative_to(brain.resolve()).as_posix())
+    except (OSError, ValueError):
+        return False  # outside the brain
 
 
 def oneLine(text: str) -> str:
@@ -106,7 +162,10 @@ def yamlValue(text: str) -> str:
 
 def youtubeId(url: str) -> str | None:
     """The video id, decoded and checked (letters, digits, _ and - only); anything else is not a YouTube id."""
-    p = urlsplit(url)
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return None
     host = p.netloc.lower().removeprefix("www.").removeprefix("m.").removeprefix("music.")
     vid = None
     if host == "youtu.be":
@@ -167,7 +226,10 @@ def urlProblem(url: str) -> str | None:
     """Syntax check only (no network): None if the link is a well formed http(s) link, else the reason."""
     if any(c.isspace() or ord(c) < 32 or c == "\\" for c in url):
         return "spaces, control characters or a backslash"
-    p = urlsplit(url)
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return "broken [address]"
     if p.scheme.lower() not in ("http", "https"):
         return "only http and https links"
     try:
@@ -215,46 +277,24 @@ def stripLogin(url: str) -> str:
     return urlunsplit(p._replace(netloc=p.netloc.rsplit("@", 1)[-1]))
 
 
-USER_AGENT = "Mozilla/5.0 (brain capture)"
-
-
-def _get(url: str, limit: int = 300_000) -> str | None:
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=TITLE_TIMEOUT) as r:
-            return r.read(limit).decode(r.headers.get_content_charset() or "utf-8", "replace")
-    except urllib.error.URLError as e:
-        # A site that sends an incomplete certificate chain: Python's store cannot verify it, curl
-        # (Windows: the system store, which fetches missing intermediates) can. Still verified.
-        return _curl(url, limit) if isinstance(e.reason, ssl.SSLCertVerificationError) else None
-    except Exception:
-        return None
-
-
-def _curl(url: str, limit: int) -> str | None:
-    """The page through curl, certificate still checked; None when curl is missing or fails."""
-    exe = shutil.which("curl")
-    if not exe:
-        return None
-    try:
-        r = subprocess.run([exe, "-sSL", "--proto", "=http,https", "--max-time", str(TITLE_TIMEOUT),
-                            "-A", USER_AGENT, "--url", url], capture_output=True, timeout=TITLE_TIMEOUT + 2,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout[:limit].decode("utf-8", "replace") if r.returncode == 0 and r.stdout else None
+def _get(url: str) -> str | None:
+    return fetch.fetch(url)[0]
 
 
 def fetchTitle(url: str) -> str | None:
+    """The page's title; for a link to a file (PDF, picture ...) its name and what it is. None: not known."""
     vid = youtubeId(url)
     if vid:  # YouTube pages hide the title; its oEmbed endpoint gives it
         data = _get("https://www.youtube.com/oembed?format=json&url="
                     + urllib.parse.quote(f"https://www.youtube.com/watch?v={vid}", safe=""))
         try:
-            return json.loads(data)["title"] if data else None
-        except (ValueError, KeyError):
+            return str(json.loads(data)["title"]) if data else None
+        except (ValueError, KeyError, TypeError):
             return None
-    raw = _get(url)
+    raw, fileType = fetch.fetch(url)
+    if fileType:
+        p = urlsplit(url)
+        return f"{urllib.parse.unquote(p.path.rstrip('/').rsplit('/', 1)[-1]) or p.netloc} ({fileType})"
     if not raw:
         return None
     m = re.search(r"<title[^>]*>(.*?)</title>", raw, re.S | re.I)
@@ -282,18 +322,21 @@ def sourceOf(text: str) -> str | None:
 def findCard(brain: Path, url: str) -> Path | None:
     """Existing note with the same source in its frontmatter, anywhere in the brain; a card in inbox/ first."""
     key, found = normUrl(url), []
-    for md in brain.rglob("*.md"):
+    for md in fsUtil.walkFiles(brain, {".git", ".brain"}):
+        if md.suffix.lower() != ".md":
+            continue
         parts = md.relative_to(brain).parts
         if any(part.startswith(".") for part in parts) or parts[0].lower() == "trash" or fsUtil.isPrivate("/".join(parts)):
             continue
-        try:
+        try:  # no single note, however broken, may stop a capture
             src = sourceOf(fsUtil.readText(md))
-        except (OSError, UnicodeDecodeError):
+            if not src or not re.match(r"^https?://\S+$", src, re.I) or normUrl(src) != key:
+                continue
+        except Exception:
             continue
-        if src and re.match(r"^https?://\S+$", src, re.I) and normUrl(src) == key:
-            if parts[0] == "inbox":
-                return md
-            found.append(md)
+        if parts[0] == "inbox":
+            return md
+        found.append(md)
     return min(found, default=None)
 
 
@@ -329,10 +372,23 @@ def clipboardHasImage() -> bool:
     return r.stdout.decode("ascii", "replace").strip().lower() == "true"
 
 
+def isFile(value: str) -> bool:
+    try:
+        return "\n" not in value and len(value) < 4096 and Path(value).is_file()
+    except (OSError, ValueError):  # a name too long for the system, a NUL
+        return False
+
+
+def unquoted(value: str) -> str:
+    """'"C:\\a b.pdf"' (Explorer's "Copy as path") is that file."""
+    value = value.strip()
+    return value[1:-1] if len(value) > 2 and value[0] == value[-1] == '"' and isFile(value[1:-1]) else value
+
+
 def kindOf(value: str, files: bool = True) -> str:
     if re.match(r"^https?://\S+$", value, re.I):
         return "link"
-    if files and "\n" not in value and len(value) < 260 and Path(value).is_file():
+    if files and isFile(value):
         return "file"
     return "text"
 
@@ -391,6 +447,13 @@ def fileWarnings(path: str) -> list[str]:
         size = Path(path).stat().st_size
     except OSError:
         return []
+    if size <= SCANNED_FILE:
+        try:
+            text = Path(path).read_bytes().decode("utf-8", "replace")
+        except OSError:
+            return []
+        return [f"possible {kind} in {Path(path).name} (the copy goes into the brain; save only if that is fine)"
+                for kind in secretScan.scan(text)]
     if size <= BIG_FILE:
         return []
     return [f"large file ({size // 1024 // 1024} MB)" + (": brain sync will leave it out, it stays only on this computer"
@@ -413,12 +476,11 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     if not value:
         raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
     first = oneLine(value.splitlines()[0])
-    # the first line names the card: keep a secret out of the file name and heading (whole line scanned)
-    first = "Text with possible secret" if secretScan.scan(value.splitlines()[0]) else shortTitle(first)
+    # the first line names the card: keep a secret out of the file name and heading (more than the title is scanned)
+    head = value.splitlines()[0][:LINE_SCANNED]
+    first = "Text with possible secret" if secretScan.scan(head) else shortTitle(first)
     if len(value) <= RAW_CHARS:
-        path = cardPath(inbox, first)
-        fsUtil.atomicWrite(path, card("text", first, why, appLine(app), body=fenced(value)), root=brain)
-        return path
+        return fillText(brain, cardPath(inbox, first), card("text", first, why, appLine(app), body=fenced(value)))
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
     (inbox / ".raw").mkdir(exist_ok=True)
     path = cardPath(inbox, first)
@@ -426,12 +488,14 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     rawText = "\n".join(["---", "type: raw", f"card: \"[[{path.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
                          "usedIn: []", "---", ""]) + fenced(value)
-    fsUtil.atomicWrite(raw, rawText, root=brain)
+    try:
+        fsUtil.atomicWrite(raw, rawText, root=brain)
+    except BaseException:
+        unclaim(path)  # the card claimed above
+        raise
     preview = value[:PREVIEW_CHARS].rstrip() + " ..."
     body = fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
-    fsUtil.atomicWrite(path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body),
-                       root=brain)
-    return path
+    return fillText(brain, path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body))
 
 
 def appLine(app: str) -> str:
@@ -451,40 +515,33 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
     """(card path, one-line result). title: a link's title as the browser showed it (no fetch then)."""
     inbox = brain / "inbox"
     inbox.mkdir(exist_ok=True)
-    value = value.strip()
+    value = unquoted(value) if files else value.strip()
     kind = kindOf(value, files)
     if kind == "link" and urlProblem(value):
         kind = "text"
 
     if kind == "link":
-        existing = findCard(brain, value)
-        if existing and existing.relative_to(brain).parts[0] == "inbox":
-            addWhy(brain, existing, why)
-            return existing, f"already captured, added a dated line: {existing.relative_to(brain).as_posix()}"
-        if existing:  # filed already: a new inbox card, so the new note is seen when the inbox is processed
-            rel = existing.relative_to(brain).as_posix()
-            path = cardPath(inbox, existing.stem)
-            body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
-            fsUtil.atomicWrite(path, card(sourceOf(fsUtil.readText(existing)), existing.stem, why, body=body), root=brain)
-            return path, f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
+        with lock.held(brain, "captureLink", wait=LINK_WAIT):
+            if done := captureAgain(brain, value, why):
+                return done
         local = isLocal(value)
         url = canonicalUrl(stripLogin(value))
         # a title the window showed wins: a fetch sees the logged-out page ("Sign in")
-        title = textClean.clean(oneLine(title) or (None if local else fetchTitle(url))
-                                or urlsplit(url).netloc + urlsplit(url).path)
-        path = cardPath(inbox, title)
-        fsUtil.atomicWrite(path, card(url, title, why, appLine(app)), root=brain)
+        title = shortTitle(textClean.clean(oneLine(title) or (None if local else fetchTitle(url))
+                                           or urlsplit(url).netloc + urlsplit(url).path), LINK_TITLE)
+        with lock.held(brain, "captureLink", wait=LINK_WAIT):
+            if done := captureAgain(brain, value, why):  # captured by another process while the title was fetched
+                return done
+            path = fillText(brain, cardPath(inbox, title), card(url, title, why, appLine(app)))
 
     elif kind == "file":
         src = Path(value)
         size = src.stat().st_size
         if size > BIG_FILE and not yes:
             return None, f"error: {src.name} is {size // 1024 // 1024} MB (over 20 MB). Use --yes to capture anyway."
-        stem = camelName(src.stem, "file")
-        copy = uniquePath(inbox, stem, src.suffix.lower())
-        fsUtil.copyFile(src, journaled(brain, copy), root=brain)
-        path = cardPath(inbox, copy.stem)
-        fsUtil.atomicWrite(path, card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]), root=brain)
+        copy = copyIn(brain, inbox, src)
+        path = fillText(brain, cardPath(inbox, copy.stem),
+                        card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]))
 
     else:
         path = captureText(brain, inbox, value, why, app)
@@ -492,13 +549,31 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
     return path, f"captured {kind}: {path.relative_to(brain).as_posix()}"
 
 
+def captureAgain(brain: Path, value: str, why: str) -> tuple[Path, str] | None:
+    """The link is in the brain already: a dated line on its inbox card, or a new card that links the filed note.
+    None when it is new, or when that note cannot be read or written (the capture must not be lost)."""
+    existing = findCard(brain, value)
+    if not existing:
+        return None
+    inbox, rel = brain / "inbox", existing.relative_to(brain).as_posix()
+    try:
+        if existing.relative_to(brain).parts[0] == "inbox":
+            addWhy(brain, existing, why)
+            return existing, f"already captured, added a dated line: {rel}"
+        # filed already: a new inbox card, so the new note is seen when the inbox is processed
+        source = sourceOf(fsUtil.readText(existing))
+        body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
+        path = fillText(brain, cardPath(inbox, existing.stem), card(source, existing.stem, why, body=body))
+        return path, f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
+    except (OSError, UnicodeError, fsUtil.WriteRefused):
+        return None
+
+
 def saveBytes(brain: Path, folder: Path, name: str, data: bytes) -> Path:
     """A file sent from the web page into folder, under a safe camelCase name; never over another file."""
     base = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
-    suffix = base.suffix.lower() if re.fullmatch(r"\.[a-z0-9]{1,10}", base.suffix.lower()) else ""
-    path = uniquePath(folder, camelName(base.stem, "file"), suffix)
-    fsUtil.atomicWrite(journaled(brain, path), data, root=brain)
-    return path
+    path = claimFile(brain, folder, camelName(base.stem, "file"), safeSuffix(base.name))
+    return fill(path, lambda p: fsUtil.atomicWrite(p, data, root=brain))
 
 
 def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
@@ -506,17 +581,14 @@ def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
     inbox = brain / "inbox"
     inbox.mkdir(exist_ok=True)
     copy = saveBytes(brain, inbox, name, data)
-    path = cardPath(inbox, copy.stem)
-    fsUtil.atomicWrite(path, card("web upload", oneLine(textClean.clean(name)) or copy.name, why, f"file: {copy.name}"), root=brain)
-    return path
+    title = oneLine(textClean.clean(name)) or copy.name
+    return fillText(brain, cardPath(inbox, copy.stem), card("web upload", title, why, f"file: {copy.name}"))
 
 
 def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:
     """A PNG from the window (window image, copied image) into inbox/, named after the program."""
     stem = camelName(f"{image.get('label', 'image')} {app}", "image")
-    path = uniquePath(inbox, stem, ".png")
-    fsUtil.atomicWrite(path, image["png"], root=brain)
-    return path
+    return fill(claimFile(brain, inbox, stem, ".png"), lambda p: fsUtil.atomicWrite(p, image["png"], root=brain))
 
 
 def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None, files: list[str],
@@ -543,15 +615,13 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
     else:
         image = images.pop(0)
         png = saveImage(brain, inbox, image, app)
-        path = cardPath(inbox, png.stem)
-        fsUtil.atomicWrite(path, card(image.get("label", "image").lower(), png.stem, why,
-                                      [f"file: {png.name}", appLine(app)], body=f"![[{png.name}]]\n"), root=brain)
+        path = fillText(brain, cardPath(inbox, png.stem), card(image.get("label", "image").lower(), png.stem, why,
+                                                               [f"file: {png.name}", appLine(app)], body=f"![[{png.name}]]\n"))
         msg = f"captured image: {path.relative_to(brain).as_posix()}"
     more = [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
     for f in files:
         src = Path(f)
-        copy = uniquePath(inbox, camelName(src.stem, "file"), src.suffix.lower())
-        fsUtil.copyFile(src, copy, root=brain)
+        copy = copyIn(brain, inbox, src)
         more.append(f"- [[{copy.name}]] (from `{oneLine(str(src))}`)")
     for image in images:
         png = saveImage(brain, inbox, image, app)
@@ -567,7 +637,7 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
 def splitValues(value: str) -> list[str]:
     """Several copied files: one capture each; anything else: one capture."""
     lines = [v.strip() for v in value.splitlines() if v.strip()]
-    return lines if lines and all(Path(v).is_file() for v in lines) else [value]
+    return [unquoted(v) for v in lines] if lines and all(isFile(unquoted(v)) for v in lines) else [value]
 
 
 def askConsole(preview: str, warns: list[str], brain: Path) -> str | None:
@@ -618,11 +688,14 @@ def run(brain: Path, value: str | None, why: str, ask: bool, yes: bool) -> None:
         else:
             for w in warns:
                 print(f"warning: {w}", file=sys.stderr)
-        for v in values:
+        failed = []
+        for v in values:  # one file that cannot be read must not stop the others
             try:
                 print(captureOne(brain, v, why, yes)[1])
-            except fsUtil.WriteRefused as e:
-                raise SystemExit(f"error: not captured, {e}")
+            except (fsUtil.WriteRefused, lock.Busy, OSError) as e:
+                failed.append(f"error: not captured, {e}")
+        if failed:
+            raise SystemExit("\n".join(failed))
     except SystemExit as e:
         print(e)
         sys.exit(1)
