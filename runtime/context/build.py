@@ -12,10 +12,12 @@ then memory and notes.
 The user's own instructions (profile, soul, rules) come first; DATA_MARK then frames the notes after it as data:
 project note (linked mode), today's plan, unfinished `- [ ]` items of earlier plans (OPEN_PLAN_DAYS), threads
 (open ones only: heading, Status, Next step), session cards (lastSessions/, newest first). memory/journal.md is never loaded.
-Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (Claude UTF-16, Codex UTF-8 bytes);
-older cards and threads go first, then the rules (`Why:` parts, struck-out rules, then the middle), then the newest
-card and the rest of the threads, plans last. Profile and soul are never cut (the user's own core; past the client
-cap only the final cut applies); over PROFILE_WARN / SOUL_WARN characters a warning line asks the user to shorten them. Cuts fall between items, never inside a line, and leave `[truncated: read <path>]`.
+Smart trimming (build): everything fits TOTAL_BUDGET and the client's own unit (Claude UTF-16, Codex UTF-8 bytes).
+Profile, soul and `[permanent]` rules are never cut (the user's own core; past the client cap only the final cut
+applies); over PROFILE_WARN / SOUL_WARN characters a warning line asks the user to shorten them. Every other section has
+its own budget, so none can push out the rest; what goes first when all of it is still too long: see build. Cuts fall
+between items and leave `[truncated: read <path>]`, for open plan items their number; only a Status or Next step that
+has grown long is cut inside the line (SHORTENED).
 Invisible characters are removed and harness-like tags neutralized. Files in a private/ folder are skipped.
 Once a day it adds one line if a new brain version exists (update.notice; off with `brain update --notice off`).
 """
@@ -29,6 +31,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import fsUtil, names, paths, settings
+from core.sections import blockSpan
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
@@ -39,7 +42,11 @@ FILES = ["memory/profile.md", "memory/soul.md", "memory/rules.md", "memory/threa
 TOTAL_BUDGET = 8000    # max characters overall (~2000 tokens)
 CARDS_BUDGET = cards.CAP  # lastSessions/: older cards go first, the newest stays; what the archive keeps fits
 THREADS_BUDGET = 2000  # memory/threads.md excerpt: threads with the oldest Status date go first
-PROJECT_BUDGET = 2000  # linked project note: cut from the end
+THREAD_LINE_MAX = 300  # a longer Status or Next step is shortened; its newest part comes first (doctor warns)
+THREADS_KEEP = 3       # threads with the newest Status date: they go after the rules, the others before
+PROJECT_BUDGET = 2000  # linked project note: cut from the end, old decisions first (noteOrder)
+PLAN_BUDGET = 2000     # today's plan: cut from the end, open items last (planOrder)
+OPEN_BUDGET = 800      # unfinished items of earlier plans: the oldest become a number
 OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this many days back
 JOURNAL_DAYS = 7       # journal reminder when the last entry is older (and there is newer work)
 SOUL_WARN = 600        # memory/soul.md: never cut, warn above this (doctor too)
@@ -51,6 +58,8 @@ CLAUDE_MAX_UNITS = 9500    # Claude Code: 10000 UTF-16 units (an emoji is 2), el
 TRUNCATED = "\n[truncated: context over the client limit]\n"
 CUT = "[truncated: read {}]"  # one per cut section, where the cut is
 WHY_CUT = "[truncated: Why: parts dropped, read {}]"
+OPEN_CUT = "+{n} older open items: plans/"
+SHORTENED = "[shortened]"
 # Files with the user's standing instructions; everything after them is note data (DATA_MARK).
 HELP_LINES = {  # format help of template/memory files (AGENTS.md has it): never sent as context
     "Who the user is, preferences, tools. Short bullets.",
@@ -64,7 +73,9 @@ FAKE_TAG = textClean.FAKE_TAG
 SCOPE = re.compile(r"\[scope:\s*([\w.-]+)\s*\]", re.I)
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 OPEN_ITEM = re.compile(r"^\s*[-*]\s+\[ \]\s+(\S.*?)\s*$")
-STRUCK = re.compile(r"^\s*[-*]\s+~~.*~~")  # a struck-out rule: no longer valid, cut before the others
+STRUCK = re.compile(r"^\s*(?:[-*]\s+)?~~.*~~")  # a struck-out rule: no longer valid, cut before the others
+COMMENT = re.compile(r"<!-- (?!untrusted )[^\n]*-->\s*")  # marks of brain's blocks, a template's hint: no content
+PERMANENT = re.compile(r"\[permanent\]", re.I)
 WHY = re.compile(r"\s*\**\bWhy:\**.*?(?=\s*(?:\[permanent\])?\s*(?:~~)?\s*$)", re.I)
 THREAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?\**(?:Status|Next step)\**:", re.I)
 JOURNAL_ENTRY = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
@@ -127,8 +138,9 @@ def needsOnboarding(brain: Path) -> bool:
 class Part:
     """One printed section: items (whole lines or blocks; cuts happen only between them) and what was cut."""
 
-    def __init__(self, rel: str, items: list[str], title: str = "", note: bool = True, headings: bool = True):
+    def __init__(self, rel: str, items: list[str], title: str = "", note: bool = True, headings: bool = True, cut: str = CUT):
         self.rel, self.items, self.title, self.note, self.headings = rel, items, title or rel, note, headings
+        self.cut = cut
         self.dropped: set[int] = set()
         self.noWhy = False
 
@@ -158,10 +170,11 @@ class Part:
                 at = len(shown) if at is None else at
                 continue
             shown.append(WHY.sub("", item) if self.noWhy else item)
+        cut = self.cut.format(self.rel, n=len(self.dropped))
         if not shown:  # nothing fits: one marker line instead of a bare heading
-            return "\n" + CUT.format(self.rel) if at is not None else ""
+            return "\n" + cut if at is not None else ""
         if at is not None:
-            shown.insert(at, CUT.format(self.rel))
+            shown.insert(at, cut)
         if self.noWhy:
             shown.append(WHY_CUT.format(self.rel))
         return f"\n## {self.title}\n" + "\n".join(shown)
@@ -206,7 +219,49 @@ def splitItems(text: str, dropHelp: bool = False) -> list[str]:
     return items
 
 
-def threadItems(text: str) -> tuple[list[str], list[str]]:
+def trim(steps: list[tuple], fits) -> None:
+    """Take steps (part, item to drop or "why") from the first on, as few as make it fit. By halves: a huge file must
+    not hold up the session start. A big last step may leave room: then the steps before it are taken back, the last
+    ones first, as long as it fits."""
+    before = {p: (p.dropped, p.noWhy) for p, _ in steps}
+
+    def take(chosen: list[tuple]) -> None:
+        for p, (dropped, noWhy) in before.items():
+            p.dropped = dropped | {i for q, i in chosen if q is p and i != "why"}
+            p.noWhy = noWhy or (p, "why") in chosen
+    low, high = 0, len(steps)
+    while low < high:
+        mid = (low + high) // 2
+        take(steps[:mid])
+        low, high = (low, mid) if fits() else (mid + 1, high)
+    taken, full = steps[:low], set()
+    for step in reversed(steps[:low]):
+        kind = (step[0], step[1] == "why")
+        if kind not in full:
+            taken.remove(step)
+            take(taken)
+            if not fits():
+                full.add(kind)
+                taken.append(step)
+    take(taken)
+
+
+def statusDate(line: str, today: str) -> str:
+    """When a thread was last touched: the newest date of its Status that is not to come ("" if none)."""
+    days = DAY.findall(line)
+    return max((d for d in days if d <= today), default=days[0] if days else "")
+
+
+def shortened(line: str, today: str) -> str:
+    """A Status that has become a history: its first part (the newest, by our format) and its date."""
+    if len(line) <= THREAD_LINE_MAX:
+        return line
+    day = statusDate(line, today)
+    end = f" ... ({day}) {SHORTENED}" if day else f" ... {SHORTENED}"
+    return line[:THREAD_LINE_MAX - len(end)].rsplit(" ", 1)[0].rstrip(" ;,.(") + end
+
+
+def threadItems(text: str, today: str = "9999-12-31") -> tuple[list[str], list[int]]:
     """(items, drop order) of the open threads: `### <topic>` + its Status / Next step lines; `## Closed` and
     everything after it left out. Plain lines before the first `### ` (older brains, `- topic: state`) are items
     too, cut from the end first."""
@@ -225,8 +280,8 @@ def threadItems(text: str) -> tuple[list[str], list[str]]:
             dates.append("")
         elif threads and THREAD_LINE.match(line):
             threads[-1].append(line.strip())
-            if not dates[-1] and (m := DAY.search(line)) and "status" in line.lower():
-                dates[-1] = m.group()
+            if not dates[-1] and "status" in line.lower():
+                dates[-1] = statusDate(line, today)
     order = sorted(range(len(threads)), key=lambda i: (dates[i], -i))  # no date first, then oldest; ties: lower first
     n = len(loose)  # plain lines before the first `###` (older format): dropped from the end, before dated threads
     return loose + ["\n".join(t) for t in threads], list(range(n - 1, -1, -1)) + [n + i for i in order]
@@ -252,6 +307,22 @@ def middleOut(n: int, keep: int = 2) -> list[int]:
     while len(left) > keep:
         order.append(left.pop(len(left) // 2))
     return order
+
+
+def noteOrder(items: list[str]) -> list[int]:
+    """Drop order of the project note: from the end, but of its `## Decisions` the oldest first."""
+    order = list(range(len(items) - 1, -1, -1))
+    start = next((i for i, item in enumerate(items) if re.match(r"##\s+Decisions\s*$", item)), None)
+    if start is not None:
+        end = next((i for i in range(start + 1, len(items)) if re.match(r"##? ", items[i])), len(items))
+        old = sorted(range(start + 1, end), key=lambda i: (m.group() if (m := DAY.search(items[i])) else "", i))
+        order[len(items) - end:len(items) - start - 1] = old
+    return order
+
+
+def planOrder(items: list[str]) -> list[int]:
+    """Drop order of today's plan: from the end, what is still to do last."""
+    return sorted(range(len(items)), key=lambda i: (bool(OPEN_ITEM.match(items[i])), -i))
 
 
 def datedFiles(brain: Path, folders: tuple[str, ...]) -> dict[str, Path]:
@@ -353,12 +424,13 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
           checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None,
           correction: str = "", card: str | None = None, warnings: tuple | list = ()) -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
-      1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET),
-         the end of the project note (PROJECT_BUDGET);
-      2. if still too long, in this order: the rest of the older cards and the project note, then the rules: `Why:`
-         parts, struck-out rules, rules from the middle (head and tail stay); then the rest of the threads and the
-         newest card; last resort, from the end: earlier open plan items, today's plan. Profile and soul are never
-         dropped.
+      1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET), the end
+         of the project note (PROJECT_BUDGET) and of today's plan (PLAN_BUDGET), the oldest open items of earlier
+         plans (OPEN_BUDGET);
+      2. if still too long, in this order: the rest of the older cards, the earlier open items, the project note; the
+         rules' `Why:` parts and struck-out rules; all but the THREADS_KEEP newest threads; rules from the middle (head
+         and tail stay); the rest of the threads, the newest card, today's plan. Profile, soul and `[permanent]` rules
+         are never dropped.
     Cuts fall only between items (splitItems); each cut section shows CUT where it was cut.
     report (doctor): filled with {path: characters it adds to the output}, "(header)" for the lines before the files."""
     now = now or datetime.now()
@@ -385,7 +457,9 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
 
     def part(rel, note=True, title="", dropHelp=False):
         text = readPart(brain, rel)
-        items = [i for i in splitItems(text, dropHelp) if i.strip() not in HELP_LINES] if text else []
+        if span := blockSpan(text, "related"):  # links by likeness, for the graph: a session has the search
+            text = text[:span[0]] + text[span[1]:]
+        items = [i for i in splitItems(text, dropHelp) if i.strip() not in HELP_LINES and not COMMENT.fullmatch(i)] if text else []
         return Part(rel, items, title, note) if items else None
 
     profile, soul = part("memory/profile.md", False), part("memory/soul.md", False)
@@ -398,10 +472,11 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         projectNote = part(f"projects/{project}/{project}.md")
     plan = part(names.dayRel("plans", f"{today:%Y-%m-%d}"))
     earlier = openPlanItems(brain, today)
-    openPlans = Part("plans/", earlier, f"plans/ open items, last {OPEN_PLAN_DAYS} days") if earlier else None
-    threads = threadOrder = None
+    openPlans = Part("plans/", earlier, f"plans/ open items, last {OPEN_PLAN_DAYS} days", cut=OPEN_CUT) if earlier else None
+    threads, threadOrder = None, []
     if text := readPart(brain, "memory/threads.md"):
-        items, threadOrder = threadItems(text)
+        items, threadOrder = threadItems(text, f"{today:%Y-%m-%d}")
+        items = ["\n".join(shortened(line, f"{today:%Y-%m-%d}") for line in item.split("\n")) for item in items]
         threads = Part("memory/threads.md", items, "memory/threads.md (open: heading, Status, Next step)", headings=False) if items else None
     lastSession, cardOrder, newest = None, [], None
     if cardText:
@@ -427,40 +502,42 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     def drops(p, order):
         return [(p, i) for i in order] if p else []
 
-    projectOrder = list(range(len(projectNote.items) - 1, -1, -1)) if projectNote else []
-    soft = [(lastSession, drops(lastSession, cardOrder), CARDS_BUDGET), (threads, drops(threads, threadOrder or []), THREADS_BUDGET),
-            (projectNote, drops(projectNote, projectOrder), PROJECT_BUDGET)]
-    for p, steps, budget in soft:  # 1. per-section budgets
-        for _, i in steps:
-            if len(p.render()) <= budget:
-                break
-            p.dropped.add(i)
-    steps = drops(lastSession, cardOrder) + drops(projectNote, projectOrder)  # 2. whole output
-    steps += [(p, "why") for p in (projectRules, rules) if p and any(WHY.search(i) for i in p.items)]
-    for p in (projectRules, rules):
-        if p:
-            struck = [i for i, item in enumerate(p.items) if STRUCK.match(item)]
-            steps += drops(p, struck + [i for i in middleOut(len(p.items)) if i not in struck])
-    steps += drops(threads, threadOrder or [])
-    steps += drops(lastSession, [newest] if newest is not None else [])
-    for p in (openPlans, plan):  # profile, soul: never (docs/design.md, brain format section)
-        steps += drops(p, range(len(p.items) - 1, -1, -1) if p else [])
+    projectOrder = drops(projectNote, noteOrder(projectNote.items) if projectNote else [])
+    todayOrder = drops(plan, planOrder(plan.items) if plan else [])
+    openOrder = drops(openPlans, range(len(earlier)))
+    for steps, budget in ((drops(lastSession, cardOrder), CARDS_BUDGET), (drops(threads, threadOrder), THREADS_BUDGET),
+                          (projectOrder, PROJECT_BUDGET), (todayOrder, PLAN_BUDGET), (openOrder, OPEN_BUDGET)):
+        if steps:  # 1. per-section budgets
+            trim(steps, lambda p=steps[0][0], budget=budget: len(p.render()) <= budget)
+    steps = drops(lastSession, cardOrder) + openOrder + projectOrder  # 2. whole output
+    ruleParts = [p for p in (projectRules, rules) if p]
+    steps += [(p, "why") for p in ruleParts if any(WHY.search(i) for i in p.items)]
+    struck = {p: [i for i, item in enumerate(p.items) if STRUCK.match(item)] for p in ruleParts}
+    for p in ruleParts:
+        steps += drops(p, struck[p])
+    steps += drops(threads, threadOrder[:-THREADS_KEEP])
+    for p in ruleParts:
+        others = [i for i, item in enumerate(p.items) if i not in struck[p] and not PERMANENT.search(item)]
+        steps += drops(p, [others[i] for i in middleOut(len(others))])
+    steps += drops(threads, threadOrder[-THREADS_KEEP:]) + drops(lastSession, [newest] if newest is not None else [])
+    steps += todayOrder  # profile, soul: never (docs/design.md, brain format section)
+    trim([(p, i) for p, i in steps if i not in p.dropped], lambda: fits(render()))
     text = render()
-    for p, i in steps:
-        if fits(text):
-            break
-        if i == "why":
-            p.noWhy = True
-        elif i in p.dropped:
-            continue
-        else:
-            p.dropped.add(i)
-        text = render()
     if report is not None:
         report["(header)"] = len("\n".join(head)) + 1
         for p in parts:
             report[p.rel] = report.get(p.rel, 0) + len(p.render()) + 1
     return text
+
+
+def shownNotes(brain: Path, text: str) -> list[str]:
+    """Notes that are in a built context as a whole: recall does not point at them again."""
+    whole = set(re.findall(r"(?m)^## (\S+\.md)$", text)) - set(truncated(text))
+    for c in cards.load(brain):
+        heading = next((line for line in c["text"].splitlines() if line.startswith("## ")), c["path"].stem)
+        if neutralize(heading) in text:
+            whole.add(f"{cards.DIR}/{c['path'].name}")
+    return sorted(whole)
 
 
 def truncated(text: str) -> list[str]:
@@ -532,7 +609,7 @@ def main() -> None:
     session = cardReminder.session8(args.agent, data)
     card = None
     if (BRAIN / cards.DIR).is_dir():
-        card = cards.cardPath(BRAIN, args.agent, session).relative_to(BRAIN).as_posix()
+        card = cardReminder.cardFile(args.agent, data).relative_to(BRAIN).as_posix()
     try:  # a correction flag of an earlier session (memory/corrections.py); cleared once shown, kept by --show
         correction = corrections.pending(args.agent, data, clear=not args.show)
     except (OSError, ValueError):
@@ -540,6 +617,12 @@ def main() -> None:
     text = build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
                  correction=correction, card=card, warnings=syncLines)
     out = output(text, args.agent)
+    if not args.show:
+        try:
+            from context import recall  # noqa: PLC0415
+            recall.markShown(args.agent, data, shownNotes(BRAIN, out))
+        except Exception:  # never break session start
+            pass
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

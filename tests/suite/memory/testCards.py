@@ -238,6 +238,84 @@ class TestArchive(unittest.TestCase):
         self.assertIn("- first", day)
         self.assertIn("- second", day)
 
+    def testNothingOfACardIsLost(self):
+        """Frontmatter, a title, text above the heading, the first of two headings: all of it is in the diary."""
+        text = ("---\ntags: [web, sync]\nmood: tired\n---\n# My card\n\nWritten in a hurry.\n\n"
+                "## 2026-11-30 23:50 \u00b7 first part \u00b7 abcd0001\n- before midnight\n**Open:** call Ann\n\n"
+                "## 2026-12-01 00:40 \u00b7 second part \u00b7 abcd0001\n- after midnight\n```\n## not a heading\n```\n- last line\n")
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"))
+        (self.folder / "session-2026-11-30-2350-claude-abcd0001.md").write_text(text, encoding="utf-8")
+        (self.folder / "session-2026-12-02-1000-claude-abcd0002.md").write_text("## Notes\n- no card heading\n", encoding="utf-8")
+        self.assertIn("Written in a hurry.", self.live())
+        self.assertNotIn("mood", self.live())  # the context needs no frontmatter
+        self.assertEqual(cards.archive(self.brain, NOW), 2)
+        day = self.read("diary/diary-2026-12-01.md")
+        for line in ("tags: [web, sync]", "mood: tired", "# My card", "Written in a hurry.", "- before midnight", "- after midnight",
+                     "## not a heading", "- last line", "### 2026-11-30 23:50 \u00b7 first part \u00b7 abcd0001",
+                     "### 2026-12-01 00:40 \u00b7 second part \u00b7 abcd0001"):
+            self.assertIn(line + "\n", day)
+        self.assertIn("### 10:00 \u00b7 abcd0002\n### Notes\n- no card heading\n", self.read("diary/diary-2026-12-02.md"))
+        self.assertIn("### first part\nStatus: open (2026-12-01)\nNext step: call Ann", self.read("memory/threads.md"))
+
+    def testTwoHeadingsArchivedOnceAfterACrash(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"))
+        (self.folder / "session-2026-12-01-1000-claude-abcd0001.md").write_text(
+            card("2026-12-01", "a", "- one") + card("2026-12-01", "b", "- two", time="11:00"), encoding="utf-8")
+        real = Path.unlink
+        with mock.patch.object(Path, "unlink", lambda p, *a, **k: real(p, *a, **k) if p.parent.name != "lastSessions" else None):
+            cards.archive(self.brain, NOW)
+        cards.archive(self.brain, NOW)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md").count("- one"), 1)
+
+    def testCardThatIsNotUtf8IsShownAndStays(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"))
+        bad = self.folder / "session-2026-12-01-1000-claude-abcd0001.md"
+        raw = "## 2026-12-01 10:00 \u00b7 a\u011fa\u00e7 \u00b7 abcd0001\n- \u0131\u015f\u0131k\n".encode("cp1254")
+        bad.write_bytes(raw)
+        self.assertIn("\u0131\u015f\u0131k", self.live())
+        self.assertEqual(cards.archive(self.brain, NOW), 0)
+        self.assertEqual(bad.read_bytes(), raw)
+        bad.write_bytes(raw.decode("cp1254").encode("utf-8"))
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+
+    def testThreadUndoneByAParallelEditIsWrittenAgain(self):
+        """An editor that saves its older text right after the archive's write: the card stays until all of it is there."""
+        threads = self.brain / "memory" / "threads.md"
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** o"))
+        real, undone = cards.fsUtil.atomicWrite, []
+
+        def undo(path, *a, **k):
+            old = threads.read_bytes() if threads.is_file() else b"# Open Threads\n"
+            real(path, *a, **k)
+            if Path(path) == threads and not undone:
+                undone.append(threads.write_bytes(old))
+        with mock.patch.object(cards.fsUtil, "atomicWrite", undo):
+            self.assertEqual(cards.archive(self.brain, NOW), 1)
+        self.assertEqual(self.read("memory/threads.md").count("### t\n"), 1)
+        self.assertEqual(len(undone), 1)
+
+    def testNoteEditedDuringTheArchiveIsKept(self):
+        """A parallel session saves threads.md between the archive's read and its write: both texts stay."""
+        threads = self.brain / "memory" / "threads.md"
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** o"),
+                   card("2026-12-02", "notesApp", "**Decision:** d1"))
+        real, edits = cards.fsUtil.holds, []
+
+        def edited(path, text):
+            if len(edits) < 3 and Path(path).name in ("threads.md", "notesApp.md"):
+                edits.append(path)
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(f"\nparallel line {len(edits)}\n")
+            return real(path, text)
+        with mock.patch.object(cards.fsUtil, "holds", edited):
+            self.assertEqual(cards.archive(self.brain, NOW), 2)
+        both = threads.read_text(encoding="utf-8") + self.read("projects/notesApp/notesApp.md")
+        for i in range(1, 4):
+            self.assertEqual(both.count(f"parallel line {i}\n"), 1, i)
+        self.assertEqual(both.count("### t\n"), 1)
+        self.assertEqual(both.count("d1"), 1)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md").count("### 10:00"), 1)
+
     def testCardChangedMeanwhile(self):  # its session rewrites the card while the archive runs
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t"))
         old = next(f for f in self.folder.glob("session-2026-12-01-*.md"))

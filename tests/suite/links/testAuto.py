@@ -1,14 +1,18 @@
 """links/auto.py: Related and Contents blocks, only our block changes, orphans, session pass, removal."""
 
 import os
+import stat
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import run
 
 from links import auto  # noqa: E402
+from memory import cardReminder  # noqa: E402
 from search import index  # noqa: E402
 
 TOPICS = {
@@ -117,6 +121,82 @@ class TestAuto(unittest.TestCase):
         self.assertTrue(all("guitar" in line for line in report), report)  # it and its neighbours, nothing else
         self.assertIn("[[guitar9]]", self.text("resources/guitar0.md"))
 
+    def testOneBadNoteStopsNothing(self):
+        """Not UTF-8, read-only, held open by a program: the other notes get their links, these stay as they are."""
+        old = "# Eski PgBouncer pooling Postgres replication vacuum \u015feftali\n".encode("cp1254")
+        (self.brain / "knowledge" / "old.md").write_bytes(old)
+        (self.brain / "projects/legacy").mkdir()
+        (self.brain / "projects/legacy/legacy.md").write_bytes(old)  # a hub too
+        write(self.brain, "projects/legacy/other.md", "# Other\n\nx\n")
+        locked = self.brain / "knowledge" / "pg0.md"
+        os.chmod(locked, stat.S_IREAD)
+        real = auto.fsUtil.atomicWrite
+
+        def inUse(path, *a, **k):
+            if Path(path).name == "pg1.md":
+                raise PermissionError("open in another program")
+            return real(path, *a, **k)
+        with mock.patch.object(auto.fsUtil, "atomicWrite", inUse):
+            report = auto.afterSession(self.brain)
+        self.assertIn("## Related", self.text("projects/shop/shop.md"))
+        self.assertIn("## Contents", self.text("projects/shop/shop.md"))
+        self.assertIn("## Related", self.text("knowledge/pg2.md"))
+        self.assertEqual((self.brain / "knowledge" / "old.md").read_bytes(), old)
+        self.assertNotIn("## Related", self.text("knowledge/pg1.md"))
+        self.assertTrue(any(x.startswith("related: knowledge/pg1.md") and "skipped" in x for x in report), report)
+        self.assertGreater(auto.readState(self.brain)["lastPass"], 0)
+        auto.orphans(self.brain)
+        self.assertIn("projects/shop/shop.md", auto.remove(self.brain))
+
+    def testOwnWritesAreNotLookedAtAgain(self):
+        """The pass's own blocks: no work for the next pass, no work of a session (card reminder)."""
+        begin = time.time()
+        auto.afterSession(self.brain)
+        state = auto.readState(self.brain)
+        self.assertTrue(auto.changedNotes(self.brain, state["lastPass"]))
+        self.assertEqual(auto.changedNotes(self.brain, state["lastPass"], state["wrote"]), [])
+        self.assertFalse(cardReminder.brainChangedSince(self.brain.resolve() / "resources", begin - cardReminder.START_SLACK))
+        path = write(self.brain, "resources/guitar1.md", self.text("resources/guitar1.md") + "\nmine\n")
+        os.utime(path, (time.time() + 5, time.time() + 5))
+        self.assertEqual(auto.changedNotes(self.brain, state["lastPass"], state["wrote"]), ["resources/guitar1.md"])
+        self.assertTrue(cardReminder.brainChangedSince(self.brain.resolve() / "resources", begin))
+
+    def testNewlinesAndMarkOfTheNoteStay(self):
+        path = self.brain / "projects/shop/shop.md"
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes().replace(b"\n", b"\r\n"))
+        auto.run(self.brain)
+        raw = path.read_bytes()
+        self.assertIn(b"## Related", raw)
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf# Shop\r\n"))
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
+        self.assertEqual([line for line in auto.run(self.brain) if "related" in line], [])
+
+    def testEditJustBeforeTheWriteWins(self):
+        """A note saved while its new text is on the way to the disk: the last look is right before the replace."""
+        path = self.brain / "projects/shop/shop.md"
+        real = auto.fsUtil.holds
+
+        def saved(target, text):
+            if Path(target).name == "shop.md":
+                write(self.brain, "projects/shop/shop.md", "# Shop\n\nmy new line\n")
+            return real(target, text)
+        with mock.patch.object(auto.fsUtil, "holds", saved):
+            auto.run(self.brain, contents=False)
+        self.assertEqual(path.read_text(encoding="utf-8"), "# Shop\n\nmy new line\n")
+
+    def testLinksAreFoundWithoutTheLock(self):
+        """Only the writing is inside hold (the sync lock): finding the links takes seconds in a big brain."""
+        events = []
+
+        @contextmanager
+        def hold():
+            events.append("locked")
+            yield
+            events.append("free")
+        with mock.patch.object(auto, "edits", side_effect=lambda *a: events.append("find") or []):
+            auto.afterSession(self.brain, hold)
+        self.assertEqual(events, ["find", "locked", "free"])
+
     def testDoctorReportsOrphansAndDuplicates(self):
         para = "This long paragraph about PgBouncer pooling was pasted into two notes word for word, on purpose here."
         write(self.brain, "knowledge/dupA.md", f"# A\n\n{para}\n\nOther text A.\n")
@@ -150,8 +230,8 @@ class TestAuto(unittest.TestCase):
         auto.afterSession(self.brain)
         real = auto.run
 
-        def slow(brain, notes):
-            report = real(brain, notes)
+        def slow(brain, notes, **how):
+            report = real(brain, notes, **how)
             write(self.brain, "knowledge/late.md", body("pg", 9))
             time.sleep(0.05)
             return report

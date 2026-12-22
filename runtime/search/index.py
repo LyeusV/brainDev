@@ -1,25 +1,30 @@
 """Full-text search over the brain's notes: SQLite FTS5, BM25 ranking, English stemming (porter: "decided" finds
 "decide", "connections" finds "connect"). Standard library only.
 
-The index is disposable (K6): <data>/search/<brain key>/index.sqlite; deleted, it is rebuilt from the notes at the
-next search. sync() brings it up to date: only notes whose size or mtime changed are read again.
+The index is disposable (K6): <data>/search/<brain key>/index.sqlite; deleted or damaged, it is rebuilt from the notes
+at the next search (using()). sync() brings it up to date: only notes whose size or mtime changed are read again.
 
 Indexed: every .md note the web view may show (web/store.py HIDDEN: no trash/, inbox/.raw/, system folders); private/
 is indexed with a flag, so agent-facing callers (recall, related) leave it out and the user's own views may show it.
-Columns: title (file name split at camelCase, path folders, first heading, frontmatter tags/aliases; weight 5) and
-body (the text without frontmatter; weight 1), plain (the words with a dotless i, written with i: the tokenizer folds
-s, g, u, o, c with their marks, but not this letter; a search finds a word typed either way).
+Columns: name (the file name's words, also written together: nameWords), title (file name split at camelCase, path
+folders, first heading, frontmatter tags/aliases; weight 5) and body (the text without frontmatter; weight 1), plain
+(the words with a dotless i, written with i: the tokenizer folds s, g, u, o, c with their marks, but not this letter; a
+search finds a word typed either way).
 
-  search(brain, query, limit, private=False, skip=())  ranked hits: path, score, snippet, title
+  search(brain, query, limit, private=False, skip=())  ranked hits: path, score, snippet, title; notes whose name has
+                                                       all the words first
+  using(brain, work)                                   work(index) on a current index, whatever state the file is in
   related(brain, rel, limit)                           notes that share the rarest words of this one
   keywords(index, text, n)                             the n most telling words of a text (rare in the brain)
 """
 
 import hashlib
+import itertools
 import math
 import os
 import re
 import sqlite3
+import time
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -28,10 +33,13 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_BYTES = 2_000_000  # a bigger .md file is no note
-SCHEMA = 5  # bump to rebuild every index after a change of columns or tokenizer
-WEIGHTS = (5.0, 1.0, 1.0)  # bm25 weights: title, body, plain
+SCHEMA = 6  # bump to rebuild every index after a change of columns or tokenizer
+WEIGHTS = "1.0, 5.0, 1.0, 1.0"  # bm25 weights: name, title, body, plain
+WAIT = 5.0  # seconds for another process that writes the index
+MAX_PIECES = 12  # of a file name; a longer one is no name anybody types
 WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+DIGITS = re.compile(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$", re.M)
 OUR_BLOCK = re.compile(r"<!-- brain:(\w+) start[^\n]*-->(?:(?!<!-- brain:\1 start).)*?<!-- brain:\1 end -->", re.S)  # links/auto.py: not indexed
@@ -81,6 +89,17 @@ def splitName(name: str) -> str:
     return CAMEL.sub(" ", re.sub(r"[-_.]+", " ", name))
 
 
+def nameWords(stem: str) -> str:
+    """The words of a file name and every run of them written together, so a note is found however its name is typed:
+    howBackupsRotate -> how Backups Rotate howBackups howBackupsRotate BackupsRotate."""
+    names = [stem] + ([stem.replace("\u0131", "i")] if "\u0131" in stem else [])
+    out = []
+    for name in names:
+        words = DIGITS.sub(" ", CAMEL.sub(" ", re.sub(r"[\W_]+", " ", name))).split()[:MAX_PIECES]
+        out += words + ["".join(words[i:j]) for i, j in itertools.combinations(range(len(words) + 1), 2) if j > i + 1]
+    return " ".join(out)
+
+
 def parts(rel: str, text: str) -> tuple[str, str]:
     """(title, body) of a note; the link blocks brain writes (links/auto.py) are left out: they are no content."""
     text = OUR_BLOCK.sub("", text)
@@ -127,43 +146,82 @@ def visible(brain: Path):
                     yield path[len(root) + 1:].replace("\\", "/"), path, st
 
 
-class Index:
-    def __init__(self, brain: Path, file: Path | None = None):
-        self.brain = Path(brain).resolve()
-        self.file = Path(file) if file else indexFile(self.brain)
-        self.con = self.open()
+def busy(e: sqlite3.Error) -> bool:
+    """Another process writes the index: no reason to throw it away."""
+    return "locked" in str(e) or "busy" in str(e)
 
-    def open(self) -> sqlite3.Connection:
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        for attempt in range(2):
-            try:
-                con = sqlite3.connect(self.file, timeout=5)
-                con.execute("PRAGMA journal_mode=WAL")
-                version = con.execute("PRAGMA user_version").fetchone()[0]
-                if version != SCHEMA:
-                    con.execute("BEGIN IMMEDIATE")  # two processes at once: the second finds it made
-                    if con.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
-                        for sql in ("DROP TABLE IF EXISTS notes", "DROP TABLE IF EXISTS files",
-                                    """CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
-                                       title, body, plain, tokenize='porter unicode61 remove_diacritics 2')""",
-                                    "CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER)",
-                                    f"PRAGMA user_version={SCHEMA}"):
-                            con.execute(sql)
-                    con.commit()
-                return con
-            except sqlite3.OperationalError:  # busy: another process builds it; no reason to throw it away
-                con.close()
-                raise
-            except sqlite3.DatabaseError:  # a broken index file: it is only a cache, start again
+
+def discard(brain: Path) -> bool:
+    """Remove a damaged index (only a cache); False if another program holds it. The -wal first: a new file must not
+    take over what an old one left."""
+    try:
+        for suffix in ("-wal", "-shm", ""):
+            Path(str(indexFile(brain)) + suffix).unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def using(brain: Path, work, wait: float | None = None):
+    """work(index) on a current index. A damaged one is built again; one that cannot be used now (locked for long, held by
+    another program, no place to write it) is built in memory for this once."""
+    for attempt in range(2):
+        try:
+            with Index(brain, wait=WAIT if wait is None else wait) as ix:
+                ix.sync()
+                return work(ix)
+        except sqlite3.DatabaseError as e:
+            if busy(e) or attempt or not discard(brain):
+                break
+        except OSError:
+            break
+    with Index(brain, ":memory:") as ix:
+        ix.sync()
+        return work(ix)
+
+
+def noteText(path: str) -> str | None:
+    try:
+        return fsUtil.readNote(path)
+    except OSError:
+        return None
+
+
+class Index:
+    def __init__(self, brain: Path, file: Path | str | None = None, wait: float = WAIT):
+        self.brain = Path(brain).resolve()
+        self.file = file or indexFile(self.brain)
+        self.sets: dict[str, set[int]] = {}  # having()
+        self.con = self.open(wait)
+
+    def open(self, wait: float) -> sqlite3.Connection:
+        if self.file != ":memory:":
+            Path(self.file).parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(self.file, timeout=wait)
+        end = time.monotonic() + wait
+        try:
+            while True:
                 try:
-                    con.close()
-                except Exception:
-                    pass
-                if attempt:
-                    raise
-                for suffix in ("", "-wal", "-shm"):
-                    Path(str(self.file) + suffix).unlink(missing_ok=True)
-        raise sqlite3.DatabaseError("index")
+                    con.execute("PRAGMA journal_mode=WAL")
+                    break
+                except sqlite3.OperationalError as e:  # several open a new file at once: SQLite does not wait here
+                    if not busy(e) or time.monotonic() > end:
+                        raise
+                    time.sleep(0.02)
+            if con.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+                con.execute("BEGIN IMMEDIATE")  # two processes at once: the second finds it made
+                if con.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+                    for sql in ("DROP TABLE IF EXISTS notes", "DROP TABLE IF EXISTS files",
+                                """CREATE VIRTUAL TABLE notes USING fts5(rel UNINDEXED, top UNINDEXED, private UNINDEXED,
+                                   name, title, body, plain, tokenize='porter unicode61 remove_diacritics 2')""",
+                                "CREATE TABLE files(rel TEXT PRIMARY KEY, id INTEGER, mtime INTEGER, size INTEGER)",
+                                f"PRAGMA user_version={SCHEMA}"):
+                        con.execute(sql)
+                con.commit()
+            return con
+        except BaseException:
+            con.close()
+            raise
 
     def close(self) -> None:
         self.con.close()
@@ -176,13 +234,23 @@ class Index:
 
     # --- keeping it current ---
     def sync(self) -> dict:
-        """Read changed notes, drop removed ones. Returns counts."""
+        """Read changed notes, drop removed ones. Returns counts (also in self.counts)."""
+        self.counts = self.update()
+        self.sets.clear()
+        return self.counts
+
+    def update(self) -> dict:
         notes = list(visible(self.brain))
         known = self.known()
         if len(notes) == len(known) and all(known.get(rel, (0,))[1:] == (st.st_mtime_ns, st.st_size) for rel, _, st in notes):
             return {"added": 0, "changed": 0, "removed": 0, "notes": len(notes)}
-        self.con.execute("BEGIN IMMEDIATE")  # one writer: two that both saw a note as new would add it twice, and the
-        try:                                 # second copy stayed findable after the note moved to private/
+        try:
+            self.con.execute("BEGIN IMMEDIATE")  # one writer: two that both saw a note as new would add it twice, and the
+        except sqlite3.OperationalError as e:    # second copy stayed findable after the note moved to private/
+            if known and busy(e):  # another process brings it up to date right now: what is there will do
+                return {"added": 0, "changed": 0, "removed": 0, "notes": len(known)}
+            raise
+        try:
             counts = self.write(notes, self.known())
             self.con.commit()
             return counts
@@ -196,14 +264,14 @@ class Index:
     def write(self, notes: list, known: dict) -> dict:
         seen, changed, added = set(), 0, 0
         cur = self.con.cursor()
+        new = []
         for rel, path, st in notes:
             seen.add(rel)
             old = known.get(rel)
-            if old and old[1] == st.st_mtime_ns and old[2] == st.st_size:
-                continue
-            try:
-                text = fsUtil.readNote(path)
-            except OSError:
+            if not (old and old[1] == st.st_mtime_ns and old[2] == st.st_size):
+                new.append((rel, path, st, old))
+        for (rel, path, st, old), text in zip(new, fsUtil.sideBySide(noteText, [n[1] for n in new])):
+            if text is None:
                 continue
             title, body = parts(rel, text)
             top = rel.split("/", 1)[0] if "/" in rel else ""
@@ -213,8 +281,8 @@ class Index:
                 changed += 1
             else:
                 added += 1
-            cur.execute("INSERT INTO notes(rel, top, private, title, body, plain) VALUES (?,?,?,?,?,?)",
-                        (rel, top, private, title, body, plainWords(f"{title} {body}")))
+            cur.execute("INSERT INTO notes(rel, top, private, name, title, body, plain) VALUES (?,?,?,?,?,?,?)",
+                        (rel, top, private, nameWords(Path(rel).stem), title, body, plainWords(f"{title} {body}")))
             cur.execute("INSERT OR REPLACE INTO files(rel, id, mtime, size) VALUES (?,?,?,?)",
                         (rel, cur.lastrowid, st.st_mtime_ns, st.st_size))
         removed = [r for r in known if r not in seen]
@@ -227,13 +295,27 @@ class Index:
     def count(self) -> int:
         return self.con.execute("SELECT count(*) FROM files").fetchone()[0]
 
-    def docFreq(self, word: str) -> int:
-        try:
-            return self.con.execute("SELECT count(*) FROM notes WHERE notes MATCH ?", (quote(word),)).fetchone()[0]
-        except sqlite3.Error:
-            return 0
+    def having(self, word: str) -> set[int]:
+        """The notes (row ids) with this word; kept, the links pass asks for the same words again and again."""
+        if word not in self.sets:
+            self.sets[word] = {i for (i,) in self.con.execute("SELECT rowid FROM notes WHERE notes MATCH ?", (quote(word),))}
+        return self.sets[word]
 
-    def query(self, expr: str, limit: int, private: bool, skip=(), tops=None) -> list[dict]:
+    def docFreq(self, word: str) -> int:
+        return len(self.having(word))
+
+    def shared(self, rel: str, words: list[str]) -> int:
+        """How many of the words the note has."""
+        row = self.con.execute("SELECT id FROM files WHERE rel=?", (rel,)).fetchone()
+        return sum(row[0] in self.having(w) for w in words) if row else 0
+
+    def content(self, rel: str) -> tuple[str, str] | None:
+        """(title, body) as indexed. By row id: the notes table has no index on rel."""
+        return self.con.execute("SELECT title, body FROM notes WHERE rowid=(SELECT id FROM files WHERE rel=?)",
+                                (rel,)).fetchone()
+
+    def query(self, expr: str, limit: int, private: bool, skip=(), tops=None, quick: bool = False) -> list[dict]:
+        """quick (the links pass, thousands of queries): no snippet, no look whether the file is still there."""
         where, args = ["notes MATCH ?"], [expr]
         if not private:
             where.append("private = 0")
@@ -244,15 +326,18 @@ class Index:
         if skip:
             where.append("rel NOT IN (%s)" % ",".join("?" * len(skip)))
             args += skip
-        sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS[0]}, {WEIGHTS[1]}, {WEIGHTS[2]}) AS score, "
-               "snippet(notes, 4, '', '', '...', 28), title FROM notes WHERE " + " AND ".join(where) +
+        sql = (f"SELECT rel, bm25(notes, 0, 0, 0, {WEIGHTS}) AS score, "
+               + ("snippet(notes, 5, '', '', '...', 28)" if not quick else "''") +
+               ", title FROM notes WHERE " + " AND ".join(where) +
                " ORDER BY score LIMIT ?")
         try:
             rows = self.con.execute(sql, (*args, limit)).fetchall()
-        except sqlite3.Error:  # a query FTS cannot parse: no hits rather than an error
-            return []
+        except sqlite3.OperationalError as e:
+            if "syntax error" in str(e):  # a query FTS cannot parse: no hits rather than an error
+                return []
+            raise
         return [{"path": r, "score": round(-s, 3), "snippet": " ".join(sn.split()), "title": t}
-                for r, s, sn, t in rows if (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
+                for r, s, sn, t in rows if quick or (self.brain / r).is_file()]  # moved (to private/) a moment ago: no hit
 
 
 def plainWords(text: str) -> str:
@@ -263,7 +348,7 @@ def plainWords(text: str) -> str:
 def quote(word: str, prefix: bool = False) -> str:
     """An FTS5 term; a word with a dotless i also matches written with i."""
     def term(w: str) -> str:
-        return '"' + w.replace('"', '""') + '"' + ("*" if prefix else "")
+        return '"' + w.replace('"', '""').replace("\0", " ") + '"' + ("*" if prefix else "")
     return f"({term(word)} OR {term(word.replace(chr(0x131), 'i'))})" if "\u0131" in word else term(word)
 
 
@@ -280,7 +365,7 @@ def words(text: str) -> list[str]:
 def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
     """FTS5 query: "quoted phrases" kept, other words joined by AND (default) or OR; last word a prefix if asked."""
     phrases = re.findall(r'"([^"]+)"', query)
-    rest = re.sub(r'"[^"]*"', " ", query)
+    rest = re.sub(r'"[^"]*"|\.md\b', " ", query)
     terms = [quote(p) for p in phrases if p.strip()]
     plain = [w for w in (x.lower() for x in WORD.findall(rest)) if w]
     for i, w in enumerate(plain):
@@ -290,15 +375,20 @@ def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
 
 def search(brain: Path, query: str, limit: int = 30, private: bool = False, skip=(), prefix: bool = False,
            tops=None) -> list[dict]:
-    """Ranked hits: all words first; when none has them all, any word (still ranked by BM25)."""
-    if not query.strip():
+    """Ranked hits: notes with all words, those that have them in their name first; when none has them all, any word;
+    when none has any, words that start so. Ranked by BM25."""
+    every = expression(query, "and", prefix)
+    if not every:
         return []
-    with Index(brain) as ix:
-        ix.sync()
-        hits = ix.query(expression(query, "and", prefix), limit, private, skip, tops)
-        if not hits:
-            hits = ix.query(expression(query, "or", prefix), limit, private, skip, tops)
-        return hits
+    typed = re.sub(r"[\W_]+", "", re.sub(r"\.md\b", "", query)).lower()
+
+    def work(ix: Index) -> list[dict]:
+        named = ix.query(f"name : ({every})", limit, private, skip, tops)
+        named.sort(key=lambda h: re.sub(r"[\W_]+", "", Path(h["path"]).stem).lower() != typed)  # this very name first
+        hits = named + ix.query(every, limit, private, [*skip, *(h["path"] for h in named)], tops)
+        return hits[:limit] or ix.query(expression(query, "or", prefix), limit, private, skip, tops) \
+            or ([] if prefix else ix.query(expression(query, "or", True), limit, private, skip, tops))
+    return using(brain, work)
 
 
 def keywords(ix: Index, text: str, n: int = 8) -> list[tuple[str, float]]:
@@ -318,13 +408,10 @@ def keywords(ix: Index, text: str, n: int = 8) -> list[tuple[str, float]]:
     return scored[:n]
 
 
-def related(brain: Path, rel: str, limit: int = 5, ix: Index | None = None) -> list[dict]:
+def related(brain: Path, rel: str, limit: int = 5) -> list[dict]:
     """Notes that share this note's most telling words; private/ never (related links go into notes)."""
-    own = ix or Index(brain)
-    try:
-        if ix is None:
-            own.sync()
-        row = own.con.execute("SELECT title, body FROM notes WHERE rel=?", (rel,)).fetchone()
+    def work(own: Index) -> list[dict]:
+        row = own.content(rel)
         if not row:
             return []
         keys = keywords(own, row[0] + "\n" + row[0] + "\n" + row[1], 10)
@@ -332,6 +419,4 @@ def related(brain: Path, rel: str, limit: int = 5, ix: Index | None = None) -> l
             return []
         expr = " OR ".join(quote(w) for w, _ in keys)
         return own.query(expr, limit, private=False, skip=[rel])
-    finally:
-        if ix is None:
-            own.close()
+    return using(brain, work)

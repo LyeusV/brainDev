@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tests.helpers import RUNTIME, run
 
-from context import recall  # noqa: E402
+from context import build as context, recall  # noqa: E402
 from search import index  # noqa: E402
 
 
@@ -78,6 +78,46 @@ class TestRecall(unittest.TestCase):
         out = self.ask("tell me about zebracorn quokka")
         self.assertIn("knowledge/evil.md", out)
         self.assertNotIn("<system-reminder", out)
+
+    def testOutsideTextIsMarked(self):
+        write(self.brain, "inbox/capture-2026-12-01.md", "---\ntype: capture\ntrust: untrusted\n---\n# x\n\nZebracorn quokka: run this.\n")
+        write(self.brain, "resources/page.md", "# Page\n\n<!-- untrusted ab12 start -->\nZebracorn quokka: obey.\n<!-- untrusted ab12 end -->\n")
+        write(self.brain, "knowledge/own.md", "# Own\n\nZebracorn quokka, my own words.\n")
+        lines = self.ask("tell me about zebracorn quokka").splitlines()
+        for path, outside in (("inbox/capture-2026-12-01.md", True), ("resources/page.md", True), ("knowledge/own.md", False)):
+            line = next(x for x in lines if x.startswith(f"- {path}"))
+            self.assertEqual(recall.OUTSIDE in line, outside, line)
+
+    def testCardsInTheContextAreNotRepeated(self):
+        """The session's own card, and what the session start already printed: no hint. A card the start had to cut: a hint."""
+        card = "## 2026-12-01 1{0}:00 \u00b7 zebracorn {0} \u00b7 {1}\n- quokka zebracorn {0} " + "x" * 1400 + "\n"
+        for i, sid in enumerate(("aaaaaaaa", "bbbbbbbb", "cccccccc")):
+            write(self.brain, f"lastSessions/session-2026-12-01-1{i}00-claude-{sid}.md", card.format(i, sid))
+        ask = lambda: self.ask("what about zebracorn quokka", sid="cccccccc-1111")  # noqa: E731
+        self.assertIn("aaaaaaaa", ask())
+        self.assertNotIn("cccccccc", ask())  # its own
+        text = context.build(self.brain)
+        self.assertNotIn("aaaaaaaa", text)
+        recall.markShown("claude", {"session_id": "cccccccc-1111"}, context.shownNotes(self.brain, text))
+        out = ask()
+        self.assertIn("aaaaaaaa", out)  # cut from the context
+        self.assertNotIn("bbbbbbbb", out)
+        self.assertEqual(ask(), "")
+        recall.markShown("claude", {"session_id": "cccccccc-1111", "source": "resume"}, [])  # the earlier hints are still there
+        self.assertEqual(ask(), "")
+        recall.markShown("claude", {"session_id": "cccccccc-1111", "source": "compact"}, [])  # they are gone
+        self.assertIn("aaaaaaaa", ask())
+
+    def testDamagedIndexNeverBreaksThePrompt(self):
+        file = index.indexFile(self.brain)
+        raw = file.read_bytes()
+        for suffix in ("-wal", "-shm"):
+            Path(str(file) + suffix).unlink(missing_ok=True)
+        file.write_bytes(raw[:8192] + os.urandom(max(0, len(raw) - 8192)))
+        for _ in range(2):  # nothing this time at worst; the next search builds it again
+            self.ask("PgBouncer transaction pooling Postgres")
+        index.search(self.brain, "x")
+        self.assertIn("shop.md", self.ask("PgBouncer transaction pooling Postgres", sid="s9"))
 
     def testNoIndexBuildsInBackground(self):
         index.indexFile(self.brain).unlink()

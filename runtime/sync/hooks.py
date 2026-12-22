@@ -121,13 +121,13 @@ def runBackground(brain: Path, what: str) -> None:
     """The detached part (brain sync bg <what>): push (one turn) or end (links pass, then one turn)."""
     cfg = sync.config(brain)
     try:
+        if what == "end":
+            try:
+                from links import auto  # noqa: PLC0415
+                auto.afterSession(brain, hold=lambda: sync.held(brain, 30))  # looks without the lock, writes with it
+            except Exception:  # never let the links pass stop the push
+                pass
         with sync.held(brain, 30):
-            if what == "end":
-                try:
-                    from links import auto  # noqa: PLC0415
-                    auto.afterSession(brain)
-                except Exception:  # never let the links pass stop the push
-                    pass
             sync.turnLocked(brain, cfg)
     except (lock.Busy, GitError, sync.SyncError, OSError) as e:
         sync.recordError(brain, e)

@@ -19,17 +19,18 @@ least MIN_SHARED of the note's KEYWORDS most telling words (search/index.py) and
 a note already linked in the text is not listed again. No pick: the block is removed.
 Contents hub: <folder>/<folderName>.md or <folder>/index.md (projects/<p>/<p>.md, areas/<a>/<a>.md); the pass
 writes only into an existing hub, `brain moc <folder>` creates <folder>/<folderName>.md when there is none.
-State (K6): <data>/links/<brain key>.json = {"lastPass": time, "lastFull": time}.
+State (K6): <data>/links/<brain key>.json = {"lastPass": time, "lastFull": time, "wrote": {rel: file time}}.
 """
 
 import json
 import re
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from core import fsUtil, paths
 from core.sections import BLOCKS, blockSpan, foreign
-from links.parse import links as parseLinks, resolver, wikiName
+from links.parse import links as parseLinks, namer, resolver
 from search import index
 
 SCOPE = ("projects", "knowledge", "resources", "areas", "tasks")
@@ -51,6 +52,11 @@ def readState(brain: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def saveState(brain: Path, **values) -> None:
+    stateFile(brain).parent.mkdir(parents=True, exist_ok=True)
+    fsUtil.atomicWrite(stateFile(brain), json.dumps({**readState(brain), **values}) + "\n")
 
 
 def inScope(rel: str, days: bool = False) -> bool:
@@ -86,7 +92,7 @@ def outside(text: str) -> str:
 
 def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
     """rels of the notes related to rel (best first)."""
-    row = ix.con.execute("SELECT title FROM notes WHERE rel=?", (rel,)).fetchone()
+    row = ix.content(rel)
     if not row:
         return []
     keys = index.keywords(ix, row[0] + "\n" + row[0] + "\n" + own, KEYWORDS)
@@ -94,7 +100,7 @@ def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
         return []
     terms = [w for w, _ in keys]
     hits = [h for h in ix.query(" OR ".join(index.quote(w) for w in terms), 25, private=False, skip=[rel],
-                                tops=list(SCOPE)) if inScope(h["path"])]
+                                tops=list(SCOPE), quick=True) if inScope(h["path"])]
     linked = {t for kind, t in parseLinks(own, rel, resolve) if kind == "note"}
     out = []
     best = hits[0]["score"] if hits else 0
@@ -103,23 +109,31 @@ def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
             break
         if h["path"] in linked or h["path"].endswith("/index.md"):
             continue  # linked already, or a hub (index) note
-        shared = sum(1 for w in terms if ix.con.execute(
-            "SELECT count(*) FROM notes WHERE rel=? AND notes MATCH ?", (h["path"], index.quote(w))).fetchone()[0])
-        if shared >= MIN_SHARED:
+        if ix.shared(h["path"], terms) >= MIN_SHARED:
             out.append(h["path"])
     return out
 
 
+def read(path: Path) -> tuple[int, str] | None:
+    """(file time, text) of a note to write into; None when it cannot be read, or is not UTF-8 (brain doctor --fix): what
+    another program wrote in its code page is not ours to change."""
+    try:
+        return path.stat().st_mtime_ns, fsUtil.readText(path)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def write(brain: Path, rel: str, before: str, after: str, stamp: int) -> bool:
-    """Write after, unless the note changed since it was read (stamp: its mtime then)."""
+    """Write after, unless the note changed since it was read (stamp: its mtime then), or is read-only or held open by
+    another program: one such note never stops the others."""
     path = brain / rel
     try:
-        if path.stat().st_mtime_ns != stamp or fsUtil.readText(path) != before:
+        if path.stat().st_mtime_ns != stamp:
             return False
-    except OSError:
+        fsUtil.atomicWrite(path, after, root=brain, keepNewlines=True, expect=before)
+        return True
+    except (OSError, fsUtil.WriteRefused):
         return False
-    fsUtil.atomicWrite(path, after, root=brain)
-    return True
 
 
 def hubOf(brain: Path, folder: str, create: bool = False) -> str | None:
@@ -131,77 +145,106 @@ def hubOf(brain: Path, folder: str, create: bool = False) -> str | None:
     return f"{folder}/{name}.md" if create else None
 
 
-def contentsLines(brain: Path, folder: str, hub: str, rels: list[str]) -> list[str]:
-    mine = sorted(r for r in rels if r.startswith(folder + "/") and r != hub and not fsUtil.isPrivate(r))
-    lines = []
-    for r in mine:
-        lines.append(f"- [[{wikiName(r, rels)}]]")
-    return lines
+def contentsLines(folder: str, hub: str, rels: list[str], name) -> list[str]:
+    return [f"- [[{name(r)}]]" for r in sorted(rels) if r.startswith(folder + "/") and r != hub and not fsUtil.isPrivate(r)]
 
 
-def changedNotes(brain: Path, since: float) -> list[str]:
+def changedNotes(brain: Path, since: float, wrote: dict | None = None) -> list[str]:
+    """Notes changed since then; not those whose last change was our own block (wrote: rel -> file time)."""
+    return [rel for rel, path, st in index.visible(brain) if inScope(rel, days=True) and st.st_mtime > since
+            and (wrote or {}).get(rel) != st.st_mtime_ns]
+
+
+def edits(ix: index.Index, notes: list[str] | None, rels: list[str], name) -> list[tuple]:
+    """(rel, stamp, text, new text, number of links) of each note whose Related block changes. Nothing is written yet."""
+    resolve = resolver(rels)
     out = []
-    for rel, path, st in index.visible(brain):
-        if inScope(rel, days=True) and st.st_mtime > since:
-            out.append(rel)
+    done: set[str] = set()
+    targets = sorted({r for r in (notes if notes is not None else rels) if inScope(r, days=True)})
+    while targets:  # a changed note's picks are looked at once more: the new note may belong in their blocks
+        batch, targets = targets, []
+        done.update(batch)
+        for rel, found in zip(batch, fsUtil.sideBySide(lambda rel: read(ix.brain / rel), batch)):
+            if found is None:
+                continue
+            stamp, text = found
+            chosen = picks(ix, rel, outside(text), resolve)
+            if notes is not None and rel in notes:
+                targets += [c for c in chosen if c not in done and c not in targets]
+            new = withBlock(text, "related", "Related", [f"- [[{name(r)}]]" for r in chosen])
+            if new != text:
+                out.append((rel, stamp, text, new, len(chosen)))
     return out
 
 
-def run(brain: Path, notes: list[str] | None = None, preview: bool = False, contents: bool = True) -> list[str]:
-    """Update Related blocks of notes (None: all in scope) and Contents of project/area folders. Report lines."""
+def run(brain: Path, notes: list[str] | None = None, preview: bool = False, contents: bool = True, hold=nullcontext) -> list[str]:
+    """Update Related blocks of notes (None: all in scope) and Contents of project/area folders. Report lines.
+    hold: a context manager to write in (a lock); finding the links, the slow part, needs none: a note that changed
+    since is left for the next pass."""
     brain = Path(brain).resolve()
-    report = []
-    with index.Index(brain) as ix:
-        ix.sync()
+
+    def work(ix: index.Index) -> tuple:
         rels = [r for (r,) in ix.con.execute("SELECT rel FROM files")]
-        resolve = resolver(rels)
-        targets = sorted({r for r in (notes if notes is not None else rels) if inScope(r, days=True)})
-        done: set[str] = set()
-        while targets:  # a changed note's picks are looked at once more: the new note may belong in their blocks
-            rel = targets.pop(0)
-            if rel in done:
-                continue
-            done.add(rel)
-            path = brain / rel
-            try:
-                stamp, text = path.stat().st_mtime_ns, fsUtil.readText(path)
-            except OSError:
-                continue
-            chosen = picks(ix, rel, outside(text), resolve)
-            if notes is not None and rel in notes:
-                targets += [c for c in chosen if c not in done]
-            new = withBlock(text, "related", "Related", [f"- [[{wikiName(r, rels)}]]" for r in chosen])
-            if new != text:
-                report.append(f"related: {rel} ({len(chosen)} links)" if chosen else f"related: {rel} (block removed)")
-                if not preview and not write(brain, rel, text, new, stamp):
-                    report[-1] += " skipped: changed meanwhile"
+        name = namer(rels)
+        return rels, name, edits(ix, notes, rels, name)
+    rels, name, found = index.using(brain, work)
+    report, ours = [], []
+    with hold():
+        wrote = fsUtil.sideBySide(lambda e: preview or write(brain, e[0], e[2], e[3], e[1]), found)
+        for (rel, _, _, _, links), ok in zip(found, wrote):
+            report.append((f"related: {rel} ({links} links)" if links else f"related: {rel} (block removed)")
+                          + ("" if ok else " skipped: changed meanwhile, read-only or in use"))
+            ours += [rel] if ok else []
         if contents:
             folders = sorted({"/".join(r.split("/")[:2]) for r in rels
                               if r.split("/")[0] in ("projects", "areas") and r.count("/") >= 2})
             for folder in folders:
-                report += moc(brain, folder, preview, rels=rels, create=False)
+                report += moc(brain, folder, preview, rels=rels, create=False, name=name, ours=ours)
+        if not preview:
+            remember(brain, ours)
     return report
 
 
-def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None = None, create: bool = True) -> list[str]:
-    """## Contents block in the folder's hub note."""
+def remember(brain: Path, ours: list[str]) -> None:
+    """The file times of what brain wrote itself: the next pass does not look at it again, and it is no session's work
+    (memory/cardReminder.py)."""
+    if not ours:
+        return
+    from memory import cardReminder  # noqa: PLC0415
+    times = {}
+    for rel in ours:
+        try:
+            times[rel] = (brain / rel).stat().st_mtime_ns
+        except OSError:
+            continue
+    try:
+        saveState(brain, wrote=times)
+        cardReminder.recordWrites([brain / rel for rel in ours])
+    except OSError:
+        pass  # disposable (K6): at worst the next pass looks at them once more
+
+
+def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None = None, create: bool = True,
+        name=None, ours: list | None = None) -> list[str]:
+    """## Contents block in the folder's hub note. ours: the hub is added when it was written."""
     brain = Path(brain).resolve()
     folder = folder.replace("\\", "/").strip("/")
     if rels is None:
-        with index.Index(brain) as ix:
-            ix.sync()
-            rels = [r for (r,) in ix.con.execute("SELECT rel FROM files")]
+        rels = [rel for rel, _, _ in index.visible(brain)]
     if not folder or fsUtil.isPrivate(folder + "/") or folder.split("/")[0] in ("trash", ".brain"):
         return [f"moc: {folder or '(root)'}: not a note folder"]
     hub = hubOf(brain, folder, create)
     if hub is None:
         return []
-    lines = contentsLines(brain, folder, hub, rels)
+    lines = contentsLines(folder, hub, rels, name or namer(rels))
     path = brain / hub
     exists = path.is_file()
     if not lines and not exists:
         return [f"moc: {folder}: no notes"]
-    text = fsUtil.readText(path) if exists else f"# {folder.rsplit('/', 1)[-1]}\n"
+    found = read(path) if exists else (0, f"# {folder.rsplit('/', 1)[-1]}\n")
+    if found is None:
+        return [f"moc: {hub}: not readable as UTF-8 (brain doctor)"]
+    stamp, text = found
     if not lines and not blockSpan(text, "contents"):
         return []
     new = withBlock(text, "contents", "Contents", lines)
@@ -210,25 +253,26 @@ def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None 
     line = f"contents: {hub} ({len(lines)} notes)"
     if not preview:
         if exists:
-            if not write(brain, hub, text, new, path.stat().st_mtime_ns):
-                return [line + " skipped: changed meanwhile"]
+            if not write(brain, hub, text, new, stamp):
+                return [line + " skipped: changed meanwhile, read-only or in use"]
         else:
-            fsUtil.atomicWrite(path, new, root=brain)
+            fsUtil.atomicWrite(path, new, root=brain, expect=None)
+        if ours is not None:
+            ours.append(hub)
     return [line]
 
 
-def afterSession(brain: Path) -> list[str]:
-    """The pass after a session: changed notes since the last pass (all of them now and then)."""
+def afterSession(brain: Path, hold=nullcontext) -> list[str]:
+    """The pass after a session: changed notes since the last pass (all of them now and then). hold: see run."""
     if not index.available():
         return []
     st = readState(brain)
     full = time.time() - float(st.get("lastFull") or 0) > FULL_EVERY
     now = time.time()  # before the pass: a note changed while it runs is looked at next time
-    notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0))
-    report = run(brain, notes)
-    data = {"lastPass": now, "lastFull": now if full else st.get("lastFull", 0)}
-    stateFile(brain).parent.mkdir(parents=True, exist_ok=True)
-    fsUtil.atomicWrite(stateFile(brain), json.dumps(data) + "\n")
+    wrote = st.get("wrote")
+    notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0), wrote if isinstance(wrote, dict) else {})
+    report = run(brain, notes, hold=hold)
+    saveState(brain, lastPass=now, lastFull=now if full else st.get("lastFull", 0))
     return report
 
 
@@ -241,7 +285,7 @@ def orphans(brain: Path) -> list[str]:
         if fsUtil.isPrivate(rel) or rel.startswith("templates/"):
             continue
         try:
-            text = fsUtil.readText(Path(brain) / rel)
+            text = fsUtil.readNote(Path(brain) / rel)
         except OSError:
             continue
         found = [t for kind, t in parseLinks(text, rel, resolve) if kind == "note" and t != rel]
@@ -256,15 +300,13 @@ def remove(brain: Path) -> list[str]:
     out = []
     brain = Path(brain).resolve()
     for rel, path, _ in index.visible(brain):
-        try:
-            text = fsUtil.readText(Path(path))
-        except OSError:
+        if (found := read(Path(path))) is None:
             continue
+        stamp, text = found
         new = text
         for kind in BLOCKS:
             new = withBlock(new, kind, "", [])
-        if new != text:
-            fsUtil.atomicWrite(Path(path), new, root=brain)
+        if new != text and write(brain, rel, text, new, stamp):
             out.append(rel)
     return out
 

@@ -2,7 +2,8 @@
 
   resolver(rels)              -> resolve(target, source): the linked note's rel, or None
   links(text, source, resolve) -> (kind, target) pairs: ("note", rel) or ("ghost", name as written)
-  wikiName(rel, rels)          the shortest [[...]] that reaches rel (its name; folder/name when the name is not unique)
+  namer(rels)                 -> name(rel): the shortest [[...]] that reaches rel (its name; folder/name when the name is
+                              not unique)
 
 Resolution: exact path from the brain root, then a unique path suffix (a bare name = the file name anywhere; on a tie
 the shortest path), then relative to the linking note; no extension means .md; case-insensitive.
@@ -10,6 +11,7 @@ the shortest path), then relative to the linking note; no extension means .md; c
 
 import posixpath
 import re
+from collections import Counter
 from urllib.parse import unquote
 
 from doctor.doctor import CODE, MDLINK, WIKILINK
@@ -61,8 +63,12 @@ def links(text: str, source: str, resolve) -> list[tuple[str, str]]:
     return out
 
 
-def wikiName(rel: str, rels) -> str:
-    """[[name]] if no other note has that file name, else [[folder/name]] (path without .md)."""
-    stem = rel.rsplit("/", 1)[-1][:-3] if rel.lower().endswith(".md") else rel.rsplit("/", 1)[-1]
-    same = sum(1 for r in rels if r.rsplit("/", 1)[-1].lower() == stem.lower() + ".md")
-    return stem if same <= 1 else (rel[:-3] if rel.lower().endswith(".md") else rel)
+def namer(rels):
+    counts = Counter(r.rsplit("/", 1)[-1].lower() for r in rels)
+
+    def name(rel: str) -> str:
+        """[[name]] if no other note has that file name, else [[folder/name]] (path without .md)."""
+        path = rel[:-3] if rel.lower().endswith(".md") else rel
+        stem = path.rsplit("/", 1)[-1]
+        return stem if counts[stem.lower() + ".md"] <= 1 else path
+    return name

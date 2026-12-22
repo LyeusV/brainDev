@@ -238,6 +238,12 @@ class TestDoctorRedesign(Base):
         self.assertTrue(self.has(found, "warn", "2 threads with a Status older than 14 days: t0 (2026-11-20), t1 (2026-11-25);"))
         self.assertFalse(self.has(found, "warn", "done (2026"))
         self.assertFalse(self.has(found, "warn", "chars (more than 8000)"))
+        self.write("memory/threads.md", "# Open Threads\n\n### grown\nStatus: open (2026-12-06); " + "older step (2026-01-02); " * 30
+                   + "\nNext step: x\n\n### fine\nStatus: open (2026-12-06)\n\n## Closed\n### done\nStatus: " + "y" * 900 + "\n")
+        found = self.levels()
+        self.assertTrue(self.has(found, "warn", "thread grown is too long"), found)
+        self.assertFalse(self.has(found, "warn", "older than"), found)  # its newest date counts, not the last in the line
+        self.assertEqual(sum("too long" in m for _, m in found), 1)
         self.write("memory/threads.md", threads + "## Closed\n" + "### old\nStatus: done (2026-01-01)\nNext step: none\n" * 200)
         self.assertTrue(self.has(self.levels(), "warn", "chars (more than 8000)"))
         rules = "# Rules\n" + "".join(f"- rule {i}. Why: x.\n" for i in range(35)) + "- ~~old rule~~\n"

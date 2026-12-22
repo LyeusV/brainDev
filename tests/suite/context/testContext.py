@@ -1,7 +1,8 @@
 import sys
 import tempfile
+import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tests import helpers
 
@@ -331,6 +332,103 @@ class TestContext(unittest.TestCase):
         lines = self.section(out, "plans/ open items, last 14 days")
         self.assertEqual(lines, ["- 2026-11-22: edge day", "- 2026-12-04: a", "- 2026-12-04: nested c"])
         self.assertIn("- [ ] today item", out)
+
+    def testOldOpenItemsNeverPushOutRules(self):
+        """5 open items a day for 13 days and 30 rules (3 permanent): every rule is there."""
+        self.write("memory/profile.md", "# Profile\n" + "".join(f"- fact {i}: {'f' * 50}\n" for i in range(15)))
+        self.write("memory/rules.md", "# Rules\n" + "".join(
+            f"- rule {i}: {'r' * 60}. Why: {'w' * 40}.{' [permanent]' if i in (9, 14, 20) else ''}\n" for i in range(30)))
+        self.write("memory/threads.md", "# Open Threads\n\n" + "".join(
+            f"### topic{i}\nStatus: open (2026-12-0{i + 1})\nNext step: {'n' * 60}\n\n" for i in range(5)))
+        for back in range(1, 14):
+            day = f"{NOW - timedelta(days=back):%Y-%m-%d}"
+            self.write(f"plans/plan-{day}.md", "## Plan\n" + "".join(f"- [ ] left {back}-{i} {'p' * 50}\n" for i in range(5)))
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+        for i in range(30):
+            self.assertIn(f"- rule {i}: {'r' * 60}.", out)
+        for i in range(5):
+            self.assertIn(f"### topic{i}\n", out)
+        lines = self.section(out, "plans/ open items, last 14 days")
+        self.assertLessEqual(len("\n".join(lines)), context.OPEN_BUDGET)
+        shown = len(lines) - 1
+        self.assertEqual(lines[0], f"+{65 - shown} older open items: plans/")  # said plainly, with the number
+        self.assertIn("left 1-4", lines[-1])  # the newest day stays
+        self.assertGreater(shown, 5)
+
+    def testPermanentRulesAreNeverCut(self):
+        rules = [f"- rule {i} " + "r" * 200 + "." + (" [permanent]" if i in (20, 22, 24) else "") for i in range(45)]
+        rules[10] = "- ~~rule 10 is out~~ [permanent]"  # struck out: no rule any more
+        self.write("memory/rules.md", "# Rules\n" + "\n".join(rules) + "\n")
+        self.write("plans/plan-2026-12-06.md", "## Plan\n" + "".join(f"- [ ] today {i}\n" for i in range(5)))
+        out = context.build(self.brain, NOW)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
+        for i in (0, 20, 22, 24, 44):
+            self.assertIn(rules[i], out)
+        self.assertNotIn("rule 10 is out", out)
+        self.assertNotIn("- rule 21 ", out)
+        self.assertIn("[truncated: read memory/rules.md]", out)
+        self.assertIn("- [ ] today 4", out)
+
+    def testHugePlanOfTodayLeavesTheRest(self):  # a day plan with a long pasted note
+        self.write("memory/rules.md", "# Rules\n" + "".join(f"- rule {i} {'r' * 100}\n" for i in range(30)))
+        self.write("memory/threads.md", "# Open Threads\n\n### topicA\nStatus: open (2026-12-01)\n")
+        self.write("plans/plan-2026-12-06.md", "## Plan\n- [ ] first\n\n## Notes\n" + "".join(f"- {i} {'n' * 90}\n" for i in range(90)))
+        out = context.build(self.brain, NOW)
+        for text in ("- [ ] first", "- rule 15 ", "### topicA", "[truncated: read plans/plan-2026-12-06.md]"):
+            self.assertIn(text, out)
+
+    def testTodaysPlanKeepsWhatIsOpen(self):
+        self.write("plans/plan-2026-12-06.md", "## Plan\n" + "".join(
+            f"- [{'x' if i % 2 else ' '}] item {i} {'t' * 60}\n" for i in range(40)) + "\n## Notes\n- a note\n")
+        lines = self.section(context.build(self.brain, NOW), "plans/plan-2026-12-06.md")
+        self.assertEqual(sum("- [ ]" in x for x in lines), 20)
+        self.assertIn("[truncated: read plans/plan-2026-12-06.md]", lines)
+
+    def testProjectNoteKeepsNewestDecisions(self):
+        (self.brain / "projects" / "p").mkdir(parents=True)
+        self.write("projects/p/p.md", "# p\n\n<!-- Code project: hint -->\n\n- goal: ship\n\n## Decisions\n" + "".join(
+            f"- 2026-11-{i:02d}: decision {i} {'d' * 100}\n" for i in range(1, 29))
+            + "\n<!-- brain:related start: written by brain, edits here are replaced -->\n## Related\n- [[a]]\n<!-- brain:related end -->\n"
+            + "<!-- untrusted ab start -->\nx\n<!-- untrusted ab end -->\n")
+        lines = self.section(context.build(self.brain, NOW, project="p"), "projects/p/p.md")
+        text = "\n".join(lines)
+        self.assertIn("- goal: ship", lines)
+        self.assertIn("decision 28 ", text)
+        self.assertNotIn("decision 1 ", text)
+        self.assertLessEqual(len(text), context.PROJECT_BUDGET)
+        self.assertNotIn("<!-- brain", text)  # brain's marks and the template's hint are no content
+        self.assertNotIn("Code project", text)
+        self.assertNotIn("[[a]]", text)  # brain's own Related links are for the graph
+        self.write("projects/p/p.md", "# p\n<!-- untrusted ab start -->\nx\n<!-- untrusted ab end -->\n")
+        self.assertIn("<!-- untrusted ab start -->", context.build(self.brain, NOW, project="p"))
+
+    def testLongStatusIsShortened(self):
+        history = "; ".join(f"0.{20 - i}.0 {'done ' * 12}(2026-12-{6 - i // 2:02d})" for i in range(10))
+        self.write("memory/threads.md", "# Open Threads\n\n### big\nStatus: open, waits for Ann. " + history
+                   + "\nNext step: call her\n\n### small\nStatus: open (2026-12-01)\nNext step: x\n")
+        lines = self.section(context.build(self.brain, NOW), "memory/threads.md (open: heading, Status, Next step)")
+        self.assertTrue(lines[1].startswith("Status: open, waits for Ann. 0.20.0"))  # the newest part is first
+        self.assertLessEqual(len(lines[1]), context.THREAD_LINE_MAX)
+        self.assertTrue(lines[1].endswith(" ... (2026-12-06) " + context.SHORTENED), lines[1])
+        self.assertEqual(lines[2:], ["Next step: call her", "### small", "Status: open (2026-12-01)", "Next step: x"])
+
+    def testStatusDateIsTheNewest(self):  # a history: its oldest date is no reason to drop the thread
+        threads = "".join(f"### t{i}\nStatus: open (2026-12-0{i}); {'x' * 200} (2026-11-0{i})\nNext step: {'n' * 200}\n\n" for i in range(1, 7))
+        self.write("memory/threads.md", "# Open Threads\n\n" + threads + "### due\nStatus: 2026-11-01 asked, exam on 2027-06-01\n")
+        out = context.build(self.brain, NOW)
+        self.assertIn("### t6\n", out)
+        self.assertNotIn("### t1\n", out)
+        self.assertNotIn("### due\n", out)  # a day to come is not when it was last touched
+
+    def testHugeFilesStayFast(self):  # a hook has seconds
+        self.write("memory/rules.md", "# Rules\n" + "".join(f"- rule {i} {'r' * 40}\n" for i in range(4000)))
+        self.write("memory/threads.md", "# T\n" + "".join(f"### t{i}\nStatus: open (2026-12-01)\n" for i in range(4000)))
+        self.write("plans/plan-2026-12-05.md", "".join(f"- [ ] item {i}\n" for i in range(4000)))
+        start = time.monotonic()
+        out = context.build(self.brain, NOW)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertLessEqual(len(out), context.TOTAL_BUDGET)
 
     def testJournalReminder(self):
         line = lambda: [l for l in context.build(self.brain, NOW).splitlines() if l.startswith("journal:")]

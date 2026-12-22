@@ -83,6 +83,32 @@ class TestFsUtil(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(f.read_text(encoding="utf-8"), "x")
 
+    def testExpectedTextOrNothing(self):
+        """expect: a file saved by somebody else since it was read is not written over, also while it was in use."""
+        f = self.brain / "n.md"
+        f.write_bytes(b"\xef\xbb\xbfone\r\n")
+        fsUtil.atomicWrite(f, "two\n", keepNewlines=True, expect="one\n")
+        self.assertEqual(f.read_bytes(), b"\xef\xbb\xbftwo\r\n")
+        for expect in ("one\n", None):
+            with self.assertRaises(fsUtil.ChangedMeanwhile):
+                fsUtil.atomicWrite(f, "three\n", expect=expect)
+        with self.assertRaises(fsUtil.ChangedMeanwhile):
+            fsUtil.atomicWrite(self.brain / "gone.md", "x", expect="was here")
+
+        def inUse(src, dst):
+            f.write_bytes(b"theirs\n")
+            raise PermissionError(32, "in use")
+        with mock.patch.object(fsUtil.os, "replace", side_effect=inUse), mock.patch.object(fsUtil, "RETRY_WAIT", 0):
+            with self.assertRaises(fsUtil.ChangedMeanwhile):
+                fsUtil.atomicWrite(f, "mine\n", expect="two\n")
+        self.assertEqual(f.read_bytes(), b"theirs\n")
+        fsUtil.atomicWrite(self.brain / "new.md", "x", expect=None)
+        self.assertEqual(sorted(p.name for p in self.brain.iterdir()), ["n.md", "new.md"])
+
+    def testSideBySideKeepsTheOrder(self):
+        for n in (0, 3, 100):
+            self.assertEqual(list(fsUtil.sideBySide(lambda x: x * 2, list(range(n)))), [x * 2 for x in range(n)])
+
     def testReadTextDropsBom(self):
         f = self.brain / "bom.md"
         f.write_bytes(b"\xef\xbb\xbf# Title\n")
