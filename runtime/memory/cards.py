@@ -117,15 +117,19 @@ def nameSession(session8: str) -> str:
     return UNKNOWN_NAME if not session8 or session8 == UNKNOWN_SESSION else (re.sub(r"[^0-9A-Za-z_]", "", session8)[:8] or UNKNOWN_NAME)
 
 
+def ofSession(brain: Path, agent: str, session8: str) -> list[Path]:
+    """The session's card files by name (normally one), oldest first; [] without a session id."""
+    sid = nameSession(session8)
+    return [] if sid == UNKNOWN_NAME else sorted((brain / DIR).glob(f"*-{agent}-{sid}.md"))
+
+
 def cardPath(brain: Path, agent: str, session8: str, when: datetime | None = None) -> Path:
     """This session's card file: the one it already has (a resumed session), else a new name from when."""
     folder = brain / DIR
     sid = nameSession(session8)
     agent = agent if agent in AGENTS else UNKNOWN_NAME
-    if sid != UNKNOWN_NAME and folder.is_dir():
-        mine = sorted(folder.glob(f"*-{agent}-{sid}.md"))
-        if mine:
-            return mine[-1]
+    if mine := ofSession(brain, agent, session8):
+        return mine[-1]
     base = f"{names.SESSION}-{(when or datetime.now()):%Y-%m-%d-%H%M}-{agent}-{sid}"
     path, n = folder / f"{base}.md", 2
     while sid == UNKNOWN_NAME and path.exists():

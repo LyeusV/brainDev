@@ -463,6 +463,16 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     return text
 
 
+def shownNotes(brain: Path, text: str) -> list[str]:
+    """Notes that are in a built context as a whole: recall does not point at them again."""
+    whole = set(re.findall(r"(?m)^## (\S+\.md)$", text)) - set(truncated(text))
+    for c in cards.load(brain):
+        heading = next((line for line in c["text"].splitlines() if line.startswith("## ")), c["path"].stem)
+        if neutralize(heading) in text:
+            whole.add(f"{cards.DIR}/{c['path'].name}")
+    return sorted(whole)
+
+
 def truncated(text: str) -> list[str]:
     """Paths whose content was cut in a built context (for doctor)."""
     return sorted(set(MARKER.findall(text)))
@@ -540,6 +550,12 @@ def main() -> None:
     text = build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
                  correction=correction, card=card, warnings=syncLines)
     out = output(text, args.agent)
+    if not args.show:
+        try:
+            from context import recall  # noqa: PLC0415
+            recall.markShown(args.agent, data, shownNotes(BRAIN, out))
+        except Exception:  # never break session start
+            pass
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

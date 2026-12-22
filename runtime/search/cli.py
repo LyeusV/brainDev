@@ -34,8 +34,7 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
 def reindex(brain: Path) -> int:
     if not index.available():
         return 1
-    with index.Index(brain) as ix:
-        result = ix.sync()
+    result = index.using(brain, lambda ix: ix.counts)
     print(f"index: {result['notes']} notes ({result['added']} added, {result['changed']} changed, "
           f"{result['removed']} removed)")
     return 0

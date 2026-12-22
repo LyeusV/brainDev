@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -70,13 +71,55 @@ class TestIndex(unittest.TestCase):
         self.assertEqual(self.paths("zebras"), ["knowledge/poolingNotes.md"])
         self.assertEqual(self.paths("pgbouncer"), [])
 
-    def testBrokenIndexIsRebuilt(self):
-        index.search(self.brain, "pgbouncer")
+    def damage(self, how):
+        """The index file as a crash, a full disk or a newer brain leaves it."""
         file = index.indexFile(self.brain)
-        file.write_bytes(b"not a database" * 100)
         for suffix in ("-wal", "-shm"):
             Path(str(file) + suffix).unlink(missing_ok=True)
+        raw = file.read_bytes()
+        if how == "newer":
+            con = sqlite3.connect(file)
+            con.executescript(f"DROP TABLE notes; CREATE TABLE notes(other TEXT); PRAGMA user_version={index.SCHEMA + 7};")
+            con.close()
+        else:
+            file.write_bytes({"text": b"not a database" * 100, "empty": b"", "half": raw[:len(raw) // 2],
+                              "head": raw[:4096], "holes": raw[:4096] + b"\0" * (len(raw) - 4096),
+                              "middle": raw[:8192] + os.urandom(len(raw) - 8192)}[how])
+
+    def testDamagedIndexIsRebuilt(self):
+        for i in range(40):
+            write(self.brain, f"resources/filler{i}.md", f"# Filler {i}\n\n" + f"bread{i} water salt flour\n" * 40)
+        for how in ("text", "empty", "half", "head", "holes", "middle", "newer"):
+            index.search(self.brain, "pgbouncer")
+            self.damage(how)
+            for again in range(2):
+                self.assertEqual(self.paths("pgbouncer"), ["projects/shop/shop.md"], (how, again))
+            with index.Index(self.brain) as ix:  # the file itself is good again, not only this answer
+                self.assertEqual(ix.con.execute("PRAGMA integrity_check").fetchone()[0], "ok", how)
+                self.assertEqual(ix.count(), ix.con.execute("SELECT count(*) FROM notes").fetchone()[0], how)
+
+    def testLockedIndexStillAnswers(self):
+        index.search(self.brain, "pgbouncer")
+        con = sqlite3.connect(index.indexFile(self.brain), isolation_level=None)
+        self.addCleanup(con.close)
+        saved, index.WAIT = index.WAIT, 0.1
+        self.addCleanup(setattr, index, "WAIT", saved)
+        con.execute("BEGIN IMMEDIATE")  # another process writes it
+        write(self.brain, "notes/fresh.md", "axolotl\n")
         self.assertEqual(self.paths("pgbouncer"), ["projects/shop/shop.md"])
+        con.execute("ROLLBACK")
+        self.assertEqual(self.paths("axolotl"), ["notes/fresh.md"])
+        con.execute("PRAGMA locking_mode=EXCLUSIVE")  # another program keeps it for itself
+        con.execute("PRAGMA journal_mode=DELETE")
+        con.execute("BEGIN EXCLUSIVE")
+        self.assertEqual(self.paths("pgbouncer"), ["projects/shop/shop.md"])
+
+    def testNoPlaceForTheIndex(self):
+        saved, index.indexFile = index.indexFile, lambda brain: self.brain / "AGENTS.md" / "index.sqlite"
+        try:
+            self.assertEqual(self.paths("pgbouncer"), ["projects/shop/shop.md"])
+        finally:
+            index.indexFile = saved
 
     def testRelated(self):
         write(self.brain, "knowledge/pgbouncerGuide.md", "# PgBouncer guide\n\nPgBouncer transaction pooling for "
@@ -103,6 +146,21 @@ class TestIndex(unittest.TestCase):
         self.assertIn("private/keys.md", r.stdout)
         r = run("search", "pgbouncer", "--folder", "knowledge", "--brain", str(self.brain))
         self.assertEqual(r.stdout.strip(), "no notes found")
+
+    def testFoundByItsOwnName(self):
+        for name in ("howBackupsRotate", "v2Plan", "review0233", "note-2026-12-22"):
+            write(self.brain, f"notes/{name}.md", "nothing about it here\n")
+        write(self.brain, "notes/other.md", "backups rotate. " * 30 + "How backups rotate, v2 plan, review 0233.\n")
+        for q in ("howBackupsRotate", "howbackupsrotate", "BackupsRotate", "howBackups", "howbackups", "how-backups-rotate",
+                  "how backups rotate", "backup rotate", "rotate", "backupsrotate", "howBackupsRotate.md"):
+            self.assertEqual(self.paths(q)[:1], ["notes/howBackupsRotate.md"], q)
+        self.assertEqual(self.paths("howBack")[:1], ["notes/howBackupsRotate.md"])  # the start of a word: no word is so
+        for q in ("v2Plan", "v2plan", "v2 plan", "v2"):
+            self.assertEqual(self.paths(q)[:1], ["notes/v2Plan.md"], q)
+        for q in ("review0233", "review 0233", "0233"):
+            self.assertEqual(self.paths(q)[:1], ["notes/review0233.md"], q)
+        for q in ("note-2026-12-22", "2026-12-22", "note 2026-12-22", "[[note-2026-12-22]]"):
+            self.assertEqual(self.paths(q)[:1], ["notes/note-2026-12-22.md"], q)
 
     def testManySyncsAtOnceAddANoteOnce(self):
         for i in range(60):
