@@ -18,7 +18,7 @@ from safety import secretScan  # noqa: E402
 FAKE_GH = "ghp_" + "a1B2c3D4e5" * 4  # built at runtime: no real-looking token in the source
 GOLDEN = Path(__file__).with_name("secretGolden.txt")
 ALPHABETS = {"R": "abcdefghijkmnopqrstuvwyzABCDEFGHJKLMNPQRSTUVWYZ23456789", "U": "ABCDEFGHJKLMNPQRSTUVWYZ234567",
-             "H": "0123456789abcdef"}
+             "H": "0123456789abcdef", "D": "0123456789"}
 
 
 def goldenCases():
@@ -33,7 +33,7 @@ def goldenCases():
     for line in GOLDEN.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
             kind, text = (part.strip() for part in line.split("|", 1))
-            yield (None if kind == "-" else kind), re.sub(r"\{([RUH]):(\d+)\}", fill, text).replace("\\n", "\n")
+            yield (None if kind == "-" else kind), re.sub(r"\{([RUHD]):(\d+)\}", fill, text).replace("\\n", "\n")
 
 
 class TestSecretScan(unittest.TestCase):
@@ -73,10 +73,24 @@ class TestSecretScan(unittest.TestCase):
         self.assertGreater(len(cases), 40)
         for kind, text in cases:
             found = secretScan.scan(text)
-            if kind is None:
+            if kind and kind[0] in "?!":
+                continue  # a known limit: only counted (testGoldenNumbers)
+            if kind == "*":
+                self.assertTrue(found, f"missed: {text}")
+            elif kind is None:
                 self.assertEqual(found, [], f"false positive: {text}")
             else:
                 self.assertIn(kind, found, f"missed: {text}")
+
+    def testGoldenNumbers(self):
+        """The whole list, known limits too: at least 90 % of the secrets found, at most 3 % false alarms."""
+        cases = [(kind, secretScan.scan(text)) for kind, text in goldenCases()]
+        secrets = [found for kind, found in cases if kind and not kind.startswith("!")]
+        harmless = [found for kind, found in cases if not kind or kind.startswith("!")]
+        self.assertGreaterEqual(len(secrets), 180)
+        self.assertGreaterEqual(len(harmless), 220)
+        self.assertGreaterEqual(sum(map(bool, secrets)) / len(secrets), 0.95)
+        self.assertLessEqual(sum(map(bool, harmless)) / len(harmless), 0.01)
 
     def testEveryKindHasAGoldenCase(self):
         kinds = {kind for kind, _ in goldenCases()}
@@ -184,6 +198,8 @@ class TestSecretScan(unittest.TestCase):
         import time
         cases = ["-" * 400_000, "." * 400_000, "a." * 200_000, "token=" * 70_000, "eyJ-" * 100_000, "sk-" * 130_000,
                  "x://a:" * 70_000, "token_a" * 60_000, "bearer " * 60_000,
+                 "password " * 40_000, "şifre: " * 50_000, "password for " * 30_000, "password is " * 30_000,
+                 "curl -u " * 40_000, "mysql -p" * 40_000, "api_key" * 50_000, "a_pass" * 60_000, "sig=?" * 70_000,
                  "data:image/png;base64," + base64.urlsafe_b64encode(bytes(range(256)) * 1200).decode()]
         for text in cases:
             best = 9.0
