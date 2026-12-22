@@ -2,16 +2,18 @@
 
 import io
 import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
-from tests import helpers  # noqa: F401
+from tests import helpers
 
-from capture import capture, hotkey, listener, sources, winApi, window  # noqa: E402
+from capture import capture, fetch, hotkey, listener, sources, winApi, window  # noqa: E402
 
 REAL_FETCH = capture.fetchTitle  # TestCapture.setUp replaces it for the whole run
 FAKE_GH = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
@@ -342,9 +344,9 @@ class TestTitleFetch(unittest.TestCase):
         raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get local issuer certificate"))
 
     def testCertErrorUsesCurl(self):
-        done = mock.Mock(returncode=0, stdout=b"<title>Evren</title>")
-        with mock.patch("urllib.request.urlopen", self.certError), \
-                mock.patch("shutil.which", return_value="curl"), \
+        done = mock.Mock(returncode=0, stdout=b"<title>Evren</title>\n200\ntext/html\n")
+        with mock.patch("capture.fetch.download", self.certError), \
+                mock.patch("shutil.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
                 mock.patch("subprocess.run", return_value=done) as run:
             self.assertEqual(REAL_FETCH("https://example.org/"), "Evren")
         args = run.call_args[0][0]
@@ -353,10 +355,10 @@ class TestTitleFetch(unittest.TestCase):
         self.assertEqual(args[-2:], ["--url", "https://example.org/"])
 
     def testCurlMissingOrFailing(self):
-        with mock.patch("urllib.request.urlopen", self.certError), mock.patch("shutil.which", return_value=None):
+        with mock.patch("capture.fetch.download", self.certError), mock.patch("shutil.which", return_value=None):
             self.assertIsNone(REAL_FETCH("https://example.org/"))
-        with mock.patch("urllib.request.urlopen", self.certError), \
-                mock.patch("shutil.which", return_value="curl"), \
+        with mock.patch("capture.fetch.download", self.certError), \
+                mock.patch("shutil.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
                 mock.patch("subprocess.run", return_value=mock.Mock(returncode=60, stdout=b"")):
             self.assertIsNone(REAL_FETCH("https://example.org/"))
 
@@ -364,9 +366,207 @@ class TestTitleFetch(unittest.TestCase):
         import urllib.error
         def down(*a, **k):
             raise urllib.error.URLError("timed out")
-        with mock.patch("urllib.request.urlopen", down), mock.patch("subprocess.run") as run:
+        with mock.patch("capture.fetch.download", down), mock.patch("subprocess.run") as run:
             self.assertIsNone(REAL_FETCH("https://example.org/"))
         run.assert_not_called()
+
+
+class TestFetch(unittest.TestCase):
+    """Only the public internet, one deadline, files are named and not stored (a server on this computer)."""
+
+    def server(self, handler):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            log_message = lambda *a: None
+            do_GET = handler
+
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        s.daemon_threads = True
+        threading.Thread(target=s.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        env = mock.patch.dict("os.environ", {"NO_PROXY": "*", "no_proxy": "*"})
+        env.start()
+        self.addCleanup(env.stop)
+        return s.server_address[1]
+
+    def page(self, kind, body):
+        def get(h):
+            h.send_response(200)
+            h.send_header("Content-Type", kind)
+            h.end_headers()
+            h.wfile.write(body)
+        return get
+
+    def testPublicAddressesOnly(self):
+        for ip in ["127.0.0.1", "0.0.0.0", "10.1.2.3", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "::",
+                   "fe80::1", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "224.0.0.1"]:
+            self.assertFalse(fetch.publicIp(ip), ip)
+        for ip in ["93.184.215.14", "2606:4700::1111"]:
+            self.assertTrue(fetch.publicIp(ip), ip)
+        port = self.server(self.page("text/html", b"<title>home</title>"))
+        for url in [f"http://127.0.0.1:{port}/", f"http://localhost:{port}/", f"http://2130706433:{port}/",
+                    f"http://0.0.0.0:{port}/", f"http://[::ffff:127.0.0.1]:{port}/"]:
+            self.assertEqual(fetch.fetch(url), (None, ""), url)
+
+    def testRedirectHopsAreChecked(self):
+        import socket
+        inner = self.server(self.page("text/html", b"<title>secret router</title>"))
+
+        def away(h):
+            h.send_response(302)
+            h.send_header("Location", f"http://inner.example:{inner}/admin")
+            h.end_headers()
+        port = self.server(away)
+        real, connect = socket.getaddrinfo, socket.create_connection
+        ips = {"public.example": "93.184.215.14", "inner.example": "127.0.0.1"}
+        asked = []
+
+        def names(host, p, *a, **k):
+            return real(ips.get(host, host), p, *a, **k)
+
+        def reach(address, *a, **k):  # the "public" server is the local one
+            asked.append(address)
+            return connect(("127.0.0.1", address[1]), *a, **k)
+        with mock.patch("socket.getaddrinfo", names), mock.patch("socket.create_connection", reach):
+            self.assertEqual(fetch.fetch(f"http://public.example:{port}/"), (None, ""))
+        self.assertEqual(asked, [("93.184.215.14", port)])  # the second hop never connected
+
+    def testDrippingServerStops(self):
+        import time
+
+        def drip(h):
+            h.send_response(200)
+            h.send_header("Content-Type", "text/html")
+            h.end_headers()
+            try:
+                for _ in range(300):
+                    h.wfile.write(b"x")
+                    h.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+        def slowHead(h):
+            try:
+                for c in b"HTTP/1.1 200 OK\r\n" * 20:
+                    h.wfile.write(bytes([c]))
+                    h.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass
+        for handler in (drip, slowHead):
+            port = self.server(handler)
+            with mock.patch.object(fetch, "TOTAL", 0.5), mock.patch.object(fetch, "publicIp", lambda ip: True):
+                start = time.monotonic()
+                fetch.fetch(f"http://127.0.0.1:{port}/")
+                self.assertLess(time.monotonic() - start, 3, handler.__name__)
+
+    def testAFileIsNamedNotStored(self):
+        port = self.server(self.page("application/pdf", b"%PDF-1.7 <title>raw bytes</title>"))
+        with mock.patch.object(fetch, "publicIp", lambda ip: True):
+            self.assertEqual(REAL_FETCH(f"http://127.0.0.1:{port}/a/My%20Paper.pdf"), "My Paper.pdf (application/pdf)")
+            port = self.server(self.page("text/html; charset=utf-8", "<title>Güzel</title>".encode()))
+            self.assertEqual(REAL_FETCH(f"http://127.0.0.1:{port}/"), "Güzel")
+
+
+class TestOddInput(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.brain, self.src = Path(tmp.name) / "brain", Path(tmp.name) / "src"
+        (self.brain / "inbox").mkdir(parents=True)
+        self.src.mkdir()
+        patch = mock.patch.object(capture, "fetchTitle", lambda url: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def made(self, name, text="x"):
+        path = self.src / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def inbox(self, pattern="*"):
+        return sorted(p.name for p in (self.brain / "inbox").glob(pattern))
+
+    def testNoBadNoteBreaksACapture(self):
+        for n, source in enumerate(["http://[abc", "https://[", "http://a:999999/", "\"\\ud800\"", "http://%zz]/"]):
+            (self.brain / "inbox" / f"bad{n}.md").write_text(f"---\nsource: {source}\n---\nx\n", encoding="utf-8")
+        (self.brain / "inbox" / "latin.md").write_bytes(b"---\nsource: https://e.com/\n---\n\xfd\n")
+        self.assertIn("captured link", capture.capture(self.brain, "https://example.com/a"))
+        for bad in ["http://[abc", "https://exa]mple.com/"]:
+            self.assertIn("captured text", capture.capture(self.brain, bad))
+            self.assertTrue(capture.warnings(bad))
+        self.assertIn("already captured", capture.capture(self.brain, "https://example.com/a"))
+
+    def testAgentInstructionNamesAreChanged(self):
+        for name in ["CLAUDE.md", "AGENTS.md", "GEMINI.md", "SKILL.md", "claude.md"]:
+            capture.capture(self.brain, self.made(f"{name}x/{name}"))
+        capture.captureUpload(self.brain, "CLAUDE.md", b"x")
+        capture.captureSelection(self.brain, [], "text", [self.made("CLAUDE.md")], [])
+        self.assertFalse({n.lower() for n in self.inbox()} & capture.AGENT_FILES, self.inbox())
+        cards = "".join(p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("capture-*.md"))
+        self.assertIn("# CLAUDE.md", cards)  # the card keeps the original name
+
+    def testPrivateFileStaysThere(self):
+        (self.brain / "private").mkdir()
+        (self.brain / "private" / "bank.md").write_text("iban", encoding="utf-8")
+        with self.assertRaises(capture.fsUtil.WriteRefused):
+            capture.capture(self.brain, str(self.brain / "private" / "bank.md"))
+        self.assertEqual(self.inbox(), [])
+
+    def testQuotedPathReadOnlyAndFailedCopy(self):
+        path = self.made("şema ığ.txt")
+        os.chmod(path, 0o444)
+        self.addCleanup(os.chmod, path, 0o644)
+        self.assertIn("captured file", capture.capture(self.brain, f'"{path}"'))
+        self.assertTrue(os.access(self.brain / "inbox" / "semaIg.txt", os.W_OK))
+        before = self.inbox()
+        with mock.patch.object(capture.fsUtil, "copyFile", side_effect=PermissionError("in use")):
+            with self.assertRaises(PermissionError):
+                capture.capture(self.brain, self.made("other.txt"))
+        self.assertEqual(self.inbox(), before)  # no empty file left
+        self.assertTrue(capture.warnings(self.made("long/" + "a" * 200)) == [])
+
+    def testSecretInACopiedFileWarns(self):
+        warns = capture.fileWarnings(self.made(".env", f"TOKEN={FAKE_GH}\n"))
+        self.assertIn("GitHub token", " ".join(warns))
+        self.assertNotIn(FAKE_GH, " ".join(warns))
+
+    def testLoneSurrogate(self):  # half an emoji from a page: no write may fail on it (the web queue would stick)
+        capture.capture(self.brain, "half \ud83d emoji", why="w \udc00", files=False)
+        self.assertIn("half \ufffd emoji", "".join(p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("*.md")))
+
+    def testOneUnreadableFileInTheWindow(self):
+        (self.brain / "private").mkdir()
+        (self.brain / "private" / "bank.md").write_text("iban", encoding="utf-8")
+        msg = capture.captureSelection(self.brain, [], "note", [str(self.brain / "private" / "bank.md"), self.made("b.txt")], [])
+        self.assertIn("captured text", msg)
+        self.assertIn("b.txt", self.inbox())
+        card = next((self.brain / "inbox").glob("capture-*.md")).read_text(encoding="utf-8")
+        self.assertIn("not copied", card)
+        self.assertNotIn("iban", card)
+
+    def testParallelCapturesLoseNothing(self):
+        files = [self.made(f"d{i}/same.txt", f"content {i}") for i in range(12)]
+        env = dict(os.environ)
+        (self.brain / "AGENTS.md").write_text("x", encoding="utf-8")
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from capture import capture as c; "
+                "c.fetchTitle = lambda url: None; b = Path(sys.argv[2]); c.capture(b, sys.argv[3]); "
+                "c.capture(b, 'https://example.com/same', sys.argv[4])")
+        procs = [subprocess.Popen([sys.executable, "-c", code, str(helpers.RUNTIME), str(self.brain), f, f"why{i}"], env=env,
+                                  stderr=subprocess.PIPE) for i, f in enumerate(files)]
+        errors = [p.communicate()[1] for p in procs]
+        self.assertEqual([p.returncode for p in procs], [0] * len(procs), errors)
+        self.assertEqual({p.read_text() for p in (self.brain / "inbox").glob("same*.txt")}, {f"content {i}" for i in range(12)})
+        cards = [p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("capture-*.md")]
+        links = [c for c in cards if "example.com/same" in c]
+        self.assertEqual(len(links), 1)
+        for i in range(12):
+            self.assertIn(f"why{i}", links[0])
 
 
 class TestCapture(unittest.TestCase):

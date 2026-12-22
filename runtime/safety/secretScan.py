@@ -1,22 +1,31 @@
 """Find secrets (passwords, keys, tokens) before they land in notes.
 
-  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|Bash|PowerShell): blocks writes
+  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)
                                   into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
 Shell commands: blocked only when the command text holds a secret and writes into the brain outside private/: a write
-target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, open(x, 'w'), Path(x).write_text) inside the brain,
+target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, sed -i x, open(x, 'w'), Path(x).write_text,
+node's writeFileSync('x')) inside the brain, `brain capture` / `brain task add`,
 or a script write call (.write(, print(file=, open(.., 'w')) without a readable target, run in the brain or naming a
-brain path outside private/. `2>&1`, `> /dev/null` and words in a commit message are no write. A guess from the
-text: a script that reads the secret from elsewhere is missed. Linked projects run this hook only for Write/Edit (Bash there is too frequent).
+brain path outside private/. `2>&1`, `> /dev/null`, the clipboard and words in a commit message are no write. A guess
+from the text: a script or `brain capture <file>` that reads the secret from elsewhere is missed, and so is a secret in
+a commit message. Linked projects run this hook only for Write/Edit (Bash there is too frequent); Codex and Antigravity
+have no such hook.
 Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
-Known token formats (prefix list) and `name: value` / `NAME=value` lines (.env, config, JSON) whose name holds
-password, passwd, pwd, secret, token, api key, access key, account key, private key (also DB_PASSWORD,
-aws_secret_access_key, client_secret ...). Such a value counts only if it looks random: at least 10 characters,
-letters and digits, not a path or URL, not a call `f(x)`, not words joined by - _ . (v2-release-notes, gpt4o-mini).
-Placeholder values of docs and examples (sk-..., <your-key>, xxxx, ...EXAMPLE, YOUR_TOKEN, ${X}, changeme, one
-repeated character) do not count. A real password made only of letters (correcthorsebatterystaple) is missed.
+Found: known token formats and webhook links; passwords in links, command lines, login headers, cookies and Wi-Fi lines;
+`name = value` / `name: value` (.env, config, JSON, YAML, XML) and Turkish or English sentences ("şifrem ...",
+"the password is ..."). A password counts from 7 characters with letters and digits (or symbols), or as a number (PIN);
+a value named secret, token, key ... from 10 characters that look random. Placeholders (<your-key>, sk-..., ${X},
+changeme), references in code (os.environ[...], config.api_key) and paths do not count.
+Known limits (a guess from the text, not a proof): a password made only of words (correcthorsebatterystaple) or
+under 7 characters; a password with no word such as "password" or "şifre" next to it ("kedi1234 is the one");
+recovery codes and seed phrases; .pgpass lines; a secret split over two lines or two edits (an edit that adds only the
+value), encoded, or in a picture or a PDF.
 """
 
+import base64
 import json
+import os
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -29,34 +38,96 @@ RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is
 # Every pattern is linear: a name or prefix starts only where the character run starts (lookbehind on the whole run
 # class, not just letters), lookaheads are bounded and nested repeats are capped. A lazy prefix that could restart
 # after every - . _ made the scan quadratic (review 6 bug 11: 400 KB of "-" took minutes).
-SECRET_NAME = (r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?(?:password|passwd|pwd|şifre|sifre|parola|secret|token|"
-               r"api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]+){0,4}")  # DB_PASSWORD
-VALUE = r"[^\s\"'`<>()]"  # a value ends at a quote, space, bracket: getToken(user1) is a call
-PATTERNS = [  # (kind, regex); a group named v is the value the placeholder check looks at (else the whole match)
+# The name of a group says how the value in it is judged: p password, k key, w word after "password" in a sentence,
+# b base64 of a Basic login, g a bare "token <value>", v only the placeholder check (none: the whole match).
+START = r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?"  # the name may have a prefix: DB_PASSWORD, app.client_secret
+PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|şifre|sifre|parola|psk|wpa[_ -]?key|_pass|(?<![A-Za-z])(?:pass|pw))"
+KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_-]?key)?|token|api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key|"
+            r"preshared[_-]?key|app[_-]?key|auth[_-]?key|_pat(?![A-Za-z])|encryption[_-]?key|signing[_-]?key|credentials?)")
+ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?[ \t]{0,10}(?::=|=>|=(?!=)|:(?!:))[ \t]{0,10}"
+
+
+def assigned(name: str, g: str) -> str:
+    """name = "value" | 'value' | value, the value in group <g>q, <g>s or <g>."""
+    return (r"(?i)" + START + name + ASSIGN + rf"(?:\"(?P<{g}q>[^\"\n]{{1,200}})\"|'(?P<{g}s>[^'\n]{{1,200}})'|"
+            rf"(?P<{g}>[^\s\"'`<>;,]{{1,200}}))")
+
+
+TOKEN = r"(?<![A-Za-z0-9_-])"
+# "şifrem X", "sunucu parolası X", "the password for the NAS is X": no = or : needed after the word
+SENTENCE = (r"(?i)(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|pin(?: code| kodu)?)"
+            r"(?:m[ıi]z|n[ıi]z|l[ae]r[ıi]|s[ıi]|y[ıi]|m|n)?(?:[ıi]|n[ıi])?"
+            r"(?:[ \t]{1,3}(?:for|of)(?:[ \t]{1,3}(?:the|my|our))?[ \t]{1,3}[\w.-]{1,30})?"
+            r"(?P<sep>(?:[ \t]{0,3}:|(?:[ \t]{1,3}(?:is|are|was|şu|su|şudur|olarak))+:?|[ \t]{0,3}->)?)"
+            r"[ \t]{1,5}(?:şu[ \t]{0,3}:[ \t]{0,3})?[\"']?(?P<w>[^\s\"'`<>]{4,100})")
+PATTERNS = [  # (kind, regex)
     ("private key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
+    ("private key", r"\bPuTTY-User-Key-File-\d:|\bAGE-SECRET-KEY-1[A-Z0-9]{50,}"),
     ("AWS key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})"),
     ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
-    ("Anthropic key", r"(?<![A-Za-z0-9_-])sk-ant-" + RAND + r"[A-Za-z0-9_-]{20,}"),
-    ("OpenAI key", r"(?<![A-Za-z0-9_-])sk-(?!ant-)" + RAND + r"[A-Za-z0-9_-]{20,}"),  # also sk-proj-, sk-svcacct-
-    ("Stripe key", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    ("Anthropic key", TOKEN + r"sk-ant-" + RAND + r"[A-Za-z0-9_-]{20,}"),
+    ("OpenAI key", TOKEN + r"sk-(?!ant-)" + RAND + r"[A-Za-z0-9_-]{20,}"),  # also sk-proj-, sk-svcacct-
+    ("Stripe key", r"\b(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{16,}"),
     ("Slack token", r"\b(?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,}"),
     ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}"),
+    ("Google token", TOKEN + r"(?:GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_-]{30,})"),
     ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
     ("npm token", r"\bnpm_[A-Za-z0-9]{36}"),
-    ("JWT", r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("service key", TOKEN + r"(?:SG\.[A-Za-z0-9_-]{16,60}\.[A-Za-z0-9_-]{30,}|SK[0-9a-f]{32}\b|key-[0-9a-f]{32}\b|"
+                    r"dop_v1_[0-9a-f]{40,}|dapi[0-9a-f]{32}\b|shp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}|ntn_[A-Za-z0-9]{30,}|"
+                    r"secret_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|HRKU-[A-Za-z0-9_-]{30,}|"
+                    r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{30,}|"
+                    r"[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})"),  # the last: Discord bot
+    ("Telegram bot token", r"(?<![A-Za-z0-9_])(?:bot)?\d{8,10}:" + RAND + r"[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
+    ("webhook URL", r"\bhooks\.slack\.com/services/T[A-Z0-9]{6,20}/B[A-Z0-9]{6,20}/[A-Za-z0-9]{16,}|"
+                    r"\bdiscord(?:app)?\.com/api/webhooks/\d{10,25}/[A-Za-z0-9_-]{30,}|"
+                    r"\.webhook\.office\.com/webhookb2/[A-Za-z0-9@-]{10,100}/IncomingWebhook/[A-Za-z0-9]{20,}|"
+                    r"\boutlook\.office\.com/webhook/[A-Za-z0-9@-]{10,100}/IncomingWebhook/[A-Za-z0-9]{20,}|"
+                    r"\bhooks\.zapier\.com/hooks/catch/\d{3,12}/[A-Za-z0-9]{5,}"),
+    ("signed URL", r"[?&]sig=(?P<v>[A-Za-z0-9%+/=]{30,})"),
+    ("JWT", TOKEN + r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     ("bearer token", r"(?i)\bbearer[ \t]{1,10}(?P<v>(?=[A-Za-z0-9._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{20,}=*)"),
-    ("password in URL", r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{0,30}://[^\s:/@]{1,200}:(?P<v>[^\s:/@]{3,200})@[^\s/]"),
-    ("password or key", r"(?i)" + SECRET_NAME + r"[\"']?[ \t]{0,10}[:=][ \t]{0,10}[\"']?"
-                        r"(?P<v>(?=" + VALUE + r"{0,200}\d)(?=" + VALUE + r"{0,200}[A-Za-z])" + VALUE + r"{10,})"),
+    ("login header", r"(?i)\bbasic[ \t]{1,5}(?P<b>[A-Za-z0-9+/]{8,200}={0,2})"),
+    ("login header", r"(?i)\bauthorization[\"']?[ \t]{0,3}[:=][ \t]{0,3}[\"']?(?:token|apikey|api-key|key|bot)[ \t]{1,5}"
+                     r"(?P<v>(?=[A-Za-z0-9._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{20,})"),
+    ("session cookie", r"(?i)(?<![A-Za-z0-9_-])(?:PHPSESSID|JSESSIONID|connect\.sid|sessionid|session)="
+                       r"(?P<k>[A-Za-z0-9%._+/-]{16,200})"),
+    ("password in URL", r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{0,30}://[^\s:/@]{0,200}:(?P<v>[^\s/@]{3,200})@[^\s/]"),
+    ("password in command", r"\bcurl\b[^\n]{0,300}?[ \t](?:-u|--user)(?:[ \t]{1,3}|=)[\"']?[^\s:\"'$]{1,100}:"
+                            r"(?P<p>[^\s\"'$]{6,200})"),
+    ("password in command", r"\b(?:sshpass|docker[ \t]+login)\b[^\n]{0,200}?[ \t]-p[ \t]{0,3}[\"']?(?P<p>[^\s\"'$]{6,200})"),
+    ("password in command", r"\bmysql(?:dump|admin)?\b[^\n]{0,200}?[ \t]-p(?P<p>[^\s\"'$-][^\s\"'$]{5,200})"),
+    ("password in command", r"(?i)\bnet[ \t]+use\b[^\n]{0,200}?/user:[^\s]{1,100}[ \t]+(?P<p>[^\s/*][^\s]{5,200})"),
+    ("password in command", r"--(?:password|passwd|pass)(?:[ \t]{1,3}|=)[\"']?(?P<p>[^\s\"'$<-][^\s\"']{5,200})"),
+    ("password in command", r"--(?:token|api-key|secret)(?:[ \t]{1,3}|=)[\"']?(?P<k>[^\s\"'$<-][^\s\"']{9,200})"),
+    ("Wi-Fi password", r"\bWIFI:[^\n]{0,200}?;P:(?P<p>[^;\n]{6,200});|(?i:key content|anahtar (?:İ|i)çeriği)[ \t]{1,20}:"
+                       r"[ \t]{1,5}(?P<v>\S{8,100})"),
+    ("password or key", assigned(PASS_NAME, "p")),
+    ("password or key", assigned(KEY_NAME, "k")),
+    ("password or key", r"(?i)<(?:password|passwd|pwd)>(?P<p>[^<\n]{6,200})</|"
+                        r"<(?:secret|token|api[_-]?key)>(?P<k>[^<\n]{10,200})</|"
+                        r"\bkey=[\"'][A-Za-z]{0,30}(?:password|secret|token|apikey)[\"'][ \t]{1,5}value=[\"'](?P<kq>[^\"'\n]{10,200})"),
+    ("password or key", SENTENCE),
+    ("password or key", r"(?i)(?<![\w.-])(?:token|api[ _-]?key|secret)(?:[ \t]{1,3}(?:is|şu))?:?[ \t]{1,5}"
+                        r"(?P<g>(?=[A-Za-z0-9_-]{0,100}\d)[A-Za-z0-9_-]{24,100})"),  # g: only when nothing else said it
 ]
 COMPILED = [(name, re.compile(p)) for name, p in PATTERNS]
 CHUNK, OVERLAP = 4000, 400  # scan(): piece size and overlap
 # docs and examples: sk-..., <your-key>, xxxx, AKIAIOSFODNN7EXAMPLE, YOUR_TOKEN, ${TOKEN}, changeme, ****
-PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}\[\]]|\$\(|x{4,}|\*{3,}|0{6,}|example|sample|your[_-]|placeholder|"
+PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}]|\$\(|x{4,}|\*{3,}|0{6,}|example|sample|your[_-]|placeholder|"
                          r"dummy|fake|redacted|changeme|change[_-]me|replace[_-]?me|insert[_-]|not[_-]?a[_-]?real|"
-                         r"^(?:pass(?:word)?|secret|pwd|token|test|demo)$")
-EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
+                         r"^(?:pass(?:word)?|secret|pwd|token|test|demo)\d?$")
+# words that look like a password next to "password" and are none: tools and methods, dates, versions
+NOT_PASSWORD = re.compile(r"(?i)^(?:(?:1|one|last)password|keepass(?:xc)?\d*|(?:sha|md|aes|rsa|ed|argon|bcrypt|scrypt|"
+                          r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}|[2m]fa|"
+                          r"\d{4}-\d{2}-\d{2}.{0,8}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4})$")
+CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"]
+# unquoted and built like a name in code: args.password1, user_password, userPassword2
+NAME_IN_CODE = re.compile(r"^(?:[A-Za-z_]\w{0,60}(?:\??\.[A-Za-z_]\w{0,60}){1,8}\??|[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}|"
+                          r"[A-Z]{1,30}(?:_[A-Z0-9]{1,30}){1,8}|[a-z]{2,30}(?:[A-Z][a-z]{1,30}){1,8}\d?)$")
+UUID = re.compile(r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
 TARGET = r"(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}'|[^\s;|&<>()\"']{1,400})"  # one path argument
 WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is the file written
@@ -65,12 +136,21 @@ WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is
     r"\b(?:Set-Content|Add-Content|Out-File)\b(?:[ \t]{1,10}-(?:Literal)?(?:File)?Path)?[ \t]{1,10}(?!-)" + TARGET,
     r"\bopen\([ \t]{0,10}" + TARGET + r"[ \t]{0,10},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]",
     r"\bPath\([ \t]{0,10}" + TARGET + r"[ \t]{0,10}\)[ \t]{0,10}\.[ \t]{0,10}write_(?:text|bytes)\b",
+    r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\([ \t]{0,10}(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}')",  # node
 )]
+# sed/perl and their arguments up to the next ; & | > outside quotes
+IN_PLACE = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:sed|perl)\b((?:\"[^\"\n]{0,2000}\"|'[^'\n]{0,2000}'|"
+                      r"[^;&|\n\"'>]){0,2000})")
+# brain's own commands that write their argument into the brain
+BRAIN_WRITE = re.compile(r"(?:^|[;&|\n(])[ \t]{0,10}(?:(?:python3?|py)(?:[ \t]{1,5}-[A-Za-z0-9.]{1,10}){0,5}[ \t]{1,5}"
+                         r"[\"']?[^\s\"';|&]{0,300}brain\.py|[\"']?[^\s\"';|&]{0,300}(?<![\w-])brain(?:\.cmd)?)[\"']?[ \t]{1,5}"
+                         r"(?:capture|task[ \t]{1,5}add)\b([^;&|\n]{0,4000})")
 COPY = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:cp|mv|copy|move|Copy-Item|Move-Item)\b([^;&|\n]{0,2000})", re.I)
 ARG = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|\S+")
 NULL_TARGETS = {"/dev/null", "$null", "nul", "null", "/dev/stdout", "/dev/stderr"}
 CODE_WRITE = re.compile(r"\.write\(|\bwrite_(?:text|bytes)\(|\bwritelines\(|\bprint\([^)\n]{0,2000}\bfile[ \t]{0,3}=|"
                         r"\bopen\([^)\n]{0,2000},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]|"
+                        r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\(|"
                         r"\b(?:Set-Content|Add-Content|Out-File|New-Item|WriteAllText)\b", re.I)
 
 
@@ -80,17 +160,59 @@ def placeholder(value: str, kind: str = "") -> bool:
     if kind == "private key":  # value: the text after the header; a bare header counts (doctor, half pasted keys)
         return bool(re.search(r"\.\.\.|…|[<{]", value))
     core = re.sub(r"^[A-Za-z]+[_-]", "", value)  # drop a prefix such as ghp_ or sk- before counting characters
-    if PLACEHOLDER.search(value) or len(set(core.lower()) - set("-_")) <= 3:
-        return True
-    return kind == "password or key" and notRandom(value)
+    return bool(PLACEHOLDER.search(value)) or len(set(core.lower()) - set("-_")) <= 3
 
 
-def notRandom(value: str) -> bool:
-    """A `name: value` value that is no secret: a path or URL, or words joined by - _ . (v2-release-notes)."""
-    if "://" in value or re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%])", value):
-        return True
+def reference(value: str) -> bool:
+    """A path, a link or a variable instead of the value itself."""
+    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!vault)", value))
+
+
+def isPassword(value: str, sep: bool = True) -> bool:
+    """Something a person would use as a password: 7+ characters with letters and digits or symbols, or a number
+    (4+ digits after : or "is", 6+ without)."""
+    if reference(value) or NOT_PASSWORD.match(value) or placeholder(value):
+        return False
+    if re.fullmatch(r"\d{4,12}[#*]?", value):
+        return sep or len(value) >= 6
+    return (len(value) >= 7 and any(c.isalpha() for c in value)
+            and any(c.isdigit() or c in "!@#$%^&*+=?" for c in value.rstrip("!?.")))
+
+
+def isKey(value: str) -> bool:
+    """A value of a secret-ish name that looks random: 10+ characters, letters and digits, no words joined by - _ .
+    (v2-release-notes, gpt4o-mini)."""
+    if len(value) < 10 or " " in value or reference(value) or placeholder(value):
+        return False
+    if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        return False
     parts = [p for p in re.split(r"[-_.]", value) if p]
-    return len(parts) > 1 and all(p.isalpha() or len(p) <= 5 for p in parts)
+    return not (len(parts) > 1 and all(p.isalpha() or len(p) <= 5 for p in parts))
+
+
+def secretMatch(m: re.Match, kind: str) -> bool:
+    """The match holds a real secret: judged by the name of the group that took the value (see PATTERNS)."""
+    group = next((n for n, v in m.groupdict().items() if v is not None and n != "sep"), None)
+    value = m.group(group) if group else m.group(0)
+    if group is None or group == "v":
+        return not placeholder(value, kind)
+    if group == "b":
+        try:
+            user, colon, password = base64.b64decode(value + "=" * (-len(value) % 4)).decode("utf-8").partition(":")
+        except ValueError:
+            return False
+        return bool(colon and len(password) >= 4 and password.isprintable() and not placeholder(password))
+    quoted = group[1:] in ("q", "s")
+    value = value.rstrip(".,;:)]}")
+    if not quoted and (CALL.search(value) or group != "w" and NAME_IN_CODE.match(value)):
+        return False
+    if group[0] == "w":
+        return isPassword(value, bool(m.group("sep")))
+    if group[0] == "p":
+        return " " not in value and isPassword(value)
+    if kind == "session cookie" and UUID.match(value):
+        return False  # a session id in a log or note, not a login
+    return isKey(value)
 
 
 def chunks(text: str):
@@ -111,14 +233,15 @@ def scan(text: str) -> list[str]:
     text = textClean.clean(text)
     found = []
     for name, rx in COMPILED:
-        if any(not placeholder(m.group("v") if "v" in rx.groupindex else m.group(0), name)
-               for piece in chunks(text) for m in rx.finditer(piece)):
+        if "g" in rx.groupindex and found:
+            continue
+        if name not in found and any(secretMatch(m, name) for piece in chunks(text) for m in rx.finditer(piece)):
             found.append(name)
     return found
 
 
 def written(toolInput: dict) -> str:
-    parts = [toolInput.get("content", ""), toolInput.get("new_string", "")]
+    parts = [toolInput.get(key, "") for key in ("content", "new_string", "new_source")]
     edits = toolInput.get("edits")
     parts += [e.get("new_string", "") for e in (edits if isinstance(edits, list) else []) if isinstance(e, dict)]
     return "\n".join(p for p in parts if isinstance(p, str))
@@ -138,6 +261,14 @@ def writeTargets(command: str) -> list[str]:
     """Paths the command writes to, as far as the text shows: redirects (not 2>&1 or /dev/null), | tee, Set-Content,
     Add-Content, Out-File, cp/mv/Copy-Item/Move-Item destination, open(path, 'w'), Path(path).write_text."""
     targets = [unquote(m.group(1)) for rx in WRITE_TARGETS for m in rx.finditer(command)]
+    for m in IN_PLACE.finditer(command):
+        args = ARG.findall(m.group(1))
+        if not any(re.match(r"-[A-Za-z]{0,5}i|--in-place", a) for a in args):
+            continue
+        scripted = any(re.match(r"-[A-Za-z]{0,5}[ef]$|--expression|--file", a) for a in args)
+        rest = [a for i, a in enumerate(args) if not a.startswith("-")
+                and not (i and re.match(r"-[A-Za-z]{0,5}[eEf]$|--expression$|--file$", args[i - 1]))]
+        targets += [unquote(a) for a in (rest if scripted else rest[1:])]  # without -e the first one is the script
     for m in COPY.finditer(command):
         args = [unquote(a) for a in ARG.findall(m.group(1)) if not a.startswith("-")]
         if len(args) >= 2:
@@ -149,11 +280,11 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
     """True: the path is in the brain and not in private/; False: elsewhere or in private/; None: cannot tell (a
     relative path without a usable cwd, a $variable)."""
     norm, root = normPath(path), normPath(brain.as_posix()).rstrip("/")
-    if re.match(r"^[a-z]:/.*~\d", norm):  # a Windows short name (C:/Users/SOMEON~1/...)
-        try:
-            norm = normPath(Path(norm).resolve().as_posix())
-        except (OSError, ValueError):
-            pass
+    if re.match(r"^(?:[a-z]:)?/", norm):  # private/../inbox is inbox, a link into the brain is the brain
+        norm = posixpath.normpath(norm)
+        real = os.path.realpath(norm if os.name == "nt" else path)
+        if norm != root and not norm.startswith(root + "/") or os.path.exists(os.path.dirname(real)):
+            norm = normPath(Path(real).as_posix())
     if norm == root or norm.startswith(root + "/"):
         rel = norm[len(root):].strip("/").split("/")
         return "private" not in [x.lower() for x in rel[:-1]]
@@ -181,6 +312,10 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
     except OSError:
         here = False
     base = Path(cwd).resolve() if here else None
+    for m in BRAIN_WRITE.finditer(command):
+        other = re.search(r"--brain(?:[ \t]{1,5}|=)" + TARGET, m.group(1))
+        if not other or inBrain(unquote(other.group(1)), base, brain) is not False:
+            return True
     results = [inBrain(t, base, brain) for t in writeTargets(command)]
     if any(results) or (here and None in results):
         return True
@@ -188,7 +323,7 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
         return False  # no write call, or every write target is known and outside the brain (or in private/)
     folded = re.sub(r"(?<![\w.])/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
     root = re.escape(normPath(brain.as_posix()).rstrip("/"))
-    mentions = ["private" not in m.group(1).lower().split("/")[:-1]
+    mentions = ["private" not in posixpath.normpath("/" + m.group(1).lower().strip("/")).split("/")[1:-1]
                 for m in re.finditer(root + r"(?![^/\s\"'`;|&<>)])((?:/[^\s\"'`;|&<>)]{0,400})?)", folded)]
     if mentions:  # brain paths in the text (C:/x/brain/..., /c/x/brain/...; not a sibling such as brainBackup)
         return any(mentions)
@@ -213,9 +348,10 @@ def hook(data: dict, brain: Path = BRAIN) -> str | None:
     if not isinstance(data, dict) or data.get("tool_name") not in EDIT_TOOLS:
         return None
     toolInput = data.get("tool_input")
-    if not isinstance(toolInput, dict) or not isinstance(toolInput.get("file_path"), str):
+    target = toolInput.get("file_path", toolInput.get("notebook_path")) if isinstance(toolInput, dict) else None
+    if not isinstance(target, str):
         return None
-    path = Path(toolInput["file_path"])
+    path = Path(target)
     if not path.is_absolute():
         path = Path(data["cwd"] if isinstance(data.get("cwd"), str) else ".") / path
     path = path.resolve()

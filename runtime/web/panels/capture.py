@@ -52,6 +52,8 @@ def save(store, body: dict) -> str:
         except SystemExit as e:
             raise PanelError(400, "captureFailed") from e
         return out.split(": ", 1)[-1]
+    from safety import textClean  # noqa: PLC0415
+    value, note = textClean.clean(value), textClean.clean(note)  # half an emoji must not fail the write
     text = f"date: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
     return fresh(store, "private/inbox", f"{value.strip()}\n\n{text}")
 

@@ -24,6 +24,7 @@ ALLOW = {
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),
+    "capture/capture.py": (1, "an empty file it has just claimed, when filling it failed"),
     "capture/hotkey.py": (3, "the hotkey shortcut file (Startup) and its losable data files"),
     "memory/cards.py": (1, "a session card file once its text is in diary/ (unchanged since read)"),
     "sync/tree.py": (7, "a note another machine deleted or moved, only while it still has the text that is in git's history "

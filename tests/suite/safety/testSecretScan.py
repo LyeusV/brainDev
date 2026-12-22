@@ -18,7 +18,7 @@ from safety import secretScan  # noqa: E402
 FAKE_GH = "ghp_" + "a1B2c3D4e5" * 4  # built at runtime: no real-looking token in the source
 GOLDEN = Path(__file__).with_name("secretGolden.txt")
 ALPHABETS = {"R": "abcdefghijkmnopqrstuvwyzABCDEFGHJKLMNPQRSTUVWYZ23456789", "U": "ABCDEFGHJKLMNPQRSTUVWYZ234567",
-             "H": "0123456789abcdef"}
+             "H": "0123456789abcdef", "D": "0123456789"}
 
 
 def goldenCases():
@@ -33,7 +33,7 @@ def goldenCases():
     for line in GOLDEN.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
             kind, text = (part.strip() for part in line.split("|", 1))
-            yield (None if kind == "-" else kind), re.sub(r"\{([RUH]):(\d+)\}", fill, text).replace("\\n", "\n")
+            yield (None if kind == "-" else kind), re.sub(r"\{([RUHD]):(\d+)\}", fill, text).replace("\\n", "\n")
 
 
 class TestSecretScan(unittest.TestCase):
@@ -73,10 +73,24 @@ class TestSecretScan(unittest.TestCase):
         self.assertGreater(len(cases), 40)
         for kind, text in cases:
             found = secretScan.scan(text)
-            if kind is None:
+            if kind and kind[0] in "?!":
+                continue  # a known limit: only counted (testGoldenNumbers)
+            if kind == "*":
+                self.assertTrue(found, f"missed: {text}")
+            elif kind is None:
                 self.assertEqual(found, [], f"false positive: {text}")
             else:
                 self.assertIn(kind, found, f"missed: {text}")
+
+    def testGoldenNumbers(self):
+        """The whole list, known limits too: at least 90 % of the secrets found, at most 3 % false alarms."""
+        cases = [(kind, secretScan.scan(text)) for kind, text in goldenCases()]
+        secrets = [found for kind, found in cases if kind and not kind.startswith("!")]
+        harmless = [found for kind, found in cases if not kind or kind.startswith("!")]
+        self.assertGreaterEqual(len(secrets), 180)
+        self.assertGreaterEqual(len(harmless), 220)
+        self.assertGreaterEqual(sum(map(bool, secrets)) / len(secrets), 0.95)
+        self.assertLessEqual(sum(map(bool, harmless)) / len(harmless), 0.01)
 
     def testEveryKindHasAGoldenCase(self):
         kinds = {kind for kind, _ in goldenCases()}
@@ -118,7 +132,7 @@ class TestSecretScan(unittest.TestCase):
 
     def testHookInSettings(self):
         settings = json.loads((self.brain / ".claude" / "settings.json").read_text())
-        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|Bash|PowerShell")
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell")
 
     @unittest.skipUnless(os.name == "nt", "Windows short names")
     def testShortNameOfTheBrain(self):
@@ -179,11 +193,37 @@ class TestSecretScan(unittest.TestCase):
         self.assertIsNone(shell(f"python - <<'EOF'\nopen(p, 'w').write('{FAKE_GH}')  # {brain}/private/k.md\nEOF",
                                 cwd=other))
 
+    def testWaysAroundTheCheck(self):
+        """brain's own write commands, in-place edits, node, notebooks and odd spellings of a path are checked too."""
+        brain, other = self.brain.resolve().as_posix(), Path(self.tmp.name).resolve() / "app"
+        other.mkdir()
+
+        def check(tool, toolInput, cwd=brain):
+            return secretScan.hook({"tool_name": tool, "cwd": str(cwd), "tool_input": toolInput}, self.brain.resolve())
+
+        for command, cwd in [(f'python .brain/brain.py capture "{FAKE_GH}"', brain), (f'brain capture "{FAKE_GH}"', other),
+                             (f'python .brain/brain.py task add "rotate {FAKE_GH}"', brain),
+                             (f"sed -i 's/x/{FAKE_GH}/' inbox/a.md", brain), (f"sed -i 's/a/b/; s|x|{FAKE_GH}|' inbox/a.md", brain),
+                             (f"perl -pi -e 's/x/{FAKE_GH}/' inbox/a.md", brain),
+                             (f"sed -i.bak -e 's/x/{FAKE_GH}/' {brain}/inbox/a.md", other),
+                             (f"node -e \"require('fs').writeFileSync('inbox/a.md','{FAKE_GH}')\"", brain),
+                             (f"node -e \"require('fs').appendFileSync('{brain}/inbox/a.md','{FAKE_GH}')\"", other),
+                             (f"echo {FAKE_GH} > {brain}/private/../inbox/a.md", other)]:
+            self.assertIsNotNone(check("Bash", {"command": command}, cwd), command)
+        for command, cwd in [(f"echo {FAKE_GH} | clip", brain), (f"sed 's/x/{FAKE_GH}/' inbox/a.md", brain),
+                             (f"sed -i 's/x/{FAKE_GH}/' {other.as_posix()}/a.md", brain),
+                             (f'brain capture --brain {other.as_posix()} "{FAKE_GH}"', other),
+                             (f'echo "run brain capture {FAKE_GH}"', brain)]:
+            self.assertIsNone(check("Bash", {"command": command}, cwd), command)
+        self.assertIsNotNone(check("NotebookEdit", {"notebook_path": f"{brain}/inbox/a.ipynb", "new_source": FAKE_GH}))
+
     def testScanIsLinear(self):  # review 6 bug 11: quadratic regexes stalled the hook on long runs
         import base64
         import time
         cases = ["-" * 400_000, "." * 400_000, "a." * 200_000, "token=" * 70_000, "eyJ-" * 100_000, "sk-" * 130_000,
                  "x://a:" * 70_000, "token_a" * 60_000, "bearer " * 60_000,
+                 "password " * 40_000, "şifre: " * 50_000, "password for " * 30_000, "password is " * 30_000,
+                 "curl -u " * 40_000, "mysql -p" * 40_000, "api_key" * 50_000, "a_pass" * 60_000, "sig=?" * 70_000,
                  "data:image/png;base64," + base64.urlsafe_b64encode(bytes(range(256)) * 1200).decode()]
         for text in cases:
             best = 9.0
