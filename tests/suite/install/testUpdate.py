@@ -386,9 +386,11 @@ class TestUpdate(unittest.TestCase):
     def testCmdKeepsExitCode(self):
         import subprocess
         cmd = self.brain / ".brain" / "brain.cmd"
-        r = subprocess.run([str(cmd), "update", "--check"],
-                           capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
+        for args, code in ((["title"], 0), (["update", "--check"], 1)):
+            # env is given: on Windows a child that only inherits loses an empty variable, and would ask the real GitHub
+            r = subprocess.run([str(cmd), *args], capture_output=True, text=True, env={**os.environ, "BRAIN_RELEASE_API": ""})
+            self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        self.assertIn("release check is off", r.stdout + r.stderr)
 
     def testNoticeOncePerDayAndOff(self):
         with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"), \
