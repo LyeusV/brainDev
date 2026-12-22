@@ -403,8 +403,8 @@ def checkCards(d: Doctor) -> None:
                  " see brain cards --preview)", lambda: cards.archive(d.brain, now))
 
 
-def threadList(text: str) -> list[tuple[str, str]]:
-    """Open threads of memory/threads.md: (topic, last Status date or ""). Ends at `## Closed`.
+def threadList(text: str, today: date | None = None) -> list[tuple[str, str]]:
+    """Open threads of memory/threads.md: (topic, newest Status date or ""). Ends at `## Closed`.
     Open threads are `### topic` headings; old-style `- topic: state` lines before the first heading count too."""
     out, inThreads = [], False
     for line in text.splitlines():
@@ -416,14 +416,14 @@ def threadList(text: str) -> list[tuple[str, str]]:
             inThreads = True
         elif not inThreads and re.match(r"^[-*]\s+\S", s):
             out.append([s[2:].split(":", 1)[0].strip(), ""])
-        elif inThreads and re.match(r"^(?:[-*]\s+)?\**Status\**:", s, re.I) and (days := DAY.findall(s)):
-            out[-1][1] = days[-1]
+        elif inThreads and re.match(r"^(?:[-*]\s+)?\**Status\**:", s, re.I) and DAY.search(s):
+            out[-1][1] = context.statusDate(s, f"{today or date.today():%Y-%m-%d}")
     return [tuple(t) for t in out]
 
 
 def checkThresholds(d: Doctor) -> None:
     if (n := d.note("memory/threads.md")) and n.text is not None:
-        threads = threadList(n.text)
+        threads = threadList(n.text, d.today)
         if len(threads) > MAX_THREADS:
             d.add("warn", f"memory/threads.md: {len(threads)} open threads (more than {MAX_THREADS}); "
                           "close, merge or park some under ## Closed")
@@ -434,6 +434,12 @@ def checkThresholds(d: Doctor) -> None:
         if old := [f"{t} ({day})" for t, day in threads if day and day < limit]:
             d.add("warn", f"memory/threads.md: {len(old)} threads with a Status older than {THREAD_STALE_DAYS} days: "
                           f"{short(old)}; update or close them")
+        for item in context.threadItems(n.text)[0]:
+            topic, *lines = item.split("\n")
+            if (size := max(map(len, lines), default=0)) > context.THREAD_LINE_MAX:
+                d.add("warn", f"memory/threads.md: thread {topic.lstrip('# ')} is too long (a line of {size} chars, "
+                              f"sessions see the first {context.THREAD_LINE_MAX}); keep how it stands now, move the "
+                              "history to the project note or diary/")
     if (n := d.note("memory/rules.md")) and n.text is not None:
         rules = [l for l in n.text.splitlines() if re.match(r"^[-*]\s+(?!~~)(?![-*\s]*$)\S", l)]  # top level only
         if len(rules) > MAX_RULES:
