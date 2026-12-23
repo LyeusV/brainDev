@@ -447,6 +447,14 @@ class TestLink(unittest.TestCase):
         self.assertNotIn(f'"{self.brain.as_posix()}"', self.hookTexts())
         self.assertEqual(link.loadLinks()[str(self.project)]["brain"], str(other))
 
+    def testLinkAgainAfterTheBrainMovedKeepsTheName(self):
+        link.link(self.project, self.brain, "shop", ["claude"])
+        new = self.brain.with_name("movedBrain")
+        self.brain.rename(new)
+        link.link(self.project, new, None)
+        self.assertEqual(link.loadLinks()[str(self.project)]["name"], "shop")
+        self.assertIn("'--project','shop'", self.hookTexts().replace(" ", ""))
+
     def testUnlinkAfterTheBrainMoved(self):
         self.writeSettings('{"model": "opus"}')
         link.link(self.project, self.brain, None)
@@ -564,6 +572,42 @@ class TestLink(unittest.TestCase):
         self.assertIn(".claude/skills/brain-", out)
         self.assertIn("project note myApp.md", out)
         self.assertNotIn("Linked project", context.build(self.brain, datetime(2026, 12, 6, 12, 0)))
+
+    def testProjectPutAwayOnAnotherComputer(self):
+        """Sync took projects/<p>/ away; the folder linked here went on writing there, and the project was born again."""
+        def head() -> str:
+            return context.build(self.brain, datetime(2026, 12, 6, 12, 0), project="myApp")
+        note = self.brain / "projects" / "myApp" / "myApp.md"
+        with contextlib.redirect_stdout(io.StringIO()):
+            link.link(self.project, self.brain, None, ["claude"])
+        self.assertNotIn("put away", head())  # linked a moment ago: no notes yet
+        for where, folder in (("archive", "archive/myApp"), ("trash", None)):
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text("uses Flutter", encoding="utf-8")
+            self.assertNotIn("put away", head())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(link.moveProject(self.brain, "myApp", where))
+            folder = folder or next((self.brain / "trash").glob("*/projects/myApp")).relative_to(self.brain).as_posix()
+            note.parent.mkdir()  # git leaves the empty folder
+            self.assertEqual(link.putAway(self.brain, "MYAPP"), folder)
+            out = head()
+            self.assertIn("## Linked project: myApp (put away)\n", out)
+            self.assertIn(f"its notes are in {folder}/ there", out)
+            self.assertNotIn("Save there on your own", out)
+            d = doctor.Doctor(self.brain, True, date(2026, 12, 6))
+            d.current = "links"
+            doctor.checkLinks(d)
+            self.assertTrue([i for i in d.items if i["level"] == "remind" and f"put away ({folder}/)" in i["message"]], d.items)
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                link.listLinks(self.brain)
+            self.assertIn(f"[put away: {folder}/]", said.getvalue())
+            note.parent.rmdir()
+            (self.brain / folder).rename(note.parent)  # going on
+            self.assertIn("uses Flutter", head())
+        single = self.brain / "trash" / "2026-12-06-1000" / "projects" / "myApp" / "idea.md"  # one note of it in the trash
+        single.parent.mkdir(parents=True)
+        note.rename(single)
+        self.assertIsNone(link.putAway(self.brain, "myApp"))
 
     def testCliNeedsBrainFromDev(self):
         r = subprocess.run([sys.executable, str(ROOT / "runtime" / "brain.py"), "link", str(self.project)],

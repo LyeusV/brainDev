@@ -3,7 +3,15 @@ import { marked } from "marked";
 
 const CODE = /(^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n[\s\S]*?^[ \t>]*(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
 const PICTURE = /!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp|bmp|avif))\\?(?:\|([^\]]*))?\]\]/gi;  // ![[picture.png]], ![[picture.png|300]]: as in Obsidian
-const WIKI = /\[\[([^\]|#]+?)(?:#[^\]|]*?)?\\?(?:\|([^\]]+))?\]\]/g;
+const WIKI = /(!?)\[\[([^\]|#]+?)(?:#([^\]|]*?))?\\?(?:\|([^\]]+))?\]\]/g;
+const SHOWN = /\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i;  // files the browser opens as they are (web/panels/files.py SHOWN)
+
+/** The address of a file that opens as it is ("" for any other): name as in [[name]], from: the note it stands in.
+ *  part: what stood behind the # (page=3 of a PDF). */
+export function fileUrl(name: string, from: string, part = ""): string {
+  if (!SHOWN.test(name)) return "";
+  return "/api/files/raw?" + new URLSearchParams({ name, from }) + (/^page=\d+$/.test(part) ? "#" + part : "");
+}
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -15,8 +23,8 @@ export function prepare(text: string, front = true): string {
   const body = front ? text.replace(/^---\n[\s\S]*?\n---\n/, (fm) => "```yaml\n" + fm.slice(4, -4) + "```\n") : text;
   // links only outside code (fences and `inline`): there they stay as written
   return body.split(CODE).map((part, i) => (i % 2 ? part : part.replace(PICTURE, (_, target: string, size?: string) =>
-    `![${target.trim().replace(/[\\[\]]/g, "")}${size ? "\\|" + size.trim() : ""}](${encodeURIComponent(target.trim()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})`).replace(WIKI, (_, target: string, label?: string) =>
-    `<a href="#" data-wiki="${escapeHtml(target.trim())}">${escapeHtml((label ?? target).trim())}</a>`))).join("");
+    `![${target.trim().replace(/[\\[\]]/g, "")}${size ? "\\|" + size.trim() : ""}](${encodeURIComponent(target.trim()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})`).replace(WIKI, (_, mark: string, target: string, part?: string, label?: string) =>  // ![[file.pdf]]: a link too
+    `${SHOWN.test(target.trim()) ? "" : mark}<a href="#" data-wiki="${escapeHtml(target.trim())}"${part?.startsWith("page=") ? ` data-part="${escapeHtml(part)}"` : ""}>${escapeHtml((label ?? target).trim())}</a>`))).join("");
 }
 
 const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;

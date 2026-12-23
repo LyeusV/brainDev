@@ -104,16 +104,16 @@
 <p class="muted small help">{t("board.help")}</p>
 
 <Waiting kinds={["task"]} formFull={() => !!text.trim()} onEdit={(item) => (text = item.text)} onSent={p.reload} />
+{#if !readOnly}
+  <form class="quick" onsubmit={add}>
+    <input class="what" type="text" maxlength="200" placeholder={t("board.placeholder")} bind:value={text} aria-label={t("board.placeholder")} enterkeyhint="done" />
+    <button class="btn addBtn" type="submit" disabled={!text.trim()} aria-label={t("tasks.add")} title={t("tasks.add")}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </form>
+{/if}
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
-  {#if !readOnly}
-    <form class="quick" onsubmit={add}>
-      <input class="what" type="text" maxlength="200" placeholder={t("board.placeholder")} bind:value={text} aria-label={t("board.placeholder")} enterkeyhint="done" />
-      <button class="btn addBtn" type="submit" disabled={!text.trim()} aria-label={t("tasks.add")} title={t("tasks.add")}>
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-      </button>
-    </form>
-  {/if}
   <div class="board">
     {#each statuses as status}
       {@const tasks = column(status)}

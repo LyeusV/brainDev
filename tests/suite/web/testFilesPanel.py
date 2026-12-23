@@ -39,6 +39,21 @@ class TestFilesPanel(Brain):
                 files.raw(self.store, {"path": bad})
             self.assertIn(e.exception.status, (403, 404))
 
+    def testLinkToAFile(self):
+        """[[name.ext]] in a note, as in Obsidian: next to the note, from the brain's root, or by its name anywhere."""
+        self.write("projects/demo/costs.csv", "a,b\n")
+        self.write("resources/costs.csv", "far\n")
+        self.write("private/pin.csv", "x\n")
+        self.write("trash/x/gone.csv", "x\n")
+        ask = lambda name, note="projects/demo/demo.md": files.data(self.store, {"name": name, "from": note})["path"]  # noqa: E731
+        self.assertEqual(ask("costs.csv"), "projects/demo/costs.csv")
+        self.assertEqual(ask("resources/costs.csv"), "resources/costs.csv")
+        self.assertEqual(ask("Demo/Costs.csv", "notes/x.md"), "projects/demo/costs.csv")
+        for bad in ("gone.csv", "none.csv", "../../x.csv", ".brain/version.txt"):
+            with self.assertRaises(PanelError, msg=bad) as e:
+                ask(bad)
+            self.assertIn(e.exception.status, (403, 404))
+
     def testRefused(self):
         self.write("trash/x/a.md", "gone\n")
         for bad in (".brain/manifest.json", "../x", "a/../../x", ".git", "C:/Windows", "Trash", "Trash/x/a.md",

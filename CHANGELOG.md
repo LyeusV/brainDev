@@ -2,6 +2,21 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.27.0 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.27.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+New:
+- **Links to files open on the web page.** `[[report.pdf]]` and `[[photo.png]]` open in a new tab (`[[report.pdf#page=3]]` at that page, `![[report.pdf]]` works too), any other file (`[[costs.csv]]`) on the Files screen. A link to a file that is gone says so.
+- **A project put away on one computer is told on the others.** After `brain unlink <name> --archive` (or `--trash`) on one PC, sync takes the project's folder away on the other PC too, but its linked folder went on writing there and the project was born again. Now the AI there says that the project was put away and asks: end the link, or go on with it? `brain doctor` and `brain links` show it too.
+- **Plans and Tasks take new items without a connection from the start:** the line to add one is there at once, also when the page was opened offline. What you add waits on the device and is sent once.
+
+Fixed:
+- `brain undo`: a file over 5 MB that changed places with a folder of its own name went to the trash and nothing came back; it stays now.
+- `brain link` after the brain was moved: the project keeps the name you gave it with `--name`.
+- Plans: "Make it a task" and back again took the tick off a finished item.
+- A message about a private file with an apostrophe and a space in its name (`parents' notes.md`) showed the end of the name.
+
 ## 0.26.13 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.13.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

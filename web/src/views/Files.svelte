@@ -7,7 +7,7 @@
   import { t, errorText, when, fmt } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
   import { toHash } from "../lib/hash";
-  import { render, linked } from "../lib/markdown";
+  import { render, wikiTarget } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import NoteEditor from "../components/NoteEditor.svelte";
@@ -138,8 +138,8 @@
     e.preventDefault();
     if (!a.dataset.wiki) return;  // [text](#part)
     try {
-      const hit = linked<{ path: string }>((await api.panel("notes")).notes, a.dataset.wiki);
-      if (hit) go("files", hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
+      const to = await wikiTarget((await api.panel("notes")).notes, a.dataset.wiki, file?.path ?? ""), path = to.note ?? to.file;
+      if (path) go("files", path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
     } catch (err) { show(errorText(err), "error"); }
   }
   let closed = false;  // this screen is no longer shown

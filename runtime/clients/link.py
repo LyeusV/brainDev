@@ -720,6 +720,7 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
         if not unlink(project, Path(info["brain"])):
             print("nothing linked")
             return
+        name = name or (info.get("name") if isGone(info) else None)  # the brain was moved: the project keeps its name
         info = {}
     name = name or info.get("name") or project.name  # linked again: under the name it has
     if agentList:  # one more agent: the ones linked before stay, all under the same name
@@ -815,10 +816,28 @@ def projectsOf(brain: Path) -> list[str]:
 
 def projectFolder(brain: Path, name: str) -> Path | None:
     """brain/projects/<name> (case ignored), or None."""
-    root = brain / "projects"
+    return folderOf(brain / "projects", name)
+
+
+def folderOf(root: Path, name: str) -> Path | None:
     for folder in sorted(root.iterdir()) if root.is_dir() else []:
         if folder.is_dir() and folder.name.lower() == name.strip().lower():
             return folder
+    return None
+
+
+def putAway(brain: Path, name: str) -> str | None:
+    """Where the notes of a linked project went, "archive/<p>" or "trash/<time>/projects/<p>", when it was put away (often on
+    another computer, sync brought it); None while projects/<p>/ holds a file, or when there is no such project at all."""
+    def files(folder: Path) -> list[str]:
+        return [p.name.lower() for p in fsUtil.walkFiles(folder)]
+    if (here := projectFolder(brain, name)) and files(here):
+        return None
+    if (old := folderOf(brain / "archive", name)) and files(old):
+        return old.relative_to(brain).as_posix()
+    for day in sorted((brain / "trash").glob("*/projects"), reverse=True):  # with its main note: not one note of it
+        if (old := folderOf(day, name)) and f"{old.name.lower()}.md" in files(old):
+            return old.relative_to(brain).as_posix()
     return None
 
 
@@ -866,5 +885,7 @@ def listLinks(brain: Path | None = None) -> None:
     for project, info in links.items():
         present = [a for a in agents.AGENTS if (Path(project) / FILES[a][0]).is_file()]
         state = "" if present else "  [missing settings]"
+        if away := putAway(Path(info["brain"]), linkName(project, info)):
+            state += f"  [put away: {away}/]"
         print(f"{project}  name={info.get('name', '?')}  agents={','.join(info.get('agents', ['claude']))}"
               f"  linked={info.get('linked', '?')}{state}")

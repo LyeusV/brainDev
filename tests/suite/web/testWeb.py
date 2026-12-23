@@ -601,6 +601,10 @@ class TestServer(Brain):
         raw = "/api/files/raw?path=" + json.loads(body)["saved"]
         status, headers, got = self.call("GET", raw, Cookie=ok["Cookie"])  # and it opens on the web, as it was sent
         self.assertEqual((status, headers["content-type"], headers["x-content-type-options"], got), (200, "image/jpeg", "nosniff", data))
+        gone = "/api/files/raw?name=notes/%C3%B6dev%20%232.pdf&from=notes/a.md"  # a link in a note to a file that is not there
+        self.assertEqual(self.call("GET", gone, Cookie=ok["Cookie"])[0], 404)
+        status, headers, _ = self.call("GET", gone, Cookie=ok["Cookie"], Sec_Fetch_Mode="navigate")  # opened in a tab: the page says so
+        self.assertEqual((status, headers["location"]), (303, "/#files/notes/%C3%B6dev%20%232.pdf"))
         self.assertEqual(self.call("GET", raw)[0], 401)
         self.assertEqual(self.call("GET", raw, Cookie=ok["Cookie"], Sec_Fetch_Site="cross-site")[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)

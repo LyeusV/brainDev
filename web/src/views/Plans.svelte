@@ -1,7 +1,7 @@
 <script lang="ts">
   // Plans: a quick add line with the week under it (Enter adds to the chosen day), what is late, and the days' plan
   // items (plans/plan-<day>.md). A click on an item opens it in TaskSheet; there it can become a task (Tasks screen).
-  import { panel } from "../lib/load.svelte";
+  import { panel, SHOWN } from "../lib/load.svelte";
   import { api } from "../lib/api";
   import { t, errorText, lang } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
@@ -20,7 +20,11 @@
   let when = $state("");
   let shownDay = "";
   let readOnly = $derived(!!nav.status?.readOnly);
-  let today = $derived(p.data?.today ?? "");
+  // The add line is there at once, also without a connection: until the server has answered, today is this device's.
+  const deviceDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  let here = $state(deviceDay());
+  $effect(() => { const look = () => (here = deviceDay()); window.addEventListener(SHOWN, look); return () => window.removeEventListener(SHOWN, look); });
+  let today = $derived((p.data?.today ?? here) as string);
   $effect(() => { if (today && (!when || when === shownDay)) when = today; shownDay = today; });  // after midnight: the new day
 
   function shift(d: string, n: number): string {
@@ -200,53 +204,53 @@
   </div>
 
   <Waiting kinds={["plan"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
-  {#if p.error}<div class="card">{p.error}</div>
-  {:else if p.data}
-      <div class="days">
-        {#if !readOnly}
-          <form class="quick" onsubmit={add}>
-            <div class="line">
-              <input class="what" type="text" maxlength="500" placeholder={t("tasks.placeholder")} bind:value={text} onkeydown={addKeys}
-                aria-label={t("tasks.placeholder")} enterkeyhint="done" />
-              <button class="btn addBtn" type="submit" disabled={!text.trim()} aria-label={t("tasks.add")} title={t("tasks.add")}>
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-              </button>
-            </div>
-            <div class="week" role="group" aria-label={t("taskSheet.day")}>
-              {#each week as d (d)}
-                <button type="button" class="wd" class:on={when === d} class:now={d === today} aria-pressed={when === d} title={d} aria-label={`${dayName(d)} ${d}`} onclick={() => choose(d)}>
-                  <span class="wdName">{weekday(d)}</span><span class="wdNum">{Number(d.slice(8))}</span><span class="wdDot" class:has={left(d) > 0}></span>
-                </button>
-              {/each}
-              <label class="wd other" class:on={!!when && !week.includes(when)} title={t("tasks.otherDay")}>
-                {#if when && !week.includes(when)}<span class="wdName">{weekday(when)}</span><span class="wdNum">{when.slice(5)}</span>
-                {:else}<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}
-                <input type="date" bind:value={when} required aria-label={t("tasks.otherDay")} />
-              </label>
-            </div>
-          </form>
-        {/if}
-        {#if late.length || older.length}
-          <section class="day late">
-            <header class="dayHead"><h2>{t("tasks.late")}</h2><span class="muted small count">{late.length + older.length}</span></header>
-            {#if late.length}<ul class="rows">{#each late as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>{/if}
-            {#if older.length}
-              <details class="settled older">
-                <summary>{t("tasks.older", { n: older.length })}</summary>
-                <ul class="rows">{#each older as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
-              </details>
-            {/if}
-          </section>
-        {/if}
-        {#each ahead as day (day.day)}{@render dayList(day)}{/each}
-        {#if past.length}
-          <details class="settled">
-            <summary>{t("tasks.settled", { n: past.length })}</summary>
-            {#each past as day (day.day)}{@render dayList(day)}{/each}
-          </details>
-        {/if}
-      </div>
-  {:else}<p class="muted">{t("loading")}</p>{/if}
+  <div class="days">
+    {#if !readOnly}
+      <form class="quick" onsubmit={add}>
+        <div class="line">
+          <input class="what" type="text" maxlength="500" placeholder={t("tasks.placeholder")} bind:value={text} onkeydown={addKeys}
+            aria-label={t("tasks.placeholder")} enterkeyhint="done" />
+          <button class="btn addBtn" type="submit" disabled={!text.trim()} aria-label={t("tasks.add")} title={t("tasks.add")}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="week" role="group" aria-label={t("taskSheet.day")}>
+          {#each week as d (d)}
+            <button type="button" class="wd" class:on={when === d} class:now={d === today} aria-pressed={when === d} title={d} aria-label={`${dayName(d)} ${d}`} onclick={() => choose(d)}>
+              <span class="wdName">{weekday(d)}</span><span class="wdNum">{Number(d.slice(8))}</span><span class="wdDot" class:has={left(d) > 0}></span>
+            </button>
+          {/each}
+          <label class="wd other" class:on={!!when && !week.includes(when)} title={t("tasks.otherDay")}>
+            {#if when && !week.includes(when)}<span class="wdName">{weekday(when)}</span><span class="wdNum">{when.slice(5)}</span>
+            {:else}<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}
+            <input type="date" bind:value={when} required aria-label={t("tasks.otherDay")} />
+          </label>
+        </div>
+      </form>
+    {/if}
+    {#if p.error}<div class="card">{p.error}</div>
+    {:else if p.data}
+      {#if late.length || older.length}
+        <section class="day late">
+          <header class="dayHead"><h2>{t("tasks.late")}</h2><span class="muted small count">{late.length + older.length}</span></header>
+          {#if late.length}<ul class="rows">{#each late as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>{/if}
+          {#if older.length}
+            <details class="settled older">
+              <summary>{t("tasks.older", { n: older.length })}</summary>
+              <ul class="rows">{#each older as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
+            </details>
+          {/if}
+        </section>
+      {/if}
+      {#each ahead as day (day.day)}{@render dayList(day)}{/each}
+      {#if past.length}
+        <details class="settled">
+          <summary>{t("tasks.settled", { n: past.length })}</summary>
+          {#each past as day (day.day)}{@render dayList(day)}{/each}
+        </details>
+      {/if}
+    {:else}<p class="muted">{t("loading")}</p>{/if}
+  </div>
 </div>
 
 {#if sheet}

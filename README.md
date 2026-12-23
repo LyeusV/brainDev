@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.13` · Windows, Linux · Python 3.10+, no extra packages
+`0.27.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -85,7 +85,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way, a name also with an ending behind an apostrophe: "Ahmet'in").
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
-- **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
+- **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed. A project you archive or trash on one computer is told on the others: the AI asks whether to end the link there or go on.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
   - Files somebody changed later, or that another session running at the same time may have changed, are named and left alone unless you add `--force`.
   - Not covered: the content of files in `private/` and of files over 5 MB (no copy is kept), and changes older than 14 days. A note that went into `private/` comes back only with `--force`. What you change by hand while an agent works can count as its work.
@@ -96,14 +96,14 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
-  - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian.
+  - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian; `[[report.pdf]]` opens the PDF in a new tab, any other file on the Files screen.
   - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
-  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
+  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
 - **Opens in Obsidian.** → [Use](#use)

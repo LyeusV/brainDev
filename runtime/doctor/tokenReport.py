@@ -33,7 +33,6 @@ LARGEST = 3          # every-session items flagged "largest"
 DAYS = 30            # real use: session logs changed in this many days
 SKILLS = Path(".claude") / "skills"
 SKILL_PREFIX = "brain-"
-LOADS = {"start": "every session", "sometimes": "sometimes", "onUse": "on use", "linked": "linked start"}
 
 
 def tokens(chars: int) -> int:

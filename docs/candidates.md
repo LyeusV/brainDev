@@ -2,12 +2,6 @@
 
 İleride eklenebilecekler, bilerek ertelenenler, reddedilenler. Hiçbiri karar değil: her biri kullanıcıyla konuşulur (K18: tek cümleyle açıklanır, maliyeti söylenir). Kararlar `design.md`'de.
 
-## 1.0'dan önce (kullanıcı onayladı, 2026-12-23; önce 0.26.13 denenir)
-
-- **`[[dosya.pdf]]` web'de dosyayı açar.** Bugün yalnız notlar açılır.
-- **Arşivlenen proje bağlı olduğu öbür PC'de haber verir.** Bugün öbür PC `projects/<ad>/` altına yazmaya devam eder, klasör yeniden doğar.
-- **Planlar internetsiz açılınca da madde eklenir.** Bugün ekleme formu, günler yüklenmeden açılmıyor.
-
 ## Aday (sıralanmadı)
 
 - **Arka plan yakalama kuyruğu** (2026-12-17): yakalanan kartları bir ajan arka planda, kullanıcı söylemeden işler. 0.8.0'da bilerek yok (K22). Kurulursa şunlar konuşulur: hangi ajan/model, maliyet sınırı, onaysız ne yapabilir, nasıl kapatılır.
@@ -35,13 +29,11 @@ Not metni kaybettiren yok; biri sık karşılaşılırsa düzeltilir.
 - Eşitleme: yalnız büyük/küçük harfi değişen dosya adı Windows'ta gitmez. Bir PC'de adı değişen proje klasöründe öbür PC düzenleme yaparsa eski dosya da kalır. Proje kuralı `* text eol=lf` olan bir iç klasörde ikili dosyalar bozulabilir. Aynı turda 12'den fazla not, kendi satırı olmadan (yalnız ön bilgi) taşınırsa eşitleme sorar. Bir makinede silinen üst maddenin alt maddesi öbüründe işaretlenirse alt madde iki kez döner.
 - Eşitleme: `brain trash` tam bir turun git bakışına denk gelirse (binde birkaç saniye) sahte "çöpe atılmadan silindi" uyarısı. Aynı anda hem taşınan hem başlığı değişen görev öbür makinede bitirilirse iki görev kalır (eskisi bitmiş).
 - Uzunluk: beynin yolu ~200, notun yolu ~260 karakteri geçerse Windows'ta sorun çıkar.
-- Undo ve geri alma: `private/`de binlerce yeni not varken ilk `brain undo` birkaç saniye sürer, o sırada çalışan başka oturumun bir adımı kayda girmeyebilir. 5 MB'tan büyük dosyanın yerine aynı adlı klasör gelirse undo ikisini de çöpe koyar. 0.24.1'in kendi koduyla yapılan rollback birkaç kullanılmayan dosya bırakır; 0.23.3'e dönünce eski doctor hook'lar için uyarır.
+- Undo ve geri alma: `private/`de binlerce yeni not varken ilk `brain undo` birkaç saniye sürer, o sırada çalışan başka oturumun bir adımı kayda girmeyebilir. 0.24.1'in kendi koduyla yapılan rollback birkaç kullanılmayan dosya bırakır; 0.23.3'e dönünce eski doctor hook'lar için uyarır.
 - Kayıp koruması: çöpe atılmadan silinen notun metninin aynısı başka bir notta duruyorsa kopyası tutulmaz (metin beyindedir).
 - Kartlar: `Işık` ile `isik` ayrı konu sayılır (ş/s; ı/i aynıdır).
-- `brain link`: beyin taşındıktan sonra yeniden bağlanan proje `--name` ile verilen adını kaybeder (adı yeniden ver).
 - Görev ve plan: `- - [ ]` işaretlenemez; `task done <eski yol>` aynı adla yeniden adlandırılan görevi bulmaz.
 - Linkler: 3000 notta tam tur ~20 sn; karışık satır sonları tek türe çevrilir; hiç kapanmayan alıntı içi kod bloğu.
-- Web: işaretli bir plan maddesinde "Göreve çevir" açılıp vazgeçilir ve kaydedilirse madde işaretsiz kalır.
 - Yakalama: başlıkta Edge profil adı kalabilir; düzenleyicide yazdıktan 0,1 sn içinde basılan Esc bir kez daha ister.
 - PowerShell 5.1 iç tırnakları bozar. Doctor `id_ed25519` gibi bir anahtar dosyası adını şifre sanabilir (yalnız hatırlatma).
 

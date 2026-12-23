@@ -38,7 +38,7 @@ def shown(path, size: int) -> str:
 
 
 def embedded(store, name: str, note: str):
-    """The file a note's ![[name]] or ![](name) means, as in Obsidian: next to the note, from the brain's root, else the
+    """The file a note's ![[name]], [[name.pdf]] or ![](name) means, as in Obsidian: next to the note, from the brain's root, else the
     file of that name (or path end) anywhere; None when there is none."""
     name = name.replace("\\", "/").strip()
     for rel in (posixpath.normpath(posixpath.join(posixpath.dirname(note), name)), posixpath.normpath(name.lstrip("/"))):
@@ -134,10 +134,12 @@ def file(store, path) -> dict:
 def data(store, query: dict) -> dict:
     if query.get("broken"):
         return {"brokenLinks": store.checked("broken", lambda: brokenLinks(store))}
-    try:
-        path = store.anyPath(query.get("path", ""))
+    try:  # name: the file a note's [[name]] means
+        path = embedded(store, query["name"], query.get("from", "")) if query.get("name") else store.anyPath(query.get("path", ""))
     except NotAllowed:
         raise PanelError(403, "notAllowed")
+    if path is None:
+        raise PanelError(404, "notFound")
     if path.is_file():
         return file(store, path)
     if not path.is_dir():

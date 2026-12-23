@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { marked } from "marked";
-import { taskLines, flipTask, prepare, pageOf, keepGaps } from "../src/lib/mdTasks.ts";
+import { taskLines, flipTask, prepare, pageOf, keepGaps, fileUrl } from "../src/lib/mdTasks.ts";
 
 test("three tasks in a row", () => {
   assert.deepEqual(taskLines("# t\n\n- [ ] a\n- [ ] b\n- [ ] c\n"), [2, 3, 4]);
@@ -50,6 +50,14 @@ test("wiki links inside code stay as written", () => {
   assert.ok(out.includes("`[[y]]`"));
   assert.ok(out.includes("\n[[z]]\n"));
   assert.ok(out.includes('data-wiki="w">W</a>'));
+});
+
+test("[[file.pdf]] and [[picture.png]] are addresses of files, any other name is a note's", () => {
+  assert.equal(prepare("![[a b.pdf]] ![[note]]"), '<a href="#" data-wiki="a b.pdf">a b.pdf</a> !<a href="#" data-wiki="note">note</a>');
+  assert.equal(prepare("[[x.PDF#page=3|p. 3]] [[n#part]]"), '<a href="#" data-wiki="x.PDF" data-part="page=3">p. 3</a> <a href="#" data-wiki="n">n</a>');
+  assert.equal(fileUrl("ödev 1.pdf", "notes/a.md", "page=3"), "/api/files/raw?name=%C3%B6dev+1.pdf&from=notes%2Fa.md#page=3");
+  assert.equal(fileUrl("x.png", "", "page=3\"onclick"), "/api/files/raw?name=x.png&from=");
+  for (const other of ["note", "costs.csv", "a.pdf.md", "slides.pptx", "x.html", "x.svg"]) assert.equal(fileUrl(other, ""), "");
 });
 
 test("a note's page: properties apart, the title's own line not drawn twice", () => {

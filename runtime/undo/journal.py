@@ -461,9 +461,13 @@ def pairMoves(items: list[dict], first: dict, now: dict) -> None:
     news = [i for i in items if i["action"] == "trash"]
     for gone in [i for i in items if i["old"] and not i["now"]]:
         old = gone["old"]
-        same = [n for n in news if (old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":"))
-                and not f"{n['rel']}/".startswith(gone["rel"] + "/") and not gone["rel"].startswith(n["rel"] + "/")]
-        # not these: a folder took the place of the file, or the file that of the folder: what is new goes first
+        same = [n for n in news if old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":")]
+        # a folder took the place of the file, or the file that of the folder: no move, what is new goes first
+        for n in [n for n in same if f"{n['rel']}/".startswith(gone["rel"] + "/") or gone["rel"].startswith(n["rel"] + "/")]:
+            same.remove(n)
+            if noCopy(old):  # the only copy there is: it stays
+                n.update(action="skip", why=gone["why"])
+                news.remove(n)
         if not same:
             if on := next((i for i in items if not i["old"] and not i["now"] and first[i["rel"]] == old and i.get("conflict")), None):
                 gone["conflict"] = f"it went to {on['rel']}, {on['conflict']}"

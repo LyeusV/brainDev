@@ -358,6 +358,24 @@ class TestWhoWroteIt(Brain):
         self.undo(again[1], "--apply", "--force")
         self.assertTrue((self.brain / "knowledge/x.md/in.md").is_file())
 
+    def testBigFileSwapsPlacesWithAFolder(self):
+        """No copy of a big file is kept: undo put the only one in the trash and brought nothing back."""
+        (self.brain / "resources").mkdir(exist_ok=True)
+        film, folder = self.brain / "resources/film.mp4", self.brain / "resources/old.mp4"
+        folder.mkdir()
+        for n, path in enumerate((film, folder / "x.mp4"), 1):
+            path.write_bytes(bytes(store.MAX_COPY + n))
+
+        def swap():
+            for path, inside in ((film, True), (folder / "x.mp4", False)):
+                path.rename(self.brain / "resources/t")
+                (path.mkdir if inside else folder.rmdir)()
+                (self.brain / "resources/t").rename(path / "film.mp4" if inside else folder)
+        self.turn("sessBIGF", swap)
+        out = self.undo("sessBIGF", "--apply", "--force").stdout
+        self.assertTrue((film / "film.mp4").is_file() and folder.is_file(), out)
+        self.assertIn("nothing to undo", out)
+
     def testSystemFoldersAreNotRecorded(self):
         self.turn("sessSYST", lambda: (self.put(".brain/x.txt", "x"), self.put("trash/y.md", "y"), self.put("knowledge/a.md", "z")))
         self.assertEqual(list(self.plan("sessSYST")[1]), ["knowledge/a.md"])

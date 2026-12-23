@@ -44,7 +44,7 @@
   $effect(() => { if (dirty) keep(FORM(), { text: JSON.stringify(d), hash: JSON.stringify(start) }); else forget(FORM()); });
   let becomesTask = $derived(start.kind === "item" && d.kind === "task");
   function makeTask(on: boolean) {
-    Object.assign(d, on ? { kind: "task", status: "inbox" } : { kind: "item", status: "open", project: "", doneWhen: "", date: d.date || start.date });
+    Object.assign(d, on ? { kind: "task", status: "inbox" } : { kind: "item", status: start.status, project: "", doneWhen: "", date: d.date || start.date });
   }
   let needsProof = $derived(d.status === "done" && !!d.doneWhen.trim() && d.kind === "task"
     && (start.was ?? start.status) !== "done");

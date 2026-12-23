@@ -8,7 +8,7 @@
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go, backCloses } from "../lib/nav.svelte";
   import { toHash } from "../lib/hash";
-  import { render, taskLines, flipTask, pageOf, linked } from "../lib/markdown";
+  import { render, taskLines, flipTask, pageOf, wikiTarget } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
@@ -338,6 +338,12 @@
     save();
   }
 
+  async function openLink(name: string) {
+    try {
+      const to = await wikiTarget(tree?.notes ?? [], name, note?.path ?? "");
+      if (to.note) select(to.note); else if (to.file) go("files", to.file); else show(t("notes.missingLink", { name }));
+    } catch (err) { show(errorText(err), "error"); }
+  }
   function previewClick(e: MouseEvent) {
     const box = (e.target as HTMLElement).closest("input[data-task]") as HTMLInputElement | null;
     if (box) { e.preventDefault(); if (!readOnly) tickBox(box, e.currentTarget as HTMLElement); return; }
@@ -345,8 +351,7 @@
     if (a && a.dataset.wiki !== undefined) {
       e.preventDefault();
       if (!a.dataset.wiki) return;  // [text](#part)
-      const hit = linked(tree?.notes ?? [], a.dataset.wiki);
-      if (hit) select(hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
+      openLink(a.dataset.wiki);
       return;
     }
   }

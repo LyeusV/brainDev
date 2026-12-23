@@ -372,6 +372,9 @@ def checkLinks(d: Doctor) -> None:
             continue
         if not any((project / rel).is_file() for rel in (linkTool.SETTINGS, linkTool.CODEX_HOOKS, linkTool.AGY_HOOKS)):
             d.add("warn", f"linked folder has no brain settings: {p} (run brain link there again)")
+        if away := linkTool.putAway(brain, linkTool.linkName(p, info)):
+            d.add("remind", f"linked folder {p}: its project was put away ({away}/). Done with it: brain unlink \"{p}\"; "
+                            f"going on: move that folder back to projects/")
         problems = hookProblems(project, brain)
         reportHooks(d, problems, f"linked folder {p}")
         newHooks(d, p, info)

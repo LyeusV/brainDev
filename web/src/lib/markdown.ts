@@ -2,7 +2,8 @@
 // A line end is a line end (breaks), as in the editor and in Obsidian.
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { prepare, keepGaps } from "./mdTasks";
+import { api } from "./api";
+import { prepare, keepGaps, fileUrl } from "./mdTasks";
 export { taskLines, flipTask, pageOf } from "./mdTasks";
 
 marked.setOptions({ gfm: true, breaks: true });
@@ -47,23 +48,28 @@ function picture(img: Element): void {
   img.setAttribute("loading", "lazy");
 }
 
-/** A link that would leave the page for an address the server does not have: [text](other.md) opens the note, a picture
- *  or PDF opens as it is, [text](#part) goes nowhere (the notes' headings have no names). */
+/** A link that would leave the page for an address the server does not have: [[other]] and [text](other.md) open the note
+ *  (data-wiki: the view's click), a picture or PDF opens as it is, [text](#part) goes nowhere (the notes' headings have no names). */
 function link(a: Element): void {
-  const href = a.getAttribute("href") ?? "";
+  const href = a.getAttribute("href") ?? "", wiki = a.getAttribute("data-wiki");
   if (/^https?:/i.test(href)) {
     a.setAttribute("target", "_blank");
     a.setAttribute("rel", "noopener noreferrer");
-  } else if (!a.hasAttribute("data-wiki") && href && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-    const name = resolved(href, source);
-    if (/\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i.test(name)) {
-      a.setAttribute("href", "/api/files/raw?" + new URLSearchParams({ name: "/" + name, from: source }));
-      a.setAttribute("target", "_blank");
-    } else {
-      a.setAttribute("href", "#");
-      a.setAttribute("data-wiki", href.startsWith("#") ? "" : name);
-    }
+  } else if (wiki !== null || (href && !/^[a-z][a-z0-9+.-]*:/i.test(href))) {
+    const name = wiki ?? resolved(href, source), file = fileUrl(wiki ?? "/" + name, source, a.getAttribute("data-part") ?? href.split("#")[1]);
+    a.setAttribute("href", file || "#");
+    if (file) { a.setAttribute("target", "_blank"); a.removeAttribute("data-wiki"); }
+    else if (wiki === null) a.setAttribute("data-wiki", href.startsWith("#") ? "" : name);
   }
+}
+
+/** What a click on a link with data-wiki opens: the note's path; else that of another file of that name (a table, a text),
+ *  asked from the server; "" when there is none. */
+export async function wikiTarget(notes: { path: string }[], name: string, from: string): Promise<{ note?: string; file?: string }> {
+  const note = linked(notes, name)?.path;
+  if (note || !/\.\w{1,8}$/.test(name)) return { note };
+  try { return { file: (await api.panel("files", { name, from })).path }; }
+  catch (e) { if ((e as { code?: string }).code === "notFound") return {}; throw e; }
 }
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
