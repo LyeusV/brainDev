@@ -6,10 +6,12 @@
 The release's text is the version's part of CHANGELOG.md. People download
 LyeusV-brainDev-<version>.zip, packed here from the commit (GitHub gives its own source archives a fixed name: brainDev-<version>);
 `brain update` reads the source archive GitHub makes of the release's tag. Refused when: something is
-not committed or not pushed, CHANGELOG.md has no part for the version, the version is published already, or an update from the last release differs from a new install.
+not committed or not pushed, the tests on GitHub (Windows and Linux) are not finished and green for exactly this commit,
+CHANGELOG.md has no part for the version, the version is published already, or an update from the last release differs from a new install.
 """
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -18,6 +20,7 @@ from pathlib import Path
 import updateCheck
 
 ROOT = Path(__file__).resolve().parent.parent
+REPO = "LyeusV/brainDev"
 
 
 def git(*args: str) -> str:
@@ -42,6 +45,31 @@ def pack(version: str, folder: Path, ref: str = "HEAD") -> Path:
     return folder / f"{name}.zip"
 
 
+def testsOnGitHub(commit: str) -> str:
+    """"" when the newest run of every workflow for this commit is finished and green, else what is wrong."""
+    try:
+        r = subprocess.run(["gh", "run", "list", "--repo", REPO, "--commit", commit, "--limit", "50", "--json",
+                            "headSha,status,conclusion,workflowName,url"], capture_output=True, text=True, encoding="utf-8")
+        found = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError):
+        found, r = None, None
+    if not isinstance(found, list):
+        return f"gh could not read the test runs on GitHub ({(r.stderr.strip() if r else '') or 'is gh installed?'}); try gh auth status"
+    newest = {}
+    for run in found:  # newest first
+        if run.get("headSha") == commit:
+            newest.setdefault(run.get("workflowName"), run)
+    if not newest:
+        return f"GitHub has no test run of {commit[:7]}; push it (or start the tests there) and wait until they are green"
+    for run in newest.values():
+        if run.get("status") != "completed":
+            return f"the tests of {commit[:7]} still run on GitHub: {run.get('url')} (gh run watch); try again when they are green"
+    for run in newest.values():
+        if run.get("conclusion") != "success":
+            return f"the tests of {commit[:7]} are red on GitHub ({run.get('conclusion')}): {run.get('url')}"
+    return ""
+
+
 def problems(version: str) -> list[str]:
     if git("status", "--porcelain"):
         return ["uncommitted changes; commit first"]
@@ -50,6 +78,8 @@ def problems(version: str) -> list[str]:
     git("fetch", "-q", "--tags", "origin")  # the last release, also one made on another machine
     if git("rev-list", "origin/main..HEAD"):
         return ["HEAD is not pushed yet"]
+    if wrong := testsOnGitHub(git("rev-parse", "HEAD")):
+        return [wrong]
     if git("tag", "--list", f"v{version}"):
         return [f"v{version} is published already; raise VERSION"]
     if updateCheck.check(new="HEAD"):
@@ -67,6 +97,6 @@ if __name__ == "__main__":
     if not a.publish:
         sys.exit(print(f"{version} can be published: add --publish"))
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["gh", "release", "create", f"v{version}", str(pack(version, Path(tmp))), "--repo", "LyeusV/brainDev",
+        subprocess.run(["gh", "release", "create", f"v{version}", str(pack(version, Path(tmp))), "--repo", REPO,
                         "--target", git("rev-parse", "HEAD"), "--title", f"brain {version}", "--notes-file", "-"],
                        input=notes(version, git("show", "HEAD:CHANGELOG.md")), text=True, encoding="utf-8", check=True)
