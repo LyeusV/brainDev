@@ -1,5 +1,7 @@
 """Safe update: deploy --check, backups, rollback, trial, update check and notice."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,7 +16,7 @@ from tests.helpers import BRAIN, ROOT, run
 
 
 from core import fsUtil  # noqa: E402
-from install import manifest, update  # noqa: E402
+from install import deploy, manifest, update  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools"))
 import updateCheck  # noqa: E402
@@ -369,6 +371,20 @@ class TestUpdate(unittest.TestCase):
         self.assertEqual(note.read_text(), "mine")
         self.assertFalse((Path(self.data) / "brain" / "update").exists())
         self.assertEqual(len(self.backups()), 1)
+
+    def testAStepAfterTheUpdateThatFailsIsOnlyTold(self):
+        from capture import hotkey  # noqa: PLC0415
+        from sync import service  # noqa: PLC0415
+        from web import control  # noqa: PLC0415
+        out = io.StringIO()
+        with mock.patch.object(hotkey, "restartIfRunning", side_effect=AttributeError("odd settings")), contextlib.redirect_stdout(out), \
+                mock.patch.object(service, "restart", return_value="brain sync service restarted"), \
+                mock.patch.object(deploy.pathSetup, "refresh", return_value=""), mock.patch.object(control, "state", return_value="running"):
+            deploy.restartPrograms(self.brain)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertIn("the files are in place, but a step after it failed (AttributeError: odd settings)", lines[0])
+        self.assertIn("brain web is open", lines[2])
 
     def testArchiveCannotWriteOutside(self):
         with zipfile.ZipFile(self.root / "x.zip", "w") as z:

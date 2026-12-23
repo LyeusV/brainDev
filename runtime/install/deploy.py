@@ -394,13 +394,16 @@ def tidy(target: Path) -> None:
 
 
 def restartPrograms(target: Path) -> None:
-    """The capture listener and the sync service of this brain run the old code until they are restarted. A brain on the PATH
-    since before 0.25.0 gets its brain.exe."""
+    """The capture listener and the sync service of this brain run the old code until they are restarted; an open web page is the
+    user's. A brain on the PATH since before 0.25.0 gets its brain.exe."""
     from capture import hotkey  # noqa: PLC0415
     from sync import service as syncService  # noqa: PLC0415
+    from web import control  # noqa: PLC0415
     tell(lambda: hotkey.restartIfRunning(target))
     tell(lambda: syncService.restart(target))
     tell(lambda: pathSetup.refresh(target / RUNTIME_DIR))
+    tell(lambda: "brain web is open and still runs the old code: stop it (Ctrl+C or brain web --stop) and start it again"
+         if control.state(control.readRunning(control.stateDir(target))) == "running" else None)
 
 
 def tell(step: Callable[[], str | None]) -> None:
