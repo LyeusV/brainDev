@@ -186,12 +186,16 @@ def copyFile(src: Path, dst: Path, root: Path | None = None) -> None:
     shutil.copystat(src, dst)
 
 
+def isTemp(path: Path) -> bool:
+    return path.name.startswith(TEMP_PREFIX) and path.name.endswith(TEMP_SUFFIX)
+
+
 def staleTemps(root: Path, now: float | None = None) -> list[Path]:
     """Temp files left by a killed write (hook timeout, power loss) anywhere under root."""
     now = now or time.time()
     out = []
     for p in walkFiles(root, {".git"}):
-        if not (p.name.startswith(TEMP_PREFIX) and p.name.endswith(TEMP_SUFFIX)):
+        if not isTemp(p):
             continue
         try:
             if now - p.stat().st_mtime > TEMP_MAX_AGE:
@@ -239,5 +243,5 @@ def walkFiles(root: Path, skip: set | frozenset = frozenset()):
 def removeTemp(path: Path) -> None:
     """Remove one of our own leftover temp files (never a note: only TEMP_PREFIX*TEMP_SUFFIX names)."""
     path = Path(path)
-    if path.name.startswith(TEMP_PREFIX) and path.name.endswith(TEMP_SUFFIX):
+    if isTemp(path):
         path.unlink(missing_ok=True)

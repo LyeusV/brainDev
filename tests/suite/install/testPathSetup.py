@@ -86,7 +86,7 @@ class TestExe(unittest.TestCase):
                 "    from install import pathSetup\n    pathSetup.removeExe(Path(__file__).parent)\n")
         (self.runtime / "brain.py").write_text(code)
         self.assertTrue(pathSetup.makeExe(self.runtime))
-        r = subprocess.run([str(self.runtime / pathSetup.EXE), "x"], capture_output=True, text=True)
+        r = subprocess.run([str(self.runtime / pathSetup.EXE), "x"], capture_output=True, text=True, env={**self.env, "TEMP": self.tmp.name})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.runtime / pathSetup.EXE).exists())
         end = time.monotonic() + 20

@@ -114,12 +114,13 @@ def manifestFiles(target: Path) -> set[str]:
 
 
 def present(target: Path) -> list[str]:
-    """Files now in the folders deploy owns (brain-* skill folders, .brain/), caches and this computer's brain.exe left out."""
+    """Files now in the folders deploy owns (brain-* skill folders, .brain/); caches, temp files of a killed update (tidy) and
+    this computer's brain.exe left out."""
     out = []
     for pattern in [f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS] + [RUNTIME_DIR]:
         for old in target.glob(pattern):
             for f in ([old] if old.is_file() else old.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts and f.name != pathSetup.EXE:
+                if f.is_file() and "__pycache__" not in f.parts and f.name != pathSetup.EXE and not fsUtil.isTemp(f):
                     out.append(f.relative_to(target).as_posix())
     return sorted(out)
 
@@ -317,7 +318,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     if check:
         print("\n".join(plan) if plan else "no file changes")
         return []
-    if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target):
+    if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target) and not update.unfinished(target):
         print("already up to date")
         update.finished(target)
         return []
@@ -371,7 +372,12 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
 
 
 def tidy(target: Path) -> None:
-    """Caches of removed modules, empty folders of removed files; the launcher can be run (a release archive lost that)."""
+    """Caches of removed modules, empty folders of removed files, temp files of a killed update in the folders only deploy writes
+    to; the launcher can be run (a release archive lost that)."""
+    for name in (RUNTIME_DIR, ".claude", ".codex", ".agents", ".obsidian"):
+        for temp in filter(fsUtil.isTemp, fsUtil.walkFiles(target / name)):
+            with contextlib.suppress(OSError):  # brain doctor --fix takes it later
+                fsUtil.removeTemp(temp)
     launcher = target / RUNTIME_DIR / "brain"
     if os.name == "posix" and launcher.is_file():
         launcher.chmod(launcher.stat().st_mode | 0o111)

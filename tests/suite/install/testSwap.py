@@ -298,6 +298,36 @@ class TestOpenFile(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.own("doctor").returncode, 0)
 
+    def testFilesOfTwoVersionsRunOnlyTheRepair(self):
+        """A mix can load and fail later, half way through a command: brain asks for the mark of an unfinished update."""
+        with mock.patch.object(update, "BACKUPS", Path(self.data) / "brain" / "backups"):
+            file = self.brain / ".brain" / "tasks" / "cli.py"
+            new = file.read_bytes()
+            saved = update.backup(self.brain)
+            update.begun(self.brain)
+            self.assertIsNone(update.unfinished(self.brain))  # nothing written yet
+            file.write_bytes(new + b"# other version\n")
+            (file.parent / ".btx1.tmp").write_bytes(b"ha")
+            self.assertEqual(update.unfinished(self.brain), saved)
+            r = self.own("status")
+            self.assertEqual((r.returncode, "cut short" in r.stderr, "brain update --force" in r.stderr), (1, True, True), r.stderr)
+            r = self.cli("deploy", str(self.brain))  # the same version number, all other files right: not "up to date"
+            self.assertIn("made before the update that was cut short", r.stdout)
+            self.assertNotIn("not shipped", r.stdout)
+            self.assertFalse((file.parent / ".btx1.tmp").exists())
+            self.assertEqual((self.own("status").returncode, len(update.backups(self.brain))), (0, 1))
+
+    def testRolledBackByAnOlderVersion(self):  # it leaves the mark; the next update still needs a backup of its own
+        with mock.patch.object(update, "BACKUPS", self.root / "backups"):
+            brainPy = self.brain / ".brain" / "brain.py"
+            old = brainPy.read_bytes()
+            update.backup(self.brain)
+            update.begun(self.brain)
+            brainPy.write_bytes(b"new")
+            self.assertTrue(update.unfinished(self.brain))
+            brainPy.write_bytes(old)
+            self.assertIsNone(update.unfinished(self.brain))
+
     def testBackupOfTheLastWorkingVersionStays(self):
         with mock.patch.object(update, "BACKUPS", self.root / "backups"):
             version = self.brain / ".brain" / "version.txt"

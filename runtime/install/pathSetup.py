@@ -11,6 +11,7 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -101,11 +102,13 @@ def removeExe(runtime: Path) -> None:
     try:
         exe.unlink(missing_ok=True)
     except OSError:
-        aside = runtime.parent.parent / f"{fsUtil.TEMP_PREFIX}Brain{os.getpid()}{fsUtil.TEMP_SUFFIX}"
-        try:
-            os.replace(exe, aside)
-        except OSError:
-            aside = exe
+        for folder in (Path(tempfile.gettempdir()), runtime.parent.parent):  # only on the same drive; C:\ itself takes no files
+            aside = folder / f"{fsUtil.TEMP_PREFIX}Brain{os.getpid()}{fsUtil.TEMP_SUFFIX}"
+            try:
+                os.replace(exe, aside)
+                break
+            except OSError:
+                aside = exe
         host.detach(["-I", "-c", LATER, str(aside)])
 
 

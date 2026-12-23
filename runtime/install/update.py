@@ -307,12 +307,16 @@ def begun(brain: Path) -> None:
 
 
 def unfinished(brain: Path) -> Path | None:
-    """The backup of an update that was cut short, so some system files are new and some old. Trying again keeps using it: a new
-    backup would hold the mix. version.txt is written last: once it changed, the update was complete."""
+    """The backup of an update that was cut short (or runs right now), so some program files are new and some old. Trying again
+    keeps using it: a new backup would hold the mix. version.txt is written last: once it changed, the update was complete. All
+    files as in the backup: it was rolled back, by a version that does not know this mark."""
     try:
         mark = json.loads(fsUtil.readText(backupDir(brain) / UNFINISHED))
         saved = backupDir(brain) / mark["backup"]
-        return saved if saved.is_dir() and mark["version"] == versionText(brain) else None
+        if mark["version"] != versionText(brain):
+            return None
+        old = {f.relative_to(saved): f for f in fsUtil.walkFiles(saved / ".brain", {"__pycache__"})}
+        return saved if any(not (brain / rel).is_file() or (brain / rel).read_bytes() != f.read_bytes() for rel, f in old.items()) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

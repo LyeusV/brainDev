@@ -84,6 +84,8 @@ try:
     from undo import cli as undoCli
     from sync import cli as syncCli
     from web import control as web
+    if paths.DEPLOYED and update.unfinished(paths.ROOT):  # they load, but a command could still fail or do harm half way
+        raise RuntimeError("an update runs right now or was cut short")
 except Exception as e:  # not only ImportError: any two versions can meet
     if Path(__file__).resolve().parent.name != ".brain":
         raise  # brainDev
