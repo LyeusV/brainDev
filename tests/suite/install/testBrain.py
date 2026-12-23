@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from tests.helpers import BRAIN, run
 
 class TestBrain(unittest.TestCase):
@@ -60,6 +61,16 @@ class TestBrain(unittest.TestCase):
         self.assertEqual((skills / "mySkill" / "SKILL.md").read_text(), "mine")
         self.assertFalse((skills / "brain-old").exists())
         self.assertNotEqual((skills / "brain-check-memory" / "SKILL.md").read_text(), "edited")
+
+    def testOneDeployAtATime(self):
+        from core import lock  # noqa: PLC0415
+        from install import deploy  # noqa: PLC0415
+        short = lambda brain, name, wait=None: held(brain, name, wait=0)  # noqa: E731
+        held = lock.held
+        with held(self.target, "deploy"), mock.patch.object(deploy.lock, "held", short), \
+                mock.patch.object(deploy, "deployLocked", side_effect=AssertionError("two at once")), \
+                self.assertRaisesRegex(SystemExit, "another deploy"):
+            deploy.deploy(self.target)
 
     def testSkillFrontmatter(self):
         for skill in (BRAIN.parent.parent / "skills").iterdir():

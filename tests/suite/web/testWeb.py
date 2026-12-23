@@ -812,6 +812,19 @@ class TestServerMode(Brain):
         self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
         self.assertEqual(self.call("POST", "/api/stop", {}, **ok)[0], 404)  # docker stops the container
 
+    def testReadOnlyWritesNothing(self):
+        from web.app import Web  # noqa: PLC0415
+        from web.panels import PANELS  # noqa: PLC0415
+        self.web = Web(self.store, "0", readOnly=True, access=FakeAccess(), port=7373)
+        self.assertTrue(self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["readOnly"])
+        ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": self.web.csrfFor("me@example.com")}
+        for name, panel in PANELS.items():
+            for action in panel.ACTIONS:
+                with mock.patch.dict(panel.ACTIONS, {action: lambda store, body: self.fail("it ran")}):
+                    raw = {"Content-Type": "application/octet-stream"} if action in ("upload", "attach") else {}
+                    status, body = self.call("POST", f"/api/{name}/{action}", {}, **ok, **raw)
+                self.assertEqual((status, body.get("error")), (403, "readOnly"), f"{name}/{action}")
+
 
 class TestAccessToken(unittest.TestCase):
     """The stdlib RS256 check of Cloudflare Access tokens (web/access.py): only a real, fresh, ours token passes."""
