@@ -44,11 +44,11 @@
     const entry = text.trim(), day = when;
     const id = newId(), row = { line: -1, text: entry, done: false, notes: "", pending: id };
     p.data?.days.find((d: any) => d.day === day)?.items.push(row);
-    const going = capture({ id, kind: "plan", text: entry, note: "", target: day });
+    const take = p.ask(), going = capture({ id, kind: "plan", text: entry, note: "", target: day });
     text = "";  // the queue has it (lib/queue.ts): the box is free for the next one
     try {
       const r = await going;
-      if (r.out) p.data = r.out;
+      if (r.out) take(r.out);
       else for (const d of p.data?.days ?? []) d.items = d.items.filter((x: any) => x.pending !== id);  // it is in the waiting list now
       if (r.queued) show(t("capture.queued"));
       else if (r.refused) { if (!text.trim()) { drop(id); text = entry; } show(errorText({ code: r.refused }), "error"); }

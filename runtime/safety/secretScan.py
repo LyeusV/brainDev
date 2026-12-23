@@ -146,7 +146,7 @@ WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is
     r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\([ \t]{0,10}(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}')",  # node
 )]
 # PowerShell's writers (ac, sc: Add-Content, Set-Content in Windows PowerShell) and their arguments
-CMDLET = re.compile(r"(?:\b(?:Set-Content|Add-Content|Out-File|New-Item)\b|(?:^|[;&|\n({])[ \t]{0,10}(?:ac|sc|ni)(?=[ \t]))"
+CMDLET = re.compile(r"(?:\b(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item)\b|(?:^|[;&|\n({])[ \t]{0,10}(?:ac|sc|ni)(?=[ \t]))"
                     r"((?:\"[^\"\n]{0,2000}\"|'[^'\n]{0,2000}'|[^;&|\n\"'>]){0,2000})", re.I)
 SWITCHES = ("-force", "-append", "-nonewline", "-noclobber", "-passthru", "-confirm", "-whatif", "-asbytestream", "-verbose")
 # sed/perl and their arguments up to the next ; & | > outside quotes
@@ -310,6 +310,8 @@ def cmdletTarget(args: list[str]) -> str:
         else:
             first = first or arg
     path = next((v for n, v in named.items() if len(n) > 2 and any(p.startswith(n) for p in ("-path", "-filepath", "-literalpath", "-pspath"))), first)
+    if any(n.startswith(("-it", "-ty")) and unquote(v).lower().startswith("d") for n, v in named.items()):
+        return ""  # a folder holds no text
     inside = unquote(named.get("-name", ""))
     return f"{unquote(path) or '.'}/{inside}" if inside else unquote(path)
 
@@ -347,7 +349,7 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
             norm = normPath(Path(real).as_posix())
     if norm == root or norm.startswith(root + "/"):
         rel = norm[len(root):].strip("/").split("/")
-        return "private" not in [x.lower() for x in rel[:-1]]
+        return "private" not in [x.lower() for x in (rel if rel[-1:] == ["private"] else rel[:-1])]
     if re.match(r"^(?:[a-z]:/|/|~)", norm):
         return False  # another absolute path
     if "$" in norm or "%" in norm:
@@ -360,7 +362,7 @@ def inBrain(path: str, base: Path | None, brain: Path) -> bool | None:
         return None
     if full != brain and brain not in full.parents:
         return False
-    return not fsUtil.isPrivate(full.relative_to(brain).as_posix())
+    return not fsUtil.isPrivate((full if full.name.lower() != "private" else full / "x").relative_to(brain).as_posix())
 
 
 def closes(text: str, start: int) -> int:

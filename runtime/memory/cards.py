@@ -51,7 +51,7 @@ SAID = r"(\s*)([-*]\s+)?\*\*%s:\*\*\s*(.*?)\s*$"  # one line: `**Open:** ...`, `
 UNDER = re.compile(r"(\s*)[-*]\s+(?!\*\*\w+:\*\*)(.+?)\s*$")
 PROJECT = re.compile(r"^\s*(?:[-*]\s+)?\*\*Project:\*\*[ \t]*\[*([^\]\n]*?)\]*[ \t]*$", re.M)
 LISTED = re.compile(r"(?m)^\s*-\s+(?:\d{4}-\d{2}-\d{2}:\s*)?(.+)$")  # a `- YYYY-MM-DD: decision` line
-EMPTY = {"", "-", "none", "n/a", "na", "no", "nothing"}  # `**Open:** none` carries nothing
+EMPTY = {"", "-", "none", "n/a", "na", "no", "nothing", "yok", "hiçbiri", "hicbiri"}  # `**Open:** none` carries nothing
 
 
 def parse(heading: str) -> dict | None:

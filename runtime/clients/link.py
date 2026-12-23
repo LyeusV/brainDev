@@ -839,6 +839,9 @@ def moveProject(brain: Path, name: str, where: str) -> bool:
         print(f"error: projects/{src.name}/ was not moved: a note in it is open in another program. Close it, then run "
               f"`brain unlink {src.name} --{where}`" if e.code == "busy" else f"error: {e}")
         return False
+    if where == "archive":
+        from links import auto  # noqa: PLC0415
+        auto.folderMoved(brain, f"projects/{src.name}", f"archive/{src.name}")
     print(f"moved projects/{src.name}/ -> {dst.relative_to(brain).as_posix()}/")
     return True
 

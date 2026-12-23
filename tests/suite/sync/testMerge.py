@@ -268,6 +268,26 @@ class TestByItem(unittest.TestCase):
             got = merge.byItem("", "# 2026-12-24\n\n## Plan\n- [ ] a\n\n## Notes\n", title + "## Plan\n- [ ] b\n")
             self.assertEqual((got.count("## Plan"), [x in got for x in ("- [ ] a\n", "- [ ] b\n")]), (1, [True, True]), got)
 
+    def testSeveralTitles(self):
+        """`# Work` and `# Home`, each with `## Morning`: only the first `# ` is taken for the note's title."""
+        work, home, errands = ("# Work\n## Morning\n- [ ] a\n", "# Home\n## Morning\n- [ ] b\n", "# Errands\n## Morning\n- [ ] c\n")
+        self.check(work + home, work + errands + home, work + home + "- [ ] d\n", work + errands + home + "- [ ] d\n")
+        self.check(work + home, work + home + "- [ ] d\n", work + errands + home, work + errands + home + "- [ ] d\n")
+
+    def testListLinesUnderAnItem(self):
+        """A detail added on the phone stays under its own bullet; the pc added another one."""
+        trip = plan("- [ ] Trip", "  - hotel")
+        self.check(trip, plan("- [ ] Trip", "  - hotel", "  - car"), plan("- [ ] Trip", "  - hotel", "    - near the station"),
+                   plan("- [ ] Trip", "  - hotel", "    - near the station", "  - car"))
+        self.check(plan("- [ ] Trip", "  - Packing"), plan("- [ ] Trip", "  - Packing", "  - [ ] book hotel"),
+                   plan("- [ ] Trip", "  - Packing", "    - [ ] passport"), plan("- [ ] Trip", "  - Packing", "    - [ ] passport", "  - [ ] book hotel"))
+        self.check(plan("- [ ] Trip", "  - [ ] passport", "  - car"), plan("- [ ] Trip", "  - car"),
+                   plan("- [ ] Trip", "  - [ ] passport", "  - car", "    red"), plan("- [ ] Trip", "  - car", "    red"))
+        for change in ("- [x] Trip", "- [ ] Trip"):  # deleted there, changed here: it stays with its list
+            now = plan(change, "  - hotel", *(["  note"] if change == "- [ ] Trip" else []))
+            self.check(trip, plan(), now, now)
+        self.check(trip, plan(), trip, plan())
+
     def testNewCardStaysInItsSection(self):
         """The server files a card under Sessions while the pc writes a new section behind it."""
         base = "# D\n\n## Sessions\n\n### one\ntext one\n"

@@ -388,7 +388,7 @@ def main() -> None:
                 links.moveProject(brain, str(args.project), move)
                 return
             sys.exit(f"error: {project} is not a folder.")
-        if project == brain or brain in project.parents:
+        if any(p == brain or brain in p.parents for p in folders):
             sys.exit("error: the brain itself needs no link.")
         if args.command == "link" and (why := links.refused(project, brain)):
             sys.exit(f"error: will not link {project}: {why}.")

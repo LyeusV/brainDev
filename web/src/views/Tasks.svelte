@@ -24,11 +24,11 @@
     e.preventDefault();
     const title = text.trim();
     if (!title) return;
-    const id = newId(), going = capture({ id, kind: "task", text: title, note: "", target: "" });
+    const id = newId(), take = p.ask(), going = capture({ id, kind: "task", text: title, note: "", target: "" });
     text = "";  // the queue has it (lib/queue.ts): the box is free for the next one
     try {
       const r = await going;
-      if (r.out) p.data = r.out;
+      if (r.out) take(r.out);
       else if (r.queued) show(t("capture.queued"));
       else if (r.refused) { if (!text.trim()) { drop(id); text = title; } show(errorText({ code: r.refused }), "error"); }
     } catch (err) {  // not kept here either: back into the box, before what was typed meanwhile

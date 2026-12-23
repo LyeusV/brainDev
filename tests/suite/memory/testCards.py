@@ -285,6 +285,12 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(cards.archive(self.brain, NOW), 0)
         self.assertEqual(self.read("diary/diary-2026-12-01.md"), day)
 
+    def testTurkishNothingOpensNoTopic(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** Yok."))
+        cards.archive(self.brain, NOW)
+        threads = self.brain / "memory" / "threads.md"
+        self.assertNotIn("### t", threads.read_text(encoding="utf-8") if threads.is_file() else "")
+
     def testSameHeadingDifferentBodyNotLost(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "- first"), card("2026-12-01", "t", "- second"))
         cards.archive(self.brain, NOW)

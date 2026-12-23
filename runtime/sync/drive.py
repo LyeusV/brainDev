@@ -11,6 +11,7 @@ Only fixed commands run; nothing from the web page reaches the command line exce
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -52,7 +53,7 @@ def rclone(*args: str, timeout: float) -> subprocess.CompletedProcess:
         raise DriveError("rclone is not installed (https://rclone.org/install/)")
     try:
         return subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout, encoding="utf-8",
-                              errors="replace")
+                              errors="replace", **({"creationflags": 0x08000000} if os.name == "nt" else {}))  # no console window
     except subprocess.TimeoutExpired as e:
         raise DriveError(f"rclone timed out after {timeout:.0f} s") from e
 
@@ -131,7 +132,7 @@ def now(brain: Path) -> dict:
             sync.updateState(brain, driveRunning=None)
     ok = out.returncode == 0
     result = {"time": f"{datetime.now():%Y-%m-%d %H:%M}", "stamp": time.time(), "ok": ok,
-              "copied": len(re.findall(r": Copied", out.stderr)), "deleted": len(re.findall(r": Deleted", out.stderr)),
+              "copied": len(re.findall(r": Copied", out.stderr)), "deleted": len(re.findall(r": (?:Moved into backup dir|Deleted)", out.stderr)),
               "message": "" if ok else (out.stderr.strip().splitlines() or ["?"])[-1][:300]}
     sync.updateState(brain, lastDrive=result)
     if not ok:

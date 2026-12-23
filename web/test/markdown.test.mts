@@ -35,6 +35,15 @@ test("flip", () => {
   assert.equal(flipTask("plain"), "plain");
 });
 
+test("a label in a table, code under a step and in a quote", () => {
+  assert.ok(prepare("| [[two\\|label]] | [[a#h\\|b]] |").startsWith('| <a href="#" data-wiki="two">label</a> | <a href="#" data-wiki="a">b</a> |'));
+  assert.ok(prepare("[[a#h]] [[a b|c]]").includes('data-wiki="a">a</a> <a href="#" data-wiki="a b">c</a>'));
+  for (const code of ["1. Do\n   ```bash\n   if [[ -f x ]]; then\n   ```\n", "> ```\n> [[z]]\n> ```\n", "- ```\n  [[z]]\n  ```\n"]) {
+    assert.equal(prepare(code), code);
+    assert.ok(prepare(code + "[[after]]").includes('data-wiki="after"'));
+  }
+});
+
 test("wiki links inside code stay as written", () => {
   const out = prepare("a [[x]] `[[y]]` b\n```\n[[z]]\n```\n[[w|W]]");
   assert.ok(out.includes('data-wiki="x"'));

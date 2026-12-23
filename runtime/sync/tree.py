@@ -229,7 +229,7 @@ def newNames(text: bytes, renamed: dict[str, str], folder: str) -> bytes:
         if not new:
             return m[0]
         return m[1] + m[2][:len(m[2]) - len(name)] + (quote(new).encode() if b"%" in name else new.encode())
-    text = re.sub(rb"(\]\((?:<(?=[^>\n]*>))?)((?<=<)[^>#\n]+|(?<!<)[^)#\s]+)", link, text)
+    text = re.sub(rb"(\]\((?:<(?=[^>\n]*>))?)((?<=<)[^>#\n]+|(?<!<)(?:[^()#\s]|\([^()\s]*\))+)", link, text)
     for old, new in sorted(renamed.items(), key=lambda x: "/." in x[0]):  # inbox/a.md before inbox/.raw/a.md: [[a]] means the first
         text = re.sub(rb"(?<![\w./-])" + re.escape(old.encode()) + rb"(?![\w-])", lambda m, new=new: new.encode(), text)
         a, b = (x.removesuffix(".md").encode() for x in (old, new))

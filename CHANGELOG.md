@@ -2,6 +2,30 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.5 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.5.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (projects):
+- `brain unlink <name> --archive` works from the brain's own folder too (0.26.4 refused it there), and the `## Contents` list of the archived project names its new place.
+
+Fixed (sync):
+- Plans: a detail added under a bullet on the phone stays under that bullet when the PC changes the same task; a plan with several `# ` headings is no longer mixed up.
+- The Sync page says what is wrong in four more cases (a repository inside the brain, a file that is open, notes deleted without the trash) instead of "Drive backup is old".
+- Drive backup: no console window on Windows, and the number of files moved to the Old folder is right.
+
+Fixed (undo): `brain undo` of a session that has ended works without `--force`: the links brain writes after a session are no conflict.
+
+Fixed (web page):
+- After a pasted picture the cursor stands behind it, so the caption does too; what you type while it is sent stays whole.
+- On a slow connection a tick or delete right after adding an item stays shown.
+- `[[note\|label]]` in a table opens the note; `[[ ... ]]` in a code block under a list item or in a quote is shown as written.
+
+Fixed:
+- Secret check: making the `private/` folder and writing into it in one PowerShell command is allowed; `Tee-Object` into other notes is seen.
+- `**Open:** yok` in a session card opens no topic.
+- Capture window: Esc right after Enter waits until the capture is saved.
+
 ## 0.26.4 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.4.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

@@ -169,6 +169,7 @@ brainDev/
 - 0.26.2 (2026-12-23): aynı turun öbür iki incelemesi (web + yakalama; bağlam, görev, kart). Yeni karar: doktorun gizli bilgi taraması değişmemiş notu yeniden okumaz (`%LOCALAPPDATA%\brain\doctor\`), web sağlık kontrolünü ayrı süreçte çalıştırır.
 - 0.26.3 (2026-12-23): ikinci hata arama turu (iki inceleme, 12 bulgu). Yeni kararlar: kullanıcının genel git ayarındaki ignore ve attributes dosyaları brain'in sync'inde sayılmaz; plan ve günlük birleştirmede aynı adlı iki başlık üst başlığıyla ayrılır; günlüğe geçen kartın kendi başlıkları iki seviye iner (`####`).
 - 0.26.4 (2026-12-23): üçüncü tur (iki inceleme, 7 bulgu). Yeni kararlar: liste maddesinin içindeki kapanmamış kod bloğu Markdown'daki gibi maddeyle biter; birleştirmede notun `# ` başlığı üst başlık sayılmaz; `brain unlink` proje adıyla da çalışır.
+- 0.26.5 (2026-12-23): dördüncü tur (iki inceleme, 12 bulgu). Yeni kararlar: plan birleştirmede maddenin altındaki her liste satırı kendi başına bir parçadır; `brain undo` için bağlantı geçişinin (links) yazdığı blok çakışma sayılmaz; arşivlenen projede brain'in kendi blokları yeni yolu gösterir.
 
 **Sıradaki:**
 1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.

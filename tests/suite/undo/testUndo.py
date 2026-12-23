@@ -775,6 +775,27 @@ class TestWithSync(SyncCase):
         with store.Store(self.a) as st:
             self.assertEqual(st.rows("SELECT * FROM claim"), [])
 
+    def testBrainsLinksAreNoConflict(self):
+        """The links pass runs after every session; "undo what the last session did" must not need --force for that."""
+        data = {"session_id": "codexFOR", "cwd": str(self.a)}
+        for rel in ("a", "b"):
+            write(self.a, f"knowledge/{rel}.md", "one\n")
+        journal.started(self.a, "codex", data)
+        journal.prompted(self.a, "codex", data)
+        for rel in ("a", "b", "new"):
+            write(self.a, f"knowledge/{rel}.md", "agent\n")
+        journal.stopped(self.a, "codex", data)
+        rels = [f"knowledge/{rel}.md" for rel in ("a", "b", "new")]
+        with journal.others(self.a, "links", rels):
+            for rel in rels:
+                write(self.a, rel, "agent\nrelated\n")
+        write(self.a, "knowledge/b.md", "agent\nrelated\nmine\n")  # this one the user changed too
+        s = journal.find(self.a, "codexFOR")
+        items = {i["rel"]: i for i in journal.plan(self.a, s)}
+        self.assertEqual([bool(items[rel].get("conflict")) for rel in rels], [False, True, False])
+        journal.apply(self.a, s, list(items.values()))
+        self.assertEqual((read(self.a, rels[0]), (self.a / rels[2]).exists(), read(self.a, rels[1])), ("one\n", False, "agent\nrelated\nmine\n"))
+
     def testASyncTurnInTheMiddleOfAnUndo(self):
         data = {"session_id": "codexTRE", "cwd": str(self.a)}
         for n in range(4):

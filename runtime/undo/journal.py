@@ -370,7 +370,7 @@ def plan(brain: Path, s: dict) -> list[dict]:
                 rows.setdefault(rel, []).append((old, new, who, exact))
     items, first = [], {}
     for rel, chain in sorted(rows.items()):
-        mine = [c for c in chain if s["id"] in c[2].split()]
+        mine, last = [c for c in chain if s["id"] in c[2].split()], chain[-1][1]
         if not mine:
             continue
         old, state = mine[0][0], now.get(rel, ("", ""))[0]
@@ -388,16 +388,17 @@ def plan(brain: Path, s: dict) -> list[dict]:
                         "no copy is kept (too big, in use by a program, or changed before brain had read it)")
         else:
             item["action"] = "restore" if state else "recreate"
+        chain = [c for c in chain if c[2] != "links"] or chain  # brain's own blocks: the next links pass writes them again
         start = len(chain)
         while start and s["id"] in chain[start - 1][2].split():
             start -= 1
-        if chain[-1][1] != state:
+        if last != state:
             item["conflict"] = "changed later by " + label("")
         elif start == len(chain):
             item["conflict"] = "changed later by " + label(chain[-1][2])
         elif chain[start][0] != old:
             item["conflict"] = f"{label(chain[start - 1][2])} changed it in between"
-        elif shared := {w for c in mine for w in c[2].split()} - {s["id"]}:
+        elif shared := {w for c in mine for w in c[2].split()} - {s["id"], "links"}:
             item["conflict"] = f"may be the work of {label(' '.join(sorted(shared)))}, which ran at the same time"
         items.append(item)
     pairMoves(items, first, now)

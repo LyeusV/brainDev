@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 import host
-from core import lock
+from core import fsUtil, lock
 from sync import guard, sync
 from sync.git import GitError
 
@@ -133,7 +133,7 @@ def newCode(brain: Path) -> None:
     from clients import link  # noqa: PLC0415
     try:
         link.afterNewCode(brain)
-    except (OSError, lock.Busy) as e:  # brain doctor --fix does it too
+    except (OSError, lock.Busy, fsUtil.WriteRefused) as e:  # brain doctor --fix does it too
         sync.recordError(brain, e)
 
 

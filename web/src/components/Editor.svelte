@@ -132,8 +132,12 @@
       for (const file of files) {
         let insert: string;
         try { insert = await sendPicture(file, toPrivate) + "\n"; } catch (e) { show(errorText(e), "error"); continue; }
-        if (view === v) v.dispatch({ changes: { from: place.at, insert }, userEvent: "input.paste", scrollIntoView: true });
-        else { late(insert, place.at, last); last = last.slice(0, place.at) + insert + last.slice(place.at); place.at += insert.length; }
+        if (view === v) {  // the cursor that still stands there goes behind the picture: its caption is typed next
+          const cursor = v.state.selection.main, here = cursor.empty && cursor.head === place.at;
+          v.dispatch({ changes: { from: place.at, insert }, ...(here ? { selection: { anchor: place.at + insert.length } } : {}),
+            userEvent: "input.paste", scrollIntoView: true });
+        } else { late(insert, place.at, last); last = last.slice(0, place.at) + insert + last.slice(place.at); }
+        place.at += insert.length;
       }
       places = places.filter((x) => x !== place);
     })();
@@ -171,7 +175,7 @@
         drop: (e, v) => { if (!pictures(v, e.dataTransfer, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.to)) return false; e.preventDefault(); return true; },
       }),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) for (const x of places) x.at = u.changes.mapPos(x.at, 1);
+        if (u.docChanged) for (const x of places) x.at = u.changes.mapPos(x.at, -1);  // before what is typed there meanwhile
         if (u.docChanged && !outside) onChange(u.state.doc.toString());
         if (u.focusChanged) { focused = u.view.hasFocus; place(); }
       }),

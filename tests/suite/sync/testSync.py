@@ -740,8 +740,8 @@ class TestDriveFolder(unittest.TestCase):
 
             def rclone(what, *args, timeout):
                 calls.append(what)
-                if what == "sync":
-                    return subprocess.CompletedProcess([], 0, "", "")
+                if what == "sync":  # as rclone 1.76 says it with --backup-dir
+                    return subprocess.CompletedProcess([], 0, "", "INFO  : a.md: Copied (new)\nINFO  : b.md: Moved into backup dir\n")
                 found = there.get(args[-1])
                 return subprocess.CompletedProcess([], 0 if found else 3, found or "", "" if found else "directory not found")
             with mock.patch.object(drive, "rclone", side_effect=rclone):
@@ -755,7 +755,8 @@ class TestDriveFolder(unittest.TestCase):
                     drive.setRemote(brain, remote)
                     self.assertTrue(drive.now(brain)["ok"])
                 calls.clear()
-                drive.now(brain)
+                result = drive.now(brain)
+                self.assertEqual((result["copied"], result["deleted"]), (1, 1))
                 self.assertEqual(calls, ["sync"])  # looked at once
 
 

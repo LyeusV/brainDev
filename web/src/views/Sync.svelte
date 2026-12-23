@@ -22,6 +22,11 @@
     if (w.kind === "failing") return t("sync.warnFailing", { n: w.times, error: w.error });
     if (w.kind === "big") return t("sync.warnBig", { path: w.path });
     if (w.kind === "config") return t("sync.warnConfig");
+    if (w.kind === "repo") return t("sync.warnRepo", { path: w.path });
+    if (w.kind === "locked") return t("sync.warnLocked", { path: w.path });
+    if (w.kind === "waiting") return t("sync.warnWaiting", { path: w.path });
+    if (w.kind === "lost") return t("sync.warnLost", { n: w.paths.length, paths: w.paths.slice(0, 3).join(", ") + (w.paths.length > 3 ? " ..." : "") });
+    if (w.kind !== "drive") return w.text;
     return w.failed ? t("sync.warnDriveFailed", { m: w.machine, time: w.time })
                     : t("sync.warnDriveOld", { m: w.machine, time: w.time ?? t("never") });
   }

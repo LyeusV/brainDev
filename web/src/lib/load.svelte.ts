@@ -10,7 +10,11 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
   // Answers may come in another order than they were asked: an older one is never shown over a newer one, nor one that
   // does not know a change that is on its way yet.
   let asked = 0, shown = 0, changing = 0;
-  function take(n: number, data: T) { if (n > shown && n >= changing) { shown = n; state.data = data; } }
+  function take(n: number, data: T): boolean {
+    if (n <= shown || n < changing) return false;
+    shown = n; state.data = data;
+    return true;
+  }
   async function reload() {
     const n = ++asked;
     state.loading = true;
@@ -40,9 +44,14 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
       return null;
     }
   }
+  /** For a change that is sent another way (lib/queue.ts): called when it is sent, gives what takes its answer. */
+  function ask(): (data: T) => void {
+    const n = ++asked;
+    return (data) => { if (!take(n, data)) reload(); };  // another change was shown first: does it know this one?
+  }
   reload();
   // live: loaded again when the tab is looked at after a while (not a screen that would lose its place)
   if (live) $effect(() => { window.addEventListener(SHOWN, reload); return () => window.removeEventListener(SHOWN, reload); });
   return { get data() { return state.data; }, set data(v) { shown = ++asked; state.data = v; }, get error() { return state.error; },
-    get loading() { return state.loading; }, reload, send };
+    get loading() { return state.loading; }, reload, send, ask };
 }

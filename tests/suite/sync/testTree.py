@@ -363,6 +363,8 @@ class TestSameNames(Two):
             write(brain, "attachments/image.png", f"\0{who}")
             write(brain, f"projects/shop/{who}.md", "![a](my%20image.png) ![b](<my image.png>) ![c](../../attachments/image.png \"t\") "
                                                     "![d](image.png) ![e](https://x.io/attachments/image.png) [f](#my)\n")
+            write(brain, "attachments/image (1).png", f"\0{who}")
+            write(brain, f"notes/{who}.md", "![](../attachments/image%20(1).png)\n")
         self.meet()
         for brain in (self.a, self.b):
             self.assertIn("![a](my%20image.png) ", read(brain, "projects/shop/pc.md"))
@@ -370,6 +372,8 @@ class TestSameNames(Two):
                              "![a](my%20image-2.png) ![b](<my image-2.png>) ![c](../../attachments/image-2.png \"t\") "
                              "![d](image.png) ![e](https://x.io/attachments/image.png) [f](#my)\n")
             self.assertEqual(read(brain, "projects/shop/my image-2.png"), "\0laptop")
+            new = next(p.name for p in (brain / "attachments").glob("image (1)-*.png"))
+            self.assertEqual(read(brain, "notes/laptop.md").replace("%28", "(").replace("%29", ")"), f"![](../attachments/{new.replace(' ', '%20')})\n")
 
     def testBothMoveATaskToTheSameProject(self):
         text = "---\nstatus: active\nproject: {}\n---\n# Paint the wall\n\nred\n\nblue\n"

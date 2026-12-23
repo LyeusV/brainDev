@@ -205,7 +205,7 @@ class TestSecretScan(unittest.TestCase):
                         f"New-Item -Path notes/x.md -Value {s}", f"ni notes/x.md -Value {s}", f"New-Item -Value {s} -Path notes/x.md",
                         f"Set-Content -Value {s} -Encoding utf8 notes/x.md", f"{s} | Out-File -Append -Encoding utf8 notes/x.md",
                         f"New-Item notes -Name x.md -Value {s}", f"[IO.File]::AppendAllText('notes/x.md', {s})",
-                        f"Set-Content -Value {s} -Path notes/private.md",
+                        f"Set-Content -Value {s} -Path notes/private.md", f"{s} | Tee-Object -FilePath notes/x.md",
                         f"(cd private && ls); echo {s} > notes/x.md", f"cd $X; echo {s} > notes/x.md",
                         f"cd private && python -c \"open(p, 'w').write({s})\" && cd ../notes && echo {s} > x.md"):
             self.assertTrue(secretScan.writesIntoBrain(command, str(brain), brain), command)
@@ -213,7 +213,9 @@ class TestSecretScan(unittest.TestCase):
                         f"New-Item -Path private/nas.md -Value {s}", f"New-Item -ItemType File -Path private/nas.md -Value {s}",
                         f"{s} | Out-File -Encoding utf8 private/nas.md", f"Set-Content -Encoding utf8 -Path private/nas.md -Value {s}",
                         f"Set-Content -Value {s} -LiteralPath 'private/nas.md' -Force", f"New-Item -ItemType File private/nas.md -Value {s}",
-                        f"New-Item -Path private -Name nas.md -Value {s}", f"Add-Content -Path:private/nas.md {s}", f"cd '{brain.parent}'; echo {s} > nas.md",
+                        f"New-Item -Path private -Name nas.md -Value {s}",
+                        f"New-Item -ItemType Directory -Force private | Out-Null; Set-Content private/wifi.md {s}",
+                        f"New-Item -Type Directory notes/new; Set-Content private/wifi.md {s}", f"Add-Content -Path:private/nas.md {s}", f"cd '{brain.parent}'; echo {s} > nas.md",
                         f"cd private && python -c \"open(p, 'w').write({s})\""):
             self.assertFalse(secretScan.writesIntoBrain(command, str(brain), brain), command)
         self.assertTrue(secretScan.writesIntoBrain(f"cd '{brain}' && echo {s} > notes/x.md", str(brain.parent), brain))

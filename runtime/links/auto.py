@@ -154,6 +154,18 @@ def contentsLines(folder: str, hub: str, rels: list[str], name) -> list[str]:
     return [f"- [[{name(r)}]]" for r in sorted(rels) if r.startswith(folder + "/") and r != hub and linkable(r) and not fsUtil.isPrivate(r)]
 
 
+def folderMoved(brain: Path, old: str, new: str) -> None:
+    """The notes of a folder that went to archive/ (no pass writes there): brain's own blocks name the new place."""
+    for path in (brain / new).rglob("*.md"):
+        note = read(path)
+        text = note[1] if note else ""
+        for kind in BLOCKS:
+            if span := blockSpan(text, kind):
+                text = text[:span[0]] + text[span[0]:span[1]].replace(f"- [[{old}/", f"- [[{new}/") + text[span[1]:]
+        if note and text != note[1]:
+            write(brain, path.relative_to(brain).as_posix(), note[1], text, note[0])
+
+
 def changedNotes(brain: Path, since: float, wrote: dict | None = None) -> list[str]:
     """Notes changed since then; not those whose last change was our own block (wrote: rel -> file time)."""
     return [rel for rel, path, st in index.visible(brain) if inScope(rel, days=True) and st.st_mtime > since

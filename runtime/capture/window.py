@@ -593,10 +593,11 @@ class Popup:
                                                      chosen["images"], why, app))
                 if clipUsed:
                     src.rememberClipboard(paths.DATA_DIR, self.sequence)
-            except Exception as e:  # shown in the window; nothing is lost, the user can try again
+            except (Exception, SystemExit) as e:  # shown in the window; nothing is lost, the user can try again
                 result = (False, str(e) or type(e).__name__)
             self.results_q.put((session, "saved", result))
-        threading.Thread(target=work, daemon=True).start()
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
         self.root.after(30, self.poll, session)
         return "break"
 
@@ -693,4 +694,6 @@ def openCold(brain: Path, context: dict | None = None, clip: dict | None = None,
     popup = Popup(root, brain, warm=False)
     popup.open(context, clip, fresh)
     root.mainloop()
+    if worker := getattr(popup, "worker", None):  # Esc right after Enter: what was saved is saved before the program ends
+        worker.join(60)
     root.destroy()

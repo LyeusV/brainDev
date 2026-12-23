@@ -30,7 +30,7 @@ MARKERS = (b"<<<<<<< ", b"=======", b">>>>>>> ", b"||||||| ")
 
 @dataclass
 class Unit:
-    """What moves as a whole: a checkbox item or a bullet with the indented lines under it (a checkbox under it is a unit
+    """What moves as a whole: a checkbox item or a bullet with the text lines under it (a list line under it is a unit
     of its own), a table, a fenced block, or any other line."""
     key: tuple  # (kind, text, texts of the items above it, how many like it came before)
     head: str
@@ -53,7 +53,7 @@ class Section:
     blanks: int
     units: list[Unit]
     tail: int  # empty lines after the last unit
-    over: tuple = ()  # the headings it stands under, outermost first (not the note's `# ` title: it may differ or be missing)
+    over: tuple = ()  # the headings it stands under, outermost first; not the title (the first `# `): it may differ or be missing
     parent: tuple | None = None  # key of the last of them
 
     def depth(self) -> int:
@@ -80,7 +80,7 @@ def fenceEnd(lines: list[str], at: int) -> int | None:
 def parse(text: str, twice: frozenset = frozenset()) -> list[Section]:
     """twice: headings whose name says too little (`### Morning` under two others): they are told apart by those above them."""
     sections = [Section(("", 0), None, 0, [], 0)]
-    heads: list[Section] = []  # the headings the next line stands under
+    heads, title = [], False  # the headings the next line stands under; the note's title was there
     seen: dict = {}
     above: list[Unit] = []  # the items the next line may stand under, outermost first
     blanks = n = 0
@@ -105,12 +105,14 @@ def parse(text: str, twice: frozenset = frozenset()) -> list[Section]:
             under = heads[-1].key if heads and name in twice else ()
             sections.append(Section((name, nth("section", name, under), under), line, 0, [], 0, tuple(s.key[0] for s in heads),
                                     heads[-1].key if heads else None))
-            heads += [sections[-1]] if level(line) > 1 else []
+            if level(line) > 1 or title:
+                heads.append(sections[-1])
+            title = title or level(line) == 1
             above, blanks = [], 0
             continue
         n += len(whole)
         last, m = now.units[-1] if now.units else None, ITEM.match(line)
-        if last and not blanks and not m and last.key[0] in ("item", "bullet") and indent(line) > indent(last.head):
+        if last and not blanks and not BULLET.match(line) and last.key[0] in ("item", "bullet") and indent(line) > indent(last.head):
             last.notes += [line, *whole]
             continue
         if last and not blanks and last.key[0] == "table" and line.lstrip().startswith("|"):
@@ -165,12 +167,16 @@ def unitOf(base: Unit | None, ours: Unit, theirs: Unit) -> Unit:
 
 def staying(side: list, base: dict, other: dict, kept) -> set:
     """Keys of one side that stay: the other side has them too, or they are new or changed here. With them the items they
-    stand under: a changed item under a deleted one must not end up under its neighbour."""
+    stand under: a changed item under a deleted one must not end up under its neighbour. An item that stays keeps the lines
+    under it."""
     keys = {x.key: x for x in side}
     out = {x.key for x in side if x.key in other or x.key not in base or not kept(base[x.key], x)}
     for key in list(out):
         while (key := keys[key].parent) in keys and key not in out:
             out.add(key)
+    for x in side:
+        if isinstance(x, Unit) and x.key[0] != "item" and x.parent in out and x.parent not in other:
+            out.add(x.key)
     return out
 
 
@@ -217,7 +223,7 @@ def byItem(base: str, ours: str, theirs: str) -> str:
         real = [u for u in units if not (u.key[0] == "item" and not u.key[1] and not u.notes)]
         if any(u.key[0] == "item" for u in real):  # the template's empty `- [ ]` goes once there is an item
             units = real
-        return Section(one.key, one.heading, one.blanks, units, max(one.tail, two.tail))
+        return Section(one.key, one.heading, one.blanks, units, max(one.tail, two.tail), one.over, one.parent)
     texts = [parse(x) for x in (base, ours, theirs)]
     if twice := ambiguous(*texts):
         texts = [parse(x, twice) for x in (base, ours, theirs)]

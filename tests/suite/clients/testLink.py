@@ -127,6 +127,15 @@ class TestLink(unittest.TestCase):
         self.assertEqual(run("links", "--brain", str(brain)).stdout.strip(), "no links")
         self.assertFalse((self.project / ".claude").exists() or (other / ".claude").exists())
         self.assertEqual(run("link", str(other), "--brain", str(brain)).returncode, 0)
+        (brain / "archive" / "myApp").rename(brain / "projects" / "myApp")
+        (brain / "projects" / "myApp" / "log.md").write_text("log\n", encoding="utf-8")
+        self.assertEqual(run("moc", "projects/myApp", "--brain", str(brain)).returncode, 0)
+        r = run("unlink", "myApp", "--archive", "--brain", str(brain), cwd=brain)  # the agent works in the brain
+        self.assertEqual((r.returncode, (brain / "archive" / "myApp" / "log.md").is_file()), (0, True), r.stderr)
+        hub = (brain / "archive" / "myApp" / "myApp.md").read_text(encoding="utf-8")
+        self.assertIn("log]]", hub)
+        self.assertNotIn("projects/myApp", hub)
+        self.assertEqual(run("link", str(other), "--brain", str(brain)).returncode, 0)
         shutil.rmtree(other)
         r = run("unlink", "myApp", "--brain", str(brain), cwd=self.project)  # the folder is gone, the link is not
         self.assertEqual((r.returncode, run("links", "--brain", str(brain)).stdout.strip()), (0, "no links"), r.stderr)
