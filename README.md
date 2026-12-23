@@ -92,13 +92,13 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
   - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian.
-  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place, moved to today with one button; what is not done today goes to tomorrow with one button; an item can become a task.
+  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place, moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`.
-  - **Trash:** put back anything; deleting for good happens only here, after a question.
+  - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
-  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it asks which one stays. Only files (PDF, photo) chosen without a connection do not survive closing the page.
+  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
 - **Opens in Obsidian.** → [Use](#use)
