@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.10` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.11` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 

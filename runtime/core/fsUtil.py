@@ -32,7 +32,7 @@ from pathlib import Path
 
 RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{i}" for i in [*range(1, 10), *"¹²³"]),
             *(f"LPT{i}" for i in [*range(1, 10), *"¹²³"])}
-BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+BAD_CHARS = re.compile(r'[<>:"|?*\\\x00-\x1f]')
 RETRIES = 12       # Windows: a file open in another program (sync client, antivirus, editor) refuses os.replace
 RETRY_WAIT = 0.015  # seconds, twice as long each time, at most 0.1 (about 1 s in all)
 TEMP_PREFIX, TEMP_SUFFIX = ".bt", ".tmp"  # short: a long note name must not push the temp path over MAX_PATH

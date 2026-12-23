@@ -154,7 +154,9 @@ def appendTo(text: str, name: str, entry: str) -> str:
     """text with entry at the end of section `## name` (the section is added at the end if missing). A code fence left open
     above it is closed: a fence in the entry would make the heading code."""
     if section(text, name) is None:
-        text = closed(text.rstrip("\n")) + f"\n\n## {name}\n"
+        at = blockStart(text)  # never under brain's own block
+        head, tail = (text, "") if at is None else (text[:at], "\n" + text[at:])
+        text = closed(head.rstrip("\n")) + f"\n\n## {name}\n" + tail
     start, end = section(text, name)
     if (above := closed(text[:start].rstrip("\n"))) != text[:start].rstrip("\n"):
         text = above + "\n\n" + text[start:]

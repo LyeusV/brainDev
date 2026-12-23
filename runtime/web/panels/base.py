@@ -22,14 +22,14 @@ def frontmatter(text: str) -> dict:
         return {}
     end = text.find("\n---", 3)
     pairs = (line.split(":", 1) for line in text[3:end].splitlines() if ":" in line) if end != -1 else []
-    return {k.strip().lower(): v.strip() for k, v in pairs}
+    return {k.strip().lower(): re.sub(r"^([\"'])(.*)\1$", r"\2", v.strip()) for k, v in pairs}
 
 
 def head(path, size: int = 4096) -> str:
     """The first size bytes of a note as text ('' when unreadable): enough for its title and frontmatter."""
     try:
         with open(path, "rb") as f:
-            return f.read(size).decode("utf-8-sig", errors="ignore")
+            return f.read(size).decode("utf-8-sig", errors="ignore").replace("\r\n", "\n")
     except OSError:
         return ""
 

@@ -299,7 +299,7 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
     if head and not base:
         raise SyncError("the remote holds another history than this brain (was it made anew?); nothing was changed")
     was, ours, theirs = (tree.ls(brain, x) for x in (base, head, remote))
-    if gone := guard.lost(brain, was, theirs):
+    if gone := guard.lost(brain, was, theirs) + guard.emptiedThere(brain, was, theirs):
         trashed = guard.trashedBetween(brain, base, remote)
         gone = [p for p in gone if p not in trashed]
     if len(gone) > guard.FEW and not deleted:

@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 
 from core import names
-from core.sections import section
+from core.sections import inCode, section
 from memory import cards
 from web.panels.base import cut
 
@@ -39,7 +39,8 @@ def diary(store) -> list[dict]:
         if not span:
             continue
         part = text[span[0]:span[1]]
-        heads = list(ENTRY.finditer(part))
+        code = inCode(part)
+        heads = [m for m in ENTRY.finditer(part) if not code(m.start())]
         for i, m in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(part)
             body, short = cut(part[m.end():end].strip(), CARD_CHARS)

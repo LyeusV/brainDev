@@ -21,6 +21,7 @@ from sync import git, tree
 
 FEW = 10
 EMPTIED = "emptied.json"     # in .git/brain/
+BLANK = b"\0 \r\n\t"
 MARK = "trash emptied: "     # a line of a commit message
 FREE = ("trash", "lastSessions")  # emptied by the user; archived into diary/ by brain (memory/cards.py)
 OWN = ("agents.md", "claude.md", "settings.json")  # brain's files in its top folder; anything else there is a note (Obsidian's Untitled.md)
@@ -112,7 +113,7 @@ def sent(brain: Path, commit: str) -> None:
 def trashedBetween(brain: Path, base: str | None, end: str) -> set[str]:
     """Paths that were in trash/ in one of these commits, or that their messages name (note)."""
     span = f"{base}..{end}" if base else end
-    paths = git.names(git.run(brain, "log", "--no-renames", "--name-only", "-z", "--format=", span, "--", "trash/").stdout)
+    paths = git.names(git.run(brain, "log", "--no-renames", "--diff-filter=A", "--name-only", "-z", "--format=", span, "--", "trash/").stdout)
     out = {went(x.strip("\n")) for x in paths} - {""}
     for line in git.text(brain, "log", "--format=%B", f"--grep=^{MARK}", span).splitlines():
         if line.startswith(MARK):
@@ -131,12 +132,20 @@ def emptied(brain: Path, before: tree.Tree, after: tree.Tree) -> list[str]:
             path = Path(fsUtil.longPath(Path(brain) / p))
             try:
                 with open(path, "rb") as f:
-                    if not f.read(4096).strip(b"\0 \r\n\t") and not f.read().strip(b"\0 \r\n\t") \
-                            and tree.blob(brain, before[p][1]).strip(b"\0 \r\n\t"):
+                    if not f.read(4096).strip(BLANK) and not f.read().strip(BLANK) and tree.blob(brain, before[p][1]).strip(BLANK):
                         out.append(p)
             except OSError:
                 continue
     return out
+
+
+def emptiedThere(brain: Path, before: tree.Tree, after: tree.Tree) -> list[str]:
+    """The same for the notes of another machine's tree."""
+    changed = [p for p, (_, sha) in after.items() if p in before and before[p][1] != sha and p.lower().endswith(".md") and guarded(p)]
+    new = tree.blobs(brain, [after[p][1] for p in changed]) if changed else {}
+    empty = [p for p in changed if not new[after[p][1]].strip(BLANK)]
+    old = tree.blobs(brain, [before[p][1] for p in empty]) if empty else {}
+    return [p for p in empty if old[before[p][1]].strip(BLANK)]
 
 
 def keepCopies(brain: Path, before: tree.Tree, paths: list[str]) -> list[str]:

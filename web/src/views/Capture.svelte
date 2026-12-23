@@ -95,7 +95,7 @@
   <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
     </div>
 </form>
-<Waiting kinds={["capture", "note"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
+<Waiting kinds={["capture"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>

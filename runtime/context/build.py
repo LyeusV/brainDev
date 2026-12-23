@@ -612,8 +612,7 @@ def main() -> None:
         written: list = []
         try:  # due cards move to diary/ (memory/cards.py); not on compact (the same session goes on)
             if data.get("source") != "compact":
-                with journal.others(BRAIN, "cards"):
-                    cards.archive(BRAIN, written=written)
+                cards.archive(BRAIN, written=written)
         except (OSError, ValueError, AttributeError):
             pass  # never break session start
         try:  # the archive's writes are no session's work, also not for a session already open (card reminder)

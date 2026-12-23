@@ -44,6 +44,11 @@ class TestTrash(unittest.TestCase):
         self.assertEqual(self.note.read_text(encoding="utf-8"), "a")
         self.assertFalse((self.brain / "trash").exists())
 
+    def testAFolderWithASlashAtItsEnd(self):
+        self.assertEqual(self.cli("trash", "resources/topic/").returncode, 0)
+        r = self.cli("restore", "resources/topic/")
+        self.assertEqual((r.returncode, self.note.read_text(encoding="utf-8")), (0, "a"), r.stderr)
+
     def testHeldAndMissing(self):
         """One line for the user, never a traceback; the others still go."""
         for n in "bc":

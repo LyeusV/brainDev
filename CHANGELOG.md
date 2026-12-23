@@ -2,6 +2,30 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.11 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.11.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (nothing gets lost):
+- Notes that another machine sends empty (a power cut there, an older brain) stop sync or get a copy in the trash, like notes that are gone. Old trash files that leave the trash no longer excuse a loss.
+- A Linux file name with a backslash stopped sync on Windows for good; it gets another name now.
+- A plan item moved to another day and sent again after a lost answer no longer changes a line of the same words under `## Notes`.
+- A deleted plan item that is put back no longer takes the sub-item that stands at its old place.
+- One link captured twice at the same moment, each with a long copied text: both texts are kept.
+
+Fixed (private/):
+- `brain undo` compares with everything that is in `private/`: also text that you put there long ago, and files that are no `.md`.
+- `brain sync status --json` names no file in `private/`.
+
+Fixed (web):
+- Files with Windows line ends (Notepad, PowerShell): a plan got a second `## Plan`, diary sessions were missing, links in code came into the graph.
+- Review reads quoted values (`status: "active"`). Capture no longer lists quick notes that wait (Notes does). Memory says which file is not loaded at session start.
+
+Fixed (small things):
+- 0.26.10 could wait for ever for a lock after one refused try.
+- `"ışık yolu"` in quotes finds "Işık yolu". `brain restore <folder>/` works. A captured file that is gone is named, not saved as a text.
+- A new section of a note goes above brain's own block. Cards that `brain cards` or doctor archive are no session's work for `brain undo`.
+
 ## 0.26.10 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.10.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

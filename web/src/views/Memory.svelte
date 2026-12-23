@@ -15,7 +15,7 @@
       <div class="row wrap"><h2 class="grow">{f.title}</h2>
         {#if f.exists}<span class="tag">{t("chars", { n: fmt(f.chars) })}</span>{:else}<span class="tag warn">{t("memory.missing")}</span>{/if}
         {#if f.limit}<span class="tag" class:error={f.chars > f.limit}>{t("memory.limit", { n: fmt(f.limit) })}</span>{/if}
-        {#if f.exists}<span class="tag {f.trimmed ? 'warn' : 'ok'}">{f.trimmed ? t("memory.trimmed") : t("memory.full")}</span>{/if}
+        {#if f.exists}<span class="tag" class:warn={f.trimmed} class:ok={!f.trimmed && f.inContext}>{f.trimmed ? t("memory.trimmed") : f.inContext ? t("memory.full") : t("memory.notLoaded")}</span>{/if}
       </div>
       {#if f.limit}<div class="bar" class:over={f.chars > f.limit}><span style:width={pct(f.chars, f.limit) + "%"}></span></div>{/if}
       {#if f.exists}<p class="small"><NoteLink path={f.path} /></p>

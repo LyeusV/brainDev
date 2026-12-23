@@ -330,8 +330,9 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
     """Move due cards out of lastSessions/ (see the module doc); number of cards moved. written: the paths
     written are appended to it (the card reminder does not count them as a session's work). Busy lock: 0, the
     next session start does it."""
+    from undo import journal  # noqa: PLC0415
     try:
-        with lock.held(brain, "cards"):
+        with lock.held(brain, "cards"), journal.others(brain, "cards"):  # no session's work (brain undo)
             first = {}  # card path: its text at the first look
             for _ in range(TRIES):
                 result = plan(brain, now)

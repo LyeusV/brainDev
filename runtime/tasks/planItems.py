@@ -180,7 +180,8 @@ def putBack(text: str, line: int, raw: str) -> str:
         head = text.count("\n", 0, span[0])
         end = len(lines) if span[1] == len(text) else text.count("\n", 0, span[1])
         last = max((n for n in range(head, end) if lines[n].strip()), default=head)
-        free = line >= len(lines) or not lines[line][:1].isspace() or ITEM.match(lines[line])
+        free = line >= len(lines) or not lines[line][:1].isspace() \
+            or ITEM.match(lines[line]) and depthOf(lines[line]) <= depthOf(first)  # a deeper one is under the item above
         mine = ITEM.sub(r"\4", above(lines, line, depthOf(first))) == ITEM.sub(r"\4", parent[1].replace("- -", "--")) if parent else True
         if head < line <= last + 1 and free and mine and not {line - 1, line} <= fenced(text):
             lines.insert(line, raw)

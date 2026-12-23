@@ -72,6 +72,7 @@ def acquire(path: Path, wait: float = WAIT) -> int | None:
     while True:
         fd = openFile(path)
         if fd is not None:
+            refused = 0
             if tryLock(fd) and sameFile(fd, path):
                 say(fd)
                 return fd

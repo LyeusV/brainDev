@@ -79,6 +79,13 @@ class TestLock(unittest.TestCase):
         with mock.patch.object(Path, "mkdir", side_effect=PermissionError(13, "Access is denied")), lock.heldPath(path.parent / "no" / "x.lock"):
             pass
 
+    def testARefusalOnceDoesNotWaitForEver(self):
+        real, calls = lock.openFile, []
+        with lock.heldPath(self.path, 0), mock.patch.object(lock, "openFile", lambda p: calls.append(1) or (None if len(calls) == 1 else real(p))), \
+                mock.patch.object(lock.os.path, "lexists", return_value=False):
+            with self.assertRaises(lock.Busy):
+                lock.acquire(self.path, 0.2)
+
     def testALeftoverFileOfAnOldVersionIsNoLock(self):
         self.path.write_text("1234 1 someHost\n")
         self.assertTrue(self.free())

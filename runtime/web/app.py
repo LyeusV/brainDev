@@ -151,7 +151,7 @@ class Web:
 
     # --- who ---
     def serverRefuse(self, h, method: str) -> str | None:
-        hosts = h.get_all("host")
+        hosts = h.get_all("host") or []
         local = {f"127.0.0.1:{self.gate.port}", f"localhost:{self.gate.port}"}
         if len(hosts) != 1 or hosts[0].strip().lower() not in {self.access.host} | local:
             return "wrongHost"

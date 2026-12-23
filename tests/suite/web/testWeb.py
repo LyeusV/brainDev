@@ -444,9 +444,10 @@ class TestReadPanels(Brain):
         self.write("knowledge/due.md", "---\nreviewAt: 2026-12-10\n---\n# Due note\n")
         self.write("knowledge/later.md", "---\nreviewAt: 2027-01-10\n---\n")
         self.write("private/due.md", "---\nreviewAt: 2026-12-10\n---\n")
-        p = self.write("projects/old/README.md", "---\nstatus: active\n---\n# Old\n")
+        p = self.write("projects/old/README.md", "---\nstatus: \"active\"\n---\n# Old\n")
         import os
         os.utime(p, (0, datetime(2026, 11, 1).timestamp()))
+        os.utime(self.write("projects/old/task-2026-11-01.md", "---\ntype: \"task\"\nstatus: active\n---\n# T\n"), (0, datetime(2026, 11, 1).timestamp()))
         d = review.data(self.store, {})
         self.assertEqual([(i["first"], i["captured"]) for i in d["inbox"]], [("A link", "2026-12-01")])
         self.assertEqual([(t["topic"], t["stale"], t["next"]) for t in d["threads"]],
@@ -1281,6 +1282,22 @@ class TestPlanTrees(Brain):
         plans.editItem(self.store, body)
         plans.editItem(self.store, {**body, "newText": "call Ali at 5", "done": True})
         self.assertEqual((self.items(), self.items(self.NEXT)), ([("x", False, "")], [("call Ali", False, ""), ("call Ali at 5", True, "")]))
+        self.plan("## Plan\n- [ ] milk\n")
+        self.plan("## Plan\n- [ ] b\n\n## Notes\n- [ ] milk\n", self.NEXT)
+        body = {"id": "55555555-eeee", "day": self.DAY, "line": 1, "text": "milk", "newDay": self.NEXT}
+        plans.editItem(self.store, body)
+        plans.editItem(self.store, {**body, "newText": "oat milk"})
+        self.assertIn("## Plan\n- [ ] b\n- [ ] oat milk\n\n## Notes\n- [ ] milk\n", self.store.read(f"plans/plan-{self.NEXT}.md"))
+
+    def testFilesWithWindowsLineEnds(self):
+        """Notepad and PowerShell write CRLF: a plan got a second `## Plan`, diary sessions were not shown, code became links."""
+        self.write("templates/plans.md", "# {{date}}\r\n\r\n## Plan\r\n- [ ] \r\n\r\n## Notes\r\n")
+        plans.add(self.store, {"text": "milk", "day": self.NEXT})
+        self.assertEqual(self.store.read(f"plans/plan-{self.NEXT}.md").count("## Plan"), 1)
+        self.write(f"diary/diary-{self.DAY}.md", "# x\r\n\r\n## Sessions\r\n### 09:00 one\r\n- a\r\n```\r\n### no session\r\n```\r\n### 10:00 two\r\n- b\r\n")
+        self.assertEqual([d["heading"] for d in sessions.data(self.store, {})["diary"]], ["10:00 two", "09:00 one"])
+        self.write("notes/example.md", "```\r\n[[notARealLink]]\r\n```\r\n")
+        self.assertNotIn("notARealLink", str(graph.data(self.store, {})))
 
     def testPromoteThatStoppedHalfway(self):
         self.plan("## Plan\n- [ ] a\n")

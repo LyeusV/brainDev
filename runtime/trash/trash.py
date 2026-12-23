@@ -213,7 +213,7 @@ def restore(brain: Path, path: str | None) -> None:
     if not path:
         print("\n".join(f"{stamp}/{rel}" for stamp, rel in found) or "trash is empty")
         return
-    path = path.replace("\\", "/").removeprefix(f"{TRASH}/")
+    path = path.replace("\\", "/").removeprefix(f"{TRASH}/").rstrip("/")
     match = [(s, r) for s, r in found if f"{s}/{r}" == path or r == path or f"{s}/{r}".startswith(path + "/")
              or r.startswith(path + "/")]
     if not match:

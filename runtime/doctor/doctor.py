@@ -512,7 +512,7 @@ def checkNames(d: Doctor) -> None:
             continue
         if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
             d.add("warn", f"name with space or special character: {n.rel}")
-        if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix == ".md" \
+        if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix.lower() == ".md" \
                 and not names.dayOf(n.path.name, n.parts[0]):
             d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
@@ -554,7 +554,7 @@ def checkNoteFields(d: Doctor) -> None:
         due = head.get("reviewat", "")  # keys are lowercased
         if due and DAY.fullmatch(due[:10]) and due[:10] <= today:
             reviews.append(f"{n.rel} ({due[:10]})")
-        if n.parts[0] == "projects" and n.path.stem == n.path.parent.name and "status: active" in n.text:
+        if n.parts[0] == "projects" and n.path.stem == n.path.parent.name and head.get("status", "").lower() == "active":
             if (t := mtime(n.path)) is not None and (age := (d.today - date.fromtimestamp(t)).days) > STALE_DAYS:
                 d.add("info", f"active project untouched for {age} days: {n.rel} (done? brain unlink "
                               f"{n.path.parent.name} --archive)")
@@ -608,8 +608,8 @@ def checkKnowledge(d: Doctor) -> None:
     index = d.note("knowledge/index.md")
     if not index or index.text is None:
         return
-    listed = {t.split("|")[0].split("#")[0].strip().lower() for t in WIKILINK.findall(index.text)}
-    concept = [n for n in d.notes() if n.parts[0] == "knowledge" and n.path.suffix == ".md" and n.rel != index.rel
+    listed = {t.split("|")[0].split("#")[0].strip().rstrip("\\").strip().lower() for t in WIKILINK.findall(index.text)}
+    concept = [n for n in d.notes() if n.parts[0] == "knowledge" and n.path.suffix.lower() == ".md" and n.rel != index.rel
                and not n.private and not CONFLICT_NAME.search(n.path.name)]  # private/: counted by checkPrivate only, never named
     if missing := [n.rel for n in concept if n.path.stem.lower() not in listed]:
         d.add("warn", f"knowledge/index.md misses {len(missing)} notes: {short(missing)} (one line each: "
@@ -727,7 +727,7 @@ def checkBrokenLinks(d: Doctor) -> None:
     notes = lambda items: len({i.split(": ", 1)[0] for i in items})  # noqa: E731
     byName: dict[str, int] = {}
     for n in d.notes():  # raw captures share their card's name, templates are no target, trash/private are gone
-        if not n.private and n.path.suffix == ".md" and n.parts[:2] != ["inbox", ".raw"] \
+        if not n.private and n.path.suffix.lower() == ".md" and n.parts[:2] != ["inbox", ".raw"] \
                 and n.parts[0] not in ("templates", "trash"):
             byName[n.path.stem.lower()] = byName.get(n.path.stem.lower(), 0) + 1
     rootFiles = {n.rel.lower() for n in d.notes() if "/" not in n.rel}  # [[x]] is exact for a root x.md

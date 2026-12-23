@@ -364,7 +364,7 @@ def quoted(text: str, prefix: bool = False) -> str:
 def phrase(text: str) -> str:
     """An FTS5 term for a "quoted phrase": each i typed may be a dotless one in the note (the column with plain words does
     not hold a phrase). With very many of them: all or none in a word."""
-    if len(WORD.findall(text)) < 2 or "i" not in text.lower():
+    if len(WORD.findall(text)) < 2 or not {"i", "\u0131"} & set(text.lower()):
         return quote(text)
     low = text.lower().replace("\u0131", "i")
     at = [m.start() for m in re.finditer("i", low)]

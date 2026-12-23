@@ -499,12 +499,16 @@ def saveRaw(brain: Path, inbox: Path, card: Path, value: str) -> tuple[Path, str
     fsUtil.check(folder, brain)
     folder.mkdir(exist_ok=True)
     raw, n = folder / card.name, 2
-    while raw.exists():  # the same link captured again with another long text
-        raw, n = folder / f"{card.stem}-{n}.md", n + 1
+    while True:
+        try:
+            raw.touch(exist_ok=False)  # claimed at once: two captures of one link may run together
+            break
+        except FileExistsError:  # the same link captured again with another long text
+            raw, n = folder / f"{card.stem}-{n}.md", n + 1
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     text = "\n".join(["---", "type: raw", f"card: \"[[{card.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
                       "usedIn: []", "---", ""]) + fenced(value)
-    fsUtil.atomicWrite(journaled(brain, raw), text, root=brain)
+    fillText(brain, journaled(brain, raw, new=True), text)
     preview = value[:PREVIEW_CHARS].rstrip() + " ..."
     return raw, fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
 
@@ -625,7 +629,9 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         path = None
         while files and path is None:
             try:
-                path, msg = captureOne(brain, src := files.pop(0), why, True, app=app)
+                if not Path(src := files.pop(0)).exists():  # its path would be taken for a text
+                    raise OSError("it is not there any more")
+                path, msg = captureOne(brain, src, why, True, app=app)
             except (OSError, fsUtil.WriteRefused) as e:  # one that cannot be taken (in private/, open elsewhere) must not drop the others
                 if not files and not images:
                     raise
@@ -652,8 +658,7 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         text = textClean.clean(text)
         more.append("\nCopied text:\n\n" + (fenced(text) if len(text) <= RAW_CHARS or path is None else saveRaw(brain, inbox, path, text)[1]))
     if more and path is not None:
-        old = fsUtil.readText(path).rstrip("\n")
-        fsUtil.atomicWrite(path, old + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", root=brain)
+        fsUtil.rewrite(path, lambda old: old.rstrip("\n") + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", brain)
     return msg + (f" (+{len(more)} more)" if more else "")
 
 

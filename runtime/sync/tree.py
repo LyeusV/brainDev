@@ -290,8 +290,8 @@ def movedTo(brain: Path, path: str, sha: str, was: bytes, base: Tree, side: Tree
     the same template) is another note. Never from private/ to elsewhere: the text would be shown to agents."""
     name, lines = path.rsplit("/", 1)[-1], ownLines(was)
     found = []
-    if any(new.startswith("trash/") and new not in base and new.split("/", 2)[-1] == path and "-deleted" not in new.split("/")[1]
-           for new in side):  # -deleted: the loss brake's guess (sync/guard.py), nobody's act
+    if any(new.startswith("trash/") and new not in base and new.split("/", 2)[-1] == path and not re.search("-deleted|-replaced", new.split("/")[1])
+           for new in side):  # those: the loss brake's guess, an old version of a living note (sync/guard.py)
         return None
     for new, (_, now) in side.items():
         if new in base or new.startswith("trash/") or fsUtil.isPrivate(path) and not fsUtil.isPrivate(new):

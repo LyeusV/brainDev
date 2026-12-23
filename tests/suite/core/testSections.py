@@ -13,7 +13,7 @@ from tests.helpers import run
 from core.sections import BLOCKS, appendTo, blockStart, closed, fences, section, withoutCode  # noqa: E402
 from links import auto  # noqa: E402
 from memory import cards  # noqa: E402
-from tasks.planItems import addItem, items  # noqa: E402
+from tasks.planItems import addItem, items, putBack  # noqa: E402
 
 START, END = BLOCKS["related"]
 BLOCK = f"{START}\n## Related\n- [[shop]]\n{END}\n"
@@ -85,6 +85,15 @@ class TestArchiveThenLinks(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertIn(added, text)
                 self.assertIn(added, auto.withBlock(text, kind, kind.title(), []))
+
+    def testAnItemComesBackAboveNoOthersChild(self):
+        text = "## Plan\n- [ ] a\n  - [ ] new child of a\n- [ ] c\n"
+        self.assertEqual(putBack(text, 2, "- [ ] b"), text + "- [ ] b\n")
+        self.assertEqual(putBack(text, 3, "- [ ] b"), "## Plan\n- [ ] a\n  - [ ] new child of a\n- [ ] b\n- [ ] c\n")
+
+    def testANewSectionStandsAboveTheBlock(self):
+        text = f"# shop\n\nwords\n\n{BLOCK}"
+        self.assertEqual(appendTo(text, "Decisions", "- one"), f"# shop\n\nwords\n\n## Decisions\n- one\n{BLOCK}")
 
     def testWithoutCode(self):
         text = "[[a]]\n- step:\n  ```md\n  [[no1]]\n  ```\n> ```\n> [[no2]]\n> ```\n> [[b]]\n`[[no3]]` [[c]]\n~~~\n[[no4]]\n~~~\n[[d]]\n"

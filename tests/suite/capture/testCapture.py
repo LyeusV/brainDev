@@ -390,6 +390,8 @@ class TestSelection(unittest.TestCase):
         self.assertIn("not copied", next((self.brain / "inbox").glob("*.md")).read_text(encoding="utf-8"))
         image = {"png": png(), "width": 3, "height": 2, "method": "WGC", "label": "Window image"}
         self.assertIn("captured image", capture.captureSelection(self.brain, [], None, [str(files[0])], [image], "one and a picture"))
+        done = capture.captureSelection(self.brain, [], None, [str(self.brain.parent / "gone.txt"), str(files[1])], [], "gone")
+        self.assertIn("it is not there any more", (self.brain / done.split(": ")[1].split("\n")[0].split(" (")[0]).read_text(encoding="utf-8"))
         with self.assertRaises(capture.fsUtil.WriteRefused):
             capture.captureSelection(self.brain, [], None, [str(files[0])], [], "one")
 
@@ -647,6 +649,17 @@ class TestOddInput(unittest.TestCase):
         card = next((self.brain / "inbox").glob("capture-*.md")).read_text(encoding="utf-8")
         self.assertIn("not copied", card)
         self.assertNotIn("iban", card)
+
+    def testOneLinkTwiceAtOnceWithLongTexts(self):
+        from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+        capture.captureSelection(self.brain, [("https://example.com/a", "A")], None, [], [], "")
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: capture.captureSelection(self.brain, [("https://example.com/a", "A")], f"text{i} " * 900, [], [], f"why{i}"), range(8)))
+        raws = [p.read_text(encoding="utf-8") for p in (self.brain / "inbox/.raw").glob("*.md")]
+        [card] = [p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("*.md")]
+        for i in range(8):
+            self.assertEqual(sum(f"text{i} text{i}" in r for r in raws), 1)
+        self.assertEqual(card.count("Full text ("), 8)
 
     def testParallelCapturesLoseNothing(self):
         files = [self.made(f"d{i}/same.txt", f"content {i}") for i in range(12)]

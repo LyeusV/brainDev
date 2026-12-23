@@ -515,6 +515,19 @@ class TestContent(Brain):
             self.assertNotIn("zzSecret", out)
             self.put("private/vault.md", "# vault\nold\n")
 
+    def testTheUserPutItInPrivateLongBefore(self):
+        """The user copies it there, an agent deletes the old note later; also a file that is no .md, and one from before the record."""
+        for n, rel in enumerate(("private/vault.md", "private/keys.txt")):
+            self.put("knowledge/a.md", f"# router\nzzSecret of the router {n}\n")
+            self.put(rel, f"other\nzzSecret of the router {n}\n")
+            self.turn(f"sessOLD{n}", lambda: self.put("knowledge/c.md", f"c{n}\n"))
+            with store.Store(self.brain) as st:
+                st.con.execute("UPDATE change SET time=time-600")
+            self.turn(f"sessDEL{n}", lambda: (self.brain / "knowledge/a.md").unlink())
+            out = self.undo(f"sessDEL{n}", "--diff").stdout
+            self.assertIn("not without --force: it went to private/", out)
+            self.assertNotIn("zzSecret", out)
+
     def testAnotherPrivateNoteIsNoReason(self):
         """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""
         self.put("projects/old/index.md", "the index\n")

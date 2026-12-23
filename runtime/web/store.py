@@ -124,11 +124,11 @@ class Store:
         return fsUtil.decode(raw).replace("\r\n", "\n")
 
     def text(self, path: Path) -> str:
-        """A file the server itself chose (already visible); empty when missing or unreadable."""
+        """A file the server itself chose (already visible), LF; empty when missing or unreadable."""
         try:
             if path.stat().st_size > MAX_READ:
                 return ""
-            return fsUtil.decode(fsUtil.currentBytes(path) or b"")
+            return fsUtil.decode(fsUtil.currentBytes(path) or b"").replace("\r\n", "\n")
         except OSError:
             return ""
 

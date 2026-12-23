@@ -246,14 +246,14 @@ class TestNames(Two):
                               capture_output=True, check=True).stdout.decode().strip()
 
     def testNamesWindowsCannotHold(self):
-        self.inRepo({"notes/what: now?.md": "colon\n", "notes/con.md": "device\n", "notes/end.": "dot\n", "notes/Idea.md": "big\n",
+        self.inRepo({"notes/a\\b.md": "backslash\n", "notes/what: now?.md": "colon\n", "notes/con.md": "device\n", "notes/end.": "dot\n", "notes/Idea.md": "big\n",
                      "notes/idea.md": "small\n", "notes/" + "x" * 150 + "/" + "y" * 150 + ".md": "long\n"})
         self.meet()
         texts = sorted(Path("\\\\?\\" + str(p) if os.name == "nt" else p).read_text() for p in map(Path, self.all(self.b)))
-        self.assertEqual(texts, sorted(["colon\n", "device\n", "dot\n", "big\n", "small\n", "long\n"]))
+        self.assertEqual(texts, sorted(["backslash\n", "colon\n", "device\n", "dot\n", "big\n", "small\n", "long\n"]))
         names = git(self.remote, "ls-tree", "-r", "--name-only", "main", "notes/")
         self.assertNotIn(":", names)
-        self.assertEqual(len({n.lower() for n in names.splitlines()}), 6)
+        self.assertEqual(len({n.lower() for n in names.splitlines()}), 7)
         for brain in (self.a, self.b):  # the test's own cleanup cannot remove a long path
             for p in self.all(brain):
                 os.unlink("\\\\?\\" + p if os.name == "nt" else p)
@@ -645,6 +645,9 @@ class TestLossBrake(Two):
         self.assertIn("1 conflict copies made (a file in private/)", said)
         out = helpers.run("sync", "status", "--brain", str(self.a)).stdout
         self.assertIn("conflict copies: a file in private/", out)
+        sync.updateState(self.a, tooBig=["private/bankName.pdf"], lost=["trash/2026-12-23-1000-deleted/private/bankName.md"])
+        out += helpers.run("sync", "status", "--json", "--brain", str(self.a)).stdout
+        self.assertIn('"a file in private/"', out)
         self.assertNotIn("bankName", said + out)
 
     def testTrashingAndEmptyingTheTrashIsNoLoss(self):
@@ -721,6 +724,33 @@ class TestLossBrake(Two):
             self.assertEqual([(self.a / rel).exists() for rel in rels], [answer == "restore"] * len(rels))
             self.assertEqual(len(list((self.a / "trash").rglob("n*.md"))) if answer == "deleted" else 0, len(rels) if answer == "deleted" else 0)
             self.assertEqual(read(self.a, "notes/b.md"), f"b {answer}\n")
+
+    def testManyEmptiedOnAnotherMachine(self):
+        """It has no brake for them (until 0.26.9)."""
+        rels = self.many()
+        for rel in rels:
+            write(self.a, rel, "\0\0\0\0")
+        with mock.patch.object(guard, "FEW", 1000), mock.patch.object(guard, "keepCopies", return_value=[]):
+            self.assertEqual(sync.tick(self.a), "pushed")
+        self.assertIn("gone or empty on another machine", sync.tick(self.b))
+        self.assertTrue(all(read(self.b, rel) == f"text of {rel}\n" for rel in rels))
+        sync.syncNow(self.b, "restore")
+        self.meet()
+        self.assertTrue(all(read(self.a, rel) == f"text of {rel}\n" for rel in rels))
+
+    def testOldCopiesThatLeftTheTrashExcuseNoLoss(self):
+        rels = [f"notes/n{i}.md" for i in range(guard.FEW + 5)]
+        for rel in rels:
+            write(self.a, rel, f"text of {rel}\n")
+            write(self.a, f"trash/2026-12-20-1000/{rel}", f"old text of {rel}\n")
+        self.meet()
+        with mock.patch.object(guard, "FEW", 1000), mock.patch.object(guard, "keepCopies", return_value=[]):
+            for folder in ("trash/2026-12-20-1000", "."):
+                for rel in rels:
+                    (self.a / folder / rel).unlink()
+                self.assertEqual(sync.tick(self.a), "pushed")
+        self.assertIn("another machine", sync.tick(self.b))
+        self.assertTrue(all((self.b / rel).is_file() for rel in rels))
 
 
 class TestLimits(unittest.TestCase):

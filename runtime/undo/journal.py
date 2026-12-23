@@ -367,9 +367,11 @@ def bare(text: bytes) -> set[str]:
 
 
 def readPrivate(path: Path) -> bytes:
-    """Only to compare: nothing of it is printed or kept."""
+    """Its text, only to compare: nothing of it is printed or kept."""
     try:
-        return path.read_bytes() if path.suffix.lower() == ".md" and path.stat().st_size <= store.MAX_COPY else b""
+        with open(path, "rb") as f:
+            start = f.read(4096)
+            return b"" if b"\0" in start or os.fstat(f.fileno()).st_size > store.MAX_COPY else start + f.read()
     except OSError:
         return b""
 
@@ -381,12 +383,13 @@ def plan(brain: Path, s: dict) -> list[dict]:
     with Store(brain, wait=10) as st:
         now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
         rows: dict[str, list] = {}
-        hidden = []  # (time, path, size when it is new there) of the files in private/ that changed
+        came, changed = [], {}  # files that came to private/: (time, path, size); path -> the last time it changed there
         for rel, old, new, who, exact, when in st.rows("SELECT rel, old, new, who, exact, time FROM change ORDER BY id"):
             if rel in s["files"]:
                 rows.setdefault(rel, []).append((old, new, who, exact, when))
             if new and fsUtil.isPrivate(rel):
-                hidden.append((when, rel, "" if old else new[1:].partition(":")[0]))
+                changed[rel] = when
+                came += [] if old else [(when, rel, new[1:].partition(":")[0])]
         begun = min((c[4] for chain in rows.values() for c in chain if s["id"] in c[2].split()), default=0)
         texts = {}
 
@@ -396,23 +399,23 @@ def plan(brain: Path, s: dict) -> list[dict]:
 
         def madePrivate(rel: str, chain: list) -> bool:
             """Text of it went to private/, so it is not to be shown to an agent: a file came there as it went, with its name or
-            size, or one that changed there since this session began holds a line it had and has no more."""
+            size; or a file there holds what it had and has no more, half of the lines or, if it changed since this session
+            began, one line."""
             last, new, *_, went = chain[-1]
-            if not hidden:
-                return False
             size = last[1:].partition(":")[0] if noCopy(last) else str(len(st.content(last) or b"")) if last else ""
             had = next((c[0] for c in chain if s["id"] in c[2].split()), "")  # what undo would bring back
             mine = (linesOf(last) | linesOf(had)) - linesOf(new)
-            for when, path, of in hidden:
-                if not new and of and abs(when - went) < SETTLE \
-                        and (path.rpartition("/")[2].lower() == rel.rpartition("/")[2].lower() or of == size):
+            if not new and any(abs(when - went) < SETTLE and (of == size or path.rpartition("/")[2].lower() == rel.rpartition("/")[2].lower())
+                               for when, path, of in came):
+                return True
+            for path in there if mine else ():
+                if path not in texts:
+                    texts[path] = bare(readPrivate(Path(brain) / path))
+                both, late = mine & texts[path], changed.get(path, 0) >= begun - SETTLE
+                if any(len(x) > 7 for x in both) and (late or 2 * len(both) >= len(mine)) or late and both and 2 * len(both) >= len(mine):
                     return True
-                if when >= begun - SETTLE and mine:
-                    if path not in texts:
-                        texts[path] = bare(readPrivate(Path(brain) / path))
-                    if any(len(x) > 7 for x in mine & texts[path]) or 2 * len(mine & texts[path]) >= len(mine):
-                        return True
             return False
+        there = [rel for rel, (state, _) in now.items() if state and fsUtil.isPrivate(rel)]
         private = {rel for rel, chain in rows.items() if not fsUtil.isPrivate(rel) and madePrivate(rel, chain)}
     items, first = [], {}
     for rel, chain in sorted(rows.items()):
