@@ -124,8 +124,9 @@ def inWords(rel: str) -> str:
 
 
 # in "double" quotes; in 'single' ones and `these`, where a quote before a letter is part of the name (Ahmet'in notu.md), and
-# one before a space when a file's ending comes after it (parents' notes.md); in none
-PRIVATE_NAME = re.compile(r"""\"(?:[^"\n]*[/\\])?private[/\\]+[^"\n]+\"|
+# one before a space when a file's ending comes after it (parents' notes.md); in none (git's "process path" has the name last)
+PRIVATE_NAME = re.compile(r"""(?<=process[ ]path[ ])(?:[^\n]*[/\\])?private[/\\][^\n]+|
+    \"(?:[^"\n]*[/\\])?private[/\\]+[^"\n]+\"|
     (['`])(?:(?:[^'"`\n]|['`](?=\w)){0,400}[/\\])?private[/\\]+(?:(?:[^'"`\n]|['`](?=\w)|(?<=\w)['`](?=[ ]\w)){1,300}?\.\w{1,8}\1(?!\w)|(?:[^'"`\n]|['`](?=\w))+\1)|
     (?<![^\s'"`(])(?:[^\s'"`(]*[/\\])?private[/\\]+(?:[^\s'"`.:,;)]|\.\w)(?:[^'"`\n]|['`](?=\w))*?
     (?=$|[\n"]|['`](?!\w)|:\s|,\s|\s(?:is|has|in)\s|\s\()""", re.I | re.X)

@@ -607,6 +607,10 @@ class TestLink(unittest.TestCase):
         single = self.brain / "trash" / "2026-12-06-1000" / "projects" / "myApp" / "idea.md"  # one note of it in the trash
         single.parent.mkdir(parents=True)
         note.rename(single)
+        for stamp in ("2026-12-06-1100-undo", "2026-12-06-1100-replaced"):  # brain undo took it back: not the user
+            old = self.brain / "trash" / stamp / "projects" / "myApp" / "myApp.md"
+            old.parent.mkdir(parents=True)
+            old.write_text("x", encoding="utf-8")
         self.assertIsNone(link.putAway(self.brain, "myApp"))
 
     def testCliNeedsBrainFromDev(self):

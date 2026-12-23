@@ -261,6 +261,8 @@ class TestFsUtil(unittest.TestCase):
                            ('open "private/x y\'s.md" failed, "notes/a.md" fine', f'open {hidden} failed, "notes/a.md" fine'),
                            ("can't read C:\\b\\Private\\x.md: no", f"can't read {hidden}: no"),
                            ("unable to unlink 'private/parents' notes.md': in use", f"unable to unlink {hidden}: in use"),
+                           ("fatal: Unable to process path private/parents' papers, (2026).md\nx", f"fatal: Unable to process path {hidden}\nx"),
+                           ("fatal: Unable to process path notes/a.md", "fatal: Unable to process path notes/a.md"),
                            ("'private/a.md' and 'notes/x.md' differ", f"{hidden} and 'notes/x.md' differ"),
                            ("can't open 'private/a.md' or 'private/b'c.md'", f"can't open {hidden} or {hidden}")):
             self.assertEqual(fsUtil.hidePrivate(text), want)

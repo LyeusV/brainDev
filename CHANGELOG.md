@@ -16,6 +16,7 @@ Fixed:
 - `brain link` after the brain was moved: the project keeps the name you gave it with `--name`.
 - Plans: "Make it a task" and back again took the tick off a finished item.
 - A message about a private file with an apostrophe and a space in its name (`parents' notes.md`) showed the end of the name.
+- Web: when the first load failed and the next one worked, the error went on covering the list.
 
 ## 0.26.13 (2026-12-23)
 

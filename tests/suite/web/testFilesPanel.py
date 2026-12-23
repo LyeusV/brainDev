@@ -49,6 +49,8 @@ class TestFilesPanel(Brain):
         self.assertEqual(ask("costs.csv"), "projects/demo/costs.csv")
         self.assertEqual(ask("resources/costs.csv"), "resources/costs.csv")
         self.assertEqual(ask("Demo/Costs.csv", "notes/x.md"), "projects/demo/costs.csv")
+        self.assertEqual(files.place(self.store, {"name": "costs.csv", "from": "notes/x.md"}), "resources/costs.csv")
+        self.assertEqual(files.place(self.store, {"name": "none.csv"}), "none.csv")
         for bad in ("gone.csv", "none.csv", "../../x.csv", ".brain/version.txt"):
             with self.assertRaises(PanelError, msg=bad) as e:
                 ask(bad)

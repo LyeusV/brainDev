@@ -232,9 +232,9 @@ class Web:
                                    "panels": list(PANELS), "csrf": csrf})
         if name == RAW:
             out = self.route(lambda: self.send(200, *files.raw(self.store, query)))
-            if out.status == 404 and (h.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate":  # a link in a note to a file
-                name = (query.get("name") or query.get("path") or "").strip("/")                      # that is gone: the page says so
-                return self.send(303, b"", "text/plain; charset=utf-8", {"Location": f"/#files/{urllib.parse.quote(name)}"})
+            if out.status == 404 and (h.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate":  # a link in a note: gone, or too big
+                where = urllib.parse.quote(files.place(self.store, query))  # the page says which
+                return self.send(303, b"", "text/plain; charset=utf-8", {"Location": f"/#files/{where}"})
             return out
         panel = PANELS.get(name)
         return self.route(lambda: panel.data(self.store, query) if panel else None)

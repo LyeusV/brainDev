@@ -34,6 +34,8 @@ Not metni kaybettiren yok; biri sık karşılaşılırsa düzeltilir.
 - Kartlar: `Işık` ile `isik` ayrı konu sayılır (ş/s; ı/i aynıdır).
 - Görev ve plan: `- - [ ]` işaretlenemez; `task done <eski yol>` aynı adla yeniden adlandırılan görevi bulmaz.
 - Linkler: 3000 notta tam tur ~20 sn; karışık satır sonları tek türe çevrilir; hiç kapanmayan alıntı içi kod bloğu.
+- Web: `[[rapor.pdf]]` artık dosyayı açar, adı `rapor.pdf.md` olan bir notu değil.
+- Arşivlenen proje: öbür PC'de `projects/<ad>/` içinde henüz gönderilmemiş yeni bir not varsa haber verilmez (klasör yaşıyor sayılır).
 - Yakalama: başlıkta Edge profil adı kalabilir; düzenleyicide yazdıktan 0,1 sn içinde basılan Esc bir kez daha ister.
 - PowerShell 5.1 iç tırnakları bozar. Doctor `id_ed25519` gibi bir anahtar dosyası adını şifre sanabilir (yalnız hatırlatma).
 

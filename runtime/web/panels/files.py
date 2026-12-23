@@ -93,6 +93,16 @@ def raw(store, query: dict) -> tuple[bytes, str, dict]:
             {"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name, safe='')}"})
 
 
+def place(store, query: dict) -> str:
+    """Where the Files screen looks for a file raw could not give: it is there but too big to show, else the name as asked."""
+    try:
+        if query.get("name") and (path := embedded(store, query["name"], query.get("from", ""))):
+            return store.rel(path)
+    except NotAllowed:
+        pass
+    return (query.get("name") or query.get("path") or "").strip("/")
+
+
 def entry(store, path) -> dict:
     st = path.stat()
     folder = path.is_dir()

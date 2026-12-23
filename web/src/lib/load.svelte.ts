@@ -12,7 +12,7 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
   let asked = 0, shown = 0, changing = 0;
   function take(n: number, data: T): boolean {
     if (n <= shown || n < changing) return false;
-    shown = n; state.data = data;
+    shown = n; state.data = data; state.error = "";
     return true;
   }
   /** The answer to a change. One left out (a newer one is shown, or on its way): did that one know this change? When all

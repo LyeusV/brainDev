@@ -836,7 +836,7 @@ def putAway(brain: Path, name: str) -> str | None:
     if (old := folderOf(brain / "archive", name)) and files(old):
         return old.relative_to(brain).as_posix()
     for day in sorted((brain / "trash").glob("*/projects"), reverse=True):  # with its main note: not one note of it
-        if (old := folderOf(day, name)) and f"{old.name.lower()}.md" in files(old):
+        if not day.parent.name.endswith(("-undo", "-replaced")) and (old := folderOf(day, name)) and f"{old.name.lower()}.md" in files(old):
             return old.relative_to(brain).as_posix()
     return None
 
