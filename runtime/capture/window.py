@@ -13,6 +13,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -26,6 +27,7 @@ SIGNATURE, SIGNATURE_URL = "designed by LyeusV", "https://lyeusv.com"
 PAD = 28
 CHROMIUM = set(winApi.CHROMIUM)
 RECALL_LIMIT = 8
+READ_WAIT = 3  # seconds Enter waits for a chosen source that is still being read (the tab's link)
 
 # LyeusV palette (web/src/lib/colors.ts); blends of it where the web has no shade.
 PALETTES = {
@@ -205,6 +207,9 @@ class Popup:
         self.sources = src.build(context, clip, fresh, browser=browser, window=picture)
         self.mode, self.results, self.picked, self.status = "capture", [], 0, None
         self.saving = self.done = False
+        self.enterAt = None  # Enter was pressed at this time, before a chosen source was read
+        self.awaited: dict = {}  # key -> label of the sources Enter waits for
+        self.missed: list[str] = []  # labels of those that could not be read
         self.note.set("")
         self.results_q = queue.Queue()
         self.startReaders(context, browser)
@@ -246,6 +251,11 @@ class Popup:
                 self.saved(value)
         if changed and self.mode == "capture":
             self.draw()
+        if self.enterAt is not None and (not src.reading(self.sources) or time.monotonic() - self.enterAt > READ_WAIT):
+            src.giveUp(self.sources)
+            read = {s["key"] for s in self.sources if not s["pending"]}
+            self.enterAt, self.missed = None, [label for key, label in self.awaited.items() if key not in read]
+            self.enter()
         if any(s["pending"] for s in self.sources) or self.saving:
             self.root.after(30, self.poll, session)
 
@@ -558,6 +568,12 @@ class Popup:
             return self.openNote(self.picked)
         if self.saving or not self.isOpen:
             return "break"
+        if self.enterAt is not None:
+            return "break"
+        if src.reading(self.sources):  # poll() goes on when it is read
+            self.enterAt, self.awaited = time.monotonic(), {s["key"]: s["label"] for s in self.sources if s["on"] and s["pending"]}
+            self.setStatus(f"Reading {', '.join(self.awaited.values())}\u2026", "muted")
+            return "break"
         chosen = src.chosen(self.sources)
         why = self.note.get().strip()
         if not (chosen["urls"] or chosen["text"] or chosen["files"] or chosen["images"] or why):
@@ -587,8 +603,8 @@ class Popup:
             self.saving = False
             self.setStatus("Not saved: " + message)
             return
-        self.setStatus("\u2713  Saved to your brain", "ok")
-        self.root.after(350, self.close)
+        self.setStatus(f"\u2713  Saved without {', '.join(self.missed)}: could not be read" if self.missed else "\u2713  Saved to your brain", "ok")
+        self.root.after(2000 if self.missed else 350, self.close)
 
     def switch(self, _event=None):
         if self.saving or not self.isOpen:

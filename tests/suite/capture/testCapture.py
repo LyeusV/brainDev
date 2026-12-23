@@ -146,6 +146,37 @@ class TestWindowLogic(unittest.TestCase):
         self.assertEqual(rows[0][0], "#ff0000")  # the corner is background
         self.assertEqual(rows[5][10], "#ffffff")  # the middle is fill
 
+    def pressEnter(self, link, wait: float = 3):
+        """Enter right after the window opened over a browser, before its link is read (link: what comes then, None: it cannot
+        be read, ...: nothing comes); returns (what is saved, last status)."""
+        w = window.Popup.__new__(window.Popup)
+        later, saved, w.brain, w.context = [], [], Path("."), {"app": "chrome", "pageTitle": "Page"}
+        w.sources = sources.build(w.context, None, False, browser=True)
+        w.session, w.sequence, w.mode, w.isOpen, w.saving, w.enterAt, w.awaited, w.missed = object(), None, "capture", True, False, None, {}, []
+        w.note, w.results_q, w.root = mock.Mock(get=lambda: "why"), window.queue.Queue(), mock.Mock(after=lambda ms, f, *a: later.append((f, a)))
+        w.draw = lambda: None
+        w.close = lambda: setattr(w, "isOpen", False)
+        with mock.patch.object(window.cap, "captureSelection", side_effect=lambda b, urls, *rest: saved.append(urls) or "x"), \
+                mock.patch.object(window, "READ_WAIT", wait), \
+                mock.patch.object(window.threading, "Thread", lambda target, daemon: mock.Mock(start=target)):
+            w.enter()
+            w.enter()  # impatient: once is enough
+            w.poll(w.session)
+            self.assertEqual(saved, [] if wait > 0 else [[]])
+            if link is not ...:
+                w.results_q.put((w.session, "url", link))
+            for _ in range(20):
+                if not later or not w.isOpen:
+                    break
+                f, args = later.pop(0)
+                f(*args)
+        return saved, w.status[0]
+
+    def testEnterWaitsForTheTabLink(self):
+        self.assertEqual(self.pressEnter("https://example.com/a"), ([[("https://example.com/a", "Page")]], "\u2713  Saved to your brain"))
+        self.assertEqual(self.pressEnter(None), ([[]], "\u2713  Saved without Active tab: could not be read"))
+        self.assertEqual(self.pressEnter(..., wait=-1), ([[]], "\u2713  Saved without Active tab: could not be read"))
+
     def testPreview(self):
         self.assertEqual(capture.preview(["https://example.com"]), "https://example.com")
         self.assertEqual(capture.preview(["a.txt", "b.txt"]), "a.txt\nb.txt")

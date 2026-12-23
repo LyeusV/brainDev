@@ -115,8 +115,20 @@ def toggle(sources: list[dict], key: str) -> bool:
     return False
 
 
+def reading(sources: list[dict]) -> bool:
+    """A chosen source is still being read: Save waits for it."""
+    return any(s["on"] and s["pending"] for s in sources)
+
+
+def giveUp(sources: list[dict]) -> None:
+    """Save goes on without the chosen sources that are still being read."""
+    for s in sources:
+        if s["on"] and s["pending"]:
+            s["on"] = False
+
+
 def chosen(sources: list[dict]) -> dict:
-    """What Save writes: {urls: [(url, title)], text, files, images: [image + label]}. Pending sources wait."""
+    """What Save writes: {urls: [(url, title)], text, files, images: [image + label]}, without what is still being read."""
     on = [s for s in sources if s["on"] and not s["pending"]]
     return {"urls": [(s["value"], s["title"]) for s in on if s["kind"] == "url"],
             "text": "\n\n".join(s["value"] for s in on if s["kind"] == "text") or None,
