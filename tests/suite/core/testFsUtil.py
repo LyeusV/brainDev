@@ -90,16 +90,16 @@ class TestFsUtil(unittest.TestCase):
         fsUtil.atomicWrite(f, "two\n", keepNewlines=True, expect="one\n")
         self.assertEqual(f.read_bytes(), b"\xef\xbb\xbftwo\r\n")
         for expect in ("one\n", None):
-            with self.assertRaises(fsUtil.ChangedMeanwhile):
+            with self.assertRaises(fsUtil.Changed):
                 fsUtil.atomicWrite(f, "three\n", expect=expect)
-        with self.assertRaises(fsUtil.ChangedMeanwhile):
+        with self.assertRaises(fsUtil.Changed):
             fsUtil.atomicWrite(self.brain / "gone.md", "x", expect="was here")
 
         def inUse(src, dst):
             f.write_bytes(b"theirs\n")
             raise PermissionError(32, "in use")
         with mock.patch.object(fsUtil.os, "replace", side_effect=inUse), mock.patch.object(fsUtil, "RETRY_WAIT", 0):
-            with self.assertRaises(fsUtil.ChangedMeanwhile):
+            with self.assertRaises(fsUtil.Changed):
                 fsUtil.atomicWrite(f, "mine\n", expect="two\n")
         self.assertEqual(f.read_bytes(), b"theirs\n")
         fsUtil.atomicWrite(self.brain / "new.md", "x", expect=None)

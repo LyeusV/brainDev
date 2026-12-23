@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 import time
 import urllib.request
 
@@ -79,6 +80,7 @@ class Access:
         self.fetch, self.clock = fetch, clock
         self.keys: dict = {}
         self.fetched = None  # clock time of the last fetch try
+        self.fetching = threading.Lock()
 
     @classmethod
     def fromEnv(cls) -> "Access":
@@ -89,15 +91,21 @@ class Access:
     def token(headers, cookies: dict) -> str:
         return headers.get("cf-access-jwt-assertion") or cookies.get("CF_Authorization") or ""
 
+    def fetchDue(self, kid: str) -> bool:
+        age = KEYS_LIFESPAN + 1 if self.fetched is None else self.clock() - self.fetched
+        return age > KEYS_LIFESPAN or kid not in self.keys and age > KEYS_RETRY
+
     def key(self, kid: str):
-        now = self.clock()
-        stale = self.fetched is None or now - self.fetched > KEYS_LIFESPAN
-        if stale or (kid not in self.keys and now - self.fetched > KEYS_RETRY):
-            self.fetched = now
+        """The public key; one request fetches them, others wait for it only when they have none."""
+        if self.fetchDue(kid) and self.fetching.acquire(blocking=kid not in self.keys):
             try:
-                self.keys = self.fetch(self.certs)
+                if self.fetchDue(kid):
+                    self.fetched = self.clock()
+                    self.keys = self.fetch(self.certs)
             except Exception:  # keys unreachable: keep the old ones (maybe none: no entry)
                 pass
+            finally:
+                self.fetching.release()
         return self.keys.get(kid)
 
     def claims(self, token: str) -> dict | None:

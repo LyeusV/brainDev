@@ -93,7 +93,7 @@ input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 .pick.on { background: var(--c-primarySoft); border-color: transparent; color: var(--c-primaryText); font-weight: 600; }
 
 /* rendered markdown */
-.md { overflow-wrap: anywhere; }
+.md { overflow-wrap: anywhere; contain: layout paint; }  /* contain: a note's own position: fixed stays inside the note */
 .md h1 { font-size: 1.4rem; margin: 0 0 0.8rem; }
 .md h2 { font-size: 1.15rem; margin: 1.4rem 0 0.5rem; }
 .md h3 { font-size: 1rem; margin: 1.1rem 0 0.4rem; }

@@ -15,7 +15,6 @@ and check the version: a caller that read the note gives its hash, and a note ch
 import hashlib
 import json
 import re
-import shutil
 from datetime import date, datetime
 from pathlib import Path
 
@@ -106,8 +105,8 @@ def load(brain: Path, path: Path) -> dict | None:
         with open(path, "rb") as f:
             if not IS_TASK.search(f.read(HEAD)):
                 return None
-        text = fsUtil.readText(path)
-    except (OSError, UnicodeDecodeError):
+        text = fsUtil.readNote(path).replace("\r\n", "\n")  # as fsUtil.rewrite reads it: the same hash
+    except OSError:
         return None
     f = fields(text)
     if f.get("type") != "task":
@@ -192,6 +191,15 @@ def today() -> str:
     return f"{date.today():%Y-%m-%d}"
 
 
+def checkDue(due: str | None) -> None:
+    try:
+        ok = not due or re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) and date.fromisoformat(due)
+    except ValueError:  # 2026-13-45
+        ok = False
+    if not ok:
+        raise TaskError("due must be a real day, YYYY-MM-DD")
+
+
 def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str = "", status: str = "inbox",
         owner: str = "", notes: str = "") -> str:
     """New task note; returns its rel."""
@@ -200,14 +208,9 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
         raise TaskError("give the task's title")
     if status not in STATUSES:
         raise TaskError(f"status must be one of {', '.join(STATUSES)}")
-    if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
-        raise TaskError("due must be YYYY-MM-DD")
-    if project:
-        folder = brain / "projects" / project
-        if not folder.is_dir():
-            raise TaskError(f"no project folder projects/{project}/")
-    else:
-        folder = brain / "tasks"
+    checkDue(due)
+    project = projectName(brain, project)
+    folder = brain / "projects" / project if project else brain / "tasks"
     template = brain / "templates" / "task.md"
     body = fsUtil.readText(template) if template.is_file() else "---\ntype: task\n---\n# taskName\n\n## Notes\n"
     heading = f"# {text}" + (f"\n\nProject: [[{project}]]" if project else "")
@@ -225,15 +228,18 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
 
 
 def update(brain: Path, rel: str, change, expected: str | None = None) -> dict:
+    """change(text) -> text of a task note; expected: the hash the caller read (Changed when it is another version now)."""
     path = brain / rel
-    with lock.held(brain, LOCK):
-        text = fsUtil.readText(path)
+
+    def checked(text: str) -> str:
         if expected and digest(text) != expected:
             raise Changed(f"{rel} changed since it was read; read it again")
-        new = change(text)
-        if new != text:
-            journaled(brain, path)
-            fsUtil.atomicWrite(path, new, root=brain)
+        return change(text)
+    with lock.held(brain, LOCK):
+        try:
+            fsUtil.rewrite(path, checked, brain, before=lambda: journaled(brain, path))
+        except (FileNotFoundError, fsUtil.Changed):
+            raise Changed(f"{rel} was moved, deleted or changed since it was read; read it again") from None
     return load(brain, path)
 
 
@@ -270,6 +276,21 @@ def projects(brain: Path) -> list[str]:
     return sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith(".")) if root.is_dir() else []
 
 
+def projectName(brain: Path, name: str) -> str:
+    """The project's folder as it is spelled (`Shop` and `shop` are one project); TaskError when there is none."""
+    found = projects(brain)
+    if not name or name in found:
+        return name
+    same = [p for p in found if p.casefold() == name.strip().casefold()]
+    if not same:
+        raise TaskError(f"no project folder projects/{name}/")
+    return same[0]
+
+
+def ofProject(t: dict, project: str) -> bool:
+    return t["project"].casefold() == project.strip().casefold()
+
+
 def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: str | None = None,
          doneWhen: str | None = None, status: str | None = None, project: str | None = None, proof: str = "",
          notes: str | None = None) -> dict:
@@ -282,8 +303,7 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
         raise TaskError(f"no task note {rel}")
     if status is not None and status not in STATUSES:
         raise TaskError(f"status must be one of {', '.join(STATUSES)}")
-    if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
-        raise TaskError("due must be YYYY-MM-DD")
+    checkDue(due)
     title = " ".join(title.split()) if title is not None else None
     if title == "":
         raise TaskError("give the task's title")
@@ -291,18 +311,12 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
     closing = status == "done" and t["status"] != "done"
     if closing and (doneWhen if doneWhen is not None else t["doneWhen"]) and not proof:
         raise TaskError(f"'{t['title']}' is done when: {t['doneWhen'] or doneWhen}; give the proof")
-    target = path
-    if project is not None and project != t["project"]:
-        if project and project not in projects(brain):
-            raise TaskError(f"no project folder projects/{project}/")
-        folder = brain / "projects" / project if project else brain / "tasks"
-        target, n = folder / path.name, 2
-        while target.exists():
-            target, n = folder / f"{path.stem}-{n}.md", n + 1
+    moved = project is not None and not ofProject(t, project)
+    project = projectName(brain, project) if moved else project
 
     def change(text: str) -> str:
         values = {k: v for k, v in (("due", due), ("doneWhen", doneWhen), ("status", status)) if v is not None}
-        if project is not None and project != t["project"]:
+        if moved:
             values["project"] = project
             text = re.sub(r"(?m)^Project: \[\[[^\]\n]*\]\][ \t]*\r?\n?", "", text)
             if project:
@@ -323,20 +337,21 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
             text = (text[:m.end()] + "\n" + line + text[m.end() + 1:] if m else text.rstrip("\n") + "\n\n## Done\n" + line)
         return text
 
+    if not moved:
+        return update(brain, rel, change, expected)
+    update(brain, rel, change, expected)  # the text first, then the place: a failure between leaves one whole note
+    folder = brain / "projects" / project if project else brain / "tasks"
     with lock.held(brain, LOCK):
-        text = fsUtil.readText(path)
-        if expected and digest(text) != expected:
-            raise Changed(f"{rel} changed since it was read; read it again")
-        new = change(text)
-        journaled(brain, path)
-        if target != path:
-            journaled(brain, target)
-            fsUtil.check(target, brain)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(path), str(target))  # a rename: nothing is deleted
-            fsUtil.atomicWrite(target, new, root=brain)
-        elif new != text:
-            fsUtil.atomicWrite(path, new, root=brain)
+        target, n = folder / path.name, 2
+        while target.exists():
+            target, n = folder / f"{path.stem}-{n}.md", n + 1
+        fsUtil.check(target, brain)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        journaled(brain, target)
+        try:
+            fsUtil.replace(path, target, expect=None)  # a rename: nothing is deleted
+        except (FileNotFoundError, fsUtil.Changed):
+            raise Changed(f"{rel} was moved or deleted; read it again") from None
     return load(brain, target)
 
 
@@ -349,7 +364,7 @@ def due(t: dict) -> str:
 
 def contextLine(brain: Path, project: str | None = None, limit: int = 4) -> str:
     """One session start line: open task count, due today, late (names cut). '' when nothing is due."""
-    found = [t for t in all(brain) if t["status"] in OPEN and (not project or t["project"] == project)]
+    found = [t for t in all(brain) if t["status"] in OPEN and (not project or ofProject(t, project))]
     hot = [t for t in found if due(t)]
     if not hot:
         return ""

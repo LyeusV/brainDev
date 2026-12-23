@@ -13,7 +13,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -22,7 +22,8 @@ from tests.helpers import DATA, RUNTIME, run
 
 ROOT = RUNTIME.parent
 
-from core import settings  # noqa: E402
+from core import fsUtil, settings  # noqa: E402
+from tasks import tasks as taskNotes  # noqa: E402
 from web import access, control, once, security  # noqa: E402
 from web.panels import capture as capturePanel  # noqa: E402
 from web.panels import trash as trashPanel  # noqa: E402
@@ -392,19 +393,33 @@ class TestTrashPanel(Brain):
         self.assertEqual(e.exception.code, "exists")
         for bad in ("../notes/b.md", "x", "2026/../../AGENTS.md", other["id"] + "/../../..", ""):
             with self.assertRaises(PanelError, msg=bad):
-                trashPanel.deleteForever(self.store, {"id": bad, "confirm": True})
+                trashPanel.deleteForever(self.store, {"ids": [other["id"], bad], "confirm": True})
         with self.assertRaises(PanelError) as e:
-            trashPanel.deleteForever(self.store, {"id": other["id"]})
+            trashPanel.deleteForever(self.store, {"ids": [other["id"]]})
         self.assertEqual(e.exception.code, "needConfirm")
-        trashPanel.deleteForever(self.store, {"id": other["id"], "confirm": True})
-        self.assertEqual([e["path"] for e in trashPanel.data(self.store, {})["items"]], ["private/p.md"])
-        with self.assertRaises(PanelError) as e:
-            trashPanel.emptyAll(self.store, {"confirm": True, "count": 5})
-        self.assertEqual(e.exception.code, "changedMeanwhile")
-        self.assertEqual(trashPanel.emptyAll(self.store, {"confirm": True, "count": 1})["count"], 0)
+        trashPanel.deleteForever(self.store, {"ids": [other["id"]], "confirm": True})
+        shown = [e["id"] for e in trashPanel.data(self.store, {})["items"]]
+        self.assertEqual([i.partition("/")[2] for i in shown], ["private/p.md"])
+        # "Delete all" with a page that is old: one file went back, another came; the count is the same
+        self.write("notes/c.md", "C")
+        came = self.store.trash("notes/c.md", "notes").removeprefix("trash/")
+        os.chmod(self.brain / "trash" / shown[0], 0o444)  # Windows: a read-only file goes too
+        out = trashPanel.deleteForever(self.store, {"ids": [*shown, "2026-01-01-0000/gone.md"], "confirm": True})
+        self.assertEqual(([e["id"] for e in out["items"]], out["left"]), ([came], 0))
+        self.assertEqual(trashPanel.deleteForever(self.store, {"ids": [came], "confirm": True})["count"], 0)
         self.assertFalse((self.brain / "trash").exists())
         self.assertTrue((self.brain / "AGENTS.md").is_file())
         self.assertEqual(sorted(p.name for p in (self.brain / "notes").iterdir()), [".gitkeep", "a.md", "b.md"])
+
+    def testFileHeldOpen(self):
+        """A program holds the note: it moves whole or stays (a copy in the trash and the note too would be two)."""
+        path = self.write("notes/a.md", "A")
+        with mock.patch("core.fsUtil.os.replace", side_effect=PermissionError(13, "held")), mock.patch("core.fsUtil.RETRY_WAIT", 0):
+            with self.assertRaises(PanelError) as e:
+                notes.trashNote(self.store, {"path": "notes/a.md"})
+        self.assertEqual((e.exception.status, e.exception.code), (503, "busy"))
+        self.assertTrue(path.is_file())
+        self.assertFalse((self.brain / "trash").exists())
 
     def testNotesTrashRefusals(self):
         with self.assertRaises(PanelError) as e:
@@ -459,13 +474,18 @@ class TestReadPanels(Brain):
     def testOverviewMemoryFilesUsage(self):
         d = overview.data(self.store, {})
         self.assertEqual(d["brain"], "brain")
-        self.assertIn("needYou", d["doctor"])
+        self.assertIn("needYou", overview.data(self.store, {"health": "1"}))
         m = memory.data(self.store, {})
         self.assertEqual([f["key"] for f in m["files"]], ["profile", "soul", "rules", "threads", "journal"])
         self.write("knowledge/a.md", "[[missingNote]]\n")
-        f = files.data(self.store, {})
-        self.assertIn("knowledge", [x["folder"] for x in f["folders"]])
-        self.assertTrue(any("missingNote" in m for m in f["brokenLinks"]))
+        self.assertTrue(any("missingNote" in m for m in files.data(self.store, {"broken": "1"})["brokenLinks"]))
+        (self.brain / "knowledge" / "a.md").write_text("fixed\n", encoding="utf-8")  # known again at once, not after FRESH
+        self.assertFalse(any("missingNote" in m for m in files.data(self.store, {"broken": "1"})["brokenLinks"]))
+        with mock.patch.object(overview, "health", side_effect=[{"n": n} for n in range(4)]) as health:
+            asked = [overview.data(self.store, {"health": h})["n"] for h in ("1", "1", "now", "1")]
+            self.store.clock = lambda: NOW + timedelta(days=1)
+            asked.append(overview.data(self.store, {"health": "1"})["n"])
+        self.assertEqual((asked, health.call_count), ([0, 0, 1, 1, 2], 3))  # worked out again when asked for and on a new day
         u = usage.data(self.store, {"days": "7"})
         self.assertGreater(u["sessionStart"]["chars"], 0)
         self.assertNotIn("logDir", u["real"])
@@ -966,6 +986,15 @@ class TestSentTwice(Brain):
         self.assertEqual([i["text"] for i in days[0]["items"]], ["buy milk"])
         self.assertEqual([x["title"] for x in found], ["big job"])
 
+    def testFiles(self):
+        for action, folder in ((files.attach, "attachments"), (capturePanel.upload, "inbox/.raw"), (capturePanel.upload, "private/inbox")):
+            body = {"name": "a.png", "bytes": b"\x89PNG", "target": folder.split("/")[0], "id": f"66666666-{folder.replace('/', '-').replace('.', '')}"}
+            before = {p for p in self.brain.rglob("*") if p.is_file()}
+            first, second = action(self.store, body), action(self.store, body)
+            self.assertEqual(first, second)
+            made = [p for p in self.brain.rglob("*.png") if p not in before]
+            self.assertEqual(len(made), 1, folder)
+
     def testServerFilesAreOnlyText(self):  # a text that is a path on the server must not bring that file
         secret = Path(self.tmp.name) / "serverSecret.txt"
         secret.write_text("zzSecret", encoding="utf-8")
@@ -977,20 +1006,23 @@ class TestSentTwice(Brain):
         from web import panels as registry  # noqa: PLC0415
         from web.app import Request, Web  # noqa: PLC0415
         web = Web(self.store, "0", access=FakeAccess(), port=7373)
-        web.lock = threading.Lock()
         seen = []
 
         def slow(store, body):
-            seen.append(web.lock.acquire(timeout=2))  # as another request would
-            web.lock.release()
+            seen.append(web.writing.acquire(timeout=2))  # as another request would
+            web.writing.release()
             return {}
         base = {"Host": FakeAccess.host, "Origin": "https://" + FakeAccess.host, "Content-Type": "application/json", "Content-Length": "2",
                 "Cf-Access-Jwt-Assertion": "good", "X-Brain-CSRF": web.csrfFor("me@example.com")}
         with mock.patch.dict(registry.PANELS["sync"].ACTIONS, {"now": slow}):
-            with web.lock:
-                r = web.handle(Request("POST", "/api/sync/now", headers(**base), lambda n: b"{}"))
+            r = web.handle(Request("POST", "/api/sync/now", headers(**base), lambda n: b"{}"))
         self.assertEqual((r.status, seen), (200, [True]), r.body)
-        self.assertFalse(web.lock.locked())
+        with mock.patch.dict(registry.PANELS["plans"].ACTIONS, {"add": lambda store, body: seen.append(web.writing.locked()) or {}}):
+            web.handle(Request("POST", "/api/plans/add", headers(**base), lambda n: b"{}"))
+            with web.writing:  # a write that takes long: reading does not wait for it
+                web.handle(Request("GET", "/api/plans", headers(**base)))
+        self.assertEqual(seen, [True, True])
+        self.assertFalse(web.writing.locked())
 
     def testNoteInTurkishCodePageAndCrlf(self):
         file = self.brain / "notes" / "old.md"
@@ -1028,6 +1060,166 @@ class TestSentTwice(Brain):
         self.assertEqual(days["2026-12-17"], [("zero", ""), ("one", "note"), ("two", ""), ("two", "")])
         with self.assertRaises(PanelError):
             plans.moveOpen(self.store, {"day": "2026-12-16", "newDay": "2026-12-16"})
+
+
+class TestPlanTrees(Brain):
+    """Items under items, code blocks, other sections, files written on Windows."""
+    DAY, NEXT = "2026-12-16", "2026-12-17"
+
+    def plan(self, text, day=DAY):
+        return self.write(f"plans/plan-{day}.md", text)
+
+    def text(self, day=DAY):
+        return (self.brain / f"plans/plan-{day}.md").read_bytes().decode()
+
+    def items(self, day=DAY):
+        return next(([(i["text"], i["done"], i["notes"]) for i in d["items"]] for d in plans.data(self.store, {})["days"] if d["day"] == day), [])
+
+    def moveRest(self):
+        return plans.moveOpen(self.store, {"day": self.DAY, "newDay": self.NEXT})["moved"]
+
+    def testRestToTomorrow(self):
+        self.plan("# d\n\n- [ ] above\n\n## Plan\n- [ ] trip\n  by train\n  - [x] ticket\n  - [ ] hotel\n    - [ ] call\n- [x] house\n  - [x] roof\n"
+                  "  - [ ] door\n    blue\n- Morning\n  - [ ] run\n- Evening\n  - [ ] read\n  - [x] cook\n\n  ```\n  - [ ] example\n  ```\n- text\n\n"
+                  "## Notes\n- [ ] an idea\n")
+        self.plan("# n\n\n## Plan\n- [ ]\n\n## Notes\n", self.NEXT)
+        self.assertEqual(self.moveRest(), 6)
+        self.assertEqual(self.text(), "# d\n\n- [ ] above\n\n## Plan\n- [x] house\n  - [x] roof\n- Evening\n  - [x] cook\n\n  ```\n  - [ ] example\n  ```\n"
+                                      "- text\n\n## Notes\n- [ ] an idea\n")
+        self.assertEqual(self.text(self.NEXT), "# n\n\n## Plan\n- [ ] trip\n  by train\n  - [x] ticket\n  - [ ] hotel\n    - [ ] call\n- house\n  - [ ] door\n"
+                                               "    blue\n- Morning\n  - [ ] run\n- Evening\n  - [ ] read\n\n## Notes\n")
+        self.assertEqual(self.moveRest(), 0)
+        day = plans.data(self.store, {})["days"][0]
+        self.assertEqual((day["rest"], day["open"]), (False, 2))  # "above" and "an idea" are open but not of the Plan
+
+    def testNoteAfterCodeStaysWhole(self):
+        self.plan("## Plan\n- [ ] a\n  ```\n- [ ] in code\n  ```\n- [ ] b\n")
+        self.assertEqual([i[0] for i in self.items()], ["a", "b"])
+        self.assertEqual(self.moveRest(), 2)
+        self.assertEqual(self.text(), "## Plan\n")
+
+    def testCrlf(self):
+        path = self.plan("\ufeff# d\r\n\r\n## Plan\r\n- [ ] a\r\n\r\n## Notes\r\n")
+        plans.add(self.store, {"text": "b", "day": self.DAY})
+        self.assertEqual(path.read_bytes(), "\ufeff# d\r\n\r\n## Plan\r\n- [ ] a\r\n- [ ] b\r\n\r\n## Notes\r\n".encode())
+
+    def testParentLeavesItsChildren(self):
+        """Deleted, moved away or made a task: what stands under an item is not lost and hangs under no other one."""
+        self.plan("## Plan\n- [ ] first\n- [ ] second\n  note\n  - [ ] child\n    - [ ] deep\n- [ ] third\n")
+        out = plans.deleteItem(self.store, {"day": self.DAY, "line": 2, "text": "second"})
+        self.assertEqual(self.text(), "## Plan\n- [ ] first\n- [ ] child\n  - [ ] deep\n- [ ] third\n")
+        trashPanel.restore(self.store, {"id": out["trashed"]})
+        self.assertEqual(self.text(), "## Plan\n- [ ] first\n- [ ] second\n  note\n- [ ] child\n  - [ ] deep\n- [ ] third\n")
+        plans.editItem(self.store, {"day": self.DAY, "line": 4, "text": "child", "newDay": self.NEXT})
+        self.assertEqual((self.items()[-1][0], [i[0] for i in self.items(self.NEXT)]), ("third", ["child", "deep"]))
+
+    def testNotesKeepTheirShape(self):
+        self.plan("## Plan\n- [ ] a\n")
+        shown = "list:\n- one\n  - under one\n- [ ] typed box"
+        plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "notes": shown})
+        self.assertEqual(self.items(), [("a", False, shown)])
+        plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "newText": "b", "notes": shown})
+        self.assertEqual(self.items(), [("b", False, shown)])
+
+    def testAddWithNotes(self):
+        """A quick add that could not be sent waits with everything typed into its form."""
+        plans.add(self.store, {"text": "a", "day": self.DAY, "notes": "one\n  two", "done": True})
+        plans.add(self.store, {"text": "b", "day": self.DAY})
+        self.assertEqual(self.items(), [("a", True, "one\n  two"), ("b", False, "")])
+
+    def testLineMovedMeanwhile(self):
+        """An item above came or went: the one with the text the page showed is still meant, unless two have it."""
+        self.plan("## Plan\n- [ ] new\n- [ ] a\n- [ ] twin\n- [ ] twin\n")
+        plans.setDone(self.store, {"day": self.DAY, "line": 1, "text": "a", "done": True})
+        self.assertEqual([i[:2] for i in self.items()], [("new", False), ("a", True), ("twin", False), ("twin", False)])
+        for body in ({"line": 1, "text": "twin"}, {"line": 1, "text": "gone"}):
+            with self.assertRaises(PanelError) as e:
+                plans.setDone(self.store, {"day": self.DAY, "done": True, **body})
+            self.assertEqual(e.exception.status, 409)
+        plans.setDone(self.store, {"day": self.DAY, "line": 4, "text": "twin", "done": True})
+        self.assertEqual([i[1] for i in self.items()], [False, True, False, True])
+
+    def testNotesAnotherOneWrote(self):
+        """The page shows old notes of an item: nothing is written over the new ones."""
+        self.plan("## Plan\n- [ ] a\n  new words\n")
+        body = {"day": self.DAY, "line": 1, "text": "a", "wasNotes": "", "notes": "mine"}
+        for action in (plans.editItem, plans.promote):
+            with self.assertRaises(PanelError) as e:
+                action(self.store, body)
+            self.assertEqual(e.exception.status, 409)
+        self.assertFalse([t for t in tasks.data(self.store, {})["tasks"]])
+        plans.editItem(self.store, {**body, "wasNotes": "new words"})
+        self.assertEqual(self.items(), [("a", False, "mine")])
+
+
+class TestOtherWriters(Brain):
+    """Sync, an agent or another page writes the same note: no side's text is lost."""
+
+    def meanwhile(self, path, text):
+        """The next atomic write finds that another program has just written path."""
+        real, todo = fsUtil.tempfile.mkstemp, [text]
+
+        def mkstemp(*args, **kwargs):
+            if todo and Path(kwargs["dir"]) == path.parent:
+                path.write_bytes(todo.pop().encode())
+            return real(*args, **kwargs)
+        return mock.patch("core.fsUtil.tempfile.mkstemp", mkstemp)
+
+    def testSyncWritesBetweenReadAndWrite(self):
+        path = self.write("notes/a.md", "old\n")
+        with self.meanwhile(path, "from the phone\n"), self.assertRaises(PanelError) as e:
+            notes.save(self.store, {"path": "notes/a.md", "text": "mine\n", "hash": notes.digest("old\n")})
+        self.assertEqual((e.exception.status, path.read_bytes()), (409, b"from the phone\n"))
+        plan = self.write("plans/plan-2026-12-16.md", "## Plan\n- [ ] a\n")
+        with self.meanwhile(plan, "## Plan\n- [ ] a\n- [ ] synced\n"):
+            plans.add(self.store, {"text": "b"})
+        self.assertEqual(plan.read_bytes(), b"## Plan\n- [ ] a\n- [ ] synced\n- [ ] b\n")
+        rel = taskNotes.add(self.brain, "t")
+        old = (self.brain / rel).read_bytes().decode()
+        with self.meanwhile(self.brain / rel, old + "synced\n"):
+            taskNotes.move(self.brain, rel, "active")
+        text = (self.brain / rel).read_text(encoding="utf-8")
+        self.assertTrue("status: active" in text and text.endswith("synced\n"))
+
+    def testAnswerLostThenSentAgain(self):
+        self.write("notes/a.md", "new\n")
+        self.assertEqual(notes.save(self.store, {"path": "notes/a.md", "text": "new\n", "hash": "old"})["text"], "new\n")
+        self.write("notes/a.txt", "new\n")
+        self.assertEqual(files.save(self.store, {"path": "notes/a.txt", "text": "new\n", "hash": "old"})["text"], "new\n")
+
+    def testOneChosenOverTheOther(self):
+        self.write("notes/a.md", "theirs\n")
+        notes.save(self.store, {"path": "notes/a.md", "text": "mine\n", "hash": notes.digest("theirs\n"), "keepOther": True})
+        kept = trashPanel.data(self.store, {})["items"]
+        self.assertEqual([e["path"] for e in kept], ["notes/a.md"])
+        self.assertEqual((self.brain / "trash" / kept[0]["id"]).read_text(encoding="utf-8"), "theirs\n")
+
+    def testGoneMeanwhile(self):
+        with self.assertRaises(PanelError) as e:
+            notes.save(self.store, {"path": "notes/a.md", "text": "mine", "hash": notes.digest("")})
+        self.assertEqual(e.exception.status, 404)
+        self.assertFalse((self.brain / "notes" / "a.md").exists())
+
+    def testReadersWhileWriting(self):
+        """Reading takes no lock: a note that is replaced at that moment is never shown empty or cut."""
+        texts = {c * 5000 for c in "ab"}
+        path, stop, seen = self.write("notes/a.md", "a" * 5000), threading.Event(), set()
+
+        def look():
+            while not stop.is_set():
+                notes.tree(self.store)
+                seen.add(self.store.text(path))
+                seen.add(notes.note(self.store, "notes/a.md")["text"])
+        with ThreadPoolExecutor(3) as pool:
+            readers = [pool.submit(look) for _ in range(3)]
+            try:
+                for _ in range(40):
+                    self.store.update("notes/a.md", lambda old: ("a" if old[0] == "b" else "b") * 5000, "notes")
+            finally:
+                stop.set()
+            for r in readers:
+                r.result()
+        self.assertEqual(seen - texts, set())
 
 
 class TestPictures(Brain):

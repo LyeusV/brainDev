@@ -48,6 +48,9 @@ export function taskLines(text: string): number[] {
   return out;
 }
 
+/** Only a box marked draws for a `- [ ]` line counts; one written as HTML in a note is no task. */
+marked.use({ renderer: { checkbox: ({ checked }) => `<input type="checkbox" data-task="1"${checked ? " checked" : ""}> ` } });
+
 const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
 export function flipTask(line: string): string {
   return line.replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);

@@ -1,7 +1,7 @@
 """Files: a browser of the whole brain (what the web may show: web/store.py). A folder lists its folders and files;
 a text file (TEXT) is shown and can be saved with a version check, like a note; a picture or PDF (SHOWN) opens as it
-is (raw); other files are only listed. The
-brain root also has the folder counts and the broken links (the doctor's check). Move to trash = brain trash (K17).
+is (raw); other files are only listed. With ?broken: the broken links of the whole brain (the doctor's check; it reads
+every note, so the page asks for it apart). Move to trash = brain trash (K17).
 """
 
 import json
@@ -10,8 +10,9 @@ from urllib.parse import quote
 
 from core import fsUtil, names
 from doctor import doctor
+from web import once
 from web.panels.base import PanelError
-from web.panels.notes import digest
+from web.panels.notes import digest, swapped
 from web.store import HIDDEN, NotAllowed
 
 NAME = "files"
@@ -21,19 +22,6 @@ MAX_TEXT = 1_000_000  # bytes of a text file shown or saved
 SHOWN = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
          ".bmp": "image/bmp", ".avif": "image/avif", ".pdf": "application/pdf"}  # never svg or html: they can run scripts
 MAX_SHOWN = 50 * 1024 * 1024
-
-
-def folders(store) -> list[dict]:
-    out = []
-    for d in sorted(p for p in store.brain.iterdir() if p.is_dir()):
-        if d.name in HIDDEN and d.name not in ("private", "trash"):
-            continue
-        if d.name.startswith(".") and d.name not in HIDDEN:
-            continue
-        notes = sum(1 for _ in d.rglob("*.md"))
-        files = sum(1 for f in d.rglob("*") if f.is_file() and f.name != ".gitkeep")
-        out.append({"folder": d.name, "notes": notes, "files": files, "hidden": d.name in HIDDEN})
-    return out
 
 
 def brokenLinks(store) -> list[str]:
@@ -73,6 +61,8 @@ def attach(store, body: dict) -> dict:
     suffix = posixpath.splitext(name)[1].lower()
     if not SHOWN.get(suffix, "").startswith("image/"):
         raise PanelError(400, "notImage")
+    if made := once.before(store, body.get("id")):  # sent again, its answer was lost
+        return {"name": posixpath.basename(made), "path": made}
     from core import lock  # noqa: PLC0415
     folder = store.brain / ("private/attachments" if body.get("private") == "1" else "attachments")
     with lock.held(store.brain, LOCK):
@@ -83,6 +73,7 @@ def attach(store, body: dict) -> dict:
         path = folder / (free + suffix)
         store.journal([store.rel(path)])
         fsUtil.atomicWrite(path, data, root=store.brain)
+    once.done(store, body.get("id"), store.rel(path))
     return {"name": path.name, "path": store.rel(path)}
 
 
@@ -112,7 +103,13 @@ def visible(path) -> bool:
 
 
 def listing(store, path) -> list[dict]:
-    items = [entry(store, x) for x in path.iterdir() if visible(x) and (x.is_dir() or x.is_file())]
+    items = []
+    for x in path.iterdir():
+        try:
+            if visible(x) and (x.is_dir() or x.is_file()):
+                items.append(entry(store, x))
+        except OSError:  # moved or deleted just now, or a folder this user may not read
+            pass
     return sorted(items, key=lambda e: (not e["dir"], e["name"].lower()))
 
 
@@ -123,7 +120,7 @@ def file(store, path) -> dict:
            "shown": shown(path, st.st_size)}
     if path.suffix.lower() in TEXT and st.st_size <= MAX_TEXT:
         try:  # only UTF-8 opens: saving another encoding back as UTF-8 would change its bytes
-            text = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+            text = (fsUtil.currentBytes(path) or b"").decode("utf-8-sig").replace("\r\n", "\n")
             out.update(text=text, hash=digest(text))
         except UnicodeDecodeError:
             out["notUtf8"] = True
@@ -131,6 +128,8 @@ def file(store, path) -> dict:
 
 
 def data(store, query: dict) -> dict:
+    if query.get("broken"):
+        return {"brokenLinks": store.checked("broken", lambda: brokenLinks(store))}
     try:
         path = store.anyPath(query.get("path", ""))
     except NotAllowed:
@@ -141,8 +140,6 @@ def data(store, query: dict) -> dict:
         raise PanelError(404, "notFound")
     out = {"kind": "dir", "path": store.rel(path) if path != store.brain else "", "entries": listing(store, path),
            "tree": store.folders()}
-    if path == store.brain:
-        out.update(folders=folders(store), brokenLinks=brokenLinks(store))
     return out
 
 
@@ -168,14 +165,11 @@ def save(store, body: dict) -> dict:
     from core import lock  # noqa: PLC0415
     with lock.held(store.brain, LOCK):
         try:
-            old = path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+            path.read_bytes().decode("utf-8-sig")
         except UnicodeDecodeError:
             raise PanelError(400, "notUtf8")
-        if digest(old) != base:
-            raise PanelError(409, "changedMeanwhile")
-        if old != text:  # the file keeps its CRLF and BOM
-            store.journal([store.rel(path)])
-            fsUtil.atomicWrite(path, text, root=store.brain, keepNewlines=True)
+        fsUtil.rewrite(path, lambda old: swapped(store, store.rel(path), old, text, base, body.get("keepOther") is True),
+                       store.brain, before=lambda: store.journal([store.rel(path)]))
     return file(store, path)
 
 
@@ -185,6 +179,7 @@ def trashFile(store, body: dict) -> dict:
         raise PanelError(400, "badInput")
     from core import lock  # noqa: PLC0415
     from trash import trash  # noqa: PLC0415
+    from web.panels.trash import refusal  # noqa: PLC0415
     try:
         path = store.anyPath(rel)
         if not path.is_file():
@@ -195,7 +190,7 @@ def trashFile(store, body: dict) -> dict:
     except NotAllowed:
         raise PanelError(403, "notAllowed")
     except trash.TrashError as e:
-        raise PanelError(403, "cannotTrash" if e.code == "cannotTrash" else "notAllowed")
+        raise refusal(e) from None
     return {"trashed": dst.removeprefix("trash/")}
 
 

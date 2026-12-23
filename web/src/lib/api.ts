@@ -7,45 +7,62 @@ export class ApiError extends Error {
   }
 }
 
+/** The server cannot take it now (no answer, login ran out, restarting, busy): the same request may go later. Any other
+ *  refusal is about the request itself. */
+export function later(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return false;
+  return e.code === "network" || [401, 408, 429, 502, 503, 504].includes(e.status) || e.status >= 520
+    || (e.status === 403 && !["notAllowed", "fileReadOnly", "cannotTrash"].includes(e.code));
+}
+
+const READ_MS = 30_000, WRITE_MS = 60_000;  // no answer by then counts as no connection: a page never waits for ever
 let csrf = "";
 export function setCsrf(token: string): void { csrf = token; }
+let files = 0;
+export const uploading = (): boolean => files > 0;
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown, again = true): Promise<T> {
-  let response: Response;
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown, limit = method === "GET" ? READ_MS : WRITE_MS, again = true): Promise<T> {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit), isFile = body instanceof Blob;
+  let response: Response, data: any = null;
+  if (isFile) files++;
   try {
     response = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: method === "POST" ? { "Content-Type": body instanceof Blob ? "application/octet-stream" : "application/json", "X-Brain-CSRF": csrf } : {},
-      body: method === "POST" ? (body instanceof Blob ? body : JSON.stringify(body ?? {})) : undefined,
+      signal: stop.signal,
+      headers: method === "POST" ? { "Content-Type": isFile ? "application/octet-stream" : "application/json", "X-Brain-CSRF": csrf } : {},
+      body: method === "POST" ? (isFile ? body : JSON.stringify(body ?? {})) : undefined,
     });
+    try { data = await response.json(); } catch { data = null; }
   } catch {
     throw new ApiError("network");
+  } finally {
+    clearTimeout(timer);
+    if (isFile) files--;
   }
-  let data: any = null;
-  try { data = await response.json(); } catch { data = null; }
   if (response.ok && data === null) throw new ApiError("network");  // a login or error page in between, not our server
   if (method === "POST" && again && data?.error === "badCsrf") {  // the server was restarted: it has a new token
     csrf = (await call<{ csrf: string }>("GET", "/api/status")).csrf;
-    return call<T>(method, path, body, false);
+    return call<T>(method, path, body, limit, false);
   }
   if (!response.ok) throw new ApiError(data?.error ?? "other", data?.detail ?? "", response.status, data);
   return data as T;
 }
+const fileMs = (file: Blob) => WRITE_MS + file.size / 20;  // 20 KB a second is a bad connection, not none
 
 export const api = {
   get: <T = any>(path: string) => call<T>("GET", path),
   post: <T = any>(path: string, body?: unknown) => call<T>("POST", path, body),
-  panel: <T = any>(name: string, query: Record<string, string> = {}) =>
-    call<T>("GET", `/api/${name}` + (Object.keys(query).length ? "?" + new URLSearchParams(query) : "")),
-  act: <T = any>(panel: string, action: string, body: unknown = {}) => call<T>("POST", `/api/${panel}/${action}`, body),
-  /** A picture for a note; the answer is the text that shows it there. */
-  attach: async (file: File, isPrivate: boolean): Promise<string> => {
+  panel: <T = any>(name: string, query: Record<string, string> = {}, limit?: number) =>
+    call<T>("GET", `/api/${name}` + (Object.keys(query).length ? "?" + new URLSearchParams(query) : ""), undefined, limit),
+  act: <T = any>(panel: string, action: string, body: unknown = {}, limit?: number) => call<T>("POST", `/api/${panel}/${action}`, body, limit),
+  /** A picture for a note; the answer is the text that shows it there. id: sent again, it is kept once. */
+  attach: async (file: File, isPrivate: boolean, id: string): Promise<string> => {
     const type = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
     const name = /\.\w+$/.test(file.name) ? file.name : `image.${type}`;
-    const out = await call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name, private: isPrivate ? "1" : "" }), file);
+    const out = await call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name, id, private: isPrivate ? "1" : "" }), file, fileMs(file));
     return `![[${out.name}]]`;
   },
   upload: <T = any>(file: File, query: Record<string, string>) =>
-    call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file),
+    call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file, fileMs(file)),
 };

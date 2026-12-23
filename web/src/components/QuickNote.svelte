@@ -2,15 +2,16 @@
   // Quick note: a popup with the cursor already in the text and a place picker that remembers
   // the last choice. Nothing is made until something is typed; then it saves while you write (note-<today>.md).
   import { onDestroy, onMount } from "svelte";
-  import { api, ApiError } from "../lib/api";
+  import { api } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { remember, recall } from "../lib/settings.svelte";
-  import { loadEditor } from "../lib/editorLoad";
-  import { keep, forget, newId } from "../lib/drafts";
-  import { capture, drop } from "../lib/queue";
-  import { onScreen } from "../lib/resend";
+  import NoteEditor from "./NoteEditor.svelte";
+  import { keep, forget, newId, onScreen } from "../lib/drafts";
+  import { capture, drop, pending } from "../lib/queue";
+  import { Writer, type Version } from "../lib/saver";
+  import { addLater, putIn } from "../lib/pictures";
 
   let { places, onClose }: { places: { value: string; label: string }[]; onClose: (path: string) => void } = $props();
 
@@ -20,7 +21,7 @@
   let place = $state(known() ? saved : "notes");
   let text = $state("");
   let path = $state("");
-  let hash = "";
+  let writer: Writer<Version> | null = null;
   let sent = "";  // the text the server has
   let busy = $state(false);
   let failed = $state(false);
@@ -36,7 +37,7 @@
   // Until the server has it, the text also stays in this browser (App.svelte sends it if this page goes away).
   $effect(() => {
     if (text === sent || (!path && !text.trim())) return;
-    if (path) { forget("quick:" + id); keep("notes:" + path, { text, hash }); }
+    if (path) { forget("quick:" + id); keep("notes:" + path, { text, hash: writer!.hash }); }
     else keep("quick:" + id, { text, folder: place, id });
   });
   $effect(() => { if (!path) return; const name = "notes:" + path; onScreen(name, true); return () => onScreen(name, false); });
@@ -44,9 +45,10 @@
   onDestroy(() => onScreen("quick:" + id, false));
   function clean() { forget("quick:" + id); drop(id); if (path) forget("notes:" + path); }
 
-  async function picture(file: File): Promise<string | null> {
-    const inPrivate = (path || place).toLowerCase().split("/").includes("private");
-    try { return await api.attach(file, inPrivate); } catch (e) { show(errorText(e), "error"); return null; }
+  // A picture that arrives after the popup closed: into the note it made; none was made (only the picture): into a new one.
+  function latePicture(insert: string, at: number, was: string) {
+    if (path) addLater("notes", path, insert, (now) => putIn(now, was, at, insert));
+    else capture({ kind: "note", text: insert, note: "", target: place }).catch((e) => show(errorText(e), "error"));
   }
 
   // One save at a time; what is typed meanwhile goes in the next one.
@@ -56,16 +58,15 @@
     if (now === sent || (!path && !now.trim())) return;
     busy = true;
     try {
-      const n = path ? await api.act("notes", "save", { path, text: now, hash })
-                     : await api.act("notes", "create", { folder: place, text: now, id });
+      const n = writer ? await writer.save(now) : await api.act("notes", "create", { folder: place, text: now, id });
       const early = !path && n.text !== now;  // the first try did arrive, with less text
-      path = n.path; hash = n.hash; sent = early ? n.text : now; failed = false;
-      if (text === sent) clean(); else { forget("quick:" + id); keep("notes:" + path, { text, hash }); }
+      path = n.path; writer ??= new Writer("notes", path, n.hash); sent = early ? n.text : now; failed = false;
+      if (text === sent) clean(); else { forget("quick:" + id); keep("notes:" + path, { text, hash: writer.hash }); }
       if (early) schedule();
       remember("quickPlace", place);
-    } catch (e) {
+    } catch (e: any) {
       failed = true;
-      if (!(e instanceof ApiError && e.code === "network")) show(errorText(e), "error");
+      if (e?.code !== "network") show(errorText(e), "error");
     } finally {
       busy = false;
     }
@@ -75,22 +76,28 @@
     if (closing) return;
     closing = true;
     clearTimeout(timer);
-    while (busy) await new Promise((r) => setTimeout(r, 50));
-    if (text !== sent) await save();
-    if (text !== sent && !failed) await save();
-    if (failed && text.trim()) {  // it waits in this browser and is sent when the server answers
-      if (path) {
-        if (!keep("notes:" + path, { text, hash })) { closing = false; show(t("drafts.noRoom"), "error"); return false; }
-      } else {
-        try { await capture({ id, kind: "note", text, note: "", target: place }); forget("quick:" + id); }
-        catch (e) { closing = false; show(errorText(e), "error"); return false; }
+    let over = false;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await Promise.race([wait(4000), (async () => {  // a server that does not answer does not hold the popup
+      while (busy && !over) await wait(50);
+      for (let n = 0; n < 2 && !over && text !== sent && !(n && failed); n++) await save();
+    })()]);
+    over = true;
+    if (text !== sent && text.trim()) {  // it waits in this browser and is sent when the server answers
+      let here: boolean;
+      if (path) here = keep("notes:" + path, { text, hash: writer!.hash });
+      else {
+        capture({ id, kind: "note", text, note: "", target: place }).then((r) => { if (r.refused) show(errorText({ code: r.refused }), "error"); }, () => {});
+        here = pending().some((x) => x.id === id);
+        if (here) forget("quick:" + id);
       }
+      if (!here) { closing = false; show(t("drafts.noRoom"), "error"); return false; }
       show(t("drafts.kept"));
       onClose("");
       return;
     }
     if (path && !text.trim()) {  // emptied again: the made note goes away (to the trash, K17)
-      try { await api.act("notes", "trash", { path }); } catch { /* left as an empty note */ }
+      api.act("notes", "trash", { path }).catch(() => {});  // left as an empty note
       clean();
       path = "";
     }
@@ -125,11 +132,8 @@
       <button class="btn small" onclick={close}>{t("notes.done")}</button>
     </div>
     <div class="body">
-      {#await loadEditor()}
-        <p class="muted small">{t("loading")}</p>
-      {:then Editor}
-        <Editor value={text} onChange={(v: string) => (text = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close} onPicture={picture} />
-      {/await}
+      <NoteEditor value={text} onChange={(v) => (text = v)} onSave={save} focus={true} placeholder={t("notes.writeHere")} compact={true} onSubmit={close}
+        picturesPrivate={(path || place).toLowerCase().split("/").includes("private")} onLate={latePicture} />
     </div>
     <p class="hint small muted">{t("notes.quickHint")}</p>
   </div>

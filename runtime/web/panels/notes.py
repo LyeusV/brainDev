@@ -29,11 +29,14 @@ def tree(store) -> dict:
         parts = folder.split("/") if folder else []
         folders.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
         try:
-            modified = path.stat().st_mtime
-        except OSError:
-            modified = 0
+            st = path.stat()
+        except OSError:  # moved or deleted just now
+            continue
+        known = store.previews.get(rel)
+        if not known or known[:2] != (st.st_mtime_ns, st.st_size):
+            known = store.previews[rel] = (st.st_mtime_ns, st.st_size, firstLine(path))
         notes.append({"path": rel, "folder": folder, "name": path.stem, "title": path.stem,
-                      "preview": firstLine(path), "modified": modified, "private": store.isPrivate(rel)})
+                      "preview": known[2], "modified": st.st_mtime, "private": store.isPrivate(rel)})
     return {"folders": sorted(folders), "notes": notes}
 
 
@@ -42,7 +45,8 @@ def note(store, rel: str) -> dict:
         text = store.read(rel)
         modified = store.path(rel).stat().st_mtime
     except NotAllowed as e:
-        raise PanelError(404 if str(e) == "missing" else 403, "notAllowed")
+        missing = str(e) == "missing"
+        raise PanelError(404 if missing else 403, "notFound" if missing else "notAllowed")
     return {"path": rel, "title": rel.rsplit("/", 1)[-1][:-3], "text": text.replace("\r\n", "\n"), "hash": digest(text), "modified": modified,
             "private": store.isPrivate(rel)}
 
@@ -61,22 +65,29 @@ def text(body: dict, key: str = "text") -> str:
 
 
 def save(store, body: dict) -> dict:
+    """body.hash: the version the page's text comes from; a text that is there already needs none (its answer was lost).
+    body.keepOther: the user chose their own text over another version they were shown: that one goes to the trash."""
     rel, new, base = body.get("path"), text(body), body.get("hash")
     if not isinstance(rel, str) or not isinstance(base, str):
         raise PanelError(400, "badInput")
 
-    def change(old: str) -> str:
-        if digest(old) != base:
-            raise PanelError(409, "changedMeanwhile")
-        return new
     try:
-        store.path(rel)
-        if not store.path(rel).is_file():
-            raise PanelError(404, "notFound")
-        store.update(rel, change, LOCK)
+        store.update(rel, lambda old: swapped(store, rel, old, new, base, body.get("keepOther") is True), LOCK, None)
     except NotAllowed:
         raise PanelError(403, "notAllowed")
+    except FileNotFoundError:
+        raise PanelError(404, "notFound")
     return note(store, rel)
+
+
+def swapped(store, rel: str, old: str, new: str, base: str, keepOther: bool) -> str:
+    """new, when old is the version the page's text comes from; the rule of both editors (Notes, Files)."""
+    if old != new and digest(old) != base:
+        raise PanelError(409, "changedMeanwhile")
+    if keepOther and old != new:
+        from trash import trash  # noqa: PLC0415
+        trash.keepText(store.brain, rel, old)
+    return new
 
 
 def create(store, body: dict) -> dict:
@@ -113,12 +124,13 @@ def trashNote(store, body: dict) -> dict:
     if not isinstance(rel, str):
         raise PanelError(400, "badInput")
     from trash import trash  # noqa: PLC0415
+    from web.panels.trash import refusal  # noqa: PLC0415
     try:
         dst = store.trash(rel, LOCK)
     except NotAllowed:
         raise PanelError(403, "notAllowed")
     except trash.TrashError as e:  # memory/, root files ...: never to the trash
-        raise PanelError(404 if e.code == "notFound" else 403, "notFound" if e.code == "notFound" else "cannotTrash")
+        raise refusal(e) from None
     return {**tree(store), "trashed": dst.removeprefix("trash/")}  # the Trash id: the page offers Undo
 
 

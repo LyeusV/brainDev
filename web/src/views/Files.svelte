@@ -3,18 +3,20 @@
   // Phone: one column, a path bar to go up. A text file opens; Markdown shows rendered and edits in the editor,
   // other text files edit as plain text. A picture shows here, a PDF opens in a new tab (the browser's own viewer). Saves check the version (never over a newer file).
   import { untrack } from "svelte";
-  import { api, ApiError } from "../lib/api";
+  import { api } from "../lib/api";
   import { t, errorText, when, fmt } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
+  import { toHash } from "../lib/hash";
   import { render, linked } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
-  import { loadEditor } from "../lib/editorLoad";
-  import { keep, kept, forget, compare } from "../lib/drafts";
-  import { onScreen } from "../lib/resend";
+  import NoteEditor from "../components/NoteEditor.svelte";
+  import { keep, kept, forget, adopt, compare, onScreen } from "../lib/drafts";
+  import { Writer, settled, isOurs } from "../lib/saver";
+  import { putIn, addLater } from "../lib/pictures";
 
   type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; shown: string; count: number };
-  type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; folders?: any[]; brokenLinks?: string[] };
+  type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[] };
   type File = { kind: "file"; path: string; name: string; size: number; modified: number; private: boolean; text: string | null; hash: string;
     notUtf8?: boolean; shown: string };
 
@@ -26,6 +28,8 @@
   let editing = $state(false);
   let saving = $state(false);
   let conflict = $state(false);
+  let basedOn = $state("");  // the version the draft is written on; not the shown one while the user has not chosen (conflict)
+  let broken = $state<string[] | null>(null);
   let readOnly = $derived(!!nav.status?.readOnly);
   let file = $derived(view?.kind === "file" ? (view as File) : null);
   let dir = $derived(view?.kind === "dir" ? (view as Dir) : null);
@@ -38,39 +42,50 @@
 
   // Leaving a changed file (Back, another panel, another file) saves it first, with the version it was opened at.
   function flush() {
-    if (!file || readOnly || conflict || file.text === null || draft === file.text) return;
-    const { path, hash } = file, text = draft;
-    api.act("files", "save", { path, text, hash }).then(
-      () => { if (kept("files:" + path)?.text === text) forget("files:" + path); show(t("saved"), "ok"); },
-      () => show(t("drafts.kept")));
+    if (!file || !writer || readOnly || conflict || file.text === null || draft === file.text) return;
+    const name = "files:" + file.path, text = draft;
+    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); show(t("saved"), "ok"); }, () => show(t("drafts.kept")));
   }
+  let writer: Writer<File> | null = null;
+  let openPlace = $derived(file?.path ?? "");
   $effect(() => {
-    if (!file) return;
-    const name = "files:" + file.path;
+    if (!openPlace) return;
+    const name = "files:" + openPlace;
     onScreen(name, true);
     return () => onScreen(name, false);
   });
   $effect(() => {  // kept in this browser until the server has it
     if (!file || readOnly || file.text === null) return;
-    if (draft !== file.text) keep("files:" + file.path, { text: draft, hash: file.hash });
+    if (draft !== file.text) keep("files:" + file.path, { text: draft, hash: basedOn });
     else if (!conflict) forget("files:" + file.path);
   });
 
+  let turn = 0;
   async function load(path: string) {
+    const mine = ++turn;
     flush();
     try {
+      await settled("files:" + path);  // its own last save first
       const v = await api.panel<Dir | File>("files", path ? { path } : {});
-      if (nav.arg !== path) return;  // another place was chosen meanwhile
-      const d = v.kind === "file" && v.text !== null && !readOnly ? kept("files:" + v.path) : null;
+      if (mine !== turn) return;  // another place was chosen meanwhile
+      if (file && file.path !== path) flush();  // the old one was still open for writing
+      const d = v.kind === "file" && v.text !== null && !readOnly ? adopt("files:" + v.path) : null;
+      if (d && v.kind === "file" && isOurs("files:" + v.path, v.text)) d.hash = v.hash;
       const what = v.kind === "file" ? compare(d, v.text ?? "", v.hash) : "none";
+      if (v.kind === "file") { writer = new Writer("files", v.path, v.hash); basedOn = what === "ask" ? d!.hash ?? "" : v.hash; }
+      saving = false;
       draft = what !== "none" ? d!.text : v.kind === "file" ? v.text ?? "" : "";
       view = v; error = ""; editing = what !== "none"; conflict = what === "ask";
       if (what === "goOn") show(t("drafts.restored"));
       if (v.kind === "dir") tree = v.tree;
       const parts = (v.kind === "dir" ? v.path : v.path.split("/").slice(0, -1).join("/")).split("/").filter(Boolean);
       for (let i = 1; i <= parts.length; i++) opened[parts.slice(0, i).join("/")] = true;
+      if (v.kind === "dir" && !v.path) loadBroken();
       if (!tree.length) { const root = await api.panel<Dir>("files"); tree = root.tree; }
-    } catch (e) { error = errorText(e); view = null; }
+    } catch (e) { if (mine === turn) { if (view) flush(); error = errorText(e); view = null; } }
+  }
+  async function loadBroken() {  // every note is read for it: the page does not wait
+    try { broken = (await api.panel("files", { broken: "1" }, 120_000)).brokenLinks; } catch { broken = null; }
   }
   function openPath(path: string) { go("files", path); }
   $effect(() => { const p = nav.arg; untrack(() => load(p)); });  // only the address reruns it, not the draft
@@ -82,28 +97,31 @@
   let here = $derived(dir ? dir.path : file ? file.path.split("/").slice(0, -1).join("/") : "");
 
   async function save() {
-    if (!file || !dirty || saving || conflict) return;
+    if (!file || !writer || !dirty || saving || conflict) return;
     saving = true;
-    const { path, hash } = file, text = draft;
+    const path = file.path, text = draft, mine = writer;
     try {
-      const n = await api.act<File>("files", "save", { path, text, hash });
-      if (file?.path === path) {  // still here; what was typed meanwhile stays
-        view = n;
+      const n = await mine.save(text);
+      if (writer === mine && file) {  // still here; what was typed meanwhile stays
+        view = n; basedOn = n.hash;
         if (draft === text) draft = n.text ?? text;
       } else if (kept("files:" + path)?.text === text) forget("files:" + path);
       show(t("saved"), "ok");
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "changedMeanwhile" && file?.path === path) conflict = true;
+    } catch (e: any) {
+      if (e?.code === "changedMeanwhile" && writer === mine) conflict = true;
       show(errorText(e), "error");
-    } finally { saving = false; }
+    } finally { if (writer === mine) saving = false; }
   }
   async function useMine() {
     if (!file) return;
-    const text = draft;
-    try {
-      const now = await api.panel<File>("files", { path: file.path });
-      view = now; draft = text; conflict = false;
-      await save();
+    const text = draft, path = file.path;
+    try {  // over the other version, which goes to the trash
+      const now = await api.panel<File>("files", { path });
+      const own = new Writer<File>("files", path, now.hash), saved = await own.save(text, true);
+      if (file?.path !== path) return;
+      writer = own; view = saved; basedOn = saved.hash; if (draft === text) draft = saved.text ?? text;
+      conflict = false;
+      show(t("drafts.otherInTrash"), "ok");
     } catch (e) { show(errorText(e), "error"); }
   }
   async function useTheirs() {
@@ -117,14 +135,18 @@
     const a = (e.target as HTMLElement).closest("a") as HTMLAnchorElement | null;
     if (!a || a.dataset.wiki === undefined) return;
     e.preventDefault();
+    if (!a.dataset.wiki) return;  // [text](#part)
     try {
       const hit = linked<{ path: string }>((await api.panel("notes")).notes, a.dataset.wiki);
       if (hit) go("files", hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
     } catch (err) { show(errorText(err), "error"); }
   }
-  async function picture(f: globalThis.File): Promise<string | null> {
-    try { return await api.attach(f, !!file?.private); } catch (e) { show(errorText(e), "error"); return null; }
-  }
+  let closed = false;  // this screen is no longer shown
+  const latePicture = (path: string) => (insert: string, at: number, was: string) => {
+    const change = (text: string) => putIn(text, was, at, insert);
+    if (!closed && file?.path === path) { draft = change(draft); if (!editing) save(); }  // Done was pressed before it arrived
+    else addLater("files", path, insert, change);
+  };
   async function stopEdit() { if (dirty) await save(); if (!dirty) editing = false; }
   async function trash() {
     if (!file || readOnly) return;
@@ -148,7 +170,7 @@
   }
   $effect(() => {
     window.addEventListener("keydown", keys);
-    return () => { window.removeEventListener("keydown", keys); flush(); };
+    return () => { window.removeEventListener("keydown", keys); flush(); closed = true; };
   });
 </script>
 
@@ -158,7 +180,7 @@
     <div class="node" style:--depth={depth}>
       <button class="twist" class:shut={!opened[f]} class:none={!kids} aria-label={opened[f] ? t("files.collapse") : t("files.expand")}
         aria-expanded={kids ? !!opened[f] : undefined} onclick={() => (opened[f] = !opened[f])} tabindex={kids ? 0 : -1}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <a href={"#files/" + f} class="nodeName" class:active={here === f} onclick={(e) => { e.preventDefault(); openPath(f); }}>
+      <a href={toHash("files", f)} class="nodeName" class:active={here === f} onclick={(e) => { e.preventDefault(); openPath(f); }}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
         <span>{f.slice(f.lastIndexOf("/") + 1)}</span>
       </a>
@@ -184,12 +206,12 @@
       <a href="#files" onclick={(e) => { e.preventDefault(); openPath(""); }}>{nav.status?.title || "Brain"}</a>
       {#each crumbs as c, i}
         <span class="sep" aria-hidden="true">/</span>
-        {#if i < crumbs.length - 1 || dir}<a href={"#files/" + c.path} onclick={(e) => { e.preventDefault(); openPath(c.path); }}>{c.name}</a>
+        {#if i < crumbs.length - 1 || dir}<a href={toHash("files", c.path)} onclick={(e) => { e.preventDefault(); openPath(c.path); }}>{c.name}</a>
         {:else}<span class="cur">{c.name}</span>{/if}
       {/each}
     </nav>
 
-    {#if error}<div class="card">{error}</div>
+    {#if error}<div class="card"><p>{error}</p><button class="btn small" onclick={() => load(nav.arg)}>{t("retry")}</button></div>
     {:else if dir}
       {#if dir.path}
         <button class="btn ghost small up" onclick={() => openPath(dir!.path.split("/").slice(0, -1).join("/"))}>&#8592; {t("files.up")}</button>
@@ -198,7 +220,7 @@
         <ul class="entries">
           {#each dir.entries as e (e.path)}
             <li>
-              <a href={"#files/" + e.path} class="ent" class:dim={!e.dir && !e.text && !e.shown} onclick={(ev) => { ev.preventDefault(); openPath(e.path); }}>
+              <a href={toHash("files", e.path)} class="ent" class:dim={!e.dir && !e.text && !e.shown} onclick={(ev) => { ev.preventDefault(); openPath(e.path); }}>
                 {#if e.dir}
                   <svg class="ico folderIco" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
                 {:else}
@@ -212,10 +234,10 @@
           {/each}
         </ul>
       {:else}<p class="muted emptyDir">{t("files.empty")}</p>{/if}
-      {#if dir.brokenLinks}
+      {#if !dir.path && broken}
         <details class="card broken">
-          <summary>{t("files.broken")} <span class="muted">({dir.brokenLinks.length})</span></summary>
-          {#if dir.brokenLinks.length}<ul class="list">{#each dir.brokenLinks as m}<li class="small">{m}</li>{/each}</ul>
+          <summary>{t("files.broken")} <span class="muted">({broken.length})</span></summary>
+          {#if broken.length}<ul class="list">{#each broken as m}<li class="small">{m}</li>{/each}</ul>
           {:else}<p class="muted">{t("files.noBroken")}</p>{/if}
         </details>
       {/if}
@@ -246,9 +268,7 @@
       {:else if file.text === null}
         <div class="card"><p class="muted">{file.notUtf8 ? t("files.notUtf8") : t("files.noPreview")}</p></div>
       {:else if editing && isMd}
-        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}
-          <Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} onPicture={picture} />
-        {/await}
+        {#key file.path}<NoteEditor value={draft} onChange={(v) => (draft = v)} onSave={save} focus={true} picturesPrivate={file.private} onLate={latePicture(file.path)} />{/key}
         <p class="muted small">{t("files.mdSaves")}</p>
       {:else if editing}
         <textarea class="plain" bind:value={draft} spellcheck="false" aria-label={file.name}></textarea>

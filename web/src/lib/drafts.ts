@@ -1,48 +1,95 @@
 // What is typed and not yet saved stays in this browser (localStorage) until the server has it: a closed tab, a phone
-// without signal or a refused save loses no text. One entry per text:
+// without signal or a refused save loses no text. One entry per text and tab:
 //   notes:<path> | files:<path>   an edited note or file: its text and the version (hash) it was written on
 //   quick:<id>                    a quick note not made yet, with its folder
 //   form:<name>                   a form's fields (capture, a new plan item, an open task)
+// Two tabs may write on the same note: each keeps its own text and never touches the other's. The text of a closed tab
+// is free: the next screen that shows its note takes it over (adopt), or it is sent in the background (resend.ts).
 export type Draft = { text: string; hash?: string; folder?: string; id?: string; at: number };
+export type Kept = { name: string; draft: Draft; key: string; tab: string };
 
-const KEY = "brainWeb.draft.";
+const KEY = "brainWeb.draft.", TAB = "brainWeb.tab.";
+const HERE = newId();
 let watchers: (() => void)[] = [];
 
 export function onDrafts(run: () => void): () => void {
   watchers.push(run);
   return () => { watchers = watchers.filter((w) => w !== run); };
 }
+const changed = () => watchers.forEach((w) => w());
+const own = (name: string) => `${KEY}${name}\n${HERE}`;
 
-/** false: this browser cannot keep it (full, or storage is off). */
-export function keep(name: string, d: Omit<Draft, "at">): boolean {
-  try { localStorage.setItem(KEY + name, JSON.stringify({ ...d, at: Date.now() })); } catch { return false; }
-  watchers.forEach((w) => w());
-  return true;
-}
-
-export function kept(name: string): Draft | null {
+function read(key: string): Draft | null {
   try {
-    const d = JSON.parse(localStorage.getItem(KEY + name) ?? "null");
+    const d = JSON.parse(localStorage.getItem(key) ?? "null");
     return d && typeof d.text === "string" ? d : null;
   } catch { return null; }
 }
 
-export function forget(name: string): void {
-  try { if (localStorage.getItem(KEY + name) === null) return; localStorage.removeItem(KEY + name); } catch { return; }
-  watchers.forEach((w) => w());
+/** false: this browser cannot keep it (full, or storage is off). */
+export function keep(name: string, d: Omit<Draft, "at">): boolean {
+  try { localStorage.setItem(own(name), JSON.stringify({ ...d, at: Date.now() })); } catch { return false; }
+  changed();
+  return true;
 }
 
-export function allKept(prefix: string): { name: string; draft: Draft }[] {
-  const out: { name: string; draft: Draft }[] = [];
+/** This tab's text. */
+export function kept(name: string): Draft | null { return read(own(name)); }
+
+function remove(key: string): void {
+  try { if (localStorage.getItem(key) === null) return; localStorage.removeItem(key); } catch { return; }
+  changed();
+}
+export function forget(name: string): void { remove(own(name)); }
+/** Forget an entry of allKept, if it is still the same text. */
+export function forgetEntry(e: Kept): void { if (read(e.key)?.at === e.draft.at) remove(e.key); }
+
+/** Every tab's texts whose name begins with prefix, oldest first. */
+export function allKept(prefix: string): Kept[] {
+  const out: Kept[] = [];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)!;
       if (!key.startsWith(KEY + prefix)) continue;
-      const name = key.slice(KEY.length), draft = kept(name);
-      if (draft) out.push({ name, draft });
+      const [name, tab = ""] = key.slice(KEY.length).split("\n"), draft = read(key);  // no tab: kept by an older version
+      if (draft) out.push({ name, draft, key, tab });
     }
   } catch { /* storage is off */ }
   return out.sort((a, b) => a.draft.at - b.draft.at);
+}
+
+// Which tabs live: each holds a lock that ends with it (navigator.locks). A browser without it: a text nobody wrote on
+// for a while counts as a closed tab's.
+const locks = () => (typeof navigator !== "undefined" ? navigator.locks : undefined);
+let living = new Set<string>(), lookedAt = 0;
+export function tabLives(): void { locks()?.request(TAB + HERE, () => new Promise(() => {})).catch(() => {}); }
+export async function lookAround(): Promise<void> {
+  const now = Date.now(), held = await locks()?.query().then((q) => q.held ?? [], () => null);
+  living = new Set((held ?? []).filter((x) => x.name?.startsWith(TAB)).map((x) => x.name!.slice(TAB.length)));
+  lookedAt = held ? now : now - 60_000;
+}
+
+const shown = new Set<string>();
+/** A text on the screen is saved by its own screen, not in the background. */
+export function onScreen(name: string, on: boolean): void { if (on) shown.add(name); else shown.delete(name); }
+
+/** Nobody is writing on it: a closed tab's text, or one this tab shows no more. */
+export function free(e: Kept): boolean {
+  return e.tab === HERE ? !shown.has(e.name) : e.tab === "" || (!living.has(e.tab) && e.draft.at < lookedAt);
+}
+
+/** This tab's text for name, else the newest one a closed tab left: it is this tab's from now on. */
+export function adopt(name: string): Draft | null {
+  const mine = kept(name);
+  if (mine) return mine;
+  const left = allKept(name).filter((e) => e.name === name && free(e)).pop();
+  if (!left) return null;
+  try {
+    localStorage.removeItem(left.key);  // first: there may be room for only one of them
+    try { localStorage.setItem(own(name), JSON.stringify(left.draft)); } catch { localStorage.setItem(left.key, JSON.stringify(left.draft)); }
+  } catch { /* storage is off */ }
+  changed();
+  return left.draft;
 }
 
 export function newId(): string {
@@ -54,4 +101,20 @@ export function newId(): string {
  *  version it was written on), or ask (the note changed meanwhile). */
 export function compare(d: Draft | null, text: string, hash: string): "none" | "goOn" | "ask" {
   return !d || d.text === text ? "none" : d.hash === hash ? "goOn" : "ask";
+}
+
+/** A form kept over a version that changed meanwhile (the same fields): what the user changed (was -> mine) on what is
+ *  there now. `notes` changed on both sides: both texts stay (both: true), the user puts them in order. */
+export function merge<T extends Record<string, any>>(was: T, mine: T, now: T): { form: T; both: boolean } {
+  const form: any = { ...now };
+  let both = false;
+  for (const k of Object.keys(mine)) {
+    if (mine[k] === was[k] || mine[k] === now[k]) continue;
+    form[k] = mine[k];
+    if (k !== "notes" || now[k] === was[k] || !now[k]) continue;
+    const added = (text: string) => (was[k] && text.startsWith(was[k]) ? text.slice(was[k].length) : null), a = added(now[k]), b = added(mine[k]);
+    form[k] = b !== null ? now[k] + b : a !== null ? mine[k] + a : `${mine[k]}\n\n${now[k]}`;
+    both = true;
+  }
+  return { form, both };
 }

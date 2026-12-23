@@ -320,7 +320,7 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
                         fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
                         if written is not None:
                             written.append(path)
-                except fsUtil.ChangedMeanwhile:  # a parallel edit: plan again with the new text
+                except fsUtil.Changed:  # a parallel edit: plan again with the new text
                     continue
             else:
                 return 0

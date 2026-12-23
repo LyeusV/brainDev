@@ -3,35 +3,26 @@
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
   import { api } from "../lib/api";
-  import { t, errorText, fmt, when } from "../lib/i18n";
-  import { capture, pending, drop, type Item } from "../lib/queue";
-  import { keep, kept, forget } from "../lib/drafts";
+  import Waiting from "../components/Waiting.svelte";
+  import { t, errorText, fmt } from "../lib/i18n";
+  import { capture, drop, type Item } from "../lib/queue";
+  import { keep, adopt, forget, newId } from "../lib/drafts";
   import { show } from "../lib/toast.svelte";
   import { nav } from "../lib/nav.svelte";
   const p = panel("capture");
   const FORM = "form:capture";
-  const before = kept(FORM);  // typed and not sent before the page was closed
+  const before = adopt(FORM);  // typed and not sent before the page was closed
   let text = $state(before?.text ?? "");
   let note = $state(before?.id ?? "");
   let target = $state<"inbox" | "private">(before?.folder === "private" ? "private" : "inbox");
   $effect(() => { if (text.trim() || note.trim()) keep(FORM, { text, id: note, folder: target }); else forget(FORM); });
   let busy = $state(false);
-  let files = $state<File[]>([]);
+  let files = $state.raw<File[]>([]);
+  const ids = new WeakMap<File, string>();  // sent again after a lost answer, a file is kept once
   let sent = $state(0);  // files of this Save already there
   const MAX_FILE = 20 * 1024 * 1024;  // the server's limit (web/app.py)
-  let waiting = $state<Item[]>(pending());
-  $effect(() => {  // App sends them in the background
-    const id = setInterval(() => { const now = pending(); if (now.length !== waiting.length) { if (now.length < waiting.length) p.reload(); waiting = now; } }, 2000);
-    return () => clearInterval(id);
-  });
   function takeBack(item: Item) {  // into the form again, to change or copy it
-    if (text.trim() && !confirm(t("capture.replaceForm"))) return;
-    text = item.text; note = item.note; target = item.target === "private" ? "private" : "inbox";
-    drop(item.id); waiting = pending();
-  }
-  function forgetItem(item: Item) {
-    if (!confirm(t("capture.dropConfirm"))) return;
-    drop(item.id); waiting = pending();
+    text = item.text; note = item.note; target = item.target.split("/")[0] === "private" ? "private" : "inbox";
   }
 
   function choose(e: Event) {
@@ -39,7 +30,7 @@
     for (const f of box.files ?? []) {
       if (f.size > MAX_FILE) show(t("capture.tooBig", { name: f.name }), "error");
       else if (!f.size) show(t("capture.emptyFile", { name: f.name }), "error");
-      else files.push(f);
+      else files = [...files, f];
     }
     box.value = "";  // the same file can be chosen again
   }
@@ -53,24 +44,29 @@
       sent = 0;
       let last = "";
       while (files.length) {  // one by one: what is already sent leaves the list, a failure keeps the rest
-        last = (await api.upload(files[0], { target, note: text.trim() ? "" : note.trim() })).saved;
-        files.shift();
+        const f = files[0];
+        if (!ids.has(f)) ids.set(f, newId());
+        last = (await api.upload(f, { target, note: text.trim() ? "" : note.trim(), id: ids.get(f)! })).saved;
+        files = files.slice(1);
         sent++;
       }
       if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); p.reload(); }
-      if (!text.trim()) { note = ""; busy = false; return; }
-      const mine = { text: text.trim(), note: note.trim() };
-      const going = capture({ kind: "capture", ...mine, target });
-      text = ""; note = "";  // the queue has it; the form is free for the next one
-      const r = await going.catch((err) => {  // refused: back into the form, before what was typed meanwhile
-        text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note;
-        throw err;
-      });
+    } catch (err) { show(errorText(err), "error"); return; } finally { busy = false; }
+    if (!text.trim()) { note = ""; return; }
+    const id = newId(), mine = { text: text.trim(), note: note.trim() };
+    const going = capture({ id, kind: "capture", ...mine, target });
+    text = ""; note = "";  // the queue has it; the form is free for the next one
+    try {
+      const r = await going;
       if (r.queued) show(t("capture.queued"));
-      else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); p.reload(); }
-    } catch (err) { show(errorText(err), "error"); }
-    busy = false;
-    waiting = pending();
+      else if (r.refused) {
+        if (!text.trim() && !note.trim()) { drop(id); ({ text, note } = mine); }  // else it stays in the list below, marked
+        show(errorText({ code: r.refused }), "error");
+      } else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); p.reload(); }
+    } catch (err) {  // not kept here either: back into the form, before what was typed meanwhile
+      text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note;
+      show(errorText(err), "error");
+    }
   }
 </script>
 
@@ -84,9 +80,9 @@
   </div>
   {#if files.length}
     <ul class="chosen">
-      {#each files as f, i (f)}
+      {#each files as f (f)}
         <li><span class="grow">{f.name}</span><span class="muted small">{size(f.size)}</span>
-          <button type="button" class="iconBtn" disabled={busy} aria-label={t("capture.removeFile", { name: f.name })} onclick={() => files.splice(i, 1)}>
+          <button type="button" class="iconBtn" disabled={busy} aria-label={t("capture.removeFile", { name: f.name })} onclick={() => (files = files.filter((x) => x !== f))}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></li>
       {/each}
     </ul>
@@ -99,15 +95,7 @@
   <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
     </div>
 </form>
-{#if waiting.length}
-  <section class="card waiting"><h2>{t("capture.pending", { n: waiting.length })}</h2>
-    <ul class="list">{#each waiting as w (w.id)}
-      <li><p class="wText">{w.text.length > 300 ? w.text.slice(0, 300) + "..." : w.text}</p>
-        <div class="row wrap"><span class="muted small grow">{when(Date.parse(w.at) / 1000)} · {w.kind === "note" ? w.target + "/" : w.target === "private" ? "private/inbox/" : "inbox/"}{#if w.refused} · <span class="tag error">{errorText({ code: w.refused })}</span>{/if}</span>
-          <button class="btn ghost small" onclick={() => takeBack(w)}>{t("edit")}</button>
-          <button class="btn ghost small" onclick={() => forgetItem(w)}>{t("delete")}</button></div></li>
-    {/each}</ul></section>
-{/if}
+<Waiting kinds={["capture", "note"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>
@@ -120,8 +108,6 @@
 {/if}
 
 <style>
-  .waiting { border-color: var(--c-warning); }
-  .wText { margin: 0 0 0.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .form { display: grid; gap: 0.75rem; }
   .files { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
   .pickFile { position: relative; overflow: hidden; cursor: pointer; }

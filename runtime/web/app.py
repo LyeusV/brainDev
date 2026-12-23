@@ -8,8 +8,9 @@ Two modes, one app:
 - server (brain web --server, behind Cloudflare Tunnel + Access): access.Access checks the signed Cloudflare token
   and the allowed email on every request; Host and Origin must be the public host; POSTs carry a CSRF header bound
   to the user (HMAC). The CLI bearer still works from inside the container (127.0.0.1).
-serve.py calls Web.handle under one lock, so requests run one at a time: panel writes never race here. Only a panel's
-SLOW actions (network) run outside it; those take their own locks.
+Requests run at the same time (serve.py: a thread each). Reading never waits: files are replaced whole, so a reader sees
+the old or the new one. Panel writes run one at a time (Web.writing), but for a panel's SLOW actions (network); those
+take their own locks.
 """
 
 import hashlib
@@ -17,12 +18,13 @@ import hmac
 import html
 import json
 import secrets
+import threading
 import urllib.parse
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
-from core import settings
+from core import fsUtil, lock, settings
 from web import security
 from web.panels import PANELS, files
 from web.panels.base import PanelError
@@ -101,7 +103,7 @@ class Web:
         self.access = access
         self.onStop = onStop or (lambda: None)
         self.secret = secrets.token_bytes(32)
-        self.lock = None  # serve.py's lock, held around handle(); a panel's SLOW action runs without it
+        self.writing = threading.Lock()
 
     # --- responses ---
     @staticmethod
@@ -243,6 +245,13 @@ class Web:
             return self.fail(e.status, e.code)
         except NotAllowed:
             return self.fail(403, "notAllowed")
+        except FileNotFoundError:  # moved or deleted between two looks
+            return self.fail(404, "notFound")
+        except PermissionError as e:
+            locked = any(f and fsUtil.readOnly(f) for f in (e.filename, e.filename2))
+            return self.fail(403 if locked else 503, "fileReadOnly" if locked else "busy")
+        except (lock.Busy, fsUtil.Changed):  # nothing was written; the page sends it again later
+            return self.fail(503, "busy")
         except Exception as e:  # the page shows a short reason; nothing else leaves the process
             return self.json(500, {"error": "serverError", "detail": f"{type(e).__name__}: {e}"[:300]})
         if isinstance(result, Response):
@@ -296,11 +305,8 @@ class Web:
             return self.fail(404, "notFound")
         if self.readOnly:
             return self.fail(403, "readOnly")
-        if self.lock is None or parts[1] not in getattr(panel, "SLOW", ()):
+        if parts[1] in getattr(panel, "SLOW", ()):
             return self.route(lambda: action(self.store, data))
-        self.lock.release()
-        try:
+        with self.writing:
             return self.route(lambda: action(self.store, data))
-        finally:
-            self.lock.acquire()
 

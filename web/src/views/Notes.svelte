@@ -4,20 +4,23 @@
   // full screen (phone): its file name on top (it never changes); the text is for reading and copying, Edit (e) writes, and it saves by itself. New note: a quick
   // popup (+ or n).
   import { untrack } from "svelte";
-  import { api, ApiError } from "../lib/api";
+  import { api } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go, backCloses } from "../lib/nav.svelte";
+  import { toHash } from "../lib/hash";
   import { render, taskLines, flipTask, pageOf, linked } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
-  import { keep, kept, forget, allKept, compare, onDrafts, newId } from "../lib/drafts";
-  import { onScreen } from "../lib/resend";
+  import { keep, kept, forget, adopt, allKept, compare, free, onDrafts, onScreen, newId } from "../lib/drafts";
+  import { Writer, settled, isOurs } from "../lib/saver";
+  import { putIn, addLater } from "../lib/pictures";
   import { SHOWN } from "../lib/load.svelte";
   import QuickNote from "../components/QuickNote.svelte";
+  import NoteEditor from "../components/NoteEditor.svelte";
 
-  const AUTOSAVE_MS = 1200;
+  const AUTOSAVE_MS = 1200, AGAIN_MS = 15000;
   const DEFAULT_FILTER = ["notes", "private"];
   const PAGE = 60;
 
@@ -35,11 +38,13 @@
   let editing = $state(false);
   let barH = $state(0);  // the sticky note bar; the editor toolbar sticks under it
   let conflict = $state(false);
+  let gone = $state(false);  // the open note was moved, renamed or deleted elsewhere while its text here is not saved
+  let openError = $state("");
   let saving = $state(false);
   let failed = $state(false);
   let quick = $state(false);
   let error = $state("");
-  let editNext = false;
+  let basedOn = $state("");  // the version the draft is written on; not the shown one while the user has not chosen (conflict)
   let searchBox: HTMLInputElement | undefined = $state();
   let dirty = $derived(!!note && draft !== note.text);
   let readOnly = $derived(!!nav.status?.readOnly);
@@ -124,100 +129,117 @@
     try { tree = await api.panel("notes"); error = ""; } catch (e) { error = errorText(e); }
   }
 
-  // Leaving a note (another note, Back, another panel) never drops what was typed: the last text goes out at once,
-  // after any save already running, with the newest version of that note.
-  // It is also kept in this browser (drafts.ts) until the server has it: what cannot be saved now is sent later.
-  let inflight: Promise<unknown> = Promise.resolve();
-  const hashes: Record<string, string> = {};
+  // Leaving a note (another note, Back, another panel) never drops what was typed and never waits: the last text goes
+  // out after any save already running (lib/saver.ts). It is also kept in this browser (drafts.ts) until the server has
+  // it: what cannot be saved now is sent later.
+  let writer: Writer<Note> | null = null;
   function flush() {
-    if (!note || readOnly || conflict || draft === note.text) return;
-    const path = note.path, text = draft, opened = note.hash;
+    if (!note || !writer || readOnly || conflict || gone || draft === note.text) return;
+    const name = "notes:" + note.path, text = draft;
     clearTimeout(saveTimer);
-    inflight = inflight.then(() => api.act<Note>("notes", "save", { path, text, hash: hashes[path] ?? opened })
-      .then((n) => { hashes[path] = n.hash; if (kept("notes:" + path)?.text === text) forget("notes:" + path); })
-      .catch(() => show(t("drafts.kept"))));
+    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); }, () => show(t("drafts.kept")));
   }
 
   // While a note is open its text here and its kept draft are the same.
   let unsent = $state<string[]>([]);  // paths with a kept draft (marked in the list)
-  const readUnsent = () => { unsent = allKept("notes:").map((d) => d.name.slice(6)); };
+  let left = $state<string[]>([]);  // the ones no tab is writing on
+  const readUnsent = () => {
+    const all = allKept("notes:");
+    unsent = all.map((d) => d.name.slice(6));
+    left = [...new Set(all.filter(free).map((d) => d.name.slice(6)))];
+  };
   readUnsent();
   $effect(() => onDrafts(() => untrack(readUnsent)));
+  let openPath = $derived(note?.path ?? "");
   $effect(() => {
-    if (!note) return;
-    const name = "notes:" + note.path;
+    if (!openPath) return;
+    const name = "notes:" + openPath;
     onScreen(name, true);
     return () => onScreen(name, false);
   });
   $effect(() => {
     if (!note || readOnly) return;
-    if (draft !== note.text) { if (!keep("notes:" + note.path, { text: draft, hash: note.hash })) failed = true; }
-    else if (!conflict) forget("notes:" + note.path);
+    if (draft !== note.text) { if (!keep("notes:" + note.path, { text: draft, hash: basedOn })) failed = true; }
+    else if (!conflict && !gone) forget("notes:" + note.path);
   });
   // Kept texts whose note is gone (deleted or renamed on another device).
   let treeAt = $derived(tree ? Date.now() : 0);  // a text kept after the list was read may belong to a note newer than the list
-  let orphans = $derived(tree ? unsent.filter((path) => !tree!.notes.some((n) => n.path === path) && (kept("notes:" + path)?.at ?? 0) < treeAt) : []);
+  const keptAt = (path: string) => Math.max(...allKept("notes:" + path).filter((d) => d.name === "notes:" + path).map((d) => d.draft.at), 0);
+  let orphans = $derived(tree ? left.filter((path) => path !== openPath && !tree!.notes.some((n) => n.path === path) && keptAt(path) < treeAt) : []);
   async function rescue(path: string) {
-    const d = kept("notes:" + path);
+    const d = adopt("notes:" + path);
     if (!d) return;
     try {
-      const n = await api.act<Note>("notes", "create", { folder: path.startsWith("private/") ? "private" : "notes", text: d.text, id: newId() });
+      const n = await api.act<Note>("notes", "create", { folder: isPrivate(path) ? "private" : "notes", text: d.text, id: newId() });
+      if (note?.path === path) note = null;
       forget("notes:" + path);
       await loadTree();
       go("notes", n.path);
     } catch (e) { show(errorText(e), "error"); }
   }
-  function discard(path: string) { if (confirm(t("drafts.discard"))) forget("notes:" + path); }
+  function discard(path: string) {
+    if (!confirm(t("drafts.discard"))) return;
+    adopt("notes:" + path);
+    if (note?.path === path) { note = null; go("notes"); }
+    forget("notes:" + path);
+  }
+  const isPrivate = (path: string) => path.toLowerCase().split("/").includes("private");
 
+  let opening = 0;
   async function open(path: string) {
+    const turn = ++opening;
     if (note && note.path !== path) flush();
-    if (!path || !path.endsWith(".md")) { note = null; editing = false; return; }
+    openError = "";
+    if (!path || !path.endsWith(".md")) { note = null; editing = false; openError = path ? errorText({ code: "notFound" }) : ""; return; }
+    const name = "notes:" + path;
+    let fresh: Note;
     try {
-      const n = await api.panel<Note>("notes", { path });
-      await inflight;
-      const fresh = hashes[n.path] && hashes[n.path] !== n.hash ? await api.panel<Note>("notes", { path }) : n;
-      if (nav.arg !== path) return;  // another note was chosen meanwhile
-      hashes[fresh.path] = fresh.hash;
-      const d = readOnly ? null : kept("notes:" + fresh.path), what = compare(d, fresh.text, fresh.hash);
-      note = fresh; draft = what === "none" ? fresh.text : d!.text; conflict = what === "ask"; failed = false;
-      editing = editNext || what !== "none"; editNext = false;
-      if (what === "goOn") { show(t("drafts.restored")); schedule(); }
-    } catch (e) { show(errorText(e), "error"); note = null; }
+      await settled(name);  // its own last save first
+      fresh = await api.panel<Note>("notes", { path });
+    } catch (e) {
+      if (turn !== opening) return;
+      flush(); note = null; openError = errorText(e);
+      return;
+    }
+    if (turn !== opening) return;  // another note was chosen meanwhile
+    if (note && note.path !== path) flush();  // the old one was still open for writing
+    const d = readOnly ? null : adopt(name);
+    if (d && isOurs(name, fresh.text)) d.hash = fresh.hash;
+    const what = compare(d, fresh.text, fresh.hash);
+    writer = new Writer("notes", path, fresh.hash);
+    saving = false; basedOn = what === "ask" ? d!.hash ?? "" : fresh.hash;
+    note = fresh; draft = what === "none" ? fresh.text : d!.text; conflict = what === "ask"; gone = failed = false;
+    editing = what !== "none";
+    if (what === "goOn") show(t("drafts.restored"));
   }
 
-  async function select(path: string) {
-    if (path === nav.arg) return;
-    if (saving) await inflight;  // a save already running: wait, then send what is left
-    if (dirty && !conflict) await save();
-    go("notes", path);  // what could not be saved stays kept and marked in the list
-  }
+  function select(path: string) { if (path !== nav.arg) go("notes", path); }  // open() sends the last text of the old one
 
   // Saves run one at a time; what is typed meanwhile stays in the draft and goes in the next one.
   async function save() {
-    if (!note || !dirty || readOnly || conflict || saving) return;
-    const sent = draft, path = note.path;
+    if (!note || !writer || !dirty || readOnly || conflict || gone || saving) return;
+    const sent = draft, mine = writer;
+    clearTimeout(saveTimer);
     saving = true;
-    let done: () => void = () => {};
-    const running = new Promise<void>((r) => (done = r));
-    inflight = inflight.then(() => running);
     try {
-      const n = await api.act<Note>("notes", "save", { path, text: sent, hash: note.hash });
-      hashes[path] = n.hash;
-      if (note?.path === path) { note = n; if (draft === sent) draft = n.text; }
+      const n = await mine.save(sent);
+      if (writer !== mine || !note) return;
+      note = n; basedOn = n.hash; if (draft === sent) draft = n.text;
       failed = false;
       loadTree();
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "changedMeanwhile") conflict = true;
-      else { failed = true; show(errorText(e), "error"); }
-    } finally {
-      saving = false;
-      done();
-    }
-    if (dirty && !conflict && !failed) schedule();
+    } catch (e: any) {
+      if (writer !== mine || !note) return;
+      if (e?.code === "changedMeanwhile") conflict = true;
+      else if (e?.code === "notFound") gone = true;
+      else {
+        if (!failed) show(errorText(e), "error");  // once, not at every try
+        failed = true;
+      }
+    } finally { if (writer === mine) saving = false; }
   }
   let saveTimer = 0;
-  function schedule() { clearTimeout(saveTimer); saveTimer = window.setTimeout(save, AUTOSAVE_MS); }
-  $effect(() => { if (dirty && editing && !conflict) { draft; schedule(); } });
+  function schedule(ms = AUTOSAVE_MS) { clearTimeout(saveTimer); saveTimer = window.setTimeout(save, ms); }
+  $effect(() => { if (dirty && !conflict && !gone && !saving) { draft; schedule(untrack(() => failed) ? AGAIN_MS : AUTOSAVE_MS); } });
 
   // The note changed elsewhere while its text here is not saved: nothing is written until the user chooses.
   async function useTheirs() {
@@ -227,21 +249,25 @@
     forget("notes:" + path);
     await open(path);
   }
-  async function useMine() {  // over the other version (brain undo keeps it)
+  async function useMine() {  // over the other version, which goes to the trash
     if (!note) return;
     const path = note.path, text = draft;
     try {
       const now = await api.panel<Note>("notes", { path });
-      hashes[path] = now.hash;
-      note = now; draft = text; conflict = false; failed = false;
-      await save();
-    } catch (e) { show(errorText(e), "error"); }
+      const own = new Writer<Note>("notes", path, now.hash), saved = await own.save(text, true);
+      if (note?.path !== path) return;
+      writer = own; note = saved; basedOn = saved.hash; if (draft === text) draft = saved.text;
+      conflict = failed = false;
+      show(t("drafts.otherInTrash"), "ok");
+      loadTree();
+    } catch (e: any) { if (e?.code === "notFound") { conflict = false; gone = true; } else show(errorText(e), "error"); }
   }
   async function keepBoth() {  // mine as a note of its own
     if (!note) return;
-    const path = note.path, folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    const path = note.path, folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "", text = draft;
     try {
-      const mine = await api.act<Note>("notes", "create", { folder, text: draft, id: newId() });
+      const mine = await api.act<Note>("notes", "create", { folder, text, id: newId() });
+      if (note?.path === path && draft !== text) return;  // typed on meanwhile: the question stays
       note = null;
       forget("notes:" + path);
       await loadTree();
@@ -255,25 +281,29 @@
     const path = note.path;
     try {
       const now = await api.panel<Note>("notes", { path });
-      if (note?.path === path && !dirty && !saving && now.hash !== note.hash) { hashes[path] = now.hash; note = now; draft = now.text; }
+      if (note?.path === path && !dirty && !saving && now.hash !== note.hash) { writer = new Writer("notes", path, now.hash); note = now; basedOn = now.hash; draft = now.text; }
     } catch { /* the next look */ }
   }
 
-  async function picture(file: File): Promise<string | null> {
-    try { return await api.attach(file, !!note?.private); } catch (e) { show(errorText(e), "error"); return null; }
-  }
+  let closed = false;  // this screen is no longer shown
+  const latePicture = (path: string) => (insert: string, at: number, was: string) => {
+    const change = (text: string) => putIn(text, was, at, insert);
+    if (!closed && note?.path === path) draft = change(draft);  // Done was pressed: the text here goes out by itself
+    else addLater("notes", path, insert, change).then(() => { if (!closed) shownAgain(); });
+  };
   function startEdit() { if (note && !readOnly) editing = true; }
-  async function stopEdit() { if (dirty) await save(); editing = false; }
+  function stopEdit() { editing = false; save(); }
 
   async function trash() {
     if (!note || readOnly) return;
-    if (saving) await inflight;
-    if (dirty) await save();
-    if (dirty && !confirm(t("drafts.discard"))) return;  // its last text is not in the file that goes to the trash
     const path = note.path;
+    await settled("notes:" + path);
+    if (dirty) await save();
+    if (note?.path !== path || (dirty && !confirm(t("drafts.discard")))) return;  // its last text is not in the file that goes to the trash
     try {
       const out = await api.act("notes", "trash", { path });
-      tree = out; note = null; forget("notes:" + path); go("notes");
+      tree = out; if (note?.path === path) { note = null; go("notes"); }
+      forget("notes:" + path);
       undoable(t("notes.trashed", { name: path }), out.trashed, async () => { await loadTree(); go("notes", path); });
     } catch (e) { show(errorText(e), "error"); }
   }
@@ -289,29 +319,27 @@
   }
 
   // A click on a task box flips that `- [ ]` line and saves; the line comes from the same parser that drew the box.
-  let ticking = false;
-  async function tickBox(box: HTMLInputElement, article: HTMLElement) {
-    if (ticking) return;
-    const index = [...article.querySelectorAll("input[type=checkbox]")].indexOf(box);
+  function tickBox(box: HTMLInputElement, article: HTMLElement) {
+    const index = [...article.querySelectorAll("input[data-task]")].indexOf(box);
     const line = taskLines(draft)[index];
     if (line === undefined) return;
     const lines = draft.split("\n");
     const flipped = flipTask(lines[line]);
     if (flipped === lines[line]) return;
     lines[line] = flipped;
-    ticking = true;
     draft = lines.join("\n");
-    try { await save(); } finally { ticking = false; }
+    save();
   }
 
   function previewClick(e: MouseEvent) {
-    const box = (e.target as HTMLElement).closest("input[type=checkbox]") as HTMLInputElement | null;
+    const box = (e.target as HTMLElement).closest("input[data-task]") as HTMLInputElement | null;
     if (box) { e.preventDefault(); if (!readOnly) tickBox(box, e.currentTarget as HTMLElement); return; }
     const a = (e.target as HTMLElement).closest("a") as HTMLAnchorElement | null;
     if (a && a.dataset.wiki !== undefined) {
       e.preventDefault();
-      const hit = linked(tree?.notes ?? [], a.dataset.wiki || "");
-      if (hit) select(hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki || "" }));
+      if (!a.dataset.wiki) return;  // [text](#part)
+      const hit = linked(tree?.notes ?? [], a.dataset.wiki);
+      if (hit) select(hit.path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
       return;
     }
   }
@@ -351,12 +379,12 @@
     window.addEventListener("keydown", keys);
     window.addEventListener("pointerdown", outside);
     return () => { window.removeEventListener(SHOWN, shownAgain); document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("keydown", keys); window.removeEventListener("pointerdown", outside); flush(); };
+      window.removeEventListener("keydown", keys); window.removeEventListener("pointerdown", outside); flush(); closed = true; clearTimeout(saveTimer); };
   });
 </script>
 
 {#snippet card(n: Entry, snippet: string = "")}
-  <a href={"#notes/" + n.path} class="item" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
+  <a href={toHash("notes", n.path)} class="item" class:active={nav.arg === n.path} onclick={(e) => { e.preventDefault(); select(n.path); }}>
     <span class="itemTop">
       <span class="itemTitle">{n.title}{#if unsent.includes(n.path)} <span class="tag warn">{t("notes.notSaved")}</span>{/if}</span>
       <span class="itemWhen">{short(n.modified)}</span>
@@ -404,7 +432,7 @@
     {#each orphans as path (path)}
       <div class="card orphan"><p class="small">{t("drafts.orphan", { name: path })}</p>
         <div class="row wrap"><button class="btn small" onclick={() => rescue(path)}>{t("drafts.asNew")}</button>
-          <button class="btn ghost small" onclick={() => discard(path)}>{t("delete")}</button></div></div>
+          <button class="btn ghost small" onclick={() => discard(path)}>{t("tasks.delete")}</button></div></div>
     {/each}
     <div class="cards">
       {#each groups as g (g.label)}
@@ -433,7 +461,7 @@
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="grow where">
-          <span class="muted small meta"><span class="metaPath">{note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : t("notes.root")}</span> · <span class="state" class:warn={failed || conflict}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
+          <span class="muted small meta"><span class="metaPath">{note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : t("notes.root")}</span> · <span class="state" class:warn={failed || conflict || gone}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
         </div>
         {#if !readOnly}
           <button class="btn small" class:ghost={!editing} onclick={() => (editing ? stopEdit() : startEdit())} title={editing ? "Esc" : "e"}>{editing ? t("notes.done") : t("edit")}</button>
@@ -447,6 +475,10 @@
           <button class="btn small" onclick={keepBoth}>{t("drafts.keepBoth")}</button>
           <button class="btn ghost small" onclick={useMine}>{t("drafts.useMine")}</button>
           <button class="btn ghost small" onclick={useTheirs}>{t("drafts.useTheirs")}</button></div>
+      {:else if gone}
+        <div class="card conflict"><span class="grow">{t("drafts.orphan", { name: note.path })}</span>
+          <button class="btn small" onclick={() => rescue(note!.path)}>{t("drafts.asNew")}</button>
+          <button class="btn ghost small" onclick={() => discard(note!.path)}>{t("tasks.delete")}</button></div>
       {/if}
       <div class="page">
         <h1 class="pageTitle">{note.title}</h1>
@@ -455,13 +487,19 @@
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
         </p>
       {#if editing}
-        {#await loadEditor()}<p class="muted">{t("loading")}</p>{:then Editor}<Editor value={draft} onChange={(v: string) => (draft = v)} onSave={save} focus={true} onPicture={picture} />{/await}
+        {#key note.path}<NoteEditor value={draft} onChange={(v) => (draft = v)} onSave={save} focus={true} picturesPrivate={note.private} onLate={latePicture(note.path)} />{/key}
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <article class="md paper" onclick={previewClick}>
           {#if page?.body.trim()}{@html render(page.body, note.path)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
         </article>
       {/if}
+      </div>
+    {:else if nav.arg}
+      <div class="blank">
+        {#if openError}<p>{openError}</p>
+          <div class="row wrap"><button class="btn" onclick={() => open(nav.arg)}>{t("retry")}</button><button class="btn ghost" onclick={() => select("")}>{t("back")}</button></div>
+        {:else}<p>{t("loading")}</p>{/if}
       </div>
     {:else}
       <div class="blank">

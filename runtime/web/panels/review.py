@@ -75,8 +75,8 @@ def stale(store) -> list[dict]:
 
 
 def data(store, query: dict) -> dict:
-    return {"inbox": inbox(store), "threads": threads(store), "due": due(store), "stale": stale(store),
-            "staleDays": STALE_DAYS}
+    return store.checked(NAME, lambda: {"inbox": inbox(store), "threads": threads(store), "due": due(store), "stale": stale(store),
+                                        "staleDays": STALE_DAYS})
 
 
 ACTIONS = {}

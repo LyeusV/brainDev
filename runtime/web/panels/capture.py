@@ -66,15 +66,20 @@ def upload(store, body: dict) -> dict:
         raise PanelError(400, "badInput")
     if len(note) > 500 or len(name) > 255:
         raise PanelError(400, "tooLong")
+    if made := once.before(store, body.get("id")):  # sent again, its answer was lost
+        return {"saved": made, **data(store, {})}
     from capture import capture  # noqa: PLC0415
     note = " ".join(note.split())
     if target == "inbox":
-        return {"saved": store.rel(capture.captureUpload(store.brain, name, raw, note)), **data(store, {})}
+        made = store.rel(capture.captureUpload(store.brain, name, raw, note))
+        once.done(store, body.get("id"), made)
+        return {"saved": made, **data(store, {})}
     folder = store.brain / "private" / "inbox"
     folder.mkdir(parents=True, exist_ok=True)
     copy = capture.saveBytes(store.brain, folder, name, raw)
     text = f"{copy.name}\n\ndate: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note}\n" if note else "")
     fresh(store, "private/inbox", text)
+    once.done(store, body.get("id"), store.rel(copy))
     return {"saved": store.rel(copy), **data(store, {})}
 
 

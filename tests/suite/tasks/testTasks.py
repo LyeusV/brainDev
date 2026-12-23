@@ -48,6 +48,27 @@ class TestTasks(unittest.TestCase):
         text = (self.brain / rel).read_text(encoding="utf-8")
         self.assertRegex(text, r"## Done\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2}: pushed tag v1")
 
+    def testDayThatIsNone(self):
+        for bad in ("2026-13-45", "2026-02-30", "tomorrow", "2026-1-5"):
+            with self.assertRaises(tasks.TaskError, msg=bad):
+                tasks.add(self.brain, "x", due=bad)
+        rel = tasks.add(self.brain, "x", due="2028-02-29")
+        with self.assertRaises(tasks.TaskError):
+            tasks.edit(self.brain, rel, "", due="2026-02-29")
+        self.assertEqual(run("task", "add", "y", "--due", "2026-13-45", "--brain", str(self.brain)).returncode, 1)
+
+    def testProjectInAnyCase(self):
+        rel = tasks.add(self.brain, "a", project="Shop")
+        self.assertTrue(rel.startswith("projects/shop/"))
+        self.assertIn("project: shop\n", (self.brain / rel).read_text(encoding="utf-8"))
+        path = self.brain / rel  # written by hand with a capital letter: the same project
+        path.write_text(path.read_text(encoding="utf-8").replace("project: shop", "project: SHOP"), encoding="utf-8")
+        self.assertEqual(tasks.edit(self.brain, rel, "", project="shop")["path"], rel)
+        self.assertIn(": a [", run("task", "list", "--project", "Shop", "--brain", str(self.brain)).stdout)
+        for bad in ("../x", "other", "."):
+            with self.assertRaises(tasks.TaskError, msg=bad):
+                tasks.add(self.brain, "b", project=bad)
+
     def testVersionCheck(self):
         rel = tasks.add(self.brain, "Write docs")
         old = tasks.find(self.brain, "write docs")["hash"]

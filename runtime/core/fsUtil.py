@@ -5,8 +5,9 @@
                                   root (also through a symlink/junction) and bad names. A symlinked file is
                                   always refused (os.replace would replace the link, not its target).
                                   keepNewlines: for files the user owns (project settings): keep their CRLF and BOM
-                                  expect: the text the new one was made from (None: no file); another by now, by a
-                                  parallel edit: ChangedMeanwhile, nothing written
+                                  expect: what the file held when it was read (text or bytes; None: no file);
+                                  another content by now, by a parallel edit: Changed, nothing written
+  rewrite(path, change, root)     change(text) -> text of a note, never over a version that came in between
   copyFile(src, dst, root=None)   the same for a file copy
   readText(path)                  utf-8, a BOM (PowerShell 5.1 writes one) is dropped
   readNote(path)                  a note's text whatever program wrote it (UTF-8, UTF-16, Turkish Windows code page): for
@@ -32,8 +33,8 @@ from pathlib import Path
 RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{i}" for i in [*range(1, 10), *"¹²³"]),
             *(f"LPT{i}" for i in [*range(1, 10), *"¹²³"])}
 BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
-RETRIES = 5        # Windows: a file open in another program (sync client, antivirus, editor) refuses os.replace
-RETRY_WAIT = 0.225  # seconds
+RETRIES = 12       # Windows: a file open in another program (sync client, antivirus, editor) refuses os.replace
+RETRY_WAIT = 0.015  # seconds, twice as long each time, at most 0.1 (about 1 s in all)
 TEMP_PREFIX, TEMP_SUFFIX = ".bt", ".tmp"  # short: a long note name must not push the temp path over MAX_PATH
 TEMP_MAX_AGE = 3600  # seconds; an older temp file is left over from a killed write
 UMASK = None  # POSIX: the modes a new file does not get (read once, here: changing it later is not thread-safe)
@@ -51,8 +52,8 @@ class WriteRefused(ValueError):
     """The path is outside the brain, its name is not allowed, or it is a link."""
 
 
-class ChangedMeanwhile(OSError):
-    """Somebody else wrote the file since it was read: read it again."""
+class Changed(OSError):
+    """Another program (sync, an agent, an editor) wrote the file after it was read: read it again."""
 
 
 def badName(name: str) -> str | None:
@@ -126,19 +127,43 @@ def readOnly(path: Path) -> bool:
         or not st.st_mode & stat.S_IWRITE
 
 
+def currentBytes(path: Path) -> bytes | None:
+    """The file as it is now, None when there is none. Windows refuses for a moment while another program replaces it."""
+    for attempt in range(RETRIES):
+        try:
+            return Path(path).read_bytes()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == RETRIES - 1 or not os.path.isfile(path):
+                raise
+            time.sleep(RETRY_WAIT)
+
+
+def holds(path: Path, expect: str | bytes | None) -> bool:
+    """The file has this content: bytes, or a text as readText gives it (None: there is no file)."""
+    raw = currentBytes(path)
+    if raw is None or expect is None or isinstance(expect, bytes):
+        return raw == expect
+    try:
+        return raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n") == expect
+    except UnicodeDecodeError:
+        return False
+
+
 def replace(src: Path, dst: Path, expect=ANY) -> None:
     """os.replace with a short retry loop for files locked on Windows (not for read-only files). expect: see
     atomicWrite; looked at right before each try: who held the file may have written it."""
     for attempt in range(RETRIES):
+        if expect is not ANY and not holds(dst, expect):
+            raise Changed(f"changed meanwhile: {dst}")
         try:
-            if expect is not ANY and not holds(dst, expect):
-                raise ChangedMeanwhile(f"changed meanwhile: {dst}")
             os.replace(src, dst)
             return
         except PermissionError:
             if attempt == RETRIES - 1 or readOnly(dst):
                 raise
-            time.sleep(RETRY_WAIT)
+            time.sleep(min(RETRY_WAIT * 2 ** attempt, 0.1))
 
 
 def modeFor(path: Path) -> int:
@@ -147,16 +172,6 @@ def modeFor(path: Path) -> int:
         return stat.S_IMODE(os.stat(path).st_mode)
     except OSError:
         return 0o666 & ~UMASK
-
-
-def holds(path: Path, text: str | None) -> bool:
-    """The file has this text (None: there is no file)."""
-    try:
-        return readText(path) == text
-    except FileNotFoundError:
-        return text is None
-    except UnicodeDecodeError:
-        return False
 
 
 def _atomic(path: Path, fill, root: Path | None, expect=ANY) -> None:
@@ -197,11 +212,33 @@ def atomicWrite(path: Path, data: str | bytes, root: Path | None = None, encodin
                 keepNewlines: bool = False, expect=ANY) -> None:
     """Write the whole file or nothing. root: the brain; writes outside it are refused.
     keepNewlines: keep the existing file's CRLF and BOM (files the user owns).
-    expect: the text data was made from (readText; None: no file): if it is another by now, ChangedMeanwhile."""
+    expect: what data was made from (bytes, or readText's text; None: no file): if it is another by now, Changed."""
     raw = data.encode(encoding) if isinstance(data, str) else data
     if keepNewlines:
         raw = sameStyle(path, raw)
     _atomic(path, lambda f: f.write(raw), root, expect)
+
+
+def rewrite(path: Path, change, root: Path, start: str | None = None, before=lambda: None) -> str:
+    """change(text) -> text of a note (LF, whatever the file has: its CRLF and BOM stay), written back; the new text.
+    Our locks do not hold sync, agents and editors: when one of them wrote the note since it was read, it is read
+    again and changed again, never overwritten. start: the text of a note that is not there yet (None: it must be);
+    before: called before the write (the undo journal)."""
+    for _ in range(20):
+        raw = currentBytes(path)
+        if raw is None and start is None:
+            raise FileNotFoundError(path)
+        old = start if raw is None else decode(raw).replace("\r\n", "\n")
+        new = change(old)
+        if raw is not None and new == old:
+            return new
+        before()
+        try:
+            atomicWrite(path, new, root, keepNewlines=True, expect=raw)
+            return new
+        except Changed:
+            continue
+    raise Changed(str(path))
 
 
 def copyFile(src: Path, dst: Path, root: Path | None = None) -> None:

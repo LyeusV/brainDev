@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, setCsrf } from "./lib/api";
+  import { api, setCsrf, uploading } from "./lib/api";
   import { t, errorText } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
   import { toast, show, act } from "./lib/toast.svelte";
   import { ApiError } from "./lib/api";
-  import { flush, capture } from "./lib/queue";
-  import { allKept, forget, keep } from "./lib/drafts";
-  import { openNow, resend } from "./lib/resend";
+  import { flush, capture, pending } from "./lib/queue";
+  import { allKept, forgetEntry, free, keep, lookAround, tabLives } from "./lib/drafts";
+  import { resend } from "./lib/resend";
   import { SHOWN } from "./lib/load.svelte";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
@@ -55,15 +55,17 @@
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
   async function sendWaiting() {
     if (offline && !(await connect())) return;
-    const written = await openNow();
-    for (const { name, draft } of allKept("quick:")) {  // a quick note whose tab was closed too early
-      if (written.has(name) || Date.now() - draft.at < 15000) continue;  // it is being written now, maybe in another tab
-      forget(name);
+    await lookAround();
+    for (const entry of allKept("quick:").filter(free)) {  // a quick note whose tab was closed too early
+      const { name, draft } = entry;
+      forgetEntry(entry);
       try { await capture({ id: draft.id, kind: "note", text: draft.text, note: "", target: draft.folder ?? "notes" }); }
       catch { keep(name, draft); }
     }
+    const refused = () => pending().filter((x) => x.refused).length, before = refused();
     const n = await flush(), saved = await resend();
-    if (n) show(t("capture.sent", { n }), "ok");
+    if (refused() > before) show(t("queue.refused"), "error");
+    else if (n) show(t("capture.sent", { n }), "ok");
     else if (saved) show(t("drafts.sent", { n: saved }), "ok");
   }
 
@@ -89,8 +91,9 @@
   }
 
   onMount(() => {
+    tabLives();
     (async () => {
-      await connect();
+      await Promise.all([connect(), lookAround()]);
       if (!nav.status) return;
       if (!location.hash) {
         const last = offline ? "capture" : recall("panel");
@@ -119,11 +122,21 @@
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onPop);
     window.addEventListener("online", sendWaiting);
+    const again = (e: PageTransitionEvent) => { if (e.persisted) tabLives(); };  // back from the browser's own page cache
+    window.addEventListener("pageshow", again);
+    // A file dropped beside the editor or the file button would open in place of the page.
+    const isTarget = (e: DragEvent) => !!(e.target as HTMLElement).closest?.("input[type=file], .cm-editor");
+    const noDrop = (e: DragEvent) => { if (!e.defaultPrevented && !isTarget(e) && e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } };
+    window.addEventListener("dragover", noDrop);
+    window.addEventListener("drop", noDrop);
+    const leaving = (e: BeforeUnloadEvent) => { if (uploading()) e.preventDefault(); };  // a file on its way is only in this page: the browser asks
+    window.addEventListener("beforeunload", leaving);
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
-      window.removeEventListener("online", sendWaiting); clearInterval(ping); clearInterval(tick);
+      window.removeEventListener("online", sendWaiting); window.removeEventListener("pageshow", again); window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("dragover", noDrop); window.removeEventListener("drop", noDrop); clearInterval(ping); clearInterval(tick);
       document.removeEventListener("visibilitychange", onShow); };
   });
 
@@ -238,7 +251,7 @@
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
-    position: fixed; left: 50%; bottom: 1.4rem; transform: translateX(-50%); z-index: 50; width: max-content; max-width: min(92vw, 560px);
+    position: fixed; left: 50%; bottom: 1.4rem; transform: translateX(-50%); z-index: 70; width: max-content; max-width: min(92vw, 560px);
     background: var(--c-surfaceStrong); color: var(--c-textOnStrong); padding: 0.7rem 1.1rem; border-radius: 12px;
     box-shadow: 0 8px 28px var(--c-shadow); font-size: 0.92rem;
   }

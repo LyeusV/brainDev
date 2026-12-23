@@ -2,43 +2,39 @@
   // Tasks: bigger jobs, each its own note (tasks/, projects/<p>/), in columns by status (phone: one under the other).
   // Enter in the top line adds one; a click opens it in TaskSheet; on a PC a card can be dragged to another status.
   import { panel } from "../lib/load.svelte";
-  import { api } from "../lib/api";
   import { t, errorText } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
-  import { keep, kept, forget, newId } from "../lib/drafts";
+  import { keep, adopt, forget, newId } from "../lib/drafts";
+  import { capture, drop } from "../lib/queue";
+  import Waiting from "../components/Waiting.svelte";
   import TaskSheet, { type Draft } from "../components/TaskSheet.svelte";
 
   const p = panel("tasks");
   const FORM = "form:task";
-  let text = $state(kept(FORM)?.text ?? "");
-  let addId = kept(FORM)?.id ?? newId();  // one id until it is added: sent twice, added once
-  $effect(() => { if (text.trim()) keep(FORM, { text, id: addId }); else forget(FORM); });
+  let text = $state(adopt(FORM)?.text ?? "");
+  $effect(() => { if (text.trim()) keep(FORM, { text }); else forget(FORM); });
   let readOnly = $derived(!!nav.status?.readOnly);
   let today = $derived(p.data?.today ?? "");
 
-  // Every change shows at once; the server's answer replaces the data, a refusal reloads it.
-  async function send(action: string, body: any, undo: (() => void) | null = null) {
-    try {
-      const out = await api.act("tasks", action, body);
-      p.data = out;
-      return out;
-    } catch (err) {
-      undo?.();
-      show(errorText(err), "error");
-      p.reload();
-      return null;
-    }
-  }
+  const send = p.send;
 
   async function add(e: Event) {
     e.preventDefault();
     const title = text.trim();
     if (!title) return;
-    const id = addId;
-    text = ""; addId = newId();
-    if (!(await send("addTask", { title, id })) && !text) { text = title; addId = id; }
+    const id = newId(), going = capture({ id, kind: "task", text: title, note: "", target: "" });
+    text = "";  // the queue has it (lib/queue.ts): the box is free for the next one
+    try {
+      const r = await going;
+      if (r.out) p.data = r.out;
+      else if (r.queued) show(t("capture.queued"));
+      else if (r.refused) { if (!text.trim()) { drop(id); text = title; } show(errorText({ code: r.refused }), "error"); }
+    } catch (err) {  // not kept here either: back into the box, before what was typed meanwhile
+      text = [title, text].filter((x) => x.trim()).join(" ");
+      show(errorText(err), "error");
+    }
   }
 
   // --- task notes ---
@@ -59,14 +55,14 @@
   }
 
   // --- the panel ---
-  type Open = { start: Draft; task: any };
+  type Open = { start: Draft; task: any; gone?: boolean };
   let sheet = $state<Open | null>(null);
-  function openTask(task: any, status = "") {
-    sheet = { task, start: { kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
-      status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status } };
-  }
+  const startOf = (task: any, status = ""): Draft => ({ kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
+    status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status });
+  function openTask(task: any, status = "") { sheet = { task, start: startOf(task, status) }; }
   async function saveSheet(d: Draft): Promise<boolean> {
-    const { task, start } = sheet!;
+    const { task, start, gone } = sheet!;
+    if (gone) return !!(await send("addTask", { title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }));
     const body: any = { path: task.path, hash: task.hash };
     const now: Record<string, string> = { title: d.title, due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, notes: d.notes };
     const was: Record<string, string> = { title: start.title, due: start.date, status: start.was ?? start.status, project: start.project,
@@ -76,10 +72,10 @@
     if (Object.keys(body).length === 2) return true;
     const out = await send("editTask", body);
     if (out) show(t("board.saved"), "ok");
-    else {  // refused: the task as it is now; the next Save goes to that version
-      await p.reload();
+    else if (sheet && !p.error) {  // refused, the data is new: the task as it is now; the next Save goes to that version
       const now = p.data?.tasks.find((x: any) => x.path === task.path);
-      if (sheet && now) sheet.task = now;
+      if (now) Object.assign(sheet, { task: now, start: startOf(now) });
+      else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
     }
     return !!out;
   }
@@ -102,6 +98,7 @@
 </div>
 <p class="muted small help">{t("board.help")}</p>
 
+<Waiting kinds={["task"]} formFull={() => !!text.trim()} onEdit={(item) => (text = item.text)} onSent={p.reload} />
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
   {#if !readOnly}

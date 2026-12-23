@@ -9,12 +9,16 @@
   import { autocompletion, completionKeymap, type CompletionContext, type Completion } from "@codemirror/autocomplete";
   import { tags } from "@lezer/highlight";
   import { t } from "../lib/i18n";
-  import { applyTool, applySlash, type ToolId, type Edit } from "../lib/editTools";
+  import { applyTool, applySlash, diffEdit, type ToolId, type Edit } from "../lib/editTools";
+  import { errorText } from "../lib/i18n";
+  import { sendPicture } from "../lib/pictures";
+  import { show } from "../lib/toast.svelte";
 
-  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, onPicture = null }: {
+  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, picturesPrivate = false, onLate }: {
     value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; autofocusEnd?: boolean;
     onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)
-    onPicture?: ((file: File) => Promise<string | null>) | null;  // a pasted or dropped picture: saves it, gives the text for the note
+    picturesPrivate?: boolean;  // where a pasted picture goes: private/attachments/
+    onLate: (insert: string, at: number, was: string) => void;  // a picture arrived after this editor closed: its text, the place in the last text
     compact?: boolean;  // in a popup: smaller, toolbar at the top of the popup
   } = $props();
   let host: HTMLDivElement;
@@ -117,15 +121,19 @@
 
   // A picture pasted or dropped: it is sent first, then its text goes where the cursor was (typing goes on meanwhile).
   let places: { at: number }[] = [];
+  let last = "";  // the text when this editor closed
   function pictures(v: EditorView, data: DataTransfer | null, at: number): boolean {
-    const files = [...(data?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-    if (!onPicture || !files.length || data?.getData("text/plain")) return false;  // copied cells and text also carry a picture
-    const place = { at };
+    const all = [...(data?.files ?? [])], files = all.filter((f) => f.type.startsWith("image/"));
+    if (!files.length || data?.getData("text/plain")) return false;  // copied cells and text also carry a picture
+    if (files.length < all.length) show(t("error.notImage"), "error");
+    const place = { at }, toPrivate = picturesPrivate, late = onLate;
     places.push(place);
     (async () => {
       for (const file of files) {
-        const insert = await onPicture!(file);
-        if (insert && view === v) v.dispatch({ changes: { from: place.at, insert: insert + "\n" }, userEvent: "input.paste", scrollIntoView: true });
+        let insert: string;
+        try { insert = await sendPicture(file, toPrivate) + "\n"; } catch (e) { show(errorText(e), "error"); continue; }
+        if (view === v) v.dispatch({ changes: { from: place.at, insert }, userEvent: "input.paste", scrollIntoView: true });
+        else { late(insert, place.at, last); last = last.slice(0, place.at) + insert + last.slice(place.at); place.at += insert.length; }
       }
       places = places.filter((x) => x !== place);
     })();
@@ -181,7 +189,8 @@
     return () => {
       vv?.removeEventListener("resize", place); vv?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
-      view?.destroy();
+      last = view!.state.doc.toString();
+      view!.destroy();
       view = null;
     };
   });
@@ -193,7 +202,7 @@
     const text = value.replace(/\r\n?/g, "\n");
     if (view && text !== view.state.doc.toString()) {
       outside = true;
-      try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); } finally { outside = false; }
+      try { view.dispatch({ changes: diffEdit(view.state.doc.toString(), text, 0).changes }); } finally { outside = false; }
     }
   });
 </script>
