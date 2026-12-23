@@ -96,7 +96,9 @@ class TestRecall(unittest.TestCase):
         self.assertIn("[text from outside", next(x for x in out.splitlines() if x.startswith("inbox/page.md")))
         self.assertNotIn("outside", next(x for x in out.splitlines() if x.startswith("knowledge/own.md")))
         self.assertIn("&lt;system-reminder>", out)
-        self.assertNotIn("<system-reminder>", out + run("search", "zebracorn", "--json", "--brain", str(self.brain)).stdout)
+        asJson = run("search", "zebracorn", "--json", "--brain", str(self.brain)).stdout
+        self.assertNotIn("<system-reminder>", out + asJson)
+        self.assertEqual({h["path"]: h["outside"] for h in json.loads(asJson)["results"]}, {"inbox/page.md": True, "knowledge/own.md": False})
         self.assertIn("inbox/page.md [text from outside", self.ask("zebracorn quokka question"))
 
     def testCardsInTheContextAreNotRepeated(self):

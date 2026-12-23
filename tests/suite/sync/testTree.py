@@ -458,6 +458,22 @@ class TestLossBrake(Two):
         write(self.a, "tasks/task-2026-12-23-1000.md", text.format("milk"))
         self.assertIn("14 notes are gone", sync.tick(self.a))
 
+    def testTasksOfAProject(self):
+        """Their `Project:` line is the same: one new task stood for all that were gone. And a task that got a new title and a
+        project in one save is no lost one."""
+        from tasks import tasks  # noqa: PLC0415
+        write(self.a, "projects/shop/shop.md", "# Shop\n")
+        made = [tasks.add(self.a, f"job {i}", project="shop") for i in range(3)]
+        inbox = tasks.add(self.a, "buy milk")
+        self.meet()
+        for rel in made[:2]:
+            (self.a / rel).unlink()
+        tasks.add(self.a, "another job", project="shop")
+        t = tasks.load(self.a, self.a / inbox)
+        tasks.edit(self.a, inbox, t["hash"], title="order the milk", project="shop")
+        self.meet()
+        self.assertEqual(sorted(p.name for p in (self.b / "trash").rglob("*.md")), sorted(Path(rel).name for rel in made[:2]))
+
     def testANewNoteTakesNoNameThatSyncStillKnows(self):
         from core import names  # noqa: PLC0415
         (self.a / "notes").mkdir(exist_ok=True)
@@ -477,7 +493,8 @@ class TestLossBrake(Two):
         for n, (key, value) in enumerate((("filter.lfs.clean", "false"), ("filter.lfs.smudge", "false"), ("filter.lfs.required", "true"))):
             real |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
         write(self.a, "resources/arm/.gitattributes", "*.pdf filter=lfs diff=lfs merge=lfs -text\n")
-        write(self.a, "resources/arm/.gitignore", "docs/\n")
+        write(self.a, "resources/arm/.gitignore", "docs/\nnode_modules/\n")
+        write(self.a, "resources/arm/node_modules/x/README.md", "x\n")
         write(self.a, "resources/arm/docs/how.md", "how\n")
         write(self.a, "resources/arm/private/docs/mine.md", "mine\n")
         write(self.a, "resources/arm/manual.pdf", "%PDF the real file\n")

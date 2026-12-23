@@ -24,16 +24,17 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
                 print(f"error: no folder {name} in the brain", file=sys.stderr)
                 return 1
             tops.append(found)
-    hits = [{**h, "snippet": neutralize(h["snippet"])} for h in index.search(brain, query, limit, private=private, tops=tops)]
+    from context import recall  # noqa: PLC0415
+    hits = [{**h, "snippet": neutralize(h["snippet"]), "outside": recall.fromOutside(brain, h["path"])}
+            for h in index.search(brain, query, limit, private=private, tops=tops)]
     if asJson:
         print(json.dumps({"q": query, "results": hits}, ensure_ascii=False))
         return 0
     if not hits:
         print("no notes found")
         return 0
-    from context import recall  # noqa: PLC0415
     for h in hits:
-        print(f"{h['path']}  ({h['score']})" + (f"  {recall.OUTSIDE}" if recall.fromOutside(brain, h["path"]) else ""))
+        print(f"{h['path']}  ({h['score']})" + (f"  {recall.OUTSIDE}" if h["outside"] else ""))
         if h["snippet"]:
             print("  " + h["snippet"][:240])
     return 0

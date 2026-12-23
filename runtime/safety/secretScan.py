@@ -58,7 +58,7 @@ def assigned(name: str, g: str) -> str:
 
 
 TOKEN = r"(?<![A-Za-z0-9_-])"
-WORD = (r"(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|pin(?: code| kodu)?|puk)"
+WORD = (r"(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|(?:pin|puk)(?: code| kodu)?)"
         r"(?:['’]s(?=[ \t])|['’]?(?:m[ıi]z|n[ıi]z|l[ae]r[ıi]|s[ıi]|y[ıi]|m|n)?(?:[ıi]m|[ıi]|n[ıi])?)")
 # "şifrem X", "sunucu parolası X", "the password for the NAS is X": no = or : needed after the word
 SENTENCE = (r"(?i)" + WORD +
@@ -145,12 +145,14 @@ PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}]|\$\(|x{4,}|\*{3,}|0{6,}|example
 # words that look like a password next to "password" and are none: tools and methods, dates, versions
 NOT_PASSWORD = re.compile(r"(?i)^(?:(?:1|one|last)password|keepass(?:xc)?\d*|(?:sha|md|aes|rsa|ed|argon|bcrypt|scrypt|"
                           r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}(?:-(?:gcm|cbc|ctr|ccm|xts|siv|rsa|ecdsa|poly1305|sha\d{1,3})){0,3}|[2m]fa|"
-                          r"\d{4}-\d{2}-\d{2}.{0,8}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4}|\d{2,5}x\d{2,5}|"
+                          r"\d{4}-\d{2}-\d{2}(?:.{0,8}|[T ][\d:.]{4,15}(?:Z|[+-][\d:]{2,5})?)|(?:required|nullable|sometimes|string|confirmed)[|:].{0,150}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4}|\d{2,5}x\d{2,5}|"
                           r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|[*&@][A-Za-z_.-]+)$")  # the last: a YAML alias, @property
 CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"]
 # unquoted and built like a name in code: args.password1, user_password, userPassword2
 NAME_IN_CODE = re.compile(r"^(?:[A-Za-z_]\w{0,60}(?:\??\.[A-Za-z_]\w{0,60}){1,8}\??|[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}|"
                           r"[A-Z]{1,30}(?:_[A-Z0-9]{1,30}){1,8}|[a-z]{2,30}(?:[A-Z][a-z]{1,30}){1,8}\d?)$")
+FIELD = re.compile(r"^[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}$")  # birth_date2 on the line after "password": a list of fields
+COUNTED = re.compile(r"[ \t]{1,3}(?:adet|tane|pcs|pieces)\b", re.I)  # PIN: 12345 adet
 UUID = re.compile(r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
@@ -196,7 +198,7 @@ def placeholder(value: str, kind: str = "") -> bool:
 
 def reference(value: str) -> bool:
     """A path, a link (also to the note in private/ that holds it) or a variable instead of the value itself."""
-    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!vault|!?\[\[|(?:[\w.-]{1,60}[\\/]){0,8}private[\\/])", value))
+    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!(?:vault|secret|env_var|GetAtt|Ref|Sub|ImportValue)$|!?\[\[|(?:[\w.-]{1,60}[\\/]){0,8}private[\\/])", value))
 
 
 def isPassword(value: str, sep: bool = True) -> bool:
@@ -213,7 +215,7 @@ def isPassword(value: str, sep: bool = True) -> bool:
 def isKey(value: str) -> bool:
     """A value of a secret-ish name that looks random: 10+ characters, letters and digits, no words joined by - _ .
     (v2-release-notes, gpt4o-mini)."""
-    if len(value) < 10 or " " in value or reference(value) or placeholder(value):
+    if len(value) < 10 or " " in value or reference(value) or NOT_PASSWORD.match(value) or placeholder(value):
         return False
     if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
         return False
@@ -247,8 +249,13 @@ def secretMatch(m: re.Match, kind: str) -> bool:
         return False
     if group[0] == "w":  # "kart pini 4821", "şifresi 4821": a number may follow at once, a year not
         own = re.search(r"(?i)(?:[ıi]|m|kodu|code)$", m.group(0)[:m.start("w") - m.start()].rstrip(" \t\"'")) and not re.match(r"(?:19|20)\d\d$", value)
+        below = "\n" in m.group(0)
+        if below and FIELD.match(value):
+            return False
         judge = isPin if m.group(0)[:3].lower() in ("pin", "puk") else isPassword
-        return judge(value, bool(m.group("sep") or own or "\n" in m.group(0)))
+        if judge is isPin and COUNTED.match(m.string, m.end("w")):
+            return False
+        return judge(value, bool(m.group("sep") or own or below))
     if group[0] in "pt":
         return " " not in value and isPassword(value) and not (group[0] == "t" and value.isdigit())
     if kind == "session cookie" and UUID.match(value):

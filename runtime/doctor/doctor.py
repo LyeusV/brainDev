@@ -316,7 +316,8 @@ def reportHooks(d: Doctor, problems: dict, where: str) -> None:
     for s in problems["gone"]:
         d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? run brain link again)")
     for other in problems["other"]:
-        d.add("warn", f"{where}: the hooks of another brain run too ({other}); run brain link again to keep only this one")
+        d.add("warn", f"{where}: the hooks of another brain run too ({other}); "
+              + ("run brain setup in this brain" if where == "brain" else "run brain link again") + " to keep only this one")
     for exe, wrong in problems["python"]:
         d.add("warn", f"{where}: hook command starts {exe}, {wrong}; brain hooks do not run")
     for event, script in problems["twice"]:
@@ -485,15 +486,16 @@ def checkConflicts(d: Doctor) -> None:
     """Sync conflict copies and git conflict markers: warn only, nothing is moved (9.8). A conflict copy that was kept, its
     note is gone: --fix gives it the note's name (links go there)."""
     known = {n.rel: n for n in d.notes()}
+    there = {posixpath.basename(rel) for rel in known}  # also where the note was moved to
 
     def original(m) -> Note | None:
         return known.get(f"{posixpath.dirname(n.rel)}/{m.group(1)}{n.path.suffix}".lstrip("/")) if m else None
     for n in d.notes():
         if n.private:
             continue
-        if (one := names.copyOf(n.rel)) and one not in known and not (d.brain / one).exists():
+        if (one := names.copyOf(n.rel)) and posixpath.basename(one) not in there and not (d.brain / one).exists():
             d.repair(f"conflict copy without its note: {n.rel} is {one} again", lambda n=n, one=one: n.path.rename(d.brain / one))
-            known[one] = n
+            there.add(posixpath.basename(one))
             continue
         twin = original(NUM_COPY.match(n.path.stem))
         if (CONFLICT_NAME.search(n.path.name) or original(COPY_NAME.match(n.path.stem))

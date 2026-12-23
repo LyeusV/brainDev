@@ -49,20 +49,23 @@
     await send("moveTask", { path: task.path, status, hash: task.hash }, () => { task.status = old; });
   }
   async function trashTask(task: any) {
-    if (p.data) p.data.tasks = p.data.tasks.filter((x: any) => x !== task);
-    const out = await send("trashTask", { path: task.path, hash: task.hash });
+    const shown = p.data, all = shown?.tasks ?? [];
+    if (shown) shown.tasks = all.filter((x: any) => x !== task);
+    const out = await send("trashTask", { path: task.path, hash: task.hash },
+      () => { if (shown) shown.tasks = all.filter((x: any) => x === task || shown.tasks.includes(x)); });
     if (out?.trashed) undoable(t("board.trashed"), out.trashed, p.reload);
   }
 
   // --- the panel ---
-  type Open = { start: Draft; task: any; gone?: boolean };
+  type Open = { start: Draft; task: any; gone?: boolean; ids?: Record<string, string> };
   let sheet = $state<Open | null>(null);
   const startOf = (task: any, status = ""): Draft => ({ kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
     status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status });
   function openTask(task: any, status = "") { sheet = { task, start: startOf(task, status) }; }
   async function saveSheet(d: Draft): Promise<boolean> {
     const { task, start, gone } = sheet!;
-    if (gone) return !!(await send("addTask", { title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }));
+    const ids = sheet!.ids ??= {}, id = ids[JSON.stringify(d)] ??= newId();  // the same text sent again is added once
+    if (gone) return !!(await send("addTask", { id, title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }));
     const body: any = { path: task.path, hash: task.hash };
     const now: Record<string, string> = { title: d.title, due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, notes: d.notes };
     const was: Record<string, string> = { title: start.title, due: start.date, status: start.was ?? start.status, project: start.project,
@@ -72,7 +75,7 @@
     if (Object.keys(body).length === 2) return true;
     const out = await send("editTask", body);
     if (out) show(t("board.saved"), "ok");
-    else if (sheet && !p.error) {  // refused, the data is new: the task as it is now; the next Save goes to that version
+    else if (sheet && !p.lost && !p.error) {  // refused, the data is new: the task as it is now; the next Save goes to that version
       const now = p.data?.tasks.find((x: any) => x.path === task.path);
       if (now) Object.assign(sheet, { task: now, start: startOf(now) });
       else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }

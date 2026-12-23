@@ -1251,6 +1251,36 @@ class TestPlanTrees(Brain):
         plans.setDone(self.store, {"day": self.DAY, "line": 4, "text": "twin", "done": True})
         self.assertEqual([i[1] for i in self.items()], [False, True, False, True])
 
+    def testSentAgainBecauseTheAnswerWasLost(self):
+        """The page still shows the item as it was before; every Save under the same id means the same item."""
+        self.plan("## Plan\n- [ ] buy milk\n  old\n- [ ] b\n")
+        was = {"id": "11111111-aaaa", "day": self.DAY, "line": 1, "text": "buy milk", "wasNotes": "old"}
+        for _ in range(2):
+            plans.editItem(self.store, {**was, "newText": "buy bread", "notes": "old", "newDay": self.NEXT, "done": False})
+        self.assertEqual((self.items(), self.items(self.NEXT)), ([("b", False, "")], [("buy bread", False, "old")]))
+        plans.editItem(self.store, {**was, "newText": "buy both", "notes": "new", "newDay": self.DAY, "done": True})  # typed on
+        self.assertEqual((self.items(), self.items(self.NEXT)), ([("b", False, ""), ("buy both", True, "new")], []))
+        self.plan("## Plan\n- [ ] b\n- [ ] buy both\n  somebody else\n")
+        with self.assertRaises(PanelError) as e:
+            plans.editItem(self.store, {**was, "newText": "buy all", "notes": "mine", "newDay": self.DAY, "done": True})
+        self.assertEqual(e.exception.status, 409)
+        self.write("projects/shop/shop.md", "# Shop\n")
+        task = {"id": "22222222-bbbb", "itemId": was["id"], "day": self.DAY, "line": 1, "text": "buy milk", "title": "Buy it", "notes": "n"}
+        made = [plans.promote(self.store, {**task, "title": title, "project": project})["task"]
+                for title, project in (("Buy it", ""), ("Buy it all", ""), ("Buy it all", "shop"), ("Buy it all", "shop"))]
+        self.assertEqual(self.items(), [("b", False, "")])
+        found = tasks.data(self.store, {})["tasks"]
+        self.assertEqual([(x["title"], x["description"], x["path"]) for x in found], [("Buy it all", "n", made[-1])])
+        self.assertTrue(made[-1].startswith("projects/shop/"))
+
+    def testPromoteThatStoppedHalfway(self):
+        self.plan("## Plan\n- [ ] a\n")
+        body = {"id": "33333333-cccc", "day": self.DAY, "line": 1, "text": "a", "title": "a"}
+        with mock.patch.object(plans, "takeItem", side_effect=PermissionError(13, "in use")), self.assertRaises(PermissionError):
+            plans.promote(self.store, body)
+        plans.promote(self.store, body)
+        self.assertEqual((self.items(), len(tasks.data(self.store, {})["tasks"])), ([], 1))
+
     def testNotesAnotherOneWrote(self):
         """The page shows old notes of an item: nothing is written over the new ones."""
         self.plan("## Plan\n- [ ] a\n  new words\n")

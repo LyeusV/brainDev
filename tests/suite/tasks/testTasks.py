@@ -85,7 +85,11 @@ class TestTasks(unittest.TestCase):
         copy.write_text((self.brain / rel).read_text(encoding="utf-8"), encoding="utf-8")
         self.assertEqual([t["path"] for t in tasks.all(self.brain)], [rel.as_posix()])
         self.assertEqual(tasks.done(self.brain, "write report")["status"], "done")
-        (self.brain / rel).unlink()  # the user kept the copy: now it is the task
+        moved = self.brain / "projects/shop" / Path(rel).name
+        moved.parent.mkdir(parents=True, exist_ok=True)
+        (self.brain / rel).rename(moved)
+        self.assertEqual([t["path"] for t in tasks.all(self.brain)], [moved.relative_to(self.brain).as_posix()])
+        moved.unlink()  # the user kept the copy: now it is the task
         self.assertEqual([t["path"] for t in tasks.all(self.brain)], [copy.relative_to(self.brain).as_posix()])
 
     def testAddListDoneWithProof(self):

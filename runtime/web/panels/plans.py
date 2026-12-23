@@ -2,6 +2,8 @@
 ticked). Writes: add an item to any day's `## Plan` (default today), mark it done or open again, edit it (text, done,
 notes, another day), move all open ones to another day, delete it (to the trash, K17: tasks/planItems.py), make it a task note (promote)."""
 
+import hashlib
+import json
 import re
 from datetime import timedelta
 
@@ -136,18 +138,35 @@ def dayRel(store, value, must: bool = True) -> str:
     return rel
 
 
+def mark(notes: str) -> str:
+    return hashlib.sha256(notes.encode("utf-8")).hexdigest()[:16]
+
+
+def asMade(store, body: dict, sent) -> tuple[dict, dict | None]:
+    """(body, what editItem made for the request `sent`): a page whose answer was lost knows the item as it was before; the
+    item is meant that the first request made (its day and text may be other ones now)."""
+    try:
+        made = json.loads(once.before(store, sent) or "null")
+    except ValueError:
+        made = None
+    return ({**body, "day": made["day"], "text": made["text"], "wasNotes": None}, made) if made else (body, None)
+
+
 def editItem(store, body: dict) -> dict:
     """Change one plan item: newText, done, notes (lines under it), newDay (moves it with all that is under it to the end of
-    that day's Plan)."""
+    that day's Plan). id: the same when it is sent again (asMade)."""
+    body, made = asMade(store, body, body.get("id"))
     rel, text, done, notes = dayRel(store, body.get("day")), body.get("text"), body.get("done"), body.get("notes")
     if not isinstance(text, str) or type(body.get("line")) is not int or done is not None and not isinstance(done, bool):
         raise PanelError(400, "badInput")
     newText = oneLine(body["newText"]) if body.get("newText") is not None else text
-    target = dayRel(store, body["newDay"], must=False) if body.get("newDay") else rel
+    target, out = dayRel(store, body["newDay"], must=False) if body.get("newDay") else rel, {}
 
     def changed(old: str) -> tuple[list[str], int, list[str], int]:
         """(all lines, where the item's tree begins, its new lines, where it ends)"""
         lines, item = old.split("\n"), itemAt(old, body)
+        if made and mark(notesOf(lines, item)) != made["notes"]:
+            raise PanelError(409, "changedMeanwhile")
         m = planItems.ITEM.match(lines[item.start])
         head = m.group(1) + (m.group(2) if done is None else "x" if done else " ") + m.group(3) + newText
         n = item.start + 1 + planItems.noteCount(lines, item)
@@ -156,12 +175,16 @@ def editItem(store, body: dict) -> dict:
 
     def change(old: str) -> str:
         lines, start, new, end = changed(old)
+        now = planItems.shifted(new)
+        out["made"] = {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText,
+                       "notes": mark(notesOf(now, planItems.items("\n".join(now))[0]))}
         return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
     if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
         _, _, new, _ = changed(store.read(rel))
         put(store, target, planItems.shifted(new))
     store.update(rel, change, LOCK)
+    once.done(store, body.get("id"), json.dumps(out["made"]))
     return data(store, {})
 
 
@@ -195,12 +218,15 @@ def moveOpen(store, body: dict) -> dict:
 
 def promote(store, body: dict) -> dict:
     """Make a plan item a task note (Tasks screen): title, notes, due, status, project, doneWhen; then the item goes from
-    the plan (the note is written first: a failure leaves both, never neither)."""
+    the plan (the note is written first: a failure leaves both, never neither). id: sent again, the task that the first request
+    made gets what is sent now. itemId: the id of an editItem before it (asMade)."""
+    made, (body, _) = once.before(store, body.get("id")), asMade(store, body, body.get("itemId"))
     rel, text, status = dayRel(store, body.get("day")), body.get("text"), body.get("status") or "inbox"
     status = "inbox" if status == "open" else status  # an open day item becomes an inbox task
     if not isinstance(text, str) or status not in taskNotes.STATUSES:
         raise PanelError(400, "badInput")
-    itemAt(store.read(rel), body)  # still there, before anything is written
+    if made is None:
+        itemAt(store.read(rel), body)  # still there, before anything is written
     title, due, notes = oneLine(body.get("title") or text), body.get("due") or "", body.get("notes") or ""
     if not isinstance(due, str) or due and day(due) is None or not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "badInput")
@@ -211,6 +237,18 @@ def promote(store, body: dict) -> dict:
     if status == "done" and doneWhen and not (proof or "").strip():
         raise PanelError(400, "needProof")
     out = {}
+    if made is not None:
+        there = taskNotes.load(store.brain, store.path(made)) if store.path(made).is_file() else None
+        if there is None:
+            raise PanelError(409, "changedMeanwhile")
+        taskCall(lambda: out.update(taskNotes.edit(store.brain, made, there["hash"], title=title, due=due, doneWhen=doneWhen,
+                                                   status=status, project=project, proof=proof, notes=notes)))
+        once.done(store, body.get("id"), out["path"])
+        try:
+            takeItem(store, body, keep=False)  # the first request may not have come that far
+        except PanelError:
+            pass
+        return {**data(store, {}), "task": out["path"]}
 
     def make():  # done goes through taskNotes.done: the done date and the proof line, like on the board
         out["path"] = taskNotes.add(store.brain, title, project=project, due=due, doneWhen=doneWhen,
@@ -218,6 +256,7 @@ def promote(store, body: dict) -> dict:
         if status == "done":
             taskNotes.done(store.brain, out["path"], proof or "")
     taskCall(make)
+    once.done(store, body.get("id"), out["path"])
     takeItem(store, body, keep=False)  # it lives on as the task note
     return {**data(store, {}), "task": out.get("path", "")}
 

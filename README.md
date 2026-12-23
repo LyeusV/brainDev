@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.7` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.8` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -88,7 +88,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
   - Files somebody changed later, or that another session running at the same time may have changed, are named and left alone unless you add `--force`.
-  - Not covered: the content of files in `private/` and of files over 5 MB (no copy is kept), and changes older than 14 days. A note moved into `private/` later is not brought back. What you change by hand while an agent works can count as its work.
+  - Not covered: the content of files in `private/` and of files over 5 MB (no copy is kept), and changes older than 14 days. A note that went into `private/` comes back only with `--force`. What you change by hand while an agent works can count as its work.
   - Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`). An undo can be undone too.
 - **Protects:** catches passwords, PINs, keys, recovery keys, login links, cookies and sentences like "my password is ..." before Claude writes them, also in `brain capture` and `brain task add` typed by it. It is a good guess, not a guarantee. The AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.

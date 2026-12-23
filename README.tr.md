@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.7` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.8` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -90,7 +90,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiklerini (düzenleme, taşıma, silme, betik) gösterir ve onayınla geri alır.
   - Sonradan başkasının değiştirdiği ya da aynı anda çalışan başka bir oturumun değiştirmiş olabileceği dosyalar söylenir ve olduğu gibi kalır; `--force` onları da geri alır.
-  - Kapsam dışı: `private/` içindeki ve 5 MB'tan büyük dosyaların içeriği (kopyası tutulmaz), 14 günden eski değişiklikler. Sonradan `private/`a taşınan not geri getirilmez. Ajan çalışırken elle değiştirdiğin bir dosya onun işi sayılabilir.
+  - Kapsam dışı: `private/` içindeki ve 5 MB'tan büyük dosyaların içeriği (kopyası tutulmaz), 14 günden eski değişiklikler. `private/`a taşınan not yalnız `--force` ile geri gelir. Ajan çalışırken elle değiştirdiğin bir dosya onun işi sayılabilir.
   - Web'de yapılan değişiklikler günlük bir oturumdur (`brain undo <YYYYMMDD>`). Geri alma da geri alınabilir.
 - **Korur:** Claude yazmadan önce şifre, PIN, anahtar, kurtarma anahtarı, giriş linki, çerez ve "şifrem ..." gibi cümleleri yakalar; onun yazdığı `brain capture` ve `brain task add` komutlarında da. İyi bir tahmindir, garanti değildir. `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.

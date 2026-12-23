@@ -478,10 +478,32 @@ class TestContent(Brain):
         self.turn("sessHIDE", work)
         for sid in ("sessHIDE", "sessEDIT"):
             out = self.undo(sid, "--diff").stdout
-            self.assertIn("knowledge/a.md  (it is in private/ now)", out)
+            self.assertIn("knowledge/a.md  (it was deleted)\n                not without --force: it went to private/", out)
             self.assertNotIn("zzSecret", out)
-            self.undo(sid, "--apply", "--force")
+            self.undo(sid, "--apply")
             self.assertFalse((self.brain / "knowledge/a.md").exists() or (self.brain / "knowledge/b.md").exists())
+
+    def testAnotherPrivateNoteIsNoReason(self):
+        """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""
+        self.put("projects/old/index.md", "the index\n")
+        old = self.text("knowledge/a.md")
+        self.turn("sessGONE", lambda: [(self.brain / rel).unlink() for rel in ("knowledge/a.md", "projects/old/index.md")])
+        with store.Store(self.brain) as st:
+            st.con.execute("UPDATE change SET time=time-60")
+        self.put("private/x.md", "x" * len(old))
+        self.put("private/bank/index.md", "another one, longer\n")
+        self.turn("sessLATE", lambda: self.put("knowledge/c.md", "c\n"))
+        self.undo("sessGONE", "--apply")
+        self.assertEqual((self.text("knowledge/a.md"), self.text("projects/old/index.md")), (old, "the index\n"))
+
+    def testBrainCommandsOfALaterAntigravityAnswer(self):
+        self.hook("start", "agysLATE", "antigravity")
+        self.hook("stop", "agysLATE", "antigravity")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.assertEqual(run("task", "add", "made by agy", "--brain", str(self.brain)).returncode, 0)
+        self.hook("stop", "agysLATE", "antigravity")
+        self.assertIn("to trash/   tasks/task-", self.undo("agysLATE").stdout)
 
     def testMovedOnBySomebodyElseIsNotMadeTwice(self):
         self.turn("sessMOVE", lambda: os.rename(self.brain / "knowledge/a.md", self.brain / "projects/moved.md"))

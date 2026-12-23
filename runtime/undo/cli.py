@@ -47,7 +47,7 @@ def describe(brain: Path, st: Store, it: dict, diff: bool) -> list[str]:
     if it.get("conflict") and it["action"] != "skip":
         line += f"\n                not without --force: {it['conflict']}"
     out = [line]
-    if diff and both:
+    if diff and both and not it.get("hidden"):
         old, now = both
         out += ["     " + x for x in list(difflib.unified_diff(now, old, "now", "after undo", lineterm="", n=1))[:60]]
     return out

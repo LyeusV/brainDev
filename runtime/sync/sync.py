@@ -424,6 +424,9 @@ def machines(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
     return sorted(found.values(), key=lambda e: e["machine"])
 
 
+MADE = {"node_modules", "vendor", "dist", "build", "target", "venv", "site-packages"}  # folders that programs fill
+
+
 def leftOut(brain: Path) -> list[str]:
     """Notes that a .gitignore in a folder of the brain (not the brain's own) keeps from sync."""
     if not enabled(brain):
@@ -434,7 +437,8 @@ def leftOut(brain: Path) -> list[str]:
     except git.GitError:
         return []
     parts = git.names(said)  # the file with the rule, its line, the rule, the note
-    return [rel for source, rel in zip(parts[::4], parts[3::4]) if source.endswith("/.gitignore")]
+    return [rel for source, rel in zip(parts[::4], parts[3::4])
+            if source.endswith("/.gitignore") and not any(x in MADE or x.startswith(".") for x in rel.split("/")[:-1])]
 
 
 def inWords(rel: str) -> str:

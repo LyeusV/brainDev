@@ -62,8 +62,8 @@ def saveState(brain: Path, **values) -> None:
 
 def noteRels(rels) -> list[str]:
     """Without the conflict copies whose note is there: they go when the user has compared the two."""
-    here = set(rels)
-    return [r for r in rels if names.copyOf(r) not in here]
+    here = {r.rpartition("/")[2] for r in rels}
+    return [r for r in rels if names.copyOf(r.rpartition("/")[2]) not in here]
 
 
 def inScope(rel: str, days: bool = False) -> bool:

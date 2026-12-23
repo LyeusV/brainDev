@@ -2,6 +2,24 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.8 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.8.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (nothing gets lost):
+- The brake against lost notes compares differently: a gone note counts as moved only when its name or most of the lines that no other note had are in a new one. One new task of a project still stood for all gone tasks of that project, and a task that got a new title and a project in one save was reported as lost.
+- `brain undo` brings a deleted note back although a private note of the same length or name was made later (0.26.7). A note that went into `private/` itself comes back only with `--force`, and its text is not shown.
+- `brain undo` for Antigravity also takes back what `brain task` and `brain capture` did in its later answers.
+
+Fixed (web):
+- Plans: a save whose answer got lost on the way no longer doubles the item or the task when Save is pressed again; what you typed in between counts.
+- Without a connection a plan item or task you delete or move to today comes back into view instead of only seeming gone.
+- Two quick adds with the same text show both at once.
+
+Fixed (secret check): `!secret name` in ESPHome and Home Assistant files, dates such as `token_expires_at`, lists of field names and "PIN: 12345 pieces" are left alone; "PUK kodu 12345678" is found.
+
+Fixed: `brain search --json` says which hits hold text from outside; doctor names the right command when a copied brain still has the hooks of the old one, and no longer lists the notes of `node_modules/`.
+
 ## 0.26.7 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.7.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

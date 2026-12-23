@@ -111,13 +111,16 @@ def statusOf(value: str) -> str:
 
 
 def walk(brain: Path):
+    found = []
     for top in WHERE:
         if (brain / top).is_dir():
             for path in fsUtil.walkFiles(brain / top, SKIP):
                 if fsUtil.isPrivate(path.relative_to(brain).as_posix()):  # Private/: any case
                     continue
-                if path.suffix.lower() == ".md" and not ((one := names.copyOf(path.name)) and path.with_name(one).is_file()):
-                    yield path
+                if path.suffix.lower() == ".md":
+                    found.append(path)
+    there = {path.name for path in found}
+    yield from (path for path in found if names.copyOf(path.name) not in there)
 
 
 def load(brain: Path, path: Path) -> dict | None:

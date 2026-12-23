@@ -4,17 +4,18 @@ brain means trash/; a note that is simply gone (a program's mistake, a half-rest
   more              the turn stops and says how to go on; nothing is sent or taken until then (also when another machine
                     sends such a deletion): `brain sync now restore` puts them back, `brain sync now deleted` lets them go
 A note that was emptied (nothing or only NUL bytes left, as after a power cut) gets its copy in the trash too.
-Moved, renamed and merged notes are not gone: the same content or most of the user's lines (own) are somewhere else. Neither are notes
+Moved, renamed and merged notes are not gone (lost). Neither are notes
 that went to the trash and were deleted there: sync tells the other machines (note, trashedBetween).
 """
 
 import json
 import re
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil
+from core import fsUtil, names
 from core.sections import cutBlocks
 from sync import git, tree
 
@@ -34,41 +35,34 @@ def guarded(path: str) -> bool:
 
 
 def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = frozenset()) -> list[str]:
-    """Guarded files of before whose content is nowhere in after. trashed: paths that went through trash/ and are gone from
-    there too."""
-    gone = [p for p in before if p not in after and guarded(p) and p not in trashed]
-    if not gone:
-        return []
-    contents = {sha for _, sha in after.values()}
+    """Guarded files of before that are nowhere in after. trashed: paths that went through trash/ and are gone from there too.
+    A file is somewhere else when a new one has its content or its name, if brain made that name (no two notes ever have the
+    same: core/names.py), or at least half of the lines that only this note had (own, onlyHere)."""
     new = [p for p in after if p not in before]
     inTrash = {p.split("/", 2)[2] for p in new if p.startswith("trash/") and p.count("/") > 1}
-    gone = [p for p in gone if before[p][1] not in contents and p not in inTrash]
+    contents = {sha for _, sha in after.values()}
+    moved = {x for x in (p.rpartition("/")[2] for p in new) if names.MADE_NAME.match(x)}
+    gone = [p for p in before if p not in after and guarded(p) and p not in trashed and p not in inTrash
+            and before[p][1] not in contents and p.rpartition("/")[2] not in moved]
     new = [p for p in new if p.lower().endswith(".md")]
     if not gone or not new:
         return gone
-    texts = tree.blobs(brain, [before[p][1] for p in gone] + [after[p][1] for p in new])
-    holds = {}  # line -> the new notes that have it
-    for n, p in enumerate(new):
-        for line in own(texts[after[p][1]]):
-            holds.setdefault(line, []).append(n)
-    return [p for p in gone if not kept(own(texts[before[p][1]]), holds)]
+    notes = [p for p in before if p.lower().endswith(".md")]
+    texts = tree.blobs(brain, [before[p][1] for p in {*gone, *notes}] + [after[p][1] for p in new])
+    there = [own(texts[after[p][1]]) for p in new]
+    count = Counter(line for p in notes for line in own(texts[before[p][1]]))
+
+    def kept(p: str) -> bool:
+        onlyHere = {line for line in own(texts[before[p][1]]) if count[line] < 2}
+        return bool(onlyHere) and any(2 * len(onlyHere & lines) >= len(onlyHere) for lines in there)
+    return [p for p in gone if not kept(p)]
 
 
-def kept(old: set[str], holds: dict[str, list[int]]) -> bool:
-    """One new note has at least half of the lines."""
-    found: dict[int, int] = {}
-    for line in old:
-        for n in holds.get(line, ()):
-            found[n] = found.get(n, 0) + 1
-    return bool(old) and 2 * max(found.values(), default=0) >= len(old)
-
-
-FRAME = re.compile(r"\A\ufeff?---\n.*?\n---\n|<!--.*?-->|^#{2,6} [^\n]*$", re.S | re.M)
+FRAME = re.compile(r"\A\ufeff?---\n.*?\n---\n|<!--.*?-->|^#{2,6} [^\n]*$|^Project: \[\[[^\n]*\]\][ \t]*$", re.S | re.M)
 
 
 def own(text: bytes) -> set[str]:
-    """The lines somebody wrote: not what all notes of a kind share (the frontmatter, brain's blocks, the template's comments
-    and headings), or one new task would stand for every task that is gone."""
+    """The lines somebody wrote: without the frontmatter, brain's blocks, the template's comments and headings, a task's project."""
     body = cutBlocks(text.decode("utf-8", "replace").replace("\r\n", "\n"))[0]
     return {x.strip() for x in FRAME.sub("", body).split("\n") if x.strip()}
 

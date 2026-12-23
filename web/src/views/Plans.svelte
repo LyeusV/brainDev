@@ -69,51 +69,59 @@
     i.done = done;
     await send("setDone", { day, line: i.line, text: i.text, done }, () => { i.done = !done; });
   }
-  async function removeItem(day: any, i: any) {
+  /** Off the list at once. Returns what puts it back when the server refuses or cannot be reached. */
+  function hide(day: any, i: any): () => void {
     day.items = day.items.filter((x: any) => x !== i);
-    const out = await send("deleteItem", { day: day.day, line: i.line, text: i.text });
+    return () => { day.items = [...day.items, i].sort((a: any, b: any) => a.line - b.line); };
+  }
+  async function removeItem(day: any, i: any) {
+    const out = await send("deleteItem", { day: day.day, line: i.line, text: i.text }, hide(day, i));
     if (out?.trashed) undoable(t("tasks.deleted"), out.trashed, p.reload);
   }
 
   // --- the panel ---
-  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean };
+  // lost: a save got no answer, it may have arrived. Everything is then sent again under the same id (ids), and the server
+  // changes what the first one made (web/panels/plans.py asMade).
+  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean; lost?: boolean; ids: Record<string, string> };
   let sheet = $state<Open | null>(null);
   const startOf = (day: any, i: any): Draft => ({ kind: "item", title: i.text, notes: i.notes ?? "", date: day.day, status: i.done ? "done" : "open",
     project: "", doneWhen: "", proof: "" });
   function openItem(day: any, i: any) {
     if (i.pending) return;
-    sheet = { name: day.day + ":" + i.text, day, item: i, start: startOf(day, i) };
+    sheet = { name: day.day + ":" + i.text, day, item: i, start: startOf(day, i), ids: { item: newId(), task: newId() } };
   }
   async function saveSheet(d: Draft): Promise<boolean> {
-    const { day, item: i, start, gone } = sheet!;
-    if (gone && d.kind === "item") return !!(await send("add", { text: d.title, notes: d.notes, done: d.status === "done", day: d.date || today }));
+    const { day, item: i, start, gone, lost, ids } = sheet!;
+    const id = ids[JSON.stringify(d)] ??= newId();  // of a new one: the same text sent again is added once
+    if (gone && d.kind === "item") return !!(await send("add", { id, text: d.title, notes: d.notes, done: d.status === "done", day: d.date || today }));
     if (gone) {  // deleted elsewhere: a new task note
-      try { await api.act("tasks", "addTask", { title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }); return true; }
+      try { await api.act("tasks", "addTask", { id, title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }); return true; }
       catch (err) { show(errorText(err), "error"); return false; }
     }
     if (d.kind === "task") {
-      const out = await send("promote", { day: day.day, line: i.line, text: i.text, title: d.title, notes: d.notes,
+      const out = await send("promote", { id: ids.task, itemId: ids.item, day: day.day, line: i.line, text: i.text, title: d.title, notes: d.notes,
         due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, wasNotes: start.notes });
       if (!out) findAgain();
       if (out) show(t("taskSheet.promoted"), "ok", { label: t("open"), run: () => go("tasks") });
       return !!out;
     }
-    const body: any = { day: day.day, line: i.line, text: i.text };
-    if (d.title !== start.title) body.newText = d.title;  // only what was changed here
-    if (d.status !== start.status) body.done = d.status === "done";
-    if (d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
-    if (d.date && d.date !== day.day) body.newDay = d.date;
-    if (Object.keys(body).length === 3) return true;
+    const body: any = { id: ids.item, day: day.day, line: i.line, text: i.text };
+    if (lost || d.title !== start.title) body.newText = d.title;  // only what was changed here
+    if (lost || d.status !== start.status) body.done = d.status === "done";
+    if (lost || d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
+    if (d.date && (lost || d.date !== day.day)) body.newDay = d.date;
+    if (Object.keys(body).length === 4) return true;
     const out = await send("editItem", body);
     if (!out) findAgain();
-    if (out && body.newDay) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
+    if (out && body.newDay && body.newDay !== day.day) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
     return !!out;
   }
   function findAgain() {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
-    if (!sheet || p.error) return;
+    if (sheet && p.lost) sheet.lost = true;
+    if (!sheet || p.lost || p.error) return;
     const { day, item } = sheet;
     const now = [...(p.data?.days ?? []), ...(p.data?.older ?? [])].find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
-    if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found) });
+    if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found), lost: false, ids: { ...sheet.ids, item: newId() } });
     else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
   }
   function deleteSheet() {
@@ -141,8 +149,7 @@
     if (out) show(t("tasks.movedTomorrow", { n: out.moved }), "ok");
   }
   async function toToday(day: any, i: any) {
-    day.items = day.items.filter((x: any) => x !== i);
-    const out = await send("editItem", { day: day.day, line: i.line, text: i.text, newDay: today });
+    const out = await send("editItem", { day: day.day, line: i.line, text: i.text, newDay: today }, hide(day, i));
     if (out) show(t("tasks.movedToday"), "ok");
   }
 </script>
@@ -176,7 +183,7 @@
     </header>
     {#if day.today && day.items.length}<div class="progress" aria-hidden="true"><span style:width={`${(100 * done) / day.items.length}%`}></span></div>{/if}
     {#if day.items.length}
-      <ul class="rows">{#each day.items as i (i.line + ":" + i.text)}{@render row(day, i, false)}{/each}</ul>
+      <ul class="rows">{#each day.items as i (i.pending ?? i.line + ":" + i.text)}{@render row(day, i, false)}{/each}</ul>
     {:else}<p class="muted small none">{t(day.busy ? "error.busy" : "tasks.none")}</p>{/if}
   </section>
 {/snippet}

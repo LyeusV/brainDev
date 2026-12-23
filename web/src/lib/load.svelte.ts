@@ -1,5 +1,5 @@
 // Load a panel's data with loading and error state: const p = panel("tasks"); p.data, p.error, p.reload(), p.send(action, body).
-import { api, ApiError } from "./api";
+import { api, ApiError, later } from "./api";
 import { errorText } from "./i18n";
 import { show } from "./toast.svelte";
 
@@ -33,7 +33,9 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
       state.loading = false;
     }
   }
-  /** A change the page shows at once; the answer (the new data) replaces it, a refusal reloads it. null: refused. */
+  /** A change the page shows at once; the answer (the new data) replaces it, a refusal reloads it. null: refused, or no answer
+   *  (lost: it may have arrived). undo: takes back what the page showed; the reload may fail too. */
+  let lost = false;
   async function send(action: string, body: any, undo: (() => void) | null = null): Promise<any> {
     const n = changing = ++asked, ended = () => { if (changing === n) changing = 0; };
     try {
@@ -44,6 +46,7 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
       return out;
     } catch (err) {
       ended();
+      lost = later(err);
       undo?.();
       show(errorText(err), "error");
       await reload();
@@ -59,5 +62,5 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
   // live: loaded again when the tab is looked at after a while (not a screen that would lose its place)
   if (live) $effect(() => { window.addEventListener(SHOWN, reload); return () => window.removeEventListener(SHOWN, reload); });
   return { get data() { return state.data; }, set data(v) { shown = ++asked; state.data = v; }, get error() { return state.error; },
-    get loading() { return state.loading; }, reload, send, ask };
+    get loading() { return state.loading; }, get lost() { return lost; }, reload, send, ask };
 }
