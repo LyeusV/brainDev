@@ -21,6 +21,7 @@ import updateCheck
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "LyeusV/brainDev"
+WORKFLOW = "test"  # .github/workflows/test.yml: this one must have run; others only must not be red
 
 
 def git(*args: str) -> str:
@@ -59,7 +60,7 @@ def testsOnGitHub(commit: str) -> str:
     for run in found:  # newest first
         if run.get("headSha") == commit:
             newest.setdefault(run.get("workflowName"), run)
-    if not newest:
+    if WORKFLOW not in newest:
         return f"GitHub has no test run of {commit[:7]}; push it (or start the tests there) and wait until they are green"
     for run in newest.values():
         if run.get("status") != "completed":

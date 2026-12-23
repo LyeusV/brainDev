@@ -32,7 +32,7 @@ class TestRelease(unittest.TestCase):
     def testRefusedUntilGitHubIsGreenForThisCommit(self):
         """gh and git are stand-ins: nothing is asked or published."""
         import release  # noqa: PLC0415
-        sha, run = "a" * 40, {"headSha": "a" * 40, "status": "completed", "conclusion": "success", "workflowName": "tests", "url": "u/1"}
+        sha, run = "a" * 40, {"headSha": "a" * 40, "status": "completed", "conclusion": "success", "workflowName": release.WORKFLOW, "url": "u/1"}
         state = {"status --porcelain": "", "rev-list origin/main..HEAD": "", "rev-parse HEAD": sha, "tag --list v9.9.9": ""}
         answer = {}
 
@@ -52,9 +52,10 @@ class TestRelease(unittest.TestCase):
                           ([{**run, "conclusion": "failure"}], "are red"), ([{**run, "conclusion": "cancelled"}], "are red"),
                           ([run, {**run, "conclusion": "failure"}], ""),  # an older run of the same commit was red
                           ([run, {**run, "workflowName": "web", "conclusion": "failure"}], "are red"),
-                          (None, "not logged in"), (FileNotFoundError("gh"), "is gh installed")):
+                          ([{**run, "workflowName": "web"}], "no test run"), (None, "not logged in"), (FileNotFoundError("gh"), "is gh installed")):
             answer["now"] = now
             self.assertIn(text, problems()) if text else self.assertEqual(problems(), "")
+        self.assertIn(f"name: {release.WORKFLOW}\n", (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8"))
         answer["now"] = [run]
         for what, text in (("status --porcelain", "uncommitted"), ("rev-list origin/main..HEAD", "not pushed"), ("tag --list v9.9.9", "published already")):
             with mock.patch.dict(state, {what: "x"}):
