@@ -105,15 +105,16 @@ class TestFlags(unittest.TestCase):
 
     def testRulesChangedMeansSaved(self):
         self.say("no, I said tabs")
-        time.sleep(0.05)
         self.rules.write_text("- rule\n- tabs\n", encoding="utf-8")
+        os.utime(self.rules, (time.time() + 1, time.time() + 1))
         self.assertEqual(corrections.pending("claude", {"session_id": "sessionB2"}), "")
         self.assertEqual(self.flags(), [])  # saved: dropped without a line
 
     def testProjectRulesCountToo(self):
         self.say("no, I said tabs")
-        time.sleep(0.05)
-        (self.brain / "projects" / "p" / "rules.md").write_text("- tabs\n", encoding="utf-8")
+        rules = self.brain / "projects" / "p" / "rules.md"
+        rules.write_text("- tabs\n", encoding="utf-8")
+        os.utime(rules, (time.time() + 1, time.time() + 1))
         self.assertEqual(corrections.pending("claude", {"session_id": "sessionB2"}), "")
 
     def testRulesChangedBeforeTheCueStillWarns(self):
