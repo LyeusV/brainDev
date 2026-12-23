@@ -1212,6 +1212,9 @@ class TestPlanTrees(Brain):
         with mock.patch.object(type(self.store), "read", lambda _, rel: read(rel)):
             days = plans.data(self.store, {})["days"]
         self.assertEqual([(d["day"], len(d["items"]), d.get("busy", False)) for d in days], [(self.DAY, 1, False), (self.NEXT, 0, True)])
+        for day in (self.NEXT, "2026-10-01"):  # and one far too big for a note, or an old one
+            self.plan("- [ ] x\n" * 300_000, day)
+        self.assertEqual([len(d["items"]) for d in plans.data(self.store, {})["days"]], [1, 0])
         out = plans.deleteItem(self.store, {"day": self.DAY, "line": 1, "text": "today"})
         with mock.patch.object(trashPanel.trash.fsUtil, "readNote", side_effect=PermissionError(13, "in use")):
             self.assertEqual([i["id"] for i in trashPanel.data(self.store, {})["items"]], [out["trashed"]])

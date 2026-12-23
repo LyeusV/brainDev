@@ -465,6 +465,32 @@ class TestContent(Brain):
         self.assertTrue(datas)
         self.assertFalse(any(b"zzSecret" in d for d in datas))
 
+    def testNoteMadePrivateStaysThere(self):
+        """Its text came back beside the private note, and the preview showed it to the agent."""
+        self.put("knowledge/b.md", "zzSecret of B\n")
+        self.turn("sessEDIT", lambda: self.put("knowledge/a.md", "zzSecret edited\n"))
+
+        def work():
+            (self.brain / "private").mkdir(exist_ok=True)
+            os.rename(self.brain / "knowledge/a.md", self.brain / "private/a.md")
+            self.put("private/a.md", "zzSecret edited, and more\n")
+            os.rename(self.brain / "knowledge/b.md", self.brain / "private/other.md")
+        self.turn("sessHIDE", work)
+        for sid in ("sessHIDE", "sessEDIT"):
+            out = self.undo(sid, "--diff").stdout
+            self.assertIn("knowledge/a.md  (it is in private/ now)", out)
+            self.assertNotIn("zzSecret", out)
+            self.undo(sid, "--apply", "--force")
+            self.assertFalse((self.brain / "knowledge/a.md").exists() or (self.brain / "knowledge/b.md").exists())
+
+    def testMovedOnBySomebodyElseIsNotMadeTwice(self):
+        self.turn("sessMOVE", lambda: os.rename(self.brain / "knowledge/a.md", self.brain / "projects/moved.md"))
+        self.turn("sessNEXT", lambda: os.rename(self.brain / "projects/moved.md", self.brain / "projects/moved2.md"))
+        out = self.undo("sessMOVE", "--apply").stdout
+        self.assertIn("it went to projects/moved.md, changed later by session claude sessNEXT", out)
+        self.assertFalse((self.brain / "knowledge/a.md").exists())
+        self.assertTrue((self.brain / "projects/moved2.md").exists())
+
     def testPrivateMovedOutGoesBackIn(self):  # there is no copy: the file itself must not get lost
         self.put("private/mine.md", "zzSecret\n")
         self.turn("sessOUTT", lambda: os.rename(self.brain / "private/mine.md", self.brain / "knowledge/open.md"))

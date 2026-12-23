@@ -139,12 +139,14 @@ class TestIndex(unittest.TestCase):
             self.assertEqual(self.paths(q, prefix=True), ["areas/people/ahmet.md"], q)
         for q in ("O'Reilly", "O'Reilly'nin"):
             self.assertEqual(self.paths(q), ["areas/people/oReilly.md"], q)
-        self.assertEqual(index.words("Ahmet'in Q3'te it's O'Reilly'nin e-posta'yı 2026'da"), ["ahmet", "q3", "o'reilly", "e-posta"])
+        self.assertEqual(index.words("Ahmet'in Q3'te it's O'Reilly'nin e-posta'yı 2026'da can't"), ["ahmet", "q3", "o'reilly", "e-posta", "can't"])
 
     def testCommentsAreNoContent(self):
         write(self.brain, "tasks/bike.md", "# Buy a bike\n\n<!-- status: waiting,\nblocked -->\n\nred `<!-- shown -->` one\n")
         self.assertEqual(self.paths("blocked"), [])
         self.assertEqual(self.paths("shown"), ["tasks/bike.md"])
+        write(self.brain, "resources/html.md", "# Page\n\n```html\n<!-- navbar start -->\n<nav>\n```\n")
+        self.assertEqual(self.paths("navbar"), ["resources/html.md"])  # code of the user
 
     def testKeywordsSkipStopWords(self):
         with index.Index(self.brain) as ix:

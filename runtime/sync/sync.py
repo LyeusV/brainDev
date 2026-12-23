@@ -424,6 +424,24 @@ def machines(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
     return sorted(found.values(), key=lambda e: e["machine"])
 
 
+def leftOut(brain: Path) -> list[str]:
+    """Notes that a .gitignore in a folder of the brain (not the brain's own) keeps from sync."""
+    if not enabled(brain):
+        return []
+    try:
+        found = git.run(brain, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", "*.md").stdout
+        said = git.run(brain, "check-ignore", "-z", "-v", "--stdin", data=found, check=False).stdout if found else b""
+    except git.GitError:
+        return []
+    parts = git.names(said)  # the file with the rule, its line, the rule, the note
+    return [rel for source, rel in zip(parts[::4], parts[3::4]) if source.endswith("/.gitignore")]
+
+
+def inWords(rel: str) -> str:
+    """rel in a message an agent may read."""
+    return "a file in private/" if fsUtil.isPrivate(rel) else rel
+
+
 def warnings(brain: Path, now: float | None = None, others: list[dict] | None = None,
              serviceCheck: bool = True) -> list[dict]:
     """What is wrong with sync, for session start, the web page and brain doctor: [{kind, machine, text, ...}].
@@ -445,18 +463,18 @@ def warnings(brain: Path, now: float | None = None, others: list[dict] | None = 
                       "text": f"brain sync: the last {st['failures']} turns failed: {why} (brain sync status)"})
     for rel in [r for r in st.get("tooBig") or [] if (Path(brain) / r).is_file()]:
         found.append({"kind": "big", "machine": cfg["machine"], "path": rel,
-                      "text": f"brain sync: {rel} is over 95 MB, GitHub takes no such file; it stays only on this machine"})
+                      "text": f"brain sync: {inWords(rel)} is over 95 MB, GitHub takes no such file; it stays only on this machine"})
     for rel in [r for r in st.get("repos") or [] if (Path(brain) / r).is_dir()]:
         found.append({"kind": "repo", "machine": cfg["machine"], "path": rel,
-                      "text": f"brain sync: {rel} is a git repository of its own; its files stay only on this machine"})
+                      "text": f"brain sync: {inWords(rel)} is a git repository of its own; its files stay only on this machine"})
     for key, what in (("locked", "cannot be read, so it is not synced"), ("waiting", "has a newer version that cannot be put in place")):
         for rel in [p for p, since in (st.get(key) or {}).items() if now - since > WAITS]:
             found.append({"kind": key, "machine": cfg["machine"], "path": rel,
-                          "text": f"brain sync: {rel} {what}: is it open in a program? Close it, the next turn goes on"})
+                          "text": f"brain sync: {inWords(rel)} {what}: is it open in a program? Close it, the next turn goes on"})
     if lost := [p for p in st.get("lost") or [] if (Path(brain) / p).is_file()]:
         found.append({"kind": "lost", "machine": cfg["machine"], "paths": lost,
                       "text": f"brain sync: {len(lost)} notes were deleted or emptied without the trash; copies: "
-                              f"{', '.join(lost[:3])}{' ...' if len(lost) > 3 else ''} (brain restore puts one back, "
+                              f"{', '.join(map(inWords, lost[:3]))}{' ...' if len(lost) > 3 else ''} (brain restore puts one back, "
                               "emptying the trash ends this message)"})
     from sync import service  # noqa: PLC0415
     if serviceCheck and service.allowed() and service.wanted(brain) and not service.running(brain):

@@ -4,16 +4,18 @@ brain means trash/; a note that is simply gone (a program's mistake, a half-rest
   more              the turn stops and says how to go on; nothing is sent or taken until then (also when another machine
                     sends such a deletion): `brain sync now restore` puts them back, `brain sync now deleted` lets them go
 A note that was emptied (nothing or only NUL bytes left, as after a power cut) gets its copy in the trash too.
-Moved, renamed and merged notes are not gone: the same content or most of the lines are somewhere else. Neither are notes
+Moved, renamed and merged notes are not gone: the same content or most of the user's lines (own) are somewhere else. Neither are notes
 that went to the trash and were deleted there: sync tells the other machines (note, trashedBetween).
 """
 
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil
+from core.sections import cutBlocks
 from sync import git, tree
 
 FEW = 10
@@ -47,12 +49,12 @@ def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = f
     texts = tree.blobs(brain, [before[p][1] for p in gone] + [after[p][1] for p in new])
     holds = {}  # line -> the new notes that have it
     for n, p in enumerate(new):
-        for line in lines(texts[after[p][1]]):
+        for line in own(texts[after[p][1]]):
             holds.setdefault(line, []).append(n)
-    return [p for p in gone if not kept(lines(texts[before[p][1]]), holds)]
+    return [p for p in gone if not kept(own(texts[before[p][1]]), holds)]
 
 
-def kept(old: set[bytes], holds: dict[bytes, list[int]]) -> bool:
+def kept(old: set[str], holds: dict[str, list[int]]) -> bool:
     """One new note has at least half of the lines."""
     found: dict[int, int] = {}
     for line in old:
@@ -61,8 +63,14 @@ def kept(old: set[bytes], holds: dict[bytes, list[int]]) -> bool:
     return bool(old) and 2 * max(found.values(), default=0) >= len(old)
 
 
-def lines(text: bytes) -> set[bytes]:
-    return {x.strip() for x in text.splitlines() if x.strip()}
+FRAME = re.compile(r"\A\ufeff?---\n.*?\n---\n|<!--.*?-->|^#{2,6} [^\n]*$", re.S | re.M)
+
+
+def own(text: bytes) -> set[str]:
+    """The lines somebody wrote: not what all notes of a kind share (the frontmatter, brain's blocks, the template's comments
+    and headings), or one new task would stand for every task that is gone."""
+    body = cutBlocks(text.decode("utf-8", "replace").replace("\r\n", "\n"))[0]
+    return {x.strip() for x in FRAME.sub("", body).split("\n") if x.strip()}
 
 
 # ---------- emptied from the trash ----------

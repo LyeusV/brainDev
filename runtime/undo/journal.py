@@ -365,9 +365,20 @@ def plan(brain: Path, s: dict) -> list[dict]:
     with Store(brain, wait=10) as st:
         now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
         rows: dict[str, list] = {}
-        for rel, old, new, who, exact in st.rows("SELECT rel, old, new, who, exact FROM change ORDER BY id"):
+        hidden = []  # (time, name, size) of the files that appeared in private/
+        for rel, old, new, who, exact, when in st.rows("SELECT rel, old, new, who, exact, time FROM change ORDER BY id"):
             if rel in s["files"]:
-                rows.setdefault(rel, []).append((old, new, who, exact))
+                rows.setdefault(rel, []).append((old, new, who, exact, when))
+            if new and not old and fsUtil.isPrivate(rel):
+                hidden.append((when, rel.rpartition("/")[2].lower(), new[1:].partition(":")[0]))
+
+        def madePrivate(rel: str, old: str, since: float) -> bool:
+            """The note went into private/ (same name or same size): its text is not to come back where agents read."""
+            later = [(name, size) for when, name, size in hidden if when >= since]
+            return bool(later) and (any(name == rel.rpartition("/")[2].lower() for name, _ in later)
+                                    or str(len(st.content(old) or b"")) in {size for _, size in later})
+        private = {rel for rel, chain in rows.items() if not now.get(rel, ("",))[0] and not fsUtil.isPrivate(rel)
+                   for old, *_, when in chain if old and not noCopy(old) and madePrivate(rel, old, when)}
     items, first = [], {}
     for rel, chain in sorted(rows.items()):
         mine, last = [c for c in chain if s["id"] in c[2].split()], chain[-1][1]
@@ -383,6 +394,8 @@ def plan(brain: Path, s: dict) -> list[dict]:
             item.update(action="skip", why="is as it was before the session")
         elif not old:
             item["action"] = "trash"
+        elif rel in private:
+            item.update(action="skip", why="it is in private/ now")
         elif noCopy(old):
             item.update(action="skip", why="private: no copy is kept" if fsUtil.isPrivate(rel) else
                         "no copy is kept (too big, in use by a program, or changed before brain had read it)")
@@ -412,6 +425,8 @@ def pairMoves(items: list[dict], first: dict, now: dict) -> None:
         old = gone["old"]
         same = [n for n in news if old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":")]
         if not same:
+            if on := next((i for i in items if not i["old"] and not i["now"] and first[i["rel"]] == old and i.get("conflict")), None):
+                gone["conflict"] = f"it went to {on['rel']}, {on['conflict']}"
             continue
         name = gone["rel"].rsplit("/", 1)[-1]
         new = next((n for n in same if n["rel"].rsplit("/", 1)[-1] == name), same[0])

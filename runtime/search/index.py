@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from core import fsUtil, paths
+from core.sections import fences
 
 HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw",
                     "__pycache__", "node_modules"})
@@ -38,7 +39,7 @@ WEIGHTS = "1.0, 5.0, 1.0, 1.0"  # bm25 weights: name, title, body, plain
 WAIT = 5.0  # seconds for another process that writes the index
 MAX_PIECES = 12  # of a file name; a longer one is no name anybody types
 WORD = re.compile(r"[^\W_]+(?:[-'\u2019][^\W_]+)*", re.UNICODE)
-ENDING = re.compile(r"(?<=[^\W_]{2})['\u2019][^\W_]+\Z")  # Ahmet'in, Ahmet's: the name is searched; O'Reilly stays whole
+ENDING = re.compile(r"(?<=[^\W_]{2})['\u2019](?!t\Z)[^\W_]+\Z")  # Ahmet'in, Ahmet's: the name is searched; O'Reilly, can't stay whole
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 DIGITS = re.compile(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
@@ -104,7 +105,10 @@ def nameWords(stem: str) -> str:
 
 def parts(rel: str, text: str) -> tuple[str, str]:
     """(title, body) of a note; the link blocks brain writes (links/auto.py) and comments are left out: they are no content."""
-    text = COMMENT.sub("", OUR_BLOCK.sub("", text))
+    text = OUR_BLOCK.sub("", text)
+    if "<!--" in text:
+        code = fences(text)[0]
+        text = COMMENT.sub(lambda m: m[0] if any(a <= m.start() < b for a, b in code) else "", text)
     body, front = text, ""
     m = FRONT.match(text)
     if m:

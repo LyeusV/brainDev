@@ -471,7 +471,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     if checkUpdate and (line := update.notice(brain, now)):
         head.append(line)
     cardSource, cardText = cards.liveText(brain)
-    cardText = neutralize(cardText.strip())
+    cardText = OWN_HEADING.sub("### ", neutralize(cardText.strip()))
     head += [line for line in (inboxLine(brain, today), taskLine(brain, project), journalLine(brain, today, cardText),
                                correction) if line]
     head += sizeWarnings(brain)

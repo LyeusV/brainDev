@@ -14,6 +14,20 @@ from core import paths  # noqa: E402
 from doctor import doctor  # noqa: E402
 
 
+class TestWindowWithoutAScreen(unittest.TestCase):
+    def testEscWhileSavingWaits(self):
+        """Enter, Esc at once, and the save fails: the window has to stay to say so."""
+        from types import SimpleNamespace  # noqa: PLC0415
+        from capture import window  # noqa: PLC0415
+        alive = SimpleNamespace(is_alive=lambda: True)
+        popup = SimpleNamespace(saving=True, isOpen=True, worker=alive, fade=mock.Mock())
+        self.assertEqual(window.Popup.close(popup), "break")
+        popup.fade.assert_not_called()
+        popup.worker = SimpleNamespace(is_alive=lambda: False)
+        window.Popup.close(popup)
+        popup.fade.assert_called_once()
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
 class TestHotkeyProblems(unittest.TestCase):
     def setUp(self):

@@ -138,11 +138,17 @@ def put(brain: Path, paths: list[str]) -> None:
 
 
 def dropRepos(brain: Path) -> bool:
-    """Until 0.24 a git repository inside the brain went to the other machines as an empty folder."""
+    """Until 0.24 a git repository inside the brain went to the other machines as an empty folder, and a file with a Git LFS
+    rule as a pointer."""
     lines = git.names(git.run(brain, "ls-files", "-s", "-z").stdout)
     if inner := [x.partition("\t")[2] for x in lines if x.startswith(REPO)]:
         git.run(brain, "update-index", "-z", "--force-remove", "--stdin", data=git.lines(inner))
-    return bool(inner)
+    rules = git.run(brain, "check-attr", "-z", "--stdin", "filter", data=git.lines([x.partition("\t")[2] for x in lines])).stdout
+    found = git.names(rules)
+    if big := [p for p, value in zip(found[::3], found[2::3]) if value == "lfs" and (brain / p).is_file()]:
+        git.run(brain, "update-index", "-z", "--force-remove", "--stdin", data=git.lines(big))  # else git takes them for unchanged
+        put(brain, big)
+    return bool(inner or big)
 
 
 # ---------- merging ----------
@@ -301,7 +307,7 @@ def copy(brain: Path, path: str, machine: str, data: bytes, out: Merged) -> str:
     n, new = 1, None
     while new is None or new in out.tree or (Path(brain) / new).exists():
         tail = (end if n == 1 else f"{end}-{n}") + ext
-        new = p.with_name(stem[:120 if len(stem.encode("utf-8", "replace")) > 180 else None] + tail).as_posix()
+        new = p.with_name(stem[:names.COPY_CUT if len(stem.encode("utf-8", "replace")) > 180 else None] + tail).as_posix()
         n += 1
     out.tree[new] = (FILE, keep(brain, data))
     out.copies.append(new)

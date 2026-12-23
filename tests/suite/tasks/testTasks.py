@@ -85,6 +85,8 @@ class TestTasks(unittest.TestCase):
         copy.write_text((self.brain / rel).read_text(encoding="utf-8"), encoding="utf-8")
         self.assertEqual([t["path"] for t in tasks.all(self.brain)], [rel.as_posix()])
         self.assertEqual(tasks.done(self.brain, "write report")["status"], "done")
+        (self.brain / rel).unlink()  # the user kept the copy: now it is the task
+        self.assertEqual([t["path"] for t in tasks.all(self.brain)], [copy.relative_to(self.brain).as_posix()])
 
     def testAddListDoneWithProof(self):
         rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")

@@ -139,9 +139,12 @@ class TestAuto(unittest.TestCase):
         named = lambda word: [p.name for p in self.brain.rglob("*.md") if f"[[{word}" in p.read_text(encoding="utf-8")]  # noqa: E731
         self.assertEqual((named("guitar1.conflict"), named("deploy.conflict")), ([], []))
         self.assertTrue(named("guitar1]]"))
+        self.assertNotIn(copy, auto.orphans(self.brain))
         (self.brain / "resources/guitar1.md").unlink()
         auto.afterSession(self.brain)
         self.assertEqual(named("guitar1]]"), [])
+        self.assertTrue(named("guitar1.conflict"))  # the copy was kept: it is the note now
+        self.assertIn("## Related", self.text(copy))
         self.assertTrue(named("guitar2]]"))
         with mock.patch.object(auto, "read", side_effect=AssertionError):  # nothing came or went: no note is opened
             self.assertEqual(auto.deadLinks(self.brain), [])

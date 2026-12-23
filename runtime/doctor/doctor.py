@@ -32,6 +32,7 @@ from core import fsUtil, hookSafe, names, paths, pythonCheck, settings
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
+from safety.textClean import neutralize
 from search import index
 from trash import trash
 
@@ -57,6 +58,7 @@ SOUL_CHARS = 600        # docs/design.md, brain format section: soul is never cu
 PROFILE_CHARS = 2500    # profile is never cut either
 HOOK_ERROR_DAYS = 7     # report hook crashes this recent
 LIST = 5                # names listed in one aggregated item
+NAME_MAX = 160          # characters of each
 DUP_MIN_CHARS = 80      # a paragraph this long, the same in two notes, is copied text
 DUP_PARAGRAPHS = 3
 WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
@@ -99,7 +101,7 @@ def ago(today: date, days: int) -> str:
 
 
 def short(names: list[str]) -> str:
-    return ", ".join(names[:LIST]) + (f" (+{len(names) - LIST})" if len(names) > LIST else "")
+    return ", ".join(n if len(n) <= NAME_MAX else n[:NAME_MAX - 3] + "..." for n in names[:LIST]) + (f" (+{len(names) - LIST})" if len(names) > LIST else "")
 
 
 class Note:
@@ -120,7 +122,7 @@ class Doctor:
         self._notes: list[Note] | None = None
 
     def add(self, level: str, message: str) -> None:
-        self.items.append({"check": self.current, "level": level, "message": message})
+        self.items.append({"check": self.current, "level": level, "message": neutralize(" ".join(message.split()))})  # it may quote a note
 
     def repair(self, message: str, action) -> None:
         if self.fix:
@@ -480,13 +482,18 @@ def similar(a: Path, b: Path) -> bool:
 
 
 def checkConflicts(d: Doctor) -> None:
-    """Sync conflict copies and git conflict markers: warn only, nothing is moved (9.8)."""
-    names = {n.rel: n for n in d.notes()}
+    """Sync conflict copies and git conflict markers: warn only, nothing is moved (9.8). A conflict copy that was kept, its
+    note is gone: --fix gives it the note's name (links go there)."""
+    known = {n.rel: n for n in d.notes()}
 
     def original(m) -> Note | None:
-        return names.get(f"{posixpath.dirname(n.rel)}/{m.group(1)}{n.path.suffix}".lstrip("/")) if m else None
+        return known.get(f"{posixpath.dirname(n.rel)}/{m.group(1)}{n.path.suffix}".lstrip("/")) if m else None
     for n in d.notes():
         if n.private:
+            continue
+        if (one := names.copyOf(n.rel)) and one not in known and not (d.brain / one).exists():
+            d.repair(f"conflict copy without its note: {n.rel} is {one} again", lambda n=n, one=one: n.path.rename(d.brain / one))
+            known[one] = n
             continue
         twin = original(NUM_COPY.match(n.path.stem))
         if (CONFLICT_NAME.search(n.path.name) or original(COPY_NAME.match(n.path.stem))
@@ -555,8 +562,9 @@ def checkNoteFields(d: Doctor) -> None:
 def rawInUse(d: Doctor, raw: Note) -> bool:
     """A raw capture is still in use while a note in its `usedIn:` exists outside archive/ and is not done
     (status done or cancelled), 9.4."""
-    names = re.findall(r"\[\[([^\]|#]+)", frontmatter(raw.text or "").get("usedin", ""))
-    for name in names:
+    front = re.match(r"---\n(.*?)\n---", raw.text or "", re.S)
+    used = re.search(r"(?im)^usedIn:.*(?:\n(?:[ \t]+|-[ \t]).*)*", front[1]) if front else None  # on one line, or a line each
+    for name in re.findall(r"\[\[([^\[\]|#]+)", used[0] if used else ""):
         stem = name.strip().rsplit("/", 1)[-1].removesuffix(".md")
         for n in d.readable():
             if n.path.stem == stem and n.parts[0] != "archive" and n.parts[:2] != ["inbox", ".raw"] \
@@ -625,7 +633,7 @@ def checkGraph(d: Doctor) -> None:
     counts: dict[tuple[str, str], int] = {}
     sizes: dict[str, int] = {}
     for n in d.readable():
-        if not auto.inScope(n.rel):
+        if not auto.inScope(n.rel) or names.copyOf(n.rel):
             continue
         paras = {" ".join(p.split()).lower() for p in re.split(r"\n\s*\n", auto.outside(n.text))}
         paras = {p for p in paras if len(p) >= DUP_MIN_CHARS}
@@ -756,6 +764,9 @@ def checkSync(d: Doctor) -> None:
         d.add("warn", "brain sync: local work not pushed for over 2 days (brain sync now)")
     for w in syncCore.warnings(d.brain):  # the service, this and other machines, the Drive backup
         d.add("warn", w["text"])
+    if out := syncCore.leftOut(d.brain):
+        d.add("warn", f"brain sync: {len(out)} notes stay only on this machine, a .gitignore beside them says so (a downloaded "
+                      f"project?): {short([syncCore.inWords(rel) for rel in out])}")
 
 
 def checkUpdate(d: Doctor) -> None:

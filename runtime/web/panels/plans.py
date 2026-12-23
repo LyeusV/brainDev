@@ -14,6 +14,7 @@ from trash import trash
 from web import once
 from web.panels.base import PanelError, day, oneLine
 from web.panels.tasks import MAX_NOTES, optional, taskCall
+from web.store import NotAllowed
 
 NAME = "plans"
 DAYS = 14
@@ -63,7 +64,7 @@ def older(store, days: dict) -> list[dict]:
     def look(day: tuple[str, str]) -> dict | None:
         try:
             text = store.read(day[1])
-        except OSError:
+        except (OSError, NotAllowed):  # held by another program, or far too big for a note
             return None
         found = [i for i in itemsOf(text) if not i["done"]] if "[ ]" in text else []
         return {"day": day[0], "path": day[1], "items": found} if found else None
@@ -81,7 +82,7 @@ def data(store, query: dict) -> dict:
             continue
         try:
             text = store.read(rel)
-        except OSError:  # another program holds this one: the other days still show
+        except (OSError, NotAllowed):  # another program holds this one, or it is far too big: the other days still show
             days[d] = {"day": d, "path": rel, "items": [], "busy": True}
             continue
         found = itemsOf(text)

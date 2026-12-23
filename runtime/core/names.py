@@ -20,12 +20,22 @@ from core import fsUtil
 DAY_KINDS = {"plans": "plan", "diary": "diary"}  # folder -> kind of its day notes
 SESSION = "session"
 DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
-CONFLICT_COPY = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(?:\.\w+)?$")  # sync/tree.py copy(): waits for the user, no note of its own
+CONFLICT_COPY = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(\.\w+)?$")  # as sync/tree.py copy() names it
 MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,2}\.md$")  # says only when
 
 
 CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- \[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")
 CARD_BYTES = 4096  # enough of an inbox card for its fields and files
+
+
+COPY_CUT = 120  # characters a conflict copy keeps of a very long name
+
+
+def copyOf(rel: str) -> str | None:
+    """The note a conflict copy belongs to (None: rel is no conflict copy, or its name was too long and was cut). While that note is there, the copy waits for the
+    user to compare the two and is no note of its own; when it is gone, the copy is the note (brain doctor --fix names it so)."""
+    m = CONFLICT_COPY.search(rel)
+    return rel[:m.start()] + (m[1] or "") if m and len(rel[:m.start()].rpartition("/")[2]) != COPY_CUT else None
 
 
 def cardFiles(text: str) -> list[str]:
@@ -71,13 +81,21 @@ def kindFor(rel_folder: str) -> str:
     return "note"
 
 
-def used(brain: Path, name: str) -> bool:
-    """A note of this name is in the brain already, in any folder (not in the trash): a [[link]] must mean one note."""
+def used(brain: Path) -> set[str]:
+    """The file names (small letters) that are taken in the brain, in any folder (not in the trash): a [[link]] must mean one
+    note. Also those sync has seen last: a new note that takes the name of one just gone would look like an edit of it."""
+    found = set()
     for _, dirs, files in os.walk(brain):
-        if name.lower() in (f.lower() for f in files):
-            return True
+        found.update(f.lower() for f in files)
         dirs[:] = [d for d in dirs if d == ".raw" or d != "trash" and not d.startswith(".")]
-    return False
+    if (Path(brain) / ".git").is_dir():
+        from sync import git  # noqa: PLC0415
+        try:
+            found.update(rel.rpartition("/")[2].lower() for rel in git.names(git.run(brain, "ls-files", "-z", timeout=10).stdout)
+                         if not rel.startswith("trash/"))
+        except git.GitError:
+            pass
+    return found
 
 
 def fresh(folder: Path, kind: str, brain: Path, made: datetime | None = None, taken=()) -> Path:
@@ -86,10 +104,10 @@ def fresh(folder: Path, kind: str, brain: Path, made: datetime | None = None, ta
     made = made or datetime.now()
     day = f"{kind}-{made:%Y-%m-%d}"
     timed = f"{day}-{made:%H%M}"
-    n = 1
+    n, there = 1, used(brain)
     while True:
         name = (day if n == 1 else timed if n == 2 else f"{timed}-{n - 1}") + ".md"
-        if name not in taken and not (Path(folder) / name).exists() and not used(brain, name):
+        if name not in taken and name not in there and not (Path(folder) / name).exists():
             return Path(folder) / name
         n += 1
 

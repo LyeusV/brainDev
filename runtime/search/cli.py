@@ -1,7 +1,7 @@
 """`brain search <words>`: ranked search of the brain's notes (search/index.py) for the user and agents.
 
 private/ is left out unless --private (agents never read private/). Output: one line per hit (path, score), the
-snippet under it; --json for scripts. Phrases in double quotes stay together; with no note holding every word,
+snippet under it (marked when it came from outside, as in recall); --json for scripts. Phrases in double quotes stay together; with no note holding every word,
 notes with any of them are shown.
 """
 
@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+from safety.textClean import neutralize
 from search import index
 
 
@@ -23,15 +24,16 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
                 print(f"error: no folder {name} in the brain", file=sys.stderr)
                 return 1
             tops.append(found)
-    hits = index.search(brain, query, limit, private=private, tops=tops)
+    hits = [{**h, "snippet": neutralize(h["snippet"])} for h in index.search(brain, query, limit, private=private, tops=tops)]
     if asJson:
         print(json.dumps({"q": query, "results": hits}, ensure_ascii=False))
         return 0
     if not hits:
         print("no notes found")
         return 0
+    from context import recall  # noqa: PLC0415
     for h in hits:
-        print(f"{h['path']}  ({h['score']})")
+        print(f"{h['path']}  ({h['score']})" + (f"  {recall.OUTSIDE}" if recall.fromOutside(brain, h["path"]) else ""))
         if h["snippet"]:
             print("  " + h["snippet"][:240])
     return 0

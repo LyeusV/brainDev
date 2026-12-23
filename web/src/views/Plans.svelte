@@ -112,7 +112,7 @@
   function findAgain() {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
     if (!sheet || p.error) return;
     const { day, item } = sheet;
-    const now = p.data?.days.find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
+    const now = [...(p.data?.days ?? []), ...(p.data?.older ?? [])].find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
     if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found) });
     else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
   }

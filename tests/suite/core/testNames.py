@@ -54,6 +54,7 @@ class TestNames(unittest.TestCase):
             self.assertEqual(names.fresh(brain / "tasks", "task", brain, made).name, "task-2026-12-23-1405.md")
             (brain / "inbox/.raw/capture-2026-12-23.md").write_text("x")
             self.assertEqual(names.fresh(brain / "inbox", "capture", brain, made).name, "capture-2026-12-23-1405.md")
+            self.assertNotIn("diary-2026-12-23.md", names.used(brain))
 
     def testClaimAtTheSameMoment(self):
         with tempfile.TemporaryDirectory() as tmp:

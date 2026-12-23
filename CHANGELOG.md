@@ -2,6 +2,26 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.7 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.7.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (nothing gets lost):
+- A note deleted without the trash gets its copy and its warning also when a new note was made in the same sync turn. One new task made even 30 gone ones look "merged", so the brake did not stop.
+- A new note no longer takes the name of one that was deleted a moment ago: sync took it for an edit, and the old text was gone.
+- A captured picture or file never gets a name that is already in the brain: a second `image.jpg` filed into the same project took the first one's place.
+- A project folder with Git LFS rules in the brain no longer stops sync on the other machine; its files arrive whole, not as pointers. `brain doctor` names notes that stay on one machine because of a `.gitignore` in such a folder.
+
+Fixed (private things stay private):
+- `brain undo` never brings back or shows a note that was moved into `private/` later.
+- Names of files in `private/` are not in sync's warnings any more.
+- Secret check finds more: a password on the line below its heading, `#define WIFI_PASSWORD "..."`, `WiFi.begin("...", "...")`, `os.environ["..."] = "..."`, `PIN = 4821`, PUK, BitLocker recovery keys, 2FA keys and the keys of seven more services. It leaves chip pins (`GPIO_NUM_21`, `PA15/JTDI`) and `postgres:postgres@localhost` alone.
+- `brain search` marks text that came from outside, as the hints before a message do, and everything in `inbox/` counts as such.
+
+Fixed (from 0.26.6): an older plan item is saved once when the connection drops; a conflict copy that was kept while its note was deleted is a task again; PINs such as `4821#` are found.
+
+Fixed: Esc right after Enter in the capture window no longer hides that saving failed; `usedIn` with several notes is read; undo says so when a note it moved was moved on by somebody else.
+
 ## 0.26.6 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.6.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

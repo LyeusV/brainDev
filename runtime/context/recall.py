@@ -100,10 +100,12 @@ def markShown(agent: str, data: dict, rels: list[str]) -> None:
         remember(state, (shownBefore(state) if data.get("source") == "resume" else []) + rels)
 
 
-def fromOutside(path: Path) -> bool:
-    """A note with captured text: `trust: untrusted`, or a block between capture's untrusted marks."""
+def fromOutside(brain: Path, rel: str) -> bool:
+    """A note with captured text: in inbox/, `trust: untrusted`, or a block between capture's untrusted marks."""
+    if rel.startswith("inbox/"):  # a captured .md file has no mark of its own
+        return True
     try:
-        text = fsUtil.readNote(path)
+        text = fsUtil.readNote(brain / rel)
     except OSError:
         return True
     front = index.FRONT.match(text)
@@ -137,7 +139,7 @@ def find(brain: Path, prompt: str, seen=(), today: str | None = None) -> list[di
                 break
             shared = ix.shared(h["path"], terms)
             if shared >= min(MIN_SHARED, len(terms)):
-                found.append({**h, "shared": shared, "outside": fromOutside(brain / h["path"])})
+                found.append({**h, "shared": shared, "outside": fromOutside(brain, h["path"])})
             if len(found) == MAX_NOTES:
                 break
         return found

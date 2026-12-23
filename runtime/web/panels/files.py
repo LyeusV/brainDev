@@ -71,8 +71,8 @@ def attach(store, body: dict) -> dict:
     folder = store.brain / ("private/attachments" if body.get("private") == "1" else "attachments")
     with lock.held(store.brain, LOCK):
         folder.mkdir(parents=True, exist_ok=True)
-        stem, n = f"image-{store.now():%Y-%m-%d-%H%M%S}", 1
-        while names.used(store.brain, (free := stem + (f"-{n}" if n > 1 else "")) + suffix):  # ![[name]] must mean one file
+        stem, n, there = f"image-{store.now():%Y-%m-%d-%H%M%S}", 1, names.used(store.brain)
+        while (free := stem + (f"-{n}" if n > 1 else "")) + suffix in there:  # ![[name]] must mean one file
             n += 1
         path = folder / (free + suffix)
         store.journal([store.rel(path)])

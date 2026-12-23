@@ -14,7 +14,9 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree (sha
 # the user's own git settings must not change or stop the sync: line ends, hooks, commit signing, what git ignores or filters everywhere
 FIXED = ("-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.longpaths=true",
          "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.fsync=committed", "-c", "core.fsyncMethod=batch",
-         "-c", "core.excludesFile=/dev/null", "-c", "core.attributesFile=/dev/null")
+         "-c", "core.excludesFile=/dev/null", "-c", "core.attributesFile=/dev/null",
+         # a folder with Git LFS rules in the brain (a downloaded project): the files themselves, not pointers to nowhere
+         "-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false")
 
 
 class GitError(Exception):

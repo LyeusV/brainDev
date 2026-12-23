@@ -571,6 +571,18 @@ class TestOddInput(unittest.TestCase):
             capture.claimFile(self.brain, self.brain / "inbox", "rules", ".md")
         self.assertEqual(sorted(p.name for p in (self.brain / "inbox").glob("*ules*")), ["capturedRules.md", "capturedRules2.md"])
 
+    def testSecondPictureOfAProjectGetsItsOwnName(self):
+        """Filed beside the first one of the same name it took its place."""
+        there = self.brain / "projects/shop"
+        there.mkdir(parents=True)
+        for data in (b"1", b"2", b"3"):
+            capture.captureUpload(self.brain, "image.jpg", data)
+            for p in [*(self.brain / "inbox").glob("image*"), *(self.brain / "inbox").glob("capture-*")]:
+                self.assertFalse((there / p.name).exists())
+                p.rename(there / p.name)
+        self.assertEqual({p.name: p.read_bytes() for p in there.glob("image*")},
+                         {"image.jpg": b"1", "image2.jpg": b"2", "image3.jpg": b"3"})
+
     def testPrivateFileStaysThere(self):
         (self.brain / "private").mkdir()
         (self.brain / "private" / "bank.md").write_text("iban", encoding="utf-8")

@@ -442,6 +442,75 @@ class TestLossBrake(Two):
         self.assertEqual(read(self.b, kept[0]), "text\n")
         self.assertEqual([w["paths"] for w in sync.warnings(self.a) if w["kind"] == "lost"], [kept])
 
+    def testANewNoteDoesNotStandForGoneOnes(self):
+        """Tasks share almost every line but the user's: one new task made 30 gone ones look merged."""
+        text = "---\ntype: task\nstatus: inbox\nowner:\ndue:\n---\n# {}\n\n<!-- status: inbox, active -->\n\n## Notes\n"
+        rels = [f"tasks/task-2026-12-19-{i}.md" for i in range(guard.FEW + 5)]
+        for rel in rels:
+            write(self.a, rel, text.format(f"job {rel}"))
+        self.meet()
+        (self.a / rels[0]).unlink()
+        write(self.a, "tasks/task-2026-12-23.md", text.format("bread"))
+        self.meet()
+        self.assertEqual([p.name for p in (self.b / "trash").rglob("*.md")], ["task-2026-12-19-0.md"])
+        for rel in rels[1:]:
+            (self.a / rel).unlink()
+        write(self.a, "tasks/task-2026-12-23-1000.md", text.format("milk"))
+        self.assertIn("14 notes are gone", sync.tick(self.a))
+
+    def testANewNoteTakesNoNameThatSyncStillKnows(self):
+        from core import names  # noqa: PLC0415
+        (self.a / "notes").mkdir(exist_ok=True)
+        first = names.claim(self.a / "notes", "note", self.a)
+        first.write_text("the old text\n", encoding="utf-8")
+        self.meet()
+        first.unlink()  # not through the trash
+        second = names.claim(self.a / "notes", "note", self.a)
+        self.assertNotEqual(second.name, first.name)
+        second.write_text("something else\n", encoding="utf-8")
+        self.meet()
+        self.assertEqual([p.read_text(encoding="utf-8") for p in (self.b / "trash").rglob("*.md")], ["the old text\n"])
+
+    def testAFolderWithLfsAndIgnoreRules(self):
+        """A project downloaded as a ZIP: git-lfs stopped the other machine, or put a pointer in the file's place."""
+        real = os.environ | {"GIT_CONFIG_COUNT": "3"}
+        for n, (key, value) in enumerate((("filter.lfs.clean", "false"), ("filter.lfs.smudge", "false"), ("filter.lfs.required", "true"))):
+            real |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
+        write(self.a, "resources/arm/.gitattributes", "*.pdf filter=lfs diff=lfs merge=lfs -text\n")
+        write(self.a, "resources/arm/.gitignore", "docs/\n")
+        write(self.a, "resources/arm/docs/how.md", "how\n")
+        write(self.a, "resources/arm/private/docs/mine.md", "mine\n")
+        write(self.a, "resources/arm/manual.pdf", "%PDF the real file\n")
+        with mock.patch.dict(os.environ, real):
+            self.meet(clean=False)
+            self.assertEqual(read(self.b, "resources/arm/manual.pdf"), "%PDF the real file\n")
+            from doctor import doctor  # noqa: PLC0415
+            said = [m for _, m in doctor.check(self.a) if "a .gitignore beside them" in m]
+        self.assertEqual(len(said), 1)
+        self.assertIn("2 notes stay only on this machine", said[0])
+        self.assertIn("resources/arm/docs/how.md", said[0])
+        self.assertNotIn("mine.md", said[0])
+
+    def testAPointerFromAnOlderVersionBecomesTheFile(self):
+        write(self.a, "resources/arm/.gitattributes", "*.pdf filter=lfs -text\n")
+        write(self.a, "resources/arm/manual.pdf", "pointer!\n")
+        os.utime(self.a / "resources/arm/manual.pdf", (1e9, 1e9))
+        self.meet(clean=False)
+        write(self.a, "resources/arm/manual.pdf", "realfile\n")  # as long and as old: git takes it for what it has
+        os.utime(self.a / "resources/arm/manual.pdf", (1e9, 1e9))
+        self.meet(clean=False)
+        self.assertEqual(read(self.b, "resources/arm/manual.pdf"), "pointer!\n")
+        sync.updateState(self.a, repos=None)  # as an older version left it
+        self.meet(clean=False)
+        self.assertEqual(read(self.b, "resources/arm/manual.pdf"), "realfile\n")
+
+    def testNamesInPrivateAreNotInTheWarnings(self):
+        write(self.a, "private/bankName.md", "x\n")
+        sync.updateState(self.a, tooBig=["private/bankName.md"], lost=["private/bankName.md"])
+        said = " ".join(w["text"] for w in sync.warnings(self.a))
+        self.assertIn("a file in private/ is over 95 MB", said)
+        self.assertNotIn("bankName", said)
+
     def testTrashingAndEmptyingTheTrashIsNoLoss(self):
         from trash import trash  # noqa: PLC0415
         self.share("notes/x.md", "text\n")

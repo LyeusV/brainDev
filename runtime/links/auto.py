@@ -60,17 +60,20 @@ def saveState(brain: Path, **values) -> None:
     fsUtil.atomicWrite(stateFile(brain), json.dumps({**readState(brain), **values}) + "\n")
 
 
+def noteRels(rels) -> list[str]:
+    """Without the conflict copies whose note is there: they go when the user has compared the two."""
+    here = set(rels)
+    return [r for r in rels if names.copyOf(r) not in here]
+
+
 def inScope(rel: str, days: bool = False) -> bool:
-    """Not a conflict copy: it goes when the user has compared it."""
     parts = rel.split("/")
-    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel) \
-        and not names.CONFLICT_COPY.search(rel)
+    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
 
 
 def linkable(rel: str) -> bool:
-    """[[...]] can name the note: one with these letters in its name is no link for Obsidian, nor for brain. Not a conflict
-    copy (inScope)."""
-    return not re.search(r"[\[\]|#^]", rel) and not names.CONFLICT_COPY.search(rel)
+    """[[...]] can name the note: one with these letters in its name is no link for Obsidian, nor for brain."""
+    return not re.search(r"[\[\]|#^]", rel)
 
 
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
@@ -99,8 +102,8 @@ def outside(text: str) -> str:
     return text
 
 
-def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
-    """rels of the notes related to rel (best first)."""
+def picks(ix: index.Index, rel: str, own: str, resolve, here: set[str]) -> list[str]:
+    """rels of the notes related to rel (best first), out of here."""
     row = ix.content(rel)
     if not row:
         return []
@@ -109,7 +112,7 @@ def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
         return []
     terms = [w for w, _ in keys]
     hits = [h for h in ix.query(" OR ".join(index.quote(w) for w in terms), 25, private=False, skip=[rel],
-                                tops=list(SCOPE), quick=True) if inScope(h["path"])]
+                                tops=list(SCOPE), quick=True) if inScope(h["path"]) and h["path"] in here]
     linked = {t for kind, t in parseLinks(own, rel, resolve) if kind == "note"}
     out = []
     best = hits[0]["score"] if hits else 0
@@ -172,14 +175,15 @@ def folderMoved(brain: Path, old: str, new: str) -> None:
 
 def changedNotes(brain: Path, since: float, wrote: dict | None = None) -> list[str]:
     """Notes changed since then; not those whose last change was our own block (wrote: rel -> file time)."""
-    return [rel for rel, path, st in index.visible(brain) if inScope(rel, days=True) and st.st_mtime > since
-            and (wrote or {}).get(rel) != st.st_mtime_ns]
+    found = {rel: st for rel, _, st in index.visible(brain)}
+    return [rel for rel in noteRels(found) if inScope(rel, days=True) and found[rel].st_mtime > since
+            and (wrote or {}).get(rel) != found[rel].st_mtime_ns]
 
 
 def deadLinks(brain: Path) -> list[str]:
     """The notes whose Related block names a note that is gone (deleted, renamed) or a conflict copy. Looked for only when
     a note came or went since the last pass."""
-    rels = [rel for rel, _, _ in index.visible(brain)]
+    rels = noteRels([rel for rel, _, _ in index.visible(brain)])
     now = hashlib.sha1("\n".join(sorted(r for r in rels if inScope(r))).encode("utf-8", "replace")).hexdigest()
     if readState(brain).get("names") == now:
         return []
@@ -188,17 +192,17 @@ def deadLinks(brain: Path) -> list[str]:
     for rel, found in zip(here, fsUtil.sideBySide(lambda rel: read(brain / rel), here)):
         if found and (span := blockSpan(found[1], "related")):
             named = [resolve(x, rel) for x in re.findall(r"(?m)^- \[\[(.+)\]\]", found[1][span[0]:span[1]])]
-            out += [rel] if any(not n or not linkable(n) for n in named) else []
+            out += [] if all(named) else [rel]
     saveState(brain, names=now)
     return out
 
 
 def edits(ix: index.Index, notes: list[str] | None, rels: list[str], name) -> list[tuple]:
     """(rel, stamp, text, new text, number of links) of each note whose Related block changes. Nothing is written yet."""
-    resolve = resolver(rels)
+    resolve, here = resolver(rels), set(rels)
     out = []
     done: set[str] = set()
-    targets = sorted({r for r in (notes if notes is not None else rels) if inScope(r, days=True)})
+    targets = sorted({r for r in (notes if notes is not None else rels) if inScope(r, days=True) and r in here})
     while targets:  # a changed note's picks are looked at once more: the new note may belong in their blocks
         batch, targets = targets, []
         done.update(batch)
@@ -206,7 +210,7 @@ def edits(ix: index.Index, notes: list[str] | None, rels: list[str], name) -> li
             if found is None:
                 continue
             stamp, text = found
-            chosen = picks(ix, rel, outside(text), resolve)
+            chosen = picks(ix, rel, outside(text), resolve, here)
             if notes is not None and rel in notes:
                 targets += [c for c in chosen if c not in done and c not in targets]
             new = withBlock(text, "related", "Related", [f"- [[{name(r)}]]" for r in chosen])
@@ -222,7 +226,7 @@ def run(brain: Path, notes: list[str] | None = None, preview: bool = False, cont
     brain = Path(brain).resolve()
 
     def work(ix: index.Index) -> tuple:
-        rels = [r for (r,) in ix.con.execute("SELECT rel FROM files")]
+        rels = noteRels([r for (r,) in ix.con.execute("SELECT rel FROM files")])
         name = namer(rels)
         return rels, name, edits(ix, notes, rels, name)
     rels, name, found = index.using(brain, work)
@@ -269,7 +273,7 @@ def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None 
     brain = Path(brain).resolve()
     folder = folder.replace("\\", "/").strip("/")
     if rels is None:
-        rels = [rel for rel, _, _ in index.visible(brain)]
+        rels = noteRels([rel for rel, _, _ in index.visible(brain)])
     if not folder or fsUtil.isPrivate(folder + "/") or folder.split("/")[0] in ("trash", ".brain"):
         return [f"moc: {folder or '(root)'}: not a note folder"]
     hub = hubOf(brain, folder, create)
@@ -348,7 +352,7 @@ def orphans(brain: Path) -> list[str]:
         if found:
             linked.add(rel)
             linked.update(found)
-    return sorted(r for r in rels if inScope(r) and r not in linked and not r.endswith("/index.md"))
+    return sorted(r for r in noteRels(rels) if inScope(r) and r not in linked and not r.endswith("/index.md"))
 
 
 def remove(brain: Path, preview: bool = False) -> list[str]:

@@ -308,6 +308,9 @@ class Popup:
             self.root.after(10, self.fade, alpha + 0.5)
 
     def close(self, _event=None):
+        worker = getattr(self, "worker", None)
+        if self.saving and worker and worker.is_alive():  # closes when it is saved; a save that fails must be seen
+            return "break"
         if self.isOpen:
             self.saving = True  # a queued Enter during the fade saves nothing
             self.fade(1.0, out=True)

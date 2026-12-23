@@ -116,7 +116,7 @@ def walk(brain: Path):
             for path in fsUtil.walkFiles(brain / top, SKIP):
                 if fsUtil.isPrivate(path.relative_to(brain).as_posix()):  # Private/: any case
                     continue
-                if path.suffix.lower() == ".md" and not names.CONFLICT_COPY.search(path.name):
+                if path.suffix.lower() == ".md" and not ((one := names.copyOf(path.name)) and path.with_name(one).is_file()):
                     yield path
 
 

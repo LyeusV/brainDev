@@ -4,7 +4,7 @@
                                   into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
 Shell commands: blocked only when the command text holds a secret and writes into the brain outside private/: a write
 target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, sed -i x, open(x, 'w'), Path(x).write_text,
-node's writeFileSync('x')) inside the brain, `brain capture` / `brain task add`,
+node's writeFileSync('x')) inside the brain, `brain capture` / `brain task add|done`,
 or a script write call (.write(, print(file=, open(.., 'w')) without a readable target, run in the brain or naming a
 brain path outside private/. `2>&1`, `> /dev/null`, the clipboard and words in a commit message are no write. A guess
 from the text: a script or `brain capture <file>` that reads the secret from elsewhere is missed, and so is a secret in
@@ -19,8 +19,8 @@ changeme), references in code (os.environ[...], config.api_key) and paths do not
 Markdown marks (plain): **Password:** X, `X`, | Password | X | and a table's column named Password.
 Known limits (a guess from the text, not a proof): a password made only of words (correcthorsebatterystaple) or
 under 7 characters; a password with no word such as "password" or "şifre" next to it ("kedi1234 is the one");
-recovery codes and seed phrases; .pgpass lines; a secret split over two lines or two edits (an edit that adds only the
-value), encoded, or in a picture or a PDF.
+seed phrases and short recovery codes; .pgpass lines; a secret split over two edits (an edit that adds only the value),
+encoded, or in a picture or a PDF.
 """
 
 import base64
@@ -48,7 +48,7 @@ SHORT_NAME = r"(?<![A-Za-z])(?:pass|pw)"  # also "pass: 1523" of a test run: a n
 KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_-]?key)?|token|api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key|"
             r"preshared[_-]?key|app[_-]?key|auth[_-]?key|_pat(?![A-Za-z])|encryption[_-]?key|signing[_-]?key|credentials?|"
             r"(?:api|gizli|özel|erişim|şifreleme)[ _-]?anahtar[ıi]?)")
-ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?[ \t]{0,10}(?::=|=>|=(?!=)|:(?!:))[ \t]{0,10}"
+ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?\]?[ \t]{0,10}(?::=|=>|=(?!=)|:(?!:))[ \t]{0,10}"  # also os.environ["X"] = "..."
 
 
 def assigned(name: str, g: str) -> str:
@@ -58,13 +58,19 @@ def assigned(name: str, g: str) -> str:
 
 
 TOKEN = r"(?<![A-Za-z0-9_-])"
+WORD = (r"(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|pin(?: code| kodu)?|puk)"
+        r"(?:['’]s(?=[ \t])|['’]?(?:m[ıi]z|n[ıi]z|l[ae]r[ıi]|s[ıi]|y[ıi]|m|n)?(?:[ıi]m|[ıi]|n[ıi])?)")
 # "şifrem X", "sunucu parolası X", "the password for the NAS is X": no = or : needed after the word
-SENTENCE = (r"(?i)(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|pin(?: code| kodu)?)"
-            r"(?:m[ıi]z|n[ıi]z|l[ae]r[ıi]|s[ıi]|y[ıi]|m|n)?(?:[ıi]|n[ıi])?"
+SENTENCE = (r"(?i)" + WORD +
             r"(?:[ \t]{1,3}(?:for|of)(?:[ \t]{1,3}(?:the|my|our))?[ \t]{1,3}[\w.-]{1,30})?"
             r"(?P<sep>(?:[ \t]{0,3}:|(?:[ \t]{1,3}(?:is|are|was|şu|su|şudur|olarak|değişti|(?:changed|set|reset)[ \t]{1,3}to))+:?|"
             r"[ \t]{0,3}->|[ \t]{1,3}[-–—])?)"
             r"[ \t]{1,5}(?:şu[ \t]{0,3}:[ \t]{0,3})?[\"']?(?P<w>[^\s\"'`<>]{4,100})")
+# "## Wi-Fi şifresi" or "Şifre:", and the value alone on the next line
+BELOW = (r"(?i)" + WORD + r"(?:[ \t]{0,3}\([^()\n]{1,40}\))?[*_`]{0,3}[ \t]{0,3}(?P<sep>:?)[*_`]{0,3}[ \t]{0,3}\n(?:[ \t]{0,8}\n){0,2}"
+         r"(?:[ \t]{0,8}```\w{0,10}\n)?[ \t]{0,8}(?:[-*+>][ \t]{1,3})?[*_`\"']{0,3}(?P<w>[^\s\"'`<>|]{4,100})[*_`\"']{0,3}[ \t]{0,3}(?=\n|$)")
+# WIFI_PASSWORD, STA_PSK ... as a name inside other text
+NAMED_PASS = r"\w{0,40}?(?:password|passwd|passphrase|pass|pwd|psk|şifre|sifre|parola)\w{0,20}"
 PATTERNS = [  # (kind, regex)
     ("private key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
     ("private key", r"\bPuTTY-User-Key-File-\d:|\bAGE-SECRET-KEY-1[A-Z0-9]{50,}"),
@@ -83,7 +89,11 @@ PATTERNS = [  # (kind, regex)
                     r"dop_v1_[0-9a-f]{40,}|dapi[0-9a-f]{32}\b|shp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}|ntn_[A-Za-z0-9]{30,}|"
                     r"secret_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|HRKU-[A-Za-z0-9_-]{30,}|"
                     r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{30,}|"
-                    r"[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})"),  # the last: Discord bot
+                    r"[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}|"  # Discord bot
+                    r"(?:gsk_|xai-|pplx-|r8_)[A-Za-z0-9]{30,}|tskey-[a-z]{3,10}-[A-Za-z0-9-]{12,}|tvly-[A-Za-z0-9-]{20,}|sbp_[0-9a-f]{40})"),
+    ("recovery key", r"(?<![\d-])(?P<v>\d{6}(?:-\d{6}){7})(?![\d-])"),  # BitLocker
+    ("recovery key", r"(?i:\b(?:2fa|mfa|totp|otp|authenticator|iki (?:adımlı|faktörlü)))\b[^\n]{0,40}?[ \t:=]"
+                     r"(?P<v>(?=[A-Z2-7]{0,63}[2-7])[A-Z2-7]{16,64}|(?=[a-z2-7 ]{0,60}[2-7])(?:[a-z2-7]{4} ){3,12}[a-z2-7]{4})(?![\w-])"),
     ("Telegram bot token", r"(?<![A-Za-z0-9_])(?:bot)?\d{8,10}:" + RAND + r"[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
     ("webhook URL", r"\bhooks\.slack\.com/services/T[A-Z0-9]{6,20}/B[A-Z0-9]{6,20}/[A-Za-z0-9]{16,}|"
                     r"\bdiscord(?:app)?\.com/api/webhooks/\d{10,25}/[A-Za-z0-9_-]{30,}|"
@@ -98,7 +108,7 @@ PATTERNS = [  # (kind, regex)
                      r"(?P<v>(?=[A-Za-z0-9._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{20,})"),
     ("session cookie", r"(?i)(?<![A-Za-z0-9_-])(?:PHPSESSID|JSESSIONID|connect\.sid|sessionid|session)="
                        r"(?P<k>[A-Za-z0-9%._+/-]{16,200})"),
-    ("password in URL", r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{0,30}://[^\s:/@]{0,200}:(?P<v>[^\s/@]{3,200})@[^\s/]"),
+    ("password in URL", r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{0,30}://(?P<user>[^\s:/@]{0,200}):(?!(?P=user)@)(?P<v>[^\s/@]{3,200})@[^\s/]"),
     ("password in command", r"\bcurl\b[^\n]{0,300}?[ \t](?:-u|--user)(?:[ \t]{1,3}|=)[\"']?[^\s:\"'$]{1,100}:"
                             r"(?P<p>[^\s\"'$]{6,200})"),
     ("password in command", r"\b(?:sshpass|docker[ \t]+login)\b[^\n]{0,200}?[ \t]-p[ \t]{0,3}[\"']?(?P<p>[^\s\"'$]{6,200})"),
@@ -114,7 +124,15 @@ PATTERNS = [  # (kind, regex)
     ("password or key", r"(?i)<(?:password|passwd|pwd)>(?P<p>[^<\n]{6,200})</|"
                         r"<(?:secret|token|api[_-]?key)>(?P<k>[^<\n]{10,200})</|"
                         r"\bkey=[\"'][A-Za-z]{0,30}(?:password|secret|token|apikey)[\"'][ \t]{1,5}value=[\"'](?P<kq>[^\"'\n]{10,200})"),
+    ("password or key", r"(?i)#[ \t]{0,3}define[ \t]{1,10}" + NAMED_PASS + r"[ \t]{1,20}\"(?P<pq>[^\"\n]{1,200})\"|"
+                        r"\bdefine\([ \t]{0,3}[\"']" + NAMED_PASS + r"[\"'][ \t]{0,3},[ \t]{0,3}[\"'](?P<ps>[^\"'\n]{1,200})[\"']"),
+    ("Wi-Fi password", r"(?i)\bwifi\w{0,10}\.(?:begin|softAP|addAP)\([^,\n]{1,100},[ \t]{0,5}\"(?P<pq>[^\"\n]{1,200})\""),
     ("password or key", SENTENCE),
+    ("password or key", BELOW),
+    ("password or key", r"(?i)\b(?:set|chang|reset|updat)(?:e|ed|ing|ting)?[ \t]{1,3}(?:[\w'-]{1,20}[ \t]{1,3}){0,3}?pass(?:word|code|phrase)"
+                        r"(?P<sep>[ \t]{1,3}to)[ \t]{1,3}[\"']?(?P<w>[^\s\"'`<>]{4,100})"),
+    ("password or key", r"(?i)(?<![\w.-])(?:pin|puk)(?:['’]?(?:i|im|imiz|iniz|in))?(?: code| kodu)?[ \t]{0,3}(?P<sep>[:=])[ \t]{0,3}"
+                        r"(?P<w>[#*]?\d{4,12}[#*]?)(?![\w.-])"),  # PIN:4821, PIN = 4821
     ("password or key", r"(?i)(?<![\w.-])(?:token|api[ _-]?key|secret)(?:[ \t]{1,3}(?:is|şu))?:?[ \t]{1,5}"
                         r"(?P<g>(?=[A-Za-z0-9_-]{0,100}\d)[A-Za-z0-9_-]{24,100})"),  # g: only when nothing else said it
 ]
@@ -128,7 +146,7 @@ PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}]|\$\(|x{4,}|\*{3,}|0{6,}|example
 NOT_PASSWORD = re.compile(r"(?i)^(?:(?:1|one|last)password|keepass(?:xc)?\d*|(?:sha|md|aes|rsa|ed|argon|bcrypt|scrypt|"
                           r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}(?:-(?:gcm|cbc|ctr|ccm|xts|siv|rsa|ecdsa|poly1305|sha\d{1,3})){0,3}|[2m]fa|"
                           r"\d{4}-\d{2}-\d{2}.{0,8}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4}|\d{2,5}x\d{2,5}|"
-                          r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|[*&][A-Za-z_-]+)$")  # the last: a YAML alias
+                          r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|[*&@][A-Za-z_.-]+)$")  # the last: a YAML alias, @property
 CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"]
 # unquoted and built like a name in code: args.password1, user_password, userPassword2
 NAME_IN_CODE = re.compile(r"^(?:[A-Za-z_]\w{0,60}(?:\??\.[A-Za-z_]\w{0,60}){1,8}\??|[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}|"
@@ -156,7 +174,7 @@ IN_PLACE = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:sed|perl)\b((?:\"[^\
 BRAIN_WRITE = re.compile(r"(?:^|[;&|\n(])[ \t]{0,10}(?:env[ \t]{1,5})?(?:[A-Za-z_]\w{0,40}=[^\s;|&]{0,200}[ \t]{1,5}){0,5}"
                          r"(?:(?:python3?|py)(?:[ \t]{1,5}-[A-Za-z0-9.]{1,10}){0,5}[ \t]{1,5}"
                          r"[\"']?[^\s\"';|&]{0,300}brain\.py|[\"']?[^\s\"';|&]{0,300}(?<![\w-])brain(?:\.cmd|\.exe)?)[\"']?[ \t]{1,5}"
-                         r"(?:capture|task[ \t]{1,5}add)\b([^;&|\n]{0,4000})")
+                         r"(?:capture|task[ \t]{1,5}(?:add|done))\b([^;&|\n]{0,4000})")
 CHDIR = re.compile(r"(?:^|[;&|\n({])[ \t]{0,10}(?:cd|pushd|chdir|sl|Set-Location)[ \t]{1,10}(?:(?:/d|-(?:Literal)?Path)[ \t]{1,10})?" + TARGET, re.I)
 COPY = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:cp|mv|copy|move|Copy-Item|Move-Item)\b([^;&|\n]{0,2000})", re.I)
 ARG = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'|\S+")
@@ -186,7 +204,7 @@ def isPassword(value: str, sep: bool = True) -> bool:
     (4+ digits after : or "is", 6+ without)."""
     if reference(value) or NOT_PASSWORD.match(value) or placeholder(value):
         return False
-    if re.fullmatch(r"\d{4,12}[#*]?", value):
+    if re.fullmatch(r"[#*]?\d{4,12}[#*]?", value):
         return sep or len(value) >= 6
     return (len(value) >= 7 and any(c.isalpha() for c in value)
             and any(c.isdigit() or c in "!@#$%^&*+=?" for c in value.rstrip("!?.")))
@@ -203,9 +221,17 @@ def isKey(value: str) -> bool:
     return not (len(parts) > 1 and all(p.isalpha() or len(p) <= 5 for p in parts))
 
 
+def isPin(value: str, sep: bool) -> bool:
+    """A number, or a mix of small and capital letters, digits and symbols. Anything else after "pin" is a pin of a chip:
+    SPI1_SCK, GPIO21/GPIO22, PA15/JTDI, RELAY_1, TRIG=D7."""
+    if number := re.match(r"([#*]?\d{4,12}[#*]?)(?:/|$)", value):
+        return isPassword(number[1], sep)
+    return isPassword(value, sep) and all(re.search(x, value) for x in ("[a-zçğıöşü]", "[A-ZÇĞİÖŞÜ]", r"\d", r"[!@#$%^*?]"))
+
+
 def secretMatch(m: re.Match, kind: str) -> bool:
     """The match holds a real secret: judged by the name of the group that took the value (see PATTERNS)."""
-    group = next((n for n, v in m.groupdict().items() if v is not None and n != "sep"), None)
+    group = next((n for n, v in m.groupdict().items() if v is not None and n not in ("sep", "user")), None)
     value = m.group(group) if group else m.group(0)
     if group is None or group == "v":
         return not placeholder(value, kind)
@@ -219,11 +245,10 @@ def secretMatch(m: re.Match, kind: str) -> bool:
     value = value.rstrip(".,;:)]}")
     if not quoted and (CALL.search(value) or group != "w" and NAME_IN_CODE.match(value)):
         return False
-    if group[0] == "w" and m.group(0)[:3].lower() == "pin" and not re.fullmatch(r"\d{4,12}", value):
-        return False  # `SPI pinleri: SPI1_SCK`, `pin: GPIO21/GPIO22`: a pin of a chip
     if group[0] == "w":  # "kart pini 4821", "şifresi 4821": a number may follow at once, a year not
         own = re.search(r"(?i)(?:[ıi]|m|kodu|code)$", m.group(0)[:m.start("w") - m.start()].rstrip(" \t\"'")) and not re.match(r"(?:19|20)\d\d$", value)
-        return isPassword(value, bool(m.group("sep") or own))
+        judge = isPin if m.group(0)[:3].lower() in ("pin", "puk") else isPassword
+        return judge(value, bool(m.group("sep") or own or "\n" in m.group(0)))
     if group[0] in "pt":
         return " " not in value and isPassword(value) and not (group[0] == "t" and value.isdigit())
     if kind == "session cookie" and UUID.match(value):
@@ -243,7 +268,7 @@ def chunks(text: str):
             return
 
 
-NAMED = re.compile(r"(?i)pass|pwd|\bpw\b|şifre|sifre|parola|\bpin|token|secret|key|anahtar")
+NAMED = re.compile(r"(?i)pass|pwd|\bpw\b|şifre|sifre|parola|\bpin|\bpuk|token|secret|key|anahtar")
 MARKS = re.compile(r"(?<![A-Za-z0-9*_`])[*_`]{1,3}(?=[^\s*_`])|(?<=[^\s*_`])[*_`]{1,3}(?![A-Za-z0-9*_`])")  # **x**, `x`, _x_
 NOTE = re.compile(r"[ \t]{1,3}\([^()\n]{1,40}\)(?=[ \t]{0,3}[:=])")  # Password (NAS): x
 
