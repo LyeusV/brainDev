@@ -249,9 +249,9 @@ def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
     """The loss brake for this machine's own changes (sync/guard.py). Returns the tree to commit."""
     after = tree.ls(brain, new)
     gone, empty = guard.lost(brain, before, after, set(guard.record(brain))), guard.emptied(brain, before, after)
-    if len(gone) > guard.FEW and not deleted:
+    if len(gone) + len(empty) > guard.FEW and not deleted:
         git.run(brain, "read-tree", "--reset", "HEAD")
-        raise guard.stop(gone, "from this machine")
+        raise guard.stop(gone + empty, "on this machine")
     if deleted == "restore":
         with journal.others(brain, "sync", gone + empty):
             guard.putBack(brain, before, gone + empty)
@@ -441,11 +441,6 @@ def leftOut(brain: Path) -> list[str]:
             if source.endswith("/.gitignore") and not any(x in MADE or x.startswith(".") for x in rel.split("/")[:-1])]
 
 
-def inWords(rel: str) -> str:
-    """rel in a message an agent may read."""
-    return "a file in private/" if fsUtil.isPrivate(rel) else rel
-
-
 def warnings(brain: Path, now: float | None = None, others: list[dict] | None = None,
              serviceCheck: bool = True) -> list[dict]:
     """What is wrong with sync, for session start, the web page and brain doctor: [{kind, machine, text, ...}].
@@ -467,18 +462,18 @@ def warnings(brain: Path, now: float | None = None, others: list[dict] | None = 
                       "text": f"brain sync: the last {st['failures']} turns failed: {why} (brain sync status)"})
     for rel in [r for r in st.get("tooBig") or [] if (Path(brain) / r).is_file()]:
         found.append({"kind": "big", "machine": cfg["machine"], "path": rel,
-                      "text": f"brain sync: {inWords(rel)} is over 95 MB, GitHub takes no such file; it stays only on this machine"})
+                      "text": f"brain sync: {fsUtil.inWords(rel)} is over 95 MB, GitHub takes no such file; it stays only on this machine"})
     for rel in [r for r in st.get("repos") or [] if (Path(brain) / r).is_dir()]:
         found.append({"kind": "repo", "machine": cfg["machine"], "path": rel,
-                      "text": f"brain sync: {inWords(rel)} is a git repository of its own; its files stay only on this machine"})
+                      "text": f"brain sync: {fsUtil.inWords(rel)} is a git repository of its own; its files stay only on this machine"})
     for key, what in (("locked", "cannot be read, so it is not synced"), ("waiting", "has a newer version that cannot be put in place")):
         for rel in [p for p, since in (st.get(key) or {}).items() if now - since > WAITS]:
             found.append({"kind": key, "machine": cfg["machine"], "path": rel,
-                          "text": f"brain sync: {inWords(rel)} {what}: is it open in a program? Close it, the next turn goes on"})
+                          "text": f"brain sync: {fsUtil.inWords(rel)} {what}: is it open in a program? Close it, the next turn goes on"})
     if lost := [p for p in st.get("lost") or [] if (Path(brain) / p).is_file()]:
         found.append({"kind": "lost", "machine": cfg["machine"], "paths": lost,
                       "text": f"brain sync: {len(lost)} notes were deleted or emptied without the trash; copies: "
-                              f"{', '.join(map(inWords, lost[:3]))}{' ...' if len(lost) > 3 else ''} (brain restore puts one back, "
+                              f"{', '.join(dict.fromkeys(map(fsUtil.inWords, lost[:3])))}{' ...' if len(lost) > 3 else ''} (brain restore puts one back, "
                               "emptying the trash ends this message)"})
     from sync import service  # noqa: PLC0415
     if serviceCheck and service.allowed() and service.wanted(brain) and not service.running(brain):

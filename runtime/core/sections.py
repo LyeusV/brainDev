@@ -5,6 +5,7 @@
   blockSpan(text, kind)        (start, end) of a marked block (BLOCKS: ## Related, ## Contents; links/auto.py writes them)
   blockStart(text)             where the first marked block starts, or None
   foreign(block, kind)         text inside a block that brain did not write
+  withoutCode(text)            the text without fenced and inline code (withoutFences: without the fenced)
   cutBlocks(text)              the text without its marked blocks, and the blocks
 
 A section ends at the next `## ` heading, or where a marked block starts: the block's start mark stands above its own
@@ -53,6 +54,26 @@ def inCode(text: str):
     """at -> it stands in a code fence."""
     spans, _ = fences(text)
     return lambda at: any(a <= at < b for a, b in spans)
+
+
+QUOTED = re.compile(r"(?m)^[ \t]{0,3}(?:>[ \t]?)+(?=[ \t]*(?:```|~~~))")
+INLINE = re.compile(r"`[^`\n]*`")
+
+
+def withoutFences(text: str) -> str:
+    """text without its code fences, also those in a list or a quote."""
+    if "```" in text or "~~~" in text:
+        text, parts, at = QUOTED.sub("", text), [], 0
+        for a, b in fences(text)[0]:
+            parts.append(text[at:a])
+            at = b
+        text = "".join([*parts, text[at:]])
+    return text
+
+
+def withoutCode(text: str) -> str:
+    """text without its code fences and inline code: what stands there is an example."""
+    return INLINE.sub("", withoutFences(text))
 
 
 def closed(text: str) -> str:

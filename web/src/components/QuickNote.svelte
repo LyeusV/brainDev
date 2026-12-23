@@ -20,7 +20,9 @@
   // svelte-ignore state_referenced_locally
   const saved = start?.target ?? recall("quickPlace") ?? "notes";
   const known = () => places.some((p) => p.value === saved);  // the remembered place, if it still exists
-  let place = $state(known() ? saved : "notes");
+  // svelte-ignore state_referenced_locally
+  let place = $state(start || known() ? saved : "notes");
+  let options = $derived(places.some((p) => p.value === place) ? places : [...places, { value: place, label: place }]);  // the list may not be here yet
   // svelte-ignore state_referenced_locally
   let text = $state(start?.text ?? "");
   let path = $state("");
@@ -127,7 +129,7 @@
       <label class="place">
         <span class="sr">{t("notes.place")}</span>
         <select bind:value={place} disabled={!!path} aria-label={t("notes.place")}>
-          {#each places as p}<option value={p.value}>{p.label}</option>{/each}
+          {#each options as p}<option value={p.value}>{p.label}</option>{/each}
         </select>
       </label>
       <span class="state small muted" class:warn={failed} aria-live="polite">{status}</span>

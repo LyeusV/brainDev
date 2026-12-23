@@ -2,6 +2,34 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.10 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.10.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (nothing gets lost):
+- `brain undo` and sync: notes a session had made, that you took back after a sync, were taken for lost (from 11 on sync stopped). Versions an undo replaces now lie in `trash/<time>-replaced/`, files it takes away in `trash/<time>-undo/`.
+- An old copy in the trash no longer switches the loss brake off for the note itself. More than 10 notes emptied at once (a power cut) stop sync, like notes that are gone.
+- A note deleted here and edited on the other machine: its edit went into a like note of another project (two `rules.md` from one template).
+- Names from Linux that Windows cannot hold: a file was dropped when its new name was a folder's; a file and a folder whose names differ only in letter case no longer wait for ever. Sync also counts the files of every merge before it writes.
+
+Fixed (private/):
+- `brain undo` does not show or bring back text that went into a private note that was there before, or whose old note was left with a line saying where it went.
+- Messages of sync name no file in `private/`.
+
+Fixed (web):
+- A plan item moved to a day that has one with the same words: sending it again after a lost answer changed the other one.
+- Review lists only projects as untouched, not their tasks. A field with only spaces is an empty one.
+
+Fixed (search, links, doctor):
+- `"kirmizi kalem"` finds "kırmızı kalem"; words with a capital İ are counted and matched as others.
+- Links in a code block inside a list or a quote are examples: no ghost in the graph, no "broken link".
+- After the brain was moved, doctor says `brain setup`, not `brain link`. It reads `.MD` notes and `status: "active"` too.
+
+Fixed (small things):
+- Secret check: "token'ımız ...", "API anahtarım ...", "the API key is ...".
+- `brain link` once more without `--name` keeps the project's name. `brain init <a file>` says what is wrong. One file that cannot be copied no longer drops the picture captured with it.
+- `**Open:**` in a card's code block opens no topic; "İstanbul" and "istanbul" are one topic.
+
 ## 0.26.9 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.9.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

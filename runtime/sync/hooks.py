@@ -62,7 +62,7 @@ def start(brain: Path) -> list[str]:
         if new:
             lines.append(f"brain sync: took {new} newer change set(s) from the remote before this session.")
         if copies:
-            lines.append(f"brain sync: {len(copies)} conflict copies made ({', '.join(copies[:3])}); "
+            lines.append(f"brain sync: {len(copies)} conflict copies made ({', '.join(dict.fromkeys(map(fsUtil.inWords, copies[:3])))}); "
                          "compare each with its original and keep one (brain doctor lists them).")
     except lock.Busy:
         lines.append("brain sync: another sync is running; this session uses the local copy as it is.")

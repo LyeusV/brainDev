@@ -39,6 +39,7 @@ class TestLink(unittest.TestCase):
     def testOneMoreAgentKeepsTheOthers(self):
         link.link(self.project, self.brain, "shop", ["claude"])
         link.link(self.project, self.brain, None, ["antigravity"])
+        self.assertEqual(link.loadLinks()[str(self.project)]["name"], "shop")
         self.assertEqual(link.loadLinks()[str(self.project)]["agents"], ["claude", "antigravity"])
         name = link.loadLinks()[str(self.project)]["name"]
         self.assertTrue(any(f"'--project','{name}'" in c for c in self.commands()), (name, self.commands()))  # one name in all hook files

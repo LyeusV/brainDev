@@ -1,6 +1,7 @@
 """core/sections.py: text brain adds to a section never lands inside a block brain rewrites (found 2026-12-22: a session
 card, a decision and a plan item were wiped by the next links pass)."""
 
+import re
 import tempfile
 import time
 import unittest
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from tests.helpers import run
 
-from core.sections import BLOCKS, appendTo, blockStart, closed, fences, section  # noqa: E402
+from core.sections import BLOCKS, appendTo, blockStart, closed, fences, section, withoutCode  # noqa: E402
 from links import auto  # noqa: E402
 from memory import cards  # noqa: E402
 from tasks.planItems import addItem, items  # noqa: E402
@@ -84,6 +85,10 @@ class TestArchiveThenLinks(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertIn(added, text)
                 self.assertIn(added, auto.withBlock(text, kind, kind.title(), []))
+
+    def testWithoutCode(self):
+        text = "[[a]]\n- step:\n  ```md\n  [[no1]]\n  ```\n> ```\n> [[no2]]\n> ```\n> [[b]]\n`[[no3]]` [[c]]\n~~~\n[[no4]]\n~~~\n[[d]]\n"
+        self.assertEqual(re.findall(r"\[\[(\w+)\]\]", withoutCode(text)), ["a", "b", "c", "d"])
 
 
 if __name__ == "__main__":

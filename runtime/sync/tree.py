@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote_to_bytes
 
 from core import fsUtil, names
+from core.sections import ownLines
 from sync import git, merge as notes
 from sync.git import GitError
 
@@ -255,7 +256,7 @@ def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str,
     was = blob(brain, b[1]) if b and b[0] != REPO else None
     if not o or not t:  # one side deleted or moved it, the other changed it
         edited, side = (o or t), (theirs if o else ours)
-        place = movedTo(brain, path, b[1], was, base, side) if b else None
+        place = movedTo(brain, path, b[1], was, base, side) if b else None  # else: deleted, the edit stays
         if place is None:
             if path.lower().endswith(".md") and notes.onlyBlocks(was, blob(brain, edited[1])):
                 out.moved.add(path)  # the links pass alone wrote it: the delete counts
@@ -285,18 +286,20 @@ def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str,
 
 def movedTo(brain: Path, path: str, sha: str, was: bytes, base: Tree, side: Tree) -> str | None:
     """Where the side that no longer has path moved it: a file it did not have before with the same content, or with the
-    same name (names are unique in a brain) and at least half of its lines. A move to trash/ is a delete. Never from private/
-    to elsewhere: the text would be shown to agents."""
-    name, lines = path.rsplit("/", 1)[-1], {x.strip() for x in was.splitlines() if x.strip()}
+    same name and at least half of the lines somebody wrote in it. One that went to trash/ was deleted, a like one elsewhere (from
+    the same template) is another note. Never from private/ to elsewhere: the text would be shown to agents."""
+    name, lines = path.rsplit("/", 1)[-1], ownLines(was)
     found = []
+    if any(new.startswith("trash/") and new not in base and new.split("/", 2)[-1] == path and "-deleted" not in new.split("/")[1]
+           for new in side):  # -deleted: the loss brake's guess (sync/guard.py), nobody's act
+        return None
     for new, (_, now) in side.items():
         if new in base or new.startswith("trash/") or fsUtil.isPrivate(path) and not fsUtil.isPrivate(new):
             continue
         if now == sha and was.strip():
             found.append(new)
         elif new.rsplit("/", 1)[-1] == name:
-            have = {x.strip() for x in blob(brain, now).splitlines()}
-            found += [new] if 2 * len(lines & have) >= len(lines) else []
+            found += [new] if lines and 2 * len(lines & ownLines(blob(brain, now))) >= len(lines) else []
     return found[0] if len(found) == 1 else None
 
 
@@ -341,16 +344,15 @@ def newest(brain: Path, base: Tree, ours: Tree, theirs: Tree, out: Merged) -> No
 def portable(ours: Tree, out: Merged) -> None:
     """Names that every system can hold: two files whose names differ only in letter case, a file where the other side has a
     folder, characters Windows refuses. The file this machine does not have yet (else the later one) gets another name."""
-    folders = {str(q) for p in out.tree for q in PurePosixPath(p).parents} - {"."}
+    good = {p: "/".join(map(plain, p.split("/"))) if any(map(fsUtil.badName, p.split("/"))) else p for p in out.tree}
+    folders = {str(q).lower() for p in good.values() for q in PurePosixPath(p).parents} - {"."}
     seen: dict[str, str] = {}
     for path in sorted(out.tree, key=lambda p: (p not in ours, p)):
-        new = path
-        if any(fsUtil.badName(part) for part in path.split("/")):
-            new = "/".join(map(plain, path.split("/")))
-        if new in folders:
-            new = PurePosixPath(new).with_name(new.rsplit("/", 1)[-1] + "-file").as_posix()
+        new = good[path]
+        while new.lower() in folders:
+            new += "-file"
         if new.lower() in seen or new != path and new in out.tree:
-            new = free(new, [out.tree, dict.fromkeys(seen)])
+            new = free(new, [out.tree, dict.fromkeys(seen), dict.fromkeys(folders)])
         seen[new.lower()] = new
         if new != path:
             out.tree[new] = out.tree.pop(path)
@@ -374,7 +376,10 @@ def write(brain: Path, start: str | None, was: Tree, now: Tree) -> str:
         add = [f"{m} {sha}\t{p}" for p, (m, sha) in now.items() if was.get(p) != (m, sha)]
         if drop or add:
             git.run(brain, *other, "update-index", "-z", "--index-info", extra=extra, data=git.lines(drop + add))
-        return git.text(brain, *other, "write-tree", extra=extra)
+        sha = git.text(brain, *other, "write-tree", extra=extra)
+        if len(ls(brain, sha)) != len(now):  # git drops a file without a word when a folder of its name comes
+            raise GitError("the merge would lose a file; nothing was changed")
+        return sha
     finally:
         index.unlink(missing_ok=True)
 

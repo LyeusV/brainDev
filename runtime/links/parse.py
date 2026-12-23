@@ -14,7 +14,8 @@ import re
 from collections import Counter
 from urllib.parse import unquote
 
-from doctor.doctor import CODE, MDLINK, WIKILINK
+from core.sections import withoutCode
+from doctor.doctor import MDLINK, WIKILINK
 
 
 def resolver(rels: list[str]):
@@ -43,7 +44,7 @@ def resolver(rels: list[str]):
 def links(text: str, source: str, resolve) -> list[tuple[str, str]]:
     """(kind, target) of each link: kind "note" with the target's rel, or "ghost" with the name as written."""
     out = []
-    text = CODE.sub("", text)
+    text = withoutCode(text)
     for inner in WIKILINK.findall(text):
         target = inner.split("|", 1)[0].split("#", 1)[0].strip().rstrip("\\").strip()  # [[a\|b]] in a table
         if not target:

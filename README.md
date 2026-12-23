@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.9` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.10` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -392,7 +392,7 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
 - **Warnings** (session start, web, `brain doctor`): the service does not run here; 3 turns in a row failed (with the reason and the notes it is stuck on); the sync settings cannot be read; a file over 95 MB (GitHub refuses it, it stays on that machine); a file that waits for more than 10 minutes because a program holds it open; a git repository inside the brain (its files are not synced); notes that disappeared; notes that a `.gitignore` in a folder of the brain (a downloaded project) keeps on this machine (`brain doctor` only); no good turn here for 4 hours; another machine has not synced for 4 hours (once a day); the Drive backup failed or is older than 28 hours. For this each machine writes a small status record to the repo, outside the main history (`refs/brain/status/<machine>`).
 - **Lock:** one sync at a time (`.git/brain/sync.lock`). The system holds it: it is free as soon as its owner ends, also after a crash.
 - **Your files are safe:** the merge is worked out inside git first, only then are the changed files put in place, one by one. A file open in a program waits and comes with a later turn; everything else goes on. If the computer goes off midway, the next turn goes on from there.
-- **Loss guard:** a note that is simply gone, without having been trashed (a program's mistake, a half-copied folder), is kept: up to 10 at once get a copy in `trash/<time>-deleted/` and you are told; if more are gone, sync stops and asks (`brain sync now restore` or `brain sync now deleted`). The same when another machine sends such a deletion, and for a note that suddenly became empty. What you trashed or emptied from the trash yourself asks nobody on the other machines.
+- **Loss guard:** a note that is simply gone or empty, without having been trashed (a program's mistake, a power cut, a half-copied folder), is kept: up to 10 at once get a copy in `trash/<time>-deleted/` and you are told; if more are gone, sync stops and asks (`brain sync now restore` or `brain sync now deleted`). The same when another machine sends such a deletion, and for a note that suddenly became empty. What you trashed or emptied from the trash yourself asks nobody on the other machines.
 - **Conflicts:**
   - `plans/` and `diary/` merge item by item: one ticked here and one added there both stay; a deleted item does not come back. If both sides changed the same item, both versions stay.
   - In any other note, if both sides changed the same place, yours stays and the other is written next to it as `name.conflict-<machine>-YYYY-MM-DD.md`. Doctor and the web page show it.

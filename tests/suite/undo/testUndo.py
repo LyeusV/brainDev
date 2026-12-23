@@ -500,6 +500,21 @@ class TestContent(Brain):
         self.undo("sessHIDE", "--apply")
         self.assertFalse((self.brain / "knowledge/a.md").exists())
 
+    def testPartOfItWentToPrivate(self):
+        """Into a private note that was there before, the old note gone or with a word where it went."""
+        self.put("private/vault.md", "# vault\nold\n")
+        for n, left in enumerate(("", "# bank\nmoved to [[vault]]\n")):
+            self.put("knowledge/a.md", "# bank\n\nzzSecret number 5555\nopen till five\nsecond floor\n")
+
+            def work(left=left):
+                self.put("private/vault.md", "# vault\nold\n- zzSecret number 5555\n")
+                self.put("knowledge/a.md", left) if left else (self.brain / "knowledge/a.md").unlink()
+            self.turn(f"sessPAR{n}", work)
+            out = self.undo(f"sessPAR{n}", "--diff").stdout
+            self.assertIn("not without --force: it went to private/", out)
+            self.assertNotIn("zzSecret", out)
+            self.put("private/vault.md", "# vault\nold\n")
+
     def testAnotherPrivateNoteIsNoReason(self):
         """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""
         self.put("projects/old/index.md", "the index\n")

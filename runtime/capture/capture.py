@@ -621,16 +621,16 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
     elif text:
         path = captureText(brain, inbox, text, why, app)  # always text, even when it looks like a path
         msg, text = f"captured text: {path.relative_to(brain).as_posix()}", None
-    elif files:
-        while True:
+    else:
+        path = None
+        while files and path is None:
             try:
                 path, msg = captureOne(brain, src := files.pop(0), why, True, app=app)
-                break
             except (OSError, fsUtil.WriteRefused) as e:  # one that cannot be taken (in private/, open elsewhere) must not drop the others
-                if not files:
+                if not files and not images:
                     raise
                 more.append(f"- not copied: `{oneLine(str(src))}` ({oneLine(str(e))})")
-    else:
+    if not urls and path is None and images:
         image = images.pop(0)
         png = saveImage(brain, inbox, image, app)
         path = fillText(brain, cardPath(inbox, png.stem), card(image.get("label", "image").lower(), png.stem, why,

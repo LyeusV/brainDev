@@ -149,7 +149,7 @@ def asMade(store, body: dict, sent) -> tuple[dict, dict | None]:
         made = json.loads(once.before(store, sent) or "null")
     except ValueError:
         made = None
-    return ({**body, "day": made["day"], "text": made["text"], "wasNotes": None}, made) if made else (body, None)
+    return ({**body, "day": made["day"], "text": made["text"], "line": made.get("line", body.get("line")), "wasNotes": None}, made) if made else (body, None)
 
 
 def editItem(store, body: dict) -> dict:
@@ -177,20 +177,28 @@ def editItem(store, body: dict) -> dict:
         lines, start, new, end = changed(old)
         now = planItems.shifted(new)
         out["made"] = {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText,
-                       "notes": mark(notesOf(now, planItems.items("\n".join(now))[0]))}
+                       "notes": mark(notesOf(now, planItems.items("\n".join(now))[0])), "line": start if target == rel else out["line"]}
         return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
     if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
         _, _, new, _ = changed(store.read(rel))
-        put(store, target, planItems.shifted(new))
+        out["line"] = put(store, target, planItems.shifted(new))
     store.update(rel, change, LOCK)
     once.done(store, body.get("id"), json.dumps(out["made"]))
     return data(store, {})
 
 
-def put(store, rel: str, new: list[str]) -> None:
-    day = names.dayOf(rel.rsplit("/", 1)[-1], "plans")
-    store.update(rel, lambda t: addLines(t, new), LOCK, store.fromTemplate("plans", day))
+def put(store, rel: str, new: list[str]) -> int:
+    """To the end of that day's Plan; the line it begins on."""
+    day, at = names.dayOf(rel.rsplit("/", 1)[-1], "plans"), [0]
+
+    def write(old: str) -> str:
+        text = addLines(old, new)
+        first = planItems.items("\n".join(new))
+        at[0] = max((b.start for b in planItems.items(text) if first and b.text == first[0].text), default=0)
+        return text
+    store.update(rel, write, LOCK, store.fromTemplate("plans", day))
+    return at[0]
 
 
 def moveOpen(store, body: dict) -> dict:

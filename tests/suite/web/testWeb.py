@@ -1273,6 +1273,15 @@ class TestPlanTrees(Brain):
         self.assertEqual([(x["title"], x["description"], x["path"]) for x in found], [("Buy it all", "n", made[-1])])
         self.assertTrue(made[-1].startswith("projects/shop/"))
 
+    def testMovedAndSentAgainNextToATwin(self):
+        """The other day has an item of the same words: the one that came is meant."""
+        self.plan("## Plan\n- [ ] x\n- [ ] call Ali\n")
+        plans.add(self.store, {"day": self.NEXT, "text": "call Ali"})
+        body = {"id": "44444444-dddd", "day": self.DAY, "line": 2, "text": "call Ali", "newDay": self.NEXT}
+        plans.editItem(self.store, body)
+        plans.editItem(self.store, {**body, "newText": "call Ali at 5", "done": True})
+        self.assertEqual((self.items(), self.items(self.NEXT)), ([("x", False, "")], [("call Ali", False, ""), ("call Ali at 5", True, "")]))
+
     def testPromoteThatStoppedHalfway(self):
         self.plan("## Plan\n- [ ] a\n")
         body = {"id": "33333333-cccc", "day": self.DAY, "line": 1, "text": "a", "title": "a"}

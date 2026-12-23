@@ -16,7 +16,7 @@ MAX_NOTES = 4000  # characters of a task's or an item's notes
 
 
 def optional(value) -> str:
-    if value is None or value == "":
+    if value is None or isinstance(value, str) and not value.strip():
         return ""
     return oneLine(value)
 

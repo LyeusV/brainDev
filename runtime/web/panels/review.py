@@ -67,8 +67,8 @@ def due(store) -> list[dict]:
 def stale(store) -> list[dict]:
     today, out = store.today(), []
     for rel, path in store.notes("projects"):
-        text = head(path)
-        if frontmatter(text).get("status", "").lower() != "active":
+        fm = frontmatter(head(path))
+        if fm.get("status", "").lower() != "active" or fm.get("type", "").lower() == "task":  # its tasks are on the Tasks page
             continue
         changed = mtimeDay(path)
         if changed and (today - changed).days > STALE_DAYS:

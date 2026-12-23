@@ -61,6 +61,7 @@ class Section:
 
 
 def indent(line: str) -> int:
+    line = line.expandtabs(4)
     return len(line) - len(line.lstrip())
 
 

@@ -354,15 +354,35 @@ def plainWords(text: str) -> str:
 
 def quote(word: str, prefix: bool = False) -> str:
     """An FTS5 term; a word with a dotless i also matches written with i."""
-    def term(w: str) -> str:
-        return '"' + w.replace('"', '""').replace("\0", " ") + '"' + ("*" if prefix else "")
-    return f"({term(word)} OR {term(word.replace(chr(0x131), 'i'))})" if "\u0131" in word else term(word)
+    return f"({quoted(word, prefix)} OR {quoted(word.replace(chr(0x131), 'i'), prefix)})" if "\u0131" in word else quoted(word, prefix)
+
+
+def quoted(text: str, prefix: bool = False) -> str:
+    return '"' + text.replace('"', '""').replace("\0", " ") + '"' + ("*" if prefix else "")
+
+
+def phrase(text: str) -> str:
+    """An FTS5 term for a "quoted phrase": each i typed may be a dotless one in the note (the column with plain words does
+    not hold a phrase). With very many of them: all or none in a word."""
+    if len(WORD.findall(text)) < 2 or "i" not in text.lower():
+        return quote(text)
+    low = text.lower().replace("\u0131", "i")
+    at = [m.start() for m in re.finditer("i", low)]
+    if len(at) <= 6:
+        forms = ["".join("\u0131" if x in chosen else c for x, c in enumerate(low))
+                 for n in range(len(at) + 1) for chosen in map(set, itertools.combinations(at, n))]
+    else:
+        forms = [low]
+        for w in dict.fromkeys(w for w in WORD.findall(low) if "i" in w):
+            if len(forms) <= 32:
+                forms += [f.replace(w, w.replace("i", "\u0131")) for f in forms]
+    return "(" + " OR ".join(quoted(f) for f in dict.fromkeys(forms)) + ")"
 
 
 def words(text: str) -> list[str]:
     """Search words of a text: lower case, no stop words, at least 2 characters (and not only digits)."""
     out = []
-    for w in WORD.findall(text):
+    for w in WORD.findall(text.replace("\u0130", "i")):  # its lower() is two characters
         p = ENDING.sub("", w.lower())
         if len(p) >= 2 and p not in STOP and not p.isdigit():
             out.append(p)
@@ -371,9 +391,10 @@ def words(text: str) -> list[str]:
 
 def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
     """FTS5 query: "quoted phrases" kept, other words joined by AND (default) or OR; last word a prefix if asked."""
+    query = query.replace("\u0130", "i")
     phrases = re.findall(r'"([^"]+)"', query)
     rest = re.sub(r'"[^"]*"|\.md\b', " ", query)
-    terms = [quote(p) for p in phrases if p.strip()]
+    terms = [phrase(p) for p in phrases if p.strip()]
     plain = [ENDING.sub("", x.lower()) for x in WORD.findall(rest)]
     for i, w in enumerate(plain):
         terms.append(quote(w, prefix and i == len(plain) - 1 and len(w) >= 2))

@@ -285,6 +285,15 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(cards.archive(self.brain, NOW), 0)
         self.assertEqual(self.read("diary/diary-2026-12-01.md"), day)
 
+    def testTopicWithATurkishCapitalAndWordsInCode(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"),
+                   card("2026-12-01", "istanbul", "```\n**Open:** an example\n```\n**Open:** ticket"))
+        threads = self.brain / "memory" / "threads.md"
+        threads.write_text("# Open Threads\n\n### \u0130stanbul\nStatus: going (2026-11-20)\nNext step: call\n\n## Closed\n", encoding="utf-8")
+        cards.archive(self.brain, NOW)
+        text = threads.read_text(encoding="utf-8")
+        self.assertEqual((text.count("### "), "an example" in text), (1, False))
+
     def testTurkishNothingOpensNoTopic(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** Yok."))
         cards.archive(self.brain, NOW)

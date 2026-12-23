@@ -29,6 +29,7 @@ from clients import agents, hookFile, link as linkTool
 from clients.link import readJson
 from context import build as context
 from core import fsUtil, hookSafe, names, paths, pythonCheck, settings
+from core.sections import withoutCode
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
@@ -63,7 +64,6 @@ DUP_MIN_CHARS = 80      # a paragraph this long, the same in two notes, is copie
 DUP_PARAGRAPHS = 3
 WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\((<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")  # [t](path), [t](<a b.md>), [t](p "title")
-CODE = re.compile(r"^(`{3,}(?=[^`\n]*\n)|~{3,}).*?^\1[`~]*[ \t]*$|`[^`\n]*`", re.S | re.M)  # fences (3+ marks), inline code
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -81,7 +81,7 @@ def frontmatter(text: str) -> dict:
         return {}
     end = text.find("\n---", 3)
     pairs = (l.split(":", 1) for l in text[3:end].splitlines() if ":" in l) if end != -1 else []
-    return {k.strip().lower(): v.strip() for k, v in pairs}
+    return {k.strip().lower(): re.sub(r"^([\"'])(.*)\1$", r"\2", v.strip()) for k, v in pairs}
 
 
 def readBytes(path: Path) -> bytes:
@@ -141,7 +141,7 @@ class Doctor:
             self._notes = []
             for f in sorted(fsUtil.walkFiles(self.brain, SKIP_DIRS)):  # not .git/, trash/, links or junctions
                 n = Note(f, f.relative_to(self.brain).as_posix())
-                if f.suffix == ".md" and not n.private:
+                if f.suffix.lower() == ".md" and not n.private:
                     try:
                         st = f.stat()
                         n.mark = [st.st_mtime_ns, st.st_size]
@@ -314,7 +314,8 @@ def reportHooks(d: Doctor, problems: dict, where: str) -> None:
     for rel, error in problems["unreadable"]:
         d.add("warn", f"{where}: hook file {rel} could not be read ({error}); its hooks do not run")
     for s in problems["gone"]:
-        d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? run brain link again)")
+        d.add("warn", f"{where}: a hook runs a brain script that does not exist: {s} (brain moved? "
+              + ("run brain setup in this brain)" if where == "brain" else "run brain link again)"))
     for other in problems["other"]:
         d.add("warn", f"{where}: the hooks of another brain run too ({other}); "
               + ("run brain setup in this brain" if where == "brain" else "run brain link again") + " to keep only this one")
@@ -501,7 +502,7 @@ def checkConflicts(d: Doctor) -> None:
         if (CONFLICT_NAME.search(n.path.name) or original(COPY_NAME.match(n.path.stem))
                 or (twin and similar(n.path, twin.path))):
             d.add("warn", f"sync conflict copy: {n.rel}; compare it with the original, keep one (brain trash the other)")
-        if n.text and len(GIT_MARK.findall(CODE.sub("", n.text))) >= 2:  # markers shown in a code block are examples
+        if n.text and len(GIT_MARK.findall(withoutCode(n.text))) >= 2:  # markers shown in a code block are examples
             d.add("warn", f"{n.rel}: git conflict markers (<<<<<<< / >>>>>>>); resolve them, agents read both sides")
 
 
@@ -682,7 +683,7 @@ def brokenLinks(file: Path, text: str, rel: str, exists) -> tuple[list[str], lis
     """(broken, planned): planned = [[name]] without a folder or file type whose note does not exist yet
     (Obsidian creates it on click); broken = every other link that resolves to nothing."""
     broken, planned = [], []
-    text = CODE.sub("", text)  # examples in code are not links
+    text = withoutCode(text)  # examples in code are not links
     for inner in WIKILINK.findall(text):
         target = inner.split("|", 1)[0].split("#", 1)[0].strip().rstrip("\\").strip()  # [[a\|b]] in a table
         if not target or exists(target, rel):  # [[#heading]]: same note
@@ -702,7 +703,7 @@ def brokenLinks(file: Path, text: str, rel: str, exists) -> tuple[list[str], lis
 def bareTargets(text: str) -> list[str]:
     """[[name]] targets without a folder (the ones a name clash can mislead), outside code."""
     out = []
-    for inner in WIKILINK.findall(CODE.sub("", text)):
+    for inner in WIKILINK.findall(withoutCode(text)):
         target = inner.split("|", 1)[0].split("#", 1)[0].strip().rstrip("\\").strip()
         if target and "/" not in target.replace("\\", "/"):
             out.append(target[:-3] if target.lower().endswith(".md") else target)
@@ -771,7 +772,7 @@ def checkSync(d: Doctor) -> None:
         d.add("warn", w["text"])
     if out := syncCore.leftOut(d.brain):
         d.add("warn", f"brain sync: {len(out)} notes stay only on this machine, a .gitignore beside them says so (a downloaded "
-                      f"project?): {short([syncCore.inWords(rel) for rel in out])}")
+                      f"project?): {short([fsUtil.inWords(rel) for rel in out])}")
 
 
 def checkUpdate(d: Doctor) -> None:

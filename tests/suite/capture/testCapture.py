@@ -388,6 +388,8 @@ class TestSelection(unittest.TestCase):
         self.assertIn("captured", msg)
         self.assertTrue(all((self.brain / "inbox" / x).is_file() for x in ("b.txt", "c.txt")))
         self.assertIn("not copied", next((self.brain / "inbox").glob("*.md")).read_text(encoding="utf-8"))
+        image = {"png": png(), "width": 3, "height": 2, "method": "WGC", "label": "Window image"}
+        self.assertIn("captured image", capture.captureSelection(self.brain, [], None, [str(files[0])], [image], "one and a picture"))
         with self.assertRaises(capture.fsUtil.WriteRefused):
             capture.captureSelection(self.brain, [], None, [str(files[0])], [], "one")
 

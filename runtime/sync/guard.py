@@ -3,7 +3,7 @@ brain means trash/; a note that is simply gone (a program's mistake, a half-rest
   up to FEW notes   a copy of each goes to trash/<time>-deleted/ and a warning says so; sync goes on
   more              the turn stops and says how to go on; nothing is sent or taken until then (also when another machine
                     sends such a deletion): `brain sync now restore` puts them back, `brain sync now deleted` lets them go
-A note that was emptied (nothing or only NUL bytes left, as after a power cut) gets its copy in the trash too.
+A note that was emptied (nothing or only NUL bytes left, as after a power cut) counts the same.
 Moved, renamed and merged notes are not gone (lost). Neither are notes
 that went to the trash and were deleted there: sync tells the other machines (note, trashedBetween).
 """
@@ -24,7 +24,7 @@ EMPTIED = "emptied.json"     # in .git/brain/
 MARK = "trash emptied: "     # a line of a commit message
 FREE = ("trash", "lastSessions")  # emptied by the user; archived into diary/ by brain (memory/cards.py)
 OWN = ("agents.md", "claude.md", "settings.json")  # brain's files in its top folder; anything else there is a note (Obsidian's Untitled.md)
-UNDO = re.compile(r"trash/[^/]*-undo(?:-\d+)?/")  # versions brain undo put away: the note itself lives on
+REPLACED = re.compile(r"trash/[^/]*-replaced(?:-\d+)?/")  # versions brain undo put away (undo/journal.py): the note itself lives on
 
 
 class Vanished(tree.GitError):
@@ -44,16 +44,18 @@ def madeName(path: str) -> str:
 
 def went(path: str) -> str:
     """The place in the brain of a file in trash/, or ""."""
-    return path.split("/", 2)[2] if path.startswith("trash/") and path.count("/") > 1 and not UNDO.match(path) else ""
+    return path.split("/", 2)[2] if path.startswith("trash/") and path.count("/") > 1 and not REPLACED.match(path) else ""
 
 
 def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = frozenset()) -> list[str]:
     """Guarded files of before that are nowhere in after. trashed: paths that went through trash/ and are gone from there too.
     A file is somewhere else when a new one has its content or its name, if brain made that name (no two notes have the same:
-    core/names.py; one new file stands for one), or at least half of the lines that only this note had (ownLines, onlyHere)."""
-    new = [p for p in after if p not in before]
+    core/names.py; one new file stands for one), or at least half of the lines that only this note had (ownLines, onlyHere).
+    A file in trash/ stands only for the note it was; one that was there before, or a version of a living note (REPLACED), for none."""
+    new = [p for p in after if p not in before and not REPLACED.match(p)]
     inTrash = {went(p) for p in new}
-    contents = {sha for _, sha in after.values()}
+    new = [p for p in new if went(p) not in before]
+    contents = {after[p][1] for p in after if not p.startswith("trash/")} | {after[p][1] for p in new}
     gone = [p for p in before if p not in after and guarded(p) and p not in trashed and p not in inTrash
             and before[p][1] not in contents]
     moved, left = Counter(madeName(p) for p in new), Counter(madeName(p) for p in gone)
@@ -61,7 +63,7 @@ def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = f
     new = [p for p in new if p.lower().endswith(".md")]
     if not gone or not new:
         return gone
-    notes = [p for p in before if p.lower().endswith(".md")]
+    notes = [p for p in before if p.lower().endswith(".md") and not p.startswith("trash/")]
     texts = tree.blobs(brain, [before[p][1] for p in {*gone, *notes}] + [after[p][1] for p in new])
     there = [ownLines(texts[after[p][1]]) for p in new]
     count = Counter(line for p in notes for line in ownLines(texts[before[p][1]]))
@@ -155,7 +157,8 @@ def putBack(brain: Path, before: tree.Tree, paths: list[str]) -> None:
 
 
 def stop(paths: list[str], where: str) -> Vanished:
-    return Vanished(f"{len(paths)} notes are gone {where} and are not in trash/ ({', '.join(sorted(paths)[:3])} ...); sync stopped. "
+    named = dict.fromkeys(fsUtil.inWords(p) for p in sorted(paths))
+    return Vanished(f"{len(paths)} notes are gone or empty {where} and are not in trash/ ({', '.join(list(named)[:3])} ...); sync stopped. "
                     "Put them back: brain sync now restore. It was on purpose: brain sync now deleted (copies go to trash/)")
 
 

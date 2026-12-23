@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
-from core.sections import appendTo, closed, headingsAt, inCode
+from core.sections import appendTo, closed, headingsAt, inCode, withoutFences
 
 DIR = "lastSessions"
 CAP = 3000  # characters of all card files together
@@ -73,7 +73,7 @@ def split(text: str) -> tuple[str, list[str]]:
 
 def said(content: str, mark: str) -> list[str]:
     """What the card says after `**<mark>:**`; nothing on that line: the list under it."""
-    out, lines = [], content.split("\n")
+    out, lines = [], withoutFences(content).split("\n")
     for n, line in enumerate(lines):
         if not (m := re.match(SAID % mark, line)):
             continue
@@ -87,10 +87,14 @@ def said(content: str, mark: str) -> list[str]:
     return out
 
 
+def low(text: str) -> str:
+    return text.replace("\u0130", "i").lower()
+
+
 def closedOn(text: str, topic: str) -> str | None:
     """The newest day under `### topic` in this part of threads.md ("": none is given); None: the topic is not in it."""
     found = [part for part in re.split(r"(?m)^(?=###?\s)", text)
-             if (m := re.match(r"###\s+(.+?)\s*$", part.split("\n", 1)[0])) and m.group(1).lower() == topic.lower()]
+             if (m := re.match(r"###\s+(.+?)\s*$", part.split("\n", 1)[0])) and low(m.group(1)) == low(topic)]
     if not found:
         return None
     status = "\n".join(x for part in found for x in part.split("\n") if "status" in x.lower())

@@ -214,6 +214,14 @@ class TestIndex(unittest.TestCase):
         self.assertIn("notes/light.md", self.paths("\u0131\u015f\u0131kl", prefix=True))
         self.assertIn("notes/plain.md", self.paths("\u0131s\u0131tma"))
 
+    def testPhraseWithDotlessI(self):
+        write(self.brain, "notes/pen.md", "K\u0131rm\u0131z\u0131 kalem, kitab\u0131n ad\u0131. \u0130stanbul'da ald\u0131m\n")
+        for q in ('"kirmizi kalem"', '"k\u0131rm\u0131z\u0131 kalem"', '"KIRMIZI kalem"', '"kitabin adi"', "\u0130STANBUL", '"istanbul\'da aldim"'):
+            self.assertEqual(self.paths(q), ["notes/pen.md"], q)
+        self.assertEqual(self.paths('"kalem kirmizi"'), [])
+        self.assertEqual(self.paths('"iki kisi izin istedi ise iki kisilik bir bilet"'), [])  # very many of them
+        self.assertEqual(index.words("\u0130\u00e7in \u0130stanbul istanbul"), ["istanbul", "istanbul"])
+
     def testFolder(self):
         write(self.brain, "projects/shop/deep/quokka.md", "# Quokka\n")
         write(self.brain, "projects/shopping.md", "# Quokka\n")

@@ -149,6 +149,8 @@ PATTERNS = [  # (kind, regex)
                         r"(?P<sep>[ \t]{1,3}to)[ \t]{1,3}[\"']?(?P<w>[^\s\"'`<>]{4,100})"),
     ("password or key", r"(?i)(?<![\w.-])(?:pin|puk)(?:['’]?(?:i|im|imiz|iniz|in))?(?: code| kodu)?[ \t]{0,3}(?P<sep>[:=])[ \t]{0,3}"
                         r"(?P<w>[#*]?\d{4,12}[#*]?)(?![\w.-])"),  # PIN:4821, PIN = 4821
+    ("password or key", r"(?i)(?<![\w.-])(?:token|api[ _-]?key|secret|(?:api|gizli|özel|erişim)[ _-]?anahtar)"  # token'ımız X, the API key is X
+                        r"(?:['’]?[ıi][mn](?:[ıi]z)?[ \t]{1,5}(?=[^\s\"'`<>]{10})|[ \t]{1,3}(?:is|şu)[ \t]{1,5}(?=[^\s\"'`<>]{16}))(?P<k>[A-Za-z0-9_-]{10,200})(?![\w.(/-])"),
     ("password or key", r"(?i)(?<![\w.-])(?:token|api[ _-]?key|secret)(?:[ \t]{1,3}(?:is|şu))?:?[ \t]{1,5}"
                         r"(?P<g>(?=[A-Za-z0-9_-]{0,100}\d)[A-Za-z0-9_-]{24,100})"),  # g: only when nothing else said it
 ]

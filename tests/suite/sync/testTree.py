@@ -285,6 +285,20 @@ class TestNames(Two):
         self.meet()
         self.assertEqual(read(self.a, "notes/idea.md"), "text\n")
 
+    def testAFixedNameThatAnotherFileHas(self):
+        """git dropped notes/foo- without a word when notes/foo:/ got its name."""
+        self.inRepo({"notes/foo:/a.md": "in the folder\n", "notes/foo-": "a file\n"})
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual((read(brain, "notes/foo-/a.md"), read(brain, "notes/foo--file")), ("in the folder\n", "a file\n"))
+
+    def testFileHereFolderThereInOtherLetters(self):
+        write(self.a, "projects/shop", "a file\n")
+        write(self.b, "projects/Shop/shop.md", "a folder\n")
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual((read(brain, "projects/Shop/shop.md"), read(brain, "projects/shop-file")), ("a folder\n", "a file\n"))
+
     def testFileHereFolderThere(self):
         write(self.a, "projects/shop", "a file\n")
         write(self.b, "projects/shop/shop.md", "a folder\n")
@@ -503,12 +517,68 @@ class TestLossBrake(Two):
         for emptied in (True, False):
             write(self.a, "notes/z.md", f"the note {emptied}\n")
             self.meet()
-            write(self.a, "trash/2026-12-23-1000-undo/notes/z.md", "another version\n")
+            write(self.a, "trash/2026-12-23-1000-replaced/notes/z.md", "another version\n")
             if emptied:
                 trash.empty(self.a, True)
             (self.a / "notes/z.md").unlink()
             self.meet()
             self.assertIn(f"the note {emptied}\n", [p.read_text(encoding="utf-8") for p in (self.b / "trash").rglob("z.md")])
+
+    def testAnUndoneVersionStandsForNoNote(self):
+        """The same with a name brain gave, with half of its lines, and with its whole text, put there long ago."""
+        texts = {"notes/note-2026-12-23.md": "own words\n", "notes/half.md": "one\ntwo\nthree\n", "notes/same.md": "the same\n"}
+        for rel, text in texts.items():
+            write(self.a, rel, text)
+        write(self.a, "trash/2026-12-20-1000-replaced/notes/same.md", texts["notes/same.md"])
+        self.meet()
+        write(self.a, "trash/2026-12-23-1000-replaced/notes/note-2026-12-23.md", "other words\n")
+        write(self.a, "trash/2026-12-23-1000-replaced/notes/half.md", "one\ntwo\nfour\n")
+        for rel in texts:
+            (self.a / rel).unlink()
+        self.meet()
+        kept = {p.name: p.read_text() for p in (self.b / "trash").rglob("*.md") if "-deleted" in str(p)}
+        self.assertEqual(kept, {rel[6:]: text for rel, text in texts.items()})
+
+    def testUndoneNotesAreNotLost(self):
+        """Notes a session made and wrote on after the last sync, then brain undo: they are in the trash, as the user wanted."""
+        from undo import journal  # noqa: PLC0415
+        rels = [f"notes/made{i}.md" for i in range(guard.FEW + 2)]
+        journal.started(self.a, "codex", {"session_id": "sessMADE"})
+        for text in ("one of {}\n", "something else of {}\n"):
+            journal.prompted(self.a, "codex", {"session_id": "sessMADE"})
+            for rel in rels:
+                write(self.a, rel, text.format(rel))
+            journal.stopped(self.a, "codex", {"session_id": "sessMADE"})
+            if text.startswith("one"):
+                self.meet()
+        s = journal.find(self.a, "sessMADE")
+        journal.apply(self.a, s, journal.plan(self.a, s))
+        self.meet()
+        self.assertFalse((self.b / rels[0]).exists())
+        self.assertEqual(len(list((self.b / "trash").rglob("made*.md"))), len(rels))
+        self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "lost"], [])
+
+    def testMovedWithAnOldVersionInTheTrash(self):
+        write(self.a, "notes/x.md", "one\ntwo\nthree\n")
+        write(self.a, "trash/2026-12-20-1000/notes/x.md", "one\ntwo\nthree\n")
+        self.meet()
+        (self.a / "notes/x.md").unlink()
+        write(self.a, "areas/renamed.md", "one\ntwo\nthree\nfour\n")
+        self.meet()
+        self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "lost"], [])
+
+    def testDeletedHereEditedThereWithALikeNoteElsewhere(self):
+        """Two projects with a rules.md of one template: the edit went into the other project's file."""
+        from trash import trash  # noqa: PLC0415
+        lines = "# Rules\n" + "".join(f"- rule {i}\n" for i in range(6))
+        self.share("projects/one/rules.md", lines + "- of one\n")
+        trash.moveOne(self.a, self.a / "projects/one/rules.md", "2026-12-23-1000")
+        write(self.a, "projects/two/rules.md", lines + "- of two\n")
+        write(self.b, "projects/one/rules.md", "# Rules\n- new\n" + lines[8:] + "- of one\n")
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual(read(brain, "projects/two/rules.md"), lines + "- of two\n")
+            self.assertIn("- new\n", read(brain, "projects/one/rules.md"))
 
     def testANewNoteTakesNoNameThatSyncStillKnows(self):
         from core import names  # noqa: PLC0415
@@ -563,6 +633,19 @@ class TestLossBrake(Two):
         said = " ".join(w["text"] for w in sync.warnings(self.a))
         self.assertIn("a file in private/ is over 95 MB", said)
         self.assertNotIn("bankName", said)
+        self.assertNotIn("bankName", str(guard.stop([f"private/bankName{i}.md" for i in range(12)], "here")))
+
+    def testAConflictInPrivateIsNotNamed(self):
+        from sync import hooks  # noqa: PLC0415
+        self.share("private/bankName.md", "v1\n")
+        write(self.a, "private/bankName.md", "one\n")
+        write(self.b, "private/bankName.md", "two\n")
+        sync.tick(self.b)
+        said = "\n".join(hooks.start(self.a))
+        self.assertIn("1 conflict copies made (a file in private/)", said)
+        out = helpers.run("sync", "status", "--brain", str(self.a)).stdout
+        self.assertIn("conflict copies: a file in private/", out)
+        self.assertNotIn("bankName", said + out)
 
     def testTrashingAndEmptyingTheTrashIsNoLoss(self):
         from trash import trash  # noqa: PLC0415
@@ -607,6 +690,15 @@ class TestLossBrake(Two):
         self.meet()
         self.assertTrue(all(read(self.a, rel) == f"text of {rel}\n" for rel in rels))
         self.assertEqual(read(self.b, "notes/other.md"), "o\n")
+
+    def testManyEmptiedStopTheSync(self):
+        rels = self.many()
+        for rel in rels:
+            write(self.a, rel, "")
+        self.assertIn("gone or empty", sync.tick(self.a))
+        sync.syncNow(self.a, "restore")
+        self.meet()
+        self.assertTrue(all(read(self.b, rel) == f"text of {rel}\n" for rel in rels))
 
     def testManyOnPurpose(self):
         rels = self.many()

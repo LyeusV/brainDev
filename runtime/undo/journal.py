@@ -361,6 +361,11 @@ def label(who: str) -> str:
     return " or ".join(out) or "you or another program"
 
 
+def bare(text: bytes) -> set[str]:
+    """Its own lines without list marks and boxes: a text that was moved may be a list there."""
+    return {x for line in ownLines(text) if (x := re.sub(r"^(?:(?:[-*+>]|\d{1,2}[.)]|\[[ xX]\])\s+)+", "", line))}
+
+
 def readPrivate(path: Path) -> bytes:
     """Only to compare: nothing of it is printed or kept."""
     try:
@@ -376,30 +381,36 @@ def plan(brain: Path, s: dict) -> list[dict]:
     with Store(brain, wait=10) as st:
         now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
         rows: dict[str, list] = {}
-        hidden = []  # (time, path, size) of the files that appeared in private/
+        hidden = []  # (time, path, size when it is new there) of the files in private/ that changed
         for rel, old, new, who, exact, when in st.rows("SELECT rel, old, new, who, exact, time FROM change ORDER BY id"):
             if rel in s["files"]:
                 rows.setdefault(rel, []).append((old, new, who, exact, when))
-            if new and not old and fsUtil.isPrivate(rel):
-                hidden.append((when, rel, new[1:].partition(":")[0]))
+            if new and fsUtil.isPrivate(rel):
+                hidden.append((when, rel, "" if old else new[1:].partition(":")[0]))
         begun = min((c[4] for chain in rows.values() for c in chain if s["id"] in c[2].split()), default=0)
         texts = {}
 
+        def linesOf(state: str) -> set[str]:
+            text = b"" if not state or noCopy(state) else st.content(state) or b""
+            return bare(text)
+
         def madePrivate(rel: str, chain: list) -> bool:
-            """It went to private/, so its text is not to be shown to an agent: a file there has its name or size and came as it
-            went, or came in this session and holds at least half of its lines."""
+            """Text of it went to private/, so it is not to be shown to an agent: a file came there as it went, with its name or
+            size, or one that changed there since this session began holds a line it had and has no more."""
             last, new, *_, went = chain[-1]
-            if new or not hidden:
+            if not hidden:
                 return False
-            old = b"" if noCopy(last) else st.content(last) or b""
-            size, mine = last[1:].partition(":")[0] if noCopy(last) else str(len(old)), ownLines(old)
+            size = last[1:].partition(":")[0] if noCopy(last) else str(len(st.content(last) or b"")) if last else ""
+            had = next((c[0] for c in chain if s["id"] in c[2].split()), "")  # what undo would bring back
+            mine = (linesOf(last) | linesOf(had)) - linesOf(new)
             for when, path, of in hidden:
-                if abs(when - went) < SETTLE and (path.rpartition("/")[2].lower() == rel.rpartition("/")[2].lower() or of == size):
+                if not new and of and abs(when - went) < SETTLE \
+                        and (path.rpartition("/")[2].lower() == rel.rpartition("/")[2].lower() or of == size):
                     return True
                 if when >= begun - SETTLE and mine:
                     if path not in texts:
-                        texts[path] = ownLines(readPrivate(Path(brain) / path))
-                    if 2 * len(mine & texts[path]) >= len(mine):
+                        texts[path] = bare(readPrivate(Path(brain) / path))
+                    if any(len(x) > 7 for x in mine & texts[path]) or 2 * len(mine & texts[path]) >= len(mine):
                         return True
             return False
         private = {rel for rel, chain in rows.items() if not fsUtil.isPrivate(rel) and madePrivate(rel, chain)}
@@ -482,9 +493,10 @@ def place(brain: Path, rel: str) -> Path:
 
 
 def toTrash(brain: Path, rel: str, stamp: str, move: bool) -> str:
+    """move: the file goes, to trash/<time>-undo/; else its version of now to trash/<time>-replaced/: sync/guard.py tells the two apart."""
     from trash import trash  # noqa: PLC0415
     base = Path(fsUtil.longPath(brain))
-    kept = trash.freePlace(base, rel, stamp).relative_to(base).as_posix()  # never over an earlier undo's copy
+    kept = trash.freePlace(base, rel, f"{stamp}-{'undo' if move else 'replaced'}").relative_to(base).as_posix()  # never over an earlier undo's copy
     dst = place(brain, kept)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if move:
@@ -514,7 +526,7 @@ def dropEmptyTree(path: Path) -> None:
 def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[str]:
     """Undo the items; returns what was done, a line per file. Recorded as a session of its own (undo-<time>)."""
     brain = Path(brain).resolve()
-    stamp, sid = datetime.now().strftime("%Y-%m-%d-%H%M") + "-undo", f"{int(time.time() * 1000):x}"[-8:]
+    stamp, sid = datetime.now().strftime("%Y-%m-%d-%H%M"), f"{int(time.time() * 1000):x}"[-8:]
     report, todo = [], []
     for it in items:
         if it["action"] != "skip" and it.get("conflict") and not force:

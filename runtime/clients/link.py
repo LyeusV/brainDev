@@ -703,7 +703,6 @@ def linkAgent(record: Record, brain: Path, name: str, agent: str) -> str | None:
 
 
 def link(project: Path, brain: Path, name: str | None, agentList: list[str] | None = None) -> None:
-    name = name or project.name
     info = loadLinks().get(str(project), {})
     if info and not samePath(info["brain"], brain):
         print(f"{project} was linked to the brain {info['brain']}; a project has one brain, so that link goes")
@@ -711,6 +710,7 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
             print("nothing linked")
             return
         info = {}
+    name = name or info.get("name") or project.name  # linked again: under the name it has
     if agentList:  # one more agent: the ones linked before stay, all under the same name
         agentList = [a for a in agents.AGENTS if a in agentList or a in info.get("agents", [])]
     record, done, others, relink = Record(project, info), [], [], bool(info)

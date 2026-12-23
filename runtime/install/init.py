@@ -10,6 +10,8 @@ from install.deploy import TEMPLATE, deploy
 
 
 def init(target: Path) -> None:
+    if target.exists() and not target.is_dir():
+        sys.exit(f"error: {target} is a file. Name a new or empty folder.")
     if target.exists() and any(target.iterdir()):
         sys.exit(f"error: {target} is not empty. init only works on a new or empty folder.")
     shutil.copytree(TEMPLATE, target, dirs_exist_ok=True)

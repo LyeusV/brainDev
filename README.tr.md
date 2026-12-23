@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.9` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.10` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -407,7 +407,7 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
 - **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; üst üste 3 tur başarısızsa (nedeni ve takılan notlarla birlikte); eşitleme ayarı okunamıyorsa; 95 MB'tan büyük bir dosya varsa (GitHub almaz, yalnız o makinede kalır); bir dosya bir programda açık olduğu için 10 dakikadan uzun bekliyorsa; beynin içinde ayrı bir git reposu varsa (dosyaları eşitlenmez); kaybolan notlar varsa; beynin bir klasöründeki `.gitignore` (indirilmiş bir proje) bazı notları bu makinede tutuyorsa (yalnız `brain doctor`); bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
 - **Kilit:** aynı anda tek eşitleme (`.git/brain/sync.lock`). Kilidi işletim sistemi tutar: sahibi nasıl biterse bitsin (çökme dahil) hemen açılır.
 - **Dosyaların güvende:** birleştirme önce git'in içinde yapılır, değişen dosyalar sonra tek tek yerine konur. Bir programda açık olan dosya bekler, sonraki turda gelir; geri kalan her şey devam eder. Bilgisayar tam ortada kapanırsa sonraki tur kaldığı yerden sürer.
-- **Kayıp freni:** çöpe atılmadan ortadan kaybolan not (bir programın hatası, yarım kopyalanmış klasör) saklanır: bir seferde 10'a kadar notun kopyası `trash/<zaman>-deleted/` içine konur ve sana söylenir; daha çoksa eşitleme durur ve sorar (`brain sync now restore` ya da `brain sync now deleted`). Başka makineden böyle bir silme gelirse ve bir not birden boşalırsa da aynısı geçerli. Kendi çöpe attığın ya da çöpten boşalttığın notlar için diğer makineler soru sormaz.
+- **Kayıp freni:** çöpe atılmadan ortadan kaybolan ya da boşalan not (bir programın hatası, elektrik kesintisi, yarım kopyalanmış klasör) saklanır: bir seferde 10'a kadar notun kopyası `trash/<zaman>-deleted/` içine konur ve sana söylenir; daha çoksa eşitleme durur ve sorar (`brain sync now restore` ya da `brain sync now deleted`). Başka makineden böyle bir silme gelirse ve bir not birden boşalırsa da aynısı geçerli. Kendi çöpe attığın ya da çöpten boşalttığın notlar için diğer makineler soru sormaz.
 - **Web'den yazılanlar** bir sonraki turda gider.
 - **Çakışma:**
   - `plans/` ve `diary/` madde madde birleşir: bir makinede işaretlenen, diğerinde eklenen madde ikisi de kalır; silinen madde geri gelmez. Aynı maddeyi iki taraf farklı değiştirdiyse ikisi de durur.

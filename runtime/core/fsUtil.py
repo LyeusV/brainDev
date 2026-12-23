@@ -118,6 +118,11 @@ def isPrivate(rel: str) -> bool:
     return "private" in rel.replace("\\", "/").lower().split("/")[:-1]
 
 
+def inWords(rel: str) -> str:
+    """rel in a message an agent may read."""
+    return "a file in private/" if isPrivate(rel) else rel
+
+
 def readOnly(path: Path) -> bool:
     try:
         st = os.stat(path)

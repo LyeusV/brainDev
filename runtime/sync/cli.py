@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import lock
+from core import fsUtil, lock
 from sync import drive, service, sync
 from sync.git import GitError
 
@@ -57,7 +57,7 @@ def printStatus(brain: Path, asJson: bool) -> None:
         print(f"drive: {st['drive']}, daily at 04:00, last backup {last.get('time', 'never')}"
               + ("" if last.get("ok", True) else " FAILED"))
     if st["conflicts"]:
-        print(f"conflict copies: {', '.join(st['conflicts'])}")
+        print(f"conflict copies: {', '.join(dict.fromkeys(map(fsUtil.inWords, st['conflicts'])))}")
     if st["lastError"]:
         print(f"last error ({st['lastError']['time']}): {st['lastError']['message']}")
     for w in st["warnings"]:
@@ -74,7 +74,7 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
                 sys.exit("usage: brain sync now [restore|deleted] (many notes are gone: put them back, or let them go)")
             r = sync.syncNow(brain, values[0] if values else "")
             print(f"synced: {r['pulled']} change set(s) pulled, {'pushed' if r['pushed'] else 'nothing to push'}"
-                  + (f"; conflict copies: {', '.join(r['conflicts'])}" if r["conflicts"] else ""))
+                  + (f"; conflict copies: {', '.join(dict.fromkeys(map(fsUtil.inWords, r['conflicts'])))}" if r["conflicts"] else ""))
         elif action == "init":
             if len(values) != 1:
                 sys.exit("usage: brain sync init <remote url> (an empty private repo)")
