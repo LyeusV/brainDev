@@ -6,7 +6,7 @@ archive GitHub makes of the release's tag.
 Data that can be lost without harm lives in DATA_DIR (K6):
   backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain, and the last one of another version
   backups/<brain key>/unfinished.json    while an update runs: its backup, and what version.txt said (unfinished)
-  update.json                            notice on/off, the last check date per brain, the newest version seen
+  update.json                            notice on/off, the last check date per brain (path), the newest version seen
   update/                                a downloaded release while it is being installed, then removed
 """
 
@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from contextlib import contextmanager, suppress
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -37,6 +37,7 @@ VERSION_FILE = "version.txt"  # in <brain>/.brain/
 REPO = "LyeusV/brainDev"
 API = os.environ.get("BRAIN_RELEASE_API", f"https://api.github.com/repos/{REPO}/releases/latest")  # "": never ask
 MAX_ZIP, MAX_UNPACKED = 30 * 1024 * 1024, 150 * 1024 * 1024
+GONE_DAYS = 30  # what brain keeps on this computer for a brain that is gone goes after this
 FAIL_DAYS = 3  # doctor: the daily check has failed this long
 
 
@@ -142,13 +143,25 @@ def opened(found: dict):
 
 def loadState() -> dict:
     try:
-        return json.loads(fsUtil.readText(STATE_FILE))
+        data = json.loads(fsUtil.readText(STATE_FILE))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def saveState(state: dict) -> None:
     fsUtil.atomicWrite(STATE_FILE, json.dumps(state, indent=2))
+
+
+def gone(brain: Path) -> bool:
+    """The brain was deleted or moved: its folder is not there, though its drive is."""
+    return not brain.is_dir() and Path(brain.anchor or ".").exists()
+
+
+def forget(brain: Path) -> None:
+    state = loadState()
+    if isinstance(state.get("checked"), dict) and state["checked"].pop(str(brain), None) is not None:
+        saveState(state)
 
 
 def setNotice(on: bool) -> None:
@@ -179,6 +192,11 @@ def notice(brain: Path, now: datetime | None = None) -> str:
         if not API or state.get("noticeOff") or checked.get(str(brain)) == today:
             return ""
         checked[str(brain)] = today
+        old = f"{(now or datetime.now()) - timedelta(days=GONE_DAYS):%Y-%m-%d}"
+        for path in [p for p, day in checked.items() if str(day) < old and gone(Path(p))]:
+            from install import remove  # noqa: PLC0415  (only now and then)
+            del checked[path]
+            remove.dropData(Path(path))
         saveState(state)
         try:
             new = release(timeout=2)["version"]

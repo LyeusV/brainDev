@@ -56,7 +56,7 @@ REBASE_MARK = "rebasing"  # .git/brain/: a sync rebase is running (or was killed
 FAILS = 3                  # failed turns in a row: a warning, without waiting for STALE
 MAX_FILE = 95 * 1024 * 1024  # GitHub refuses a push with a file over 100 MB, and then every later one
 IGNORE_LINES = [".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json",
-                ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp"]  # machine-local or temporary files
+                ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp", ".brain/brain.exe"]  # machine-local or temporary files
 CONFLICT = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(?=\.[^.]+$|$)")
 
 

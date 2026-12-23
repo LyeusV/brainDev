@@ -26,7 +26,8 @@ from pathlib import Path
 from clients import agents, link as links
 from core import fsUtil, lock, paths
 from doctor import doctor
-from install import manifest, obsidian, swap, update, userBlock
+from install import manifest, obsidian, pathSetup, swap, update, userBlock
+from sync import sync
 
 DEV_ROOT = paths.ROOT
 TEMPLATE = DEV_ROOT / "template"
@@ -113,12 +114,12 @@ def manifestFiles(target: Path) -> set[str]:
 
 
 def present(target: Path) -> list[str]:
-    """Files now in the folders deploy owns (brain-* skill folders, .brain/), caches left out."""
+    """Files now in the folders deploy owns (brain-* skill folders, .brain/), caches and this computer's brain.exe left out."""
     out = []
     for pattern in [f"{rel.as_posix()}/{SKILL_PREFIX}*" for rel in SKILLS_TARGETS] + [RUNTIME_DIR]:
         for old in target.glob(pattern):
             for f in ([old] if old.is_file() else old.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts:
+                if f.is_file() and "__pycache__" not in f.parts and f.name != pathSetup.EXE:
                     out.append(f.relative_to(target).as_posix())
     return sorted(out)
 
@@ -180,6 +181,12 @@ def templateHashes(target: Path, writing: dict[str, bytes | None]) -> dict[str, 
     return out
 
 
+def merged(target: Path) -> dict[str, list[str]]:
+    """MERGED; in a synced brain also the lines of sync in .gitignore (it wrote them when sync was set up)."""
+    synced = set(sync.IGNORE_LINES) & set(_lines(target, ".gitignore"))
+    return {**MERGED, **({".gitignore": sync.IGNORE_LINES} if synced else {})}
+
+
 def _lines(target: Path, name: str) -> list[str]:
     f = target / name
     return [line.strip() for line in fsUtil.readText(f).splitlines()] if f.is_file() else []
@@ -209,15 +216,15 @@ def missingLines(target: Path, name: str = IGNORE_FILE) -> list[str]:
     """Lines of MERGED[name] the brain's file lacks (whole lines, spaces at the ends ignored), without the
     .gitattributes lines whose pattern the user already set (attrConflicts)."""
     have, skip = set(_lines(target, name)), {ours for ours, _ in attrConflicts(target, name)}
-    return [line for line in MERGED[name] if line not in have and line not in skip]
+    return [line for line in merged(target)[name] if line not in have and line not in skip]
 
 
 def mergedFiles(target: Path) -> dict[str, bytes]:
-    """The MERGED files that need a change: name -> new content; the user's own lines stay as they are. .ignore: missing lines
+    """The merged() files that need a change: name -> new content; the user's own lines stay as they are. Missing lines are
     appended. .gitattributes (a later line wins): inserted right after the last of our lines already there, else before
     the user's lines (after leading comments), so every user line below keeps winning."""
     out = {}
-    for name in MERGED:
+    for name in merged(target):
         f, old, missing = target / name, oldLines(target, name), missingLines(target, name)
         if not old and not missing:
             continue
@@ -248,7 +255,7 @@ def toKeep(target: Path, files: dict[str, bytes | None]) -> list[str]:
 def changes(target: Path) -> list[str]:
     """Deploy plan: lines like 'update AGENTS.md', 'add ...', 'remove ...'."""
     out = [f"{'update' if (target / n).is_file() else 'add'} {n} (+ {' '.join(m) if n == IGNORE_FILE else '; '.join(m)})"
-           for n in MERGED if (m := missingLines(target, n))]
+           for n in merged(target) if (m := missingLines(target, n))]
     out += [f"update {n} (- {'; '.join(old)})" for n in MERGED if (old := oldLines(target, n))]
     out += [f"skip {ATTR_FILE} line '{ours}' (your line '{user}' sets the same pattern)"
             for ours, user in attrConflicts(target)]
@@ -379,10 +386,11 @@ def tidy(target: Path) -> None:
 
 
 def restartPrograms(target: Path) -> None:
-    """The capture listener and the sync service of this brain run the old code until they are restarted."""
+    """The capture listener and the sync service of this brain run the old code until they are restarted. A brain on the PATH
+    since before 0.25.0 gets its brain.exe."""
     from capture import hotkey  # noqa: PLC0415
     from sync import service as syncService  # noqa: PLC0415
-    for note in (hotkey.restartIfRunning(target), syncService.restart(target)):
+    for note in (hotkey.restartIfRunning(target), syncService.restart(target), pathSetup.refresh(target / RUNTIME_DIR)):
         if note:
             print(note)
 

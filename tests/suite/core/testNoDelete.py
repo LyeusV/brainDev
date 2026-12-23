@@ -36,7 +36,8 @@ ALLOW = {
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
     "host/linux.py": (1, "the systemd unit files of brain sync service off"),
     "sync/service.py": (3, "its own stop file in .git/brain/ (read once, left from an earlier stop, or withdrawn)"),
-    "install/pathSetup.py": (1, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS)"),
+    "install/pathSetup.py": (3, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS), its own brain.exe (Windows; also by a "
+                                "helper once it has ended)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),

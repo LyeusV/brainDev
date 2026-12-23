@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, paths
-from install import manifest, swap, update, userBlock
+from install import manifest, pathSetup, swap, update, userBlock
 from install.deploy import MANAGED_FILES, RUNTIME_DIR, STATE, manifestFiles, present, restartPrograms, tidy
 from sync import sync
 from trash import trash
@@ -172,7 +172,8 @@ def runtimeFiles(brain: Path, root: Path) -> dict[str, bytes | None]:
     if not (root / "brain.py").is_file():
         return {}
     files: dict[str, bytes | None] = {rel: None for rel in owned(brain, []) if rel.startswith(f"{RUNTIME_DIR}/")}
-    return files | {f"{RUNTIME_DIR}/{f.relative_to(root).as_posix()}": f.read_bytes() for f in fsUtil.walkFiles(root, {"__pycache__"})}
+    return files | {f"{RUNTIME_DIR}/{f.relative_to(root).as_posix()}": f.read_bytes() for f in fsUtil.walkFiles(root, {"__pycache__"})
+                    if f.name != pathSetup.EXE}
 
 
 def resume(brain: Path) -> None:
