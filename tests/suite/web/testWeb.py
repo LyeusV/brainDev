@@ -13,7 +13,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -481,6 +481,11 @@ class TestReadPanels(Brain):
         self.assertTrue(any("missingNote" in m for m in files.data(self.store, {"broken": "1"})["brokenLinks"]))
         (self.brain / "knowledge" / "a.md").write_text("fixed\n", encoding="utf-8")  # known again at once, not after FRESH
         self.assertFalse(any("missingNote" in m for m in files.data(self.store, {"broken": "1"})["brokenLinks"]))
+        with mock.patch.object(overview, "health", side_effect=[{"n": n} for n in range(4)]) as health:
+            asked = [overview.data(self.store, {"health": h})["n"] for h in ("1", "1", "now", "1")]
+            self.store.clock = lambda: NOW + timedelta(days=1)
+            asked.append(overview.data(self.store, {"health": "1"})["n"])
+        self.assertEqual((asked, health.call_count), ([0, 0, 1, 1, 2], 3))  # worked out again when asked for and on a new day
         u = usage.data(self.store, {"days": "7"})
         self.assertGreater(u["sessionStart"]["chars"], 0)
         self.assertNotIn("logDir", u["real"])

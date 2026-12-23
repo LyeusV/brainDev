@@ -13,6 +13,10 @@ GHOST = "?"  # id prefix of a note that does not exist yet
 
 
 def data(store, query: dict) -> dict:
+    return store.checked(NAME, lambda: drawn(store))
+
+
+def drawn(store) -> dict:
     notes = list(store.notes())
     resolve = resolver([rel for rel, _ in notes])
     nodes = {rel: {"id": rel, "name": path.stem, "folder": rel.split("/", 1)[0] if "/" in rel else "",

@@ -11,6 +11,7 @@ import hashlib
 import os
 import threading
 import time
+from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
@@ -34,7 +35,7 @@ class Store:
         self.hidden = HIDDEN if showPrivate else HIDDEN | {PRIVATE}
         self.previews: dict = {}  # rel -> (mtime, size, first line): the list of notes reads only what changed
         self.checks: dict = {}  # name -> (mark, time, answer) of checked()
-        self.checking = threading.Lock()
+        self.checking: dict = defaultdict(threading.Lock)  # name -> who works it out now
 
     def now(self) -> datetime:
         return self.clock()
@@ -48,14 +49,14 @@ class Store:
 
     def notes(self, folder: str = ""):
         """(rel, path) of every visible note under folder ('' = whole brain), sorted."""
-        root = self.brain / folder if folder else self.brain
+        root, cut = self.brain / folder if folder else self.brain, len(str(self.brain).rstrip(os.sep)) + 1
         if folder and self.hiddenRel(folder):
             return
         if not root.is_dir():
             return
         for path in fsUtil.walkFiles(root, self.hidden):
             if path.suffix.lower() == ".md":
-                yield self.rel(path), path
+                yield str(path)[cut:].replace(os.sep, "/"), path
 
     def folders(self) -> list[str]:
         """Every visible folder (any depth), empty ones too: the user's folders show before they hold a note.
@@ -147,13 +148,13 @@ class Store:
                 pass
         return h.hexdigest()
 
-    def checked(self, name: str, check):
+    def checked(self, name: str, check, again: bool = False):
         """check() reads the whole brain (seconds): done once for all who ask at the same time, and again only when a file
-        changed or FRESH seconds passed."""
-        with self.checking:
-            mark, now = self.mark(), time.monotonic()
+        changed, a new day began, FRESH seconds passed or the user asks for it (again)."""
+        with self.checking[name]:
+            mark, now = f"{self.today()} {self.mark()}", time.monotonic()
             known = self.checks.get(name)
-            if known is None or known[0] != mark or now - known[1] > FRESH:
+            if again or known is None or known[0] != mark or now - known[1] > FRESH:
                 known = self.checks[name] = (mark, now, check())
             return known[2]
 

@@ -12,7 +12,7 @@
   $effect(() => {
     const query = q.trim();
     remember("search", query);
-    if (query.length < 2) { result = null; return; }
+    if (query.length < 2) { result = null; error = ""; return; }
     const id = setTimeout(async () => {
       try {
         const r = await api.panel("search", { q: query });

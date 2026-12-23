@@ -1,5 +1,6 @@
 """Overview: version, brain name, today's plan, newest session cards, inbox count; with ?health the doctor's summary
-(it reads every note: the page asks for it apart and does not wait)."""
+(it reads every note: the page asks for it apart and does not wait; health=now: the user pressed Refresh, and the doctor
+also looks at things outside the brain)."""
 
 from core import paths
 from doctor import doctor
@@ -28,7 +29,7 @@ def health(store) -> dict:
 
 def data(store, query: dict) -> dict:
     if query.get("health"):
-        return store.checked("health", lambda: health(store))
+        return store.checked("health", lambda: health(store), query["health"] == "now")
     return {"version": version(store), "brain": store.brain.name, "today": plans.data(store, {})["days"][0],
             "cards": sessions.live(store)[:CARDS], "inbox": len(review.inbox(store))}
 

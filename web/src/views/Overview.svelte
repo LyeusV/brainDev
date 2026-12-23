@@ -6,14 +6,17 @@
   import { go } from "../lib/nav.svelte";
   const p = panel("overview");
   let health = $state<any>(null), healthError = $state("");
+  let asked = false;  // Refresh: not the answer of a moment ago
   async function check() {  // it reads every note (seconds in a big brain): the page does not wait for it
-    try { health = await api.panel("overview", { health: "1" }, 120_000); healthError = ""; } catch (e) { healthError = errorText(e); }
+    const now = asked;
+    asked = false;
+    try { health = await api.panel("overview", { health: now ? "now" : "1" }, 120_000); healthError = ""; } catch (e) { healthError = errorText(e); }
   }
   $effect(() => { if (p.data) check(); });
   let open = $derived(p.data ? p.data.today.items.filter((i: any) => !i.done).length : 0);
 </script>
 
-<Head title={t("panel.overview")} onRefresh={p.reload} />
+<Head title={t("panel.overview")} onRefresh={() => { asked = true; p.reload(); }} />
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
   {@const d = p.data}

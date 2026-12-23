@@ -3,7 +3,9 @@
   import { onDestroy } from "svelte";
   import Head from "../components/Head.svelte";
   import { panel } from "../lib/load.svelte";
-  import { t } from "../lib/i18n";
+  import { ApiError } from "../lib/api";
+  import { t, errorText } from "../lib/i18n";
+  import { show } from "../lib/toast.svelte";
   import { go, backCloses } from "../lib/nav.svelte";
   import { graphColors } from "../lib/colors";
   import { settings, effectiveTheme, remember, recall } from "../lib/settings.svelte";
@@ -116,9 +118,10 @@
   }
 
   async function start(el: HTMLDivElement) {
-    const { default: ForceGraph } = await import("force-graph");
-    if (!el.isConnected) return;
-    graph = (new ForceGraph(el) as any)  // the library's types know only id/x/y on a node
+    let ForceGraph: any;
+    try { ({ default: ForceGraph } = await import("force-graph")); } catch { show(errorText(new ApiError("network")), "error"); return; }
+    if (!el.isConnected || graph) return;
+    graph = new ForceGraph(el)
       .backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel(() => "")  // no HTML tooltip: names are drawn on the canvas
@@ -163,7 +166,7 @@
   function reset() { Object.assign(o, DEFAULTS); }
 </script>
 
-<Head title={t("panel.graph")} onRefresh={() => { fitted = false; p.reload(); }}>
+<Head title={t("panel.graph")} onRefresh={() => { fitted = false; if (box && !graph) start(box); p.reload(); }}>
   <button class="btn ghost small" onclick={fit}>{t("graph.fit")}</button>
   <button class="btn ghost small" class:on={showSettings} onclick={() => (showSettings = !showSettings)} aria-label={t("graph.settings")}>
     <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
