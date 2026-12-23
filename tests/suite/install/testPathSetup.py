@@ -55,7 +55,8 @@ class TestExe(unittest.TestCase):
         self.runtime.mkdir(parents=True)
         (self.runtime / "brain.py").write_text(ECHO)
         shutil.copy(helpers.RUNTIME / "brain.cmd", self.runtime / "brain.cmd")
-        self.env = {**os.environ, "PATH": f"{self.runtime};{os.environ['PATH']}"}
+        others = [p for p in os.environ["PATH"].split(";") if not p.rstrip("\\").endswith(".brain")]  # never a real brain of this computer
+        self.env = {**os.environ, "PATH": ";".join([str(self.runtime), *others])}
 
     def testArgumentsReachBrainAsTyped(self):
         self.assertTrue(pathSetup.makeExe(self.runtime))

@@ -14,7 +14,10 @@ def init(target: Path) -> None:
         sys.exit(f"error: {target} is not empty. init only works on a new or empty folder.")
     shutil.copytree(TEMPLATE, target, dirs_exist_ok=True)
     print(f"created brain at {target}")
-    deploy(target, makeBackup=False)
+    try:
+        deploy(target, makeBackup=False)
+    except SystemExit as e:  # init itself does not take a folder that is no longer empty
+        sys.exit(f'{e.code}\nThe new brain is not complete yet. Finish it with: {host.PYTHON} runtime/brain.py deploy "{target}"')
     if text := pythonCheck.warning():
         print(text)
     print(nextSteps(target))

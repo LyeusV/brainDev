@@ -110,6 +110,16 @@ class TestUpdate(unittest.TestCase):
         self.cli("deploy", str(self.brain))
         self.assertEqual((self.brain / ".ignore").read_text().split(), ["myStuff/", "private/", "trash/", "inbox/.raw/", ".bt*.tmp"])
 
+    def testLinesOfAnotherCodePageStay(self):
+        for name in (".ignore", ".gitattributes"):
+            own = "taslak-\u015f\u0131.md text\r\n".encode("cp1254")
+            (self.brain / name).write_bytes(own)
+            r = self.cli("deploy", str(self.brain))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            new = (self.brain / name).read_bytes()
+            self.assertIn(own, new)
+            self.assertIn(deploy.MERGED[name][0].encode(), new)
+
     def testDeployMergesGitattributes(self):  # test fix 8: notes stay LF across a git sync
         attrs = self.brain / ".gitattributes"
         attrs.unlink(missing_ok=True)

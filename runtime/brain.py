@@ -277,7 +277,10 @@ def main() -> None:
         sys.exit(syncCli.run(resolveBrain(args.brain), args.action, args.values, args.asJson))
     if args.command == "setup":
         brain = resolveBrain(args.brain)
-        written = agents.writeBrainFiles(brain)
+        try:
+            written = agents.writeBrainFiles(brain)
+        except OSError as e:
+            sys.exit(f"error: {e.filename2 or e.filename} could not be written ({e.strerror}). Close the program that uses it, then run it again.")
         print(f"setup: {', '.join(written) if written else 'agent hook files already right for this machine'}")
         if done := obsidian.apply(brain):
             print(f"Obsidian settings: {', '.join(done)}")

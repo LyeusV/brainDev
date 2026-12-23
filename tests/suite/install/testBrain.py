@@ -43,6 +43,13 @@ class TestBrain(unittest.TestCase):
             self.assertEqual("brain hotkey on" in text, hotkey)
         self.assertTrue(run("init", str(self.target)).stdout.rstrip().endswith(init.nextSteps(self.target.resolve()).rstrip()))
 
+    def testInitThatFailsSaysHowToFinish(self):
+        with mock.patch.object(init, "deploy", side_effect=SystemExit("error: disk full")), self.assertRaises(SystemExit) as e:
+            init.init(self.target)
+        self.assertIn("error: disk full\n", e.exception.code)
+        self.assertIn(f'runtime/brain.py deploy "{self.target}"', e.exception.code)
+        self.assertEqual(run("deploy", str(self.target)).returncode, 0)
+
     def testInitRefusesNonEmpty(self):
         self.target.mkdir()
         (self.target / "note.md").write_text("x")

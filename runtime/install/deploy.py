@@ -189,9 +189,13 @@ def merged(target: Path) -> dict[str, list[str]]:
     return {**MERGED, **({".gitignore": sync.IGNORE_LINES} if synced else {})}
 
 
+def _text(file: Path) -> str:
+    """A merged() file; bytes that are not UTF-8 (another program's code page) survive reading and writing it."""
+    return file.read_bytes().decode("utf-8-sig", errors="surrogateescape") if file.is_file() else ""
+
+
 def _lines(target: Path, name: str) -> list[str]:
-    f = target / name
-    return [line.strip() for line in fsUtil.readText(f).splitlines()] if f.is_file() else []
+    return [line.strip() for line in _text(target / name).splitlines()]
 
 
 def attrConflicts(target: Path, name: str = ATTR_FILE) -> list[tuple[str, str]]:
@@ -230,7 +234,7 @@ def mergedFiles(target: Path) -> dict[str, bytes]:
         f, old, missing = target / name, oldLines(target, name), missingLines(target, name)
         if not old and not missing:
             continue
-        lines = [x for x in (fsUtil.readText(f) if f.is_file() else "").splitlines(keepends=True) if x.strip() not in old]
+        lines = [x for x in _text(f).splitlines(keepends=True) if x.strip() not in old]
         at = len(lines)
         if name == ATTR_FILE:
             ours = [i for i, line in enumerate(lines) if line.strip() in MERGED[name]]
@@ -238,7 +242,8 @@ def mergedFiles(target: Path) -> dict[str, bytes]:
                                                  if line.strip() and not line.lstrip().startswith("#")), len(lines))
         if missing and at and not lines[at - 1].endswith("\n"):
             lines[at - 1] += "\n"
-        out[name] = fsUtil.sameStyle(f, "".join(lines[:at] + [line + "\n" for line in missing] + lines[at:]).encode())
+        out[name] = fsUtil.sameStyle(f, "".join(lines[:at] + [line + "\n" for line in missing] + lines[at:])
+                                      .encode("utf-8", errors="surrogateescape"))
     return out
 
 

@@ -350,6 +350,16 @@ class TestOpenFile(unittest.TestCase):
         self.assertEqual(self.own("rollback", "--all").returncode, 0)
         self.assertFalse((self.brain / "notes" / "later.md").exists())
 
+    def testWithoutTheMarkNothingStarts(self):
+        (self.brain / "AGENTS.md").write_text("old")
+        before = tree(self.brain)
+        with mock.patch.object(update, "BACKUPS", Path(self.data) / "brain" / "backups"):
+            (update.backupDir(self.brain) / update.UNFINISHED).mkdir(parents=True)
+        r = self.cli("deploy", str(self.brain))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("error: nothing was changed", r.stderr)
+        self.assertEqual(differ(tree(self.brain), before), [])
+
     def testRolledBackByAnOlderVersion(self):  # it leaves the mark; the next update still needs a backup of its own
         with mock.patch.object(update, "BACKUPS", self.root / "backups"):
             brainPy = self.brain / ".brain" / "brain.py"

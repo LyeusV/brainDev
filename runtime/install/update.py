@@ -304,7 +304,10 @@ def begun(brain: Path, back: Path | None = None) -> None:
     """An update starts to write; its backup is there. back: a rollback to that backup starts."""
     if back or not unfinished(brain):
         mark = {"backup": (back or backups(brain)[0]).name, "version": None if back else versionText(brain)}
-        fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps(mark))
+        try:
+            fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps(mark))
+        except OSError as e:
+            sys.exit(f"error: nothing was changed: {backupDir(brain) / UNFINISHED} could not be written ({e.strerror})")
 
 
 def unfinished(brain: Path) -> Path | None:
