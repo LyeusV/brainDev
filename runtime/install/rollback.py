@@ -14,6 +14,7 @@ from contextlib import nullcontext, suppress
 from datetime import datetime
 from pathlib import Path
 
+from clients import agents
 from core import fsUtil, lock, paths
 from install import manifest, pathSetup, swap, update, userBlock
 from install.deploy import MANAGED_FILES, RUNTIME_DIR, STATE, manifestFiles, present, restartPrograms, tidy
@@ -204,7 +205,7 @@ def owned(brain: Path, names: list[str]) -> set[str]:
 
 def system(brain: Path, src: Path) -> None:
     """The system files of the backup back. What deploy never wrote (own brain-* skills, files in .brain/), the user
-    rules in AGENTS.md and the agents' hook files (they start any version's hooks) stay; a system file or template the user
+    rules in AGENTS.md and the user's entries in the agents' hook files stay; a system file or template the user
     changed is copied to trash/ first (K17)."""
     names = [*MANAGED_FILES]
     now, old = owned(brain, names), owned(src, names)
@@ -227,6 +228,7 @@ def system(brain: Path, src: Path) -> None:
                 del files[rel]
             else:
                 keep.append(rel)
+    files |= agents.asIn(brain, src)
     swap.check(brain, files)
     for copy in manifest.keep(brain, keep):
         print(f"note: your version of {copy.split('/', 2)[2]} is in {copy}")

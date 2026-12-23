@@ -30,6 +30,8 @@ def active(brain: Path) -> bool:
 
 
 def background(brain: Path, what: str) -> None:
+    if os.environ.get("BRAIN_NO_BACKGROUND"):  # deploy --trial, tests
+        return
     script = Path(brain) / ".brain" / "brain.py"
     host.detach(["-I", str(script), "sync", "bg", what, "--brain", str(brain)])
 
@@ -92,11 +94,12 @@ def end(brain: Path) -> None:
     """Session end: the links pass (links/auto.py), then push. With sync on, the sync job runs the pass first (so
     its edits go out in the same push); else the pass gets its own background process."""
     if not active(brain):
-        try:
-            script = Path(brain) / ".brain" / "brain.py"
-            host.detach(["-I", str(script), "related", "--after", "--brain", str(brain)])
-        except OSError:
-            pass
+        if not os.environ.get("BRAIN_NO_BACKGROUND"):
+            try:
+                script = Path(brain) / ".brain" / "brain.py"
+                host.detach(["-I", str(script), "related", "--after", "--brain", str(brain)])
+            except OSError:
+                pass
         return
     try:
         background(brain, "end")
@@ -120,6 +123,15 @@ def endMain() -> None:
     end(paths.ROOT)
     if "antigravity" in sys.argv:
         sys.stdout.write("{}")
+
+
+def newCode(brain: Path) -> None:
+    """The hook files of the new version that sync brought; the new code itself writes them (a process of its own)."""
+    from clients import link  # noqa: PLC0415
+    try:
+        link.afterNewCode(brain)
+    except (OSError, lock.Busy) as e:  # brain doctor --fix does it too
+        sync.recordError(brain, e)
 
 
 def runBackground(brain: Path, what: str) -> None:

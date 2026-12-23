@@ -228,7 +228,8 @@ def main() -> None:
             p.add_argument("--name", help="project name in the brain (default: folder name)")
             p.add_argument("--agents", default=",".join(agents.AGENTS),
                            help="comma list: claude,codex,antigravity (default: all)")
-    sub.add_parser("links", help="list linked folders")
+    p = sub.add_parser("links", help="list linked folders")
+    p.add_argument("--brain", type=Path, help="only the folders linked to this brain")
     p = sub.add_parser("path", help="put the brain command on the user PATH (Windows)")
     p.add_argument("action", choices=["on", "off", "status"])
     p.add_argument("--brain", type=Path, help="brain folder")
@@ -367,7 +368,7 @@ def main() -> None:
         hotkey.run(args.action, resolveBrain(args.brain), args.key)
         return
     if args.command == "links":
-        links.listLinks()
+        links.listLinks(resolveBrain(args.brain) if args.brain else None)
         return
     if args.command == "path":
         pathSetup.run(args.action, resolveBrain(args.brain) / RUNTIME_DIR)

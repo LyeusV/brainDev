@@ -28,6 +28,7 @@ Per-clone files in .git/brain/ (never synced, never lost with the disposable dat
   sync.lock, locks/  the locks
 """
 
+import contextlib
 import json
 import os
 import re
@@ -314,6 +315,10 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
     comes = {p for p in {**ours, **out.tree} if ours.get(p) != out.tree.get(p)} | tree.readWaiting(brain).get("paths", {}).keys()
     with journal.others(brain, "sync", comes) as touched:  # brain undo: the other machine's changes are no session's work here
         tree.switch(brain, commit, ours, out.tree, touched)
+    if f"{paths.RUNTIME_DIR}/version.txt" in comes:
+        from sync import hooks  # noqa: PLC0415
+        with contextlib.suppress(OSError):
+            hooks.background(brain, "code")
     if out.copies:
         updateState(brain, conflicts=sorted({*(state(brain).get("conflicts") or []), *out.copies}))
     return new, out.copies

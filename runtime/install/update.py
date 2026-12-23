@@ -295,8 +295,9 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
     found, version = backups(brain), installed(brain).get("version")
     keep = {*found[:KEEP_BACKUPS], protect, next((b for b in found if installed(b).get("version") != version), None)}
     for old in found:  # the last one of another version: installing this one again and again never pushes it out
-        if old not in keep:
-            drop(old)
+        if old not in keep:  # another name first: half a backup is none
+            fsUtil.replace(old, gone := old.with_name(old.name + PARTIAL))
+            drop(gone)
     return dst
 
 

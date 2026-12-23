@@ -16,7 +16,13 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
     if not index.available():
         print("error: this Python's SQLite has no FTS5; search needs it", file=sys.stderr)
         return 1
-    tops = [f.strip().strip("/") for f in folder.split(",")] if folder else None
+    tops = []
+    for name in (folder or "").split(","):
+        if name := name.strip().replace("\\", "/").strip("/"):
+            if (found := asSpelled(brain, name)) is None:
+                print(f"error: no folder {name} in the brain", file=sys.stderr)
+                return 1
+            tops.append(found)
     hits = index.search(brain, query, limit, private=private, tops=tops)
     if asJson:
         print(json.dumps({"q": query, "results": hits}, ensure_ascii=False))
@@ -29,6 +35,18 @@ def run(brain: Path, query: str, limit: int, private: bool, asJson: bool, folder
         if h["snippet"]:
             print("  " + h["snippet"][:240])
     return 0
+
+
+def asSpelled(brain: Path, folder: str) -> str | None:
+    """The folder's path in its own letters (Projects/Shop -> projects/shop), or None when there is none."""
+    at = Path(brain)
+    for part in folder.split("/"):
+        names = [d.name for d in at.iterdir() if d.is_dir()]
+        name = part if part in names else next((n for n in names if n.casefold() == part.casefold()), None)
+        if name is None:
+            return None
+        at /= name
+    return at.relative_to(brain).as_posix()
 
 
 def reindex(brain: Path) -> int:

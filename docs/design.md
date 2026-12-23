@@ -162,6 +162,10 @@ brainDev/
   - `brain.exe`: `brain.cmd` PowerShell'den gelen `&`, `%` gibi işaretleri bozuyordu. pip'in başlatıcısından kullanıcının bilgisayarında yapılır, repoda yok, eşitlenmez, `path off` siler.
   - Web: reddedilen ekleme sayfada bekler, sekme başına taslak, çakışmada iki metin sorulur; yazmalar `fsUtil.rewrite` ile (araya giren değişikliğin üzerine yazılmaz).
   - Yayın kilidi: `tools/release.py --publish` o commit'in GitHub testleri bitmiş ve yeşil değilse yayımlamaz.
+- 0.26.1 (2026-12-23): hata arama turunun bulguları (iki bağımsız inceleme, her bulgu önce tekrarlandı).
+  - Eşitleme: bekleyen (açık) dosyaya bu arada yazılan metin, sunucu ilerleyince de kaybolmaz (`tree.switch` `onTop`/`late`). brain'in blokları birleştirmeden önce çıkarılır, sonra tek blok konur (`merge.cutBlocks`). Aynı adı alan iki yeni notun ve resmin ikincisi başka ad alır, bizim yeni metinlerimizdeki bağlantılar yeni ada döner (`tree.sameNames`). Çöp boşaltma commit mesajında gider (`trash emptied: [...]`), diğer makinenin kayıp freni sormaz. Bilinen sınır: görev adı değişince ajanın eski adla `task done` demesi diğer makinenin görevine gidebilir.
+  - Undo: `journal.others(brain, ad, rels)` yalnız brain'in gerçekten yazdığı dosyaları brain'e yazar; aynı anda ajanın değiştirdiği ajanın kalır. `undo --apply` her dosyaya yazmadan hemen önce bakar.
+  - İkinci bilgisayar: eşitleme yeni sürüm getirince `sync bg code` hook dosyalarını yeniler (`link.afterNewCode`; container'daki yol farklıysa dokunmaz). `rollback` hook satırlarını yedekteki sürümün yazdığı biçime döndürür (`agents.asIn`).
 
 **Sıradaki:**
 1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.

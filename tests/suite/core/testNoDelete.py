@@ -33,6 +33,8 @@ ALLOW = {
                         "(and the folder it leaves empty); its own list, index and incoming files in .git/brain/"),
     "sync/sync.py": (3, "its own temp file of a failed state write and unreadable settings in .git/brain/; a git "
                         "index.lock over 10 min or a half pack over an hour old (left by a killed git step, under the sync lock)"),
+    "sync/guard.py": (1, "its own list of emptied trash in .git/brain/ once it is pushed"),
+    "links/auto.py": (1, "its own empty mark that asks the running links pass for one more"),
     "sync/oldRebase.py": (2, "what 0.24 left in .git/brain/: its rebase marker, late edits once written back"),
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
     "host/linux.py": (1, "the systemd unit files of brain sync service off"),

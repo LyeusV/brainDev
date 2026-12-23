@@ -68,6 +68,50 @@ class TestUpdate(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(self.backups()), 3)
 
+    def testOwnBrainSkillIsNoChange(self):
+        own = self.brain / ".claude" / "skills" / "brain-mine" / "SKILL.md"
+        own.parent.mkdir()
+        own.write_text("mine")
+        r = self.cli("deploy", str(self.brain))
+        self.assertIn("already up to date", r.stdout)
+        self.assertEqual((self.backups(), own.read_text()), ([], "mine"))
+
+    def testKilledWhileAnOldBackupGoes(self):
+        with mock.patch.object(update, "BACKUPS", self.root / "backups"), mock.patch.object(update, "KEEP_BACKUPS", 1):
+            first = update.backup(self.brain)
+
+            def kill(path, **how):
+                (Path(path) / "AGENTS.md").unlink()
+                raise KeyboardInterrupt
+            with mock.patch.object(update.shutil, "rmtree", kill), self.assertRaises(KeyboardInterrupt):
+                update.backup(self.brain)
+            self.assertNotIn(first, update.backups(self.brain))
+            self.assertEqual(len(update.backups(self.brain)), 1)
+            update.backup(self.brain)
+            self.assertEqual(len(list(update.backupDir(self.brain).iterdir())), 1)
+
+    def testRollbackWritesTheHooksAsThatVersionDid(self):
+        """Its doctor knows no other form; what the user wrote in these files since stays."""
+        names = (".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json")
+        today = {n: json.loads((self.brain / n).read_text(encoding="utf-8")) for n in names}
+        line = {n: f'python "{"$CLAUDE_PROJECT_DIR" if n == names[0] else self.brain.as_posix()}/.brain/hooks/stop.py"' for n in names}
+        handler = lambda n: {"type": "command", "command": line[n]}  # noqa: E731
+        for n in names:
+            old = {"brain": {"Stop": [handler(n)]}} if n == names[2] else {"hooks": {"Stop": [{"hooks": [handler(n)]}]}}
+            (self.brain / n).write_text(json.dumps(old), encoding="utf-8")
+        self.assertEqual(self.cli("deploy", str(self.brain)).returncode, 0)
+        self.assertEqual({n: json.loads((self.brain / n).read_text(encoding="utf-8")) for n in names}, today)
+        own = today[names[0]] | {"permissions": {"allow": ["Bash(ls)"]}}
+        own["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": "echo mine"}]})
+        (self.brain / names[0]).write_text(json.dumps(own), encoding="utf-8")
+        r = self.cli("rollback", "--brain", str(self.brain))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        now = {n: json.loads((self.brain / n).read_text(encoding="utf-8")) for n in names}
+        self.assertEqual(now[names[0]], {"hooks": {"Stop": [{"hooks": [handler(names[0])]}, own["hooks"]["Stop"][1]]},
+                                         "permissions": {"allow": ["Bash(ls)"]}})
+        self.assertEqual(now[names[1]], {"hooks": {"Stop": [{"hooks": [handler(names[1])]}]}})
+        self.assertEqual(now[names[2]], {"brain": {"Stop": [handler(names[2])]}})
+
     def testDeployRemovesOldOwnedFilesKeepsLocal(self):
         old = self.brain / ".claude" / "skills" / "brain-gone"
         old.mkdir()

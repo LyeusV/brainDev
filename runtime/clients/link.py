@@ -145,7 +145,7 @@ class Record:
         old = path.read_bytes() if path.is_file() else None
         info = self.files.get(key)
         if not isinstance(info, dict) or info.get("now") != digest(old):  # not as brain left it: the user's own state
-            if users:
+            if users and (clean or not backupPath(path).exists()):  # never over the copy from before brain
                 fsUtil.copyFile(path, backupPath(path))
             info = {"was": {"bak": digest(old)} if users else None if old is None else old.decode("utf-8")} if clean else None
         if not path.parent.is_dir():
@@ -650,6 +650,20 @@ def refresh(brain: Path) -> list[str]:
     return out
 
 
+def afterNewCode(brain: Path) -> list[str]:
+    """Sync brought a new version of brain from the machine that was updated: what deploy does there outside git, here. The
+    brain's own hook files only when this machine has them and they name this place (in a container the same folder has
+    another path)."""
+    out, damaged = [], agents.unreadable(brain)
+    for rel in agents.fresh(brain):
+        if rel not in damaged and (brain / rel).is_file():
+            data, _ = hookFile.load(brain / rel, rel)
+            found = [b for h in allHandlers(data.get(agents.AGY_KEY if rel == agents.AGY else "hooks")) if (b := hookFile.brainOf(h.get("command")))]
+            if found and all(str(b).startswith("$") or samePath(str(b), brain) for b in found):
+                out += agents.writeBrainFiles(brain, [rel])
+    return out + refresh(brain)
+
+
 # ---- commands ----
 
 def refused(project: Path, brain: Path, home: Path | None = None) -> str | None:
@@ -736,11 +750,13 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
 def unlink(project: Path, brain: Path) -> bool:
     """False: something of the brain is still in the project's files."""
     info = loadLinks().get(str(project), {})
-    mine = not info or samePath(info["brain"], brain)  # else the project belongs to another brain now: only our leftovers go
+    gone = Path(info["brain"]) if info and isGone(info) else None  # the brain was moved: its hooks still name the old place
+    mine = not info or gone or samePath(info["brain"], brain)  # else the project belongs to another brain now: only our leftovers go
     record, skipped = Record(project, info if mine else {"files": {}}), []
     for agent, undo in (("claude", unlinkClaude), ("codex", unlinkCodex), ("antigravity", unlinkAgy)):
         try:
-            undo(record, brain)
+            for each in (gone, brain) if gone else (brain,):
+                undo(record, each)
         except Skip as e:
             skipped.append(agent)
             print(f"skipped {agent}: {e}; not changed (fix it, then unlink again)")
@@ -758,6 +774,12 @@ def unlink(project: Path, brain: Path) -> bool:
     return True
 
 
+def isGone(info: dict) -> bool:
+    """The brain of this link is not where it was (moved or deleted), on a disk that is there."""
+    brain = Path(info["brain"])
+    return not paths.isBrain(brain) and Path(brain.anchor or ".").exists()
+
+
 def holds(project: Path, brain: Path) -> bool:
     """Some hook file of the project runs this brain (also when links.json gives the project to another one)."""
     for agent, rels in FILES.items():
@@ -772,8 +794,9 @@ def holds(project: Path, brain: Path) -> bool:
 
 
 def projectsOf(brain: Path) -> list[str]:
-    """Projects in links.json that are this brain's or still run its hooks (linked to another brain later, before 0.26.0)."""
-    return [p for p, info in loadLinks().items() if samePath(info["brain"], brain) or holds(Path(p), brain)]
+    """Projects in links.json that are this brain's, still run its hooks (linked to another brain later, before 0.26.0) or name
+    a brain that is gone (this one, before it was moved)."""
+    return [p for p, info in loadLinks().items() if samePath(info["brain"], brain) or isGone(info) or holds(Path(p), brain)]
 
 
 def projectFolder(brain: Path, name: str) -> Path | None:
@@ -809,8 +832,8 @@ def moveProject(brain: Path, name: str, where: str) -> bool:
     return True
 
 
-def listLinks() -> None:
-    links = loadLinks()
+def listLinks(brain: Path | None = None) -> None:
+    links = linksOf(brain) if brain else loadLinks()
     if not links:
         print("no links")
     for project, info in links.items():

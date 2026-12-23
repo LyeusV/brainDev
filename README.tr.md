@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.1` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -249,7 +249,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 
 | Komut | Ne yapar |
 |---|---|
-| `search <kelimeler> [--limit N] [--folder F] [--private] [--json] [--reindex]` | notlarda sıralı arama (varsayılan 10 sonuç; `"ifade"` tam ifade; `--private`: `private/` da) |
+| `search <kelimeler> [--limit N] [--folder F] [--private] [--json] [--reindex]` | notlarda sıralı arama (varsayılan 10 sonuç; `"ifade"` tam ifade; `F`: `projects/shop,knowledge` gibi klasörler; `--private`: `private/` da) |
 | `recall on\|off\|status` | her mesajda uyan en çok 3 notu ajana göster / gösterme |
 | `related [<not>...] [--all] [--preview] [--remove]` | `## Related` blokları: verilen notlar ya da `--all` hepsi; `--remove`: hepsini kaldırır |
 | `moc <klasör> [--preview]` | klasörün merkez notuna `## Contents` listesi |
@@ -402,17 +402,17 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
   - `interval`: N dakikada bir tur (`brain sync interval <dk>`, varsayılan 15).
   - `manual`: kendiliğinden bir şey olmaz, yalnız `brain sync now`.
   - `manual` dışında her modda: oturum başında önce çeker, oturum kapanınca (Claude, Codex) gönderir; her yanıt sonunda değişiklikler tek bir bekleyen commit'e eklenir.
-- **Servis:** turları ayrı bir arka plan servisi atar (Ctrl+Alt+B'den bağımsız). Windows'ta penceresiz bir `pythonw` süreci; Linux'ta systemd kullanıcı servisi (`Restart=on-failure`; durdurulunca o anki turu bitirir). Güvenlik görevi oturum açılışında ve 4 saatte bir servisi denetler, durmuşsa başlatır; oturum başı da denetler. Yeni kod gelince (deploy ya da çekilen değişiklik) servis kendini yeniden başlatır.
+- **Servis:** turları ayrı bir arka plan servisi atar (Ctrl+Alt+B'den bağımsız). Windows'ta penceresiz bir `pythonw` süreci; Linux'ta systemd kullanıcı servisi (`Restart=on-failure`; durdurulunca o anki turu bitirir). Güvenlik görevi oturum açılışında ve 4 saatte bir servisi denetler, durmuşsa başlatır; oturum başı da denetler. Eşitleme yeni bir brain sürümü getirince servis kendini yeniden başlatır ve bu bilgisayarın hook dosyalarını (bağlı projelerdekiler dahil) günceller.
 - **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; üst üste 3 tur başarısızsa (nedeni ve takılan notlarla birlikte); eşitleme ayarı okunamıyorsa; 95 MB'tan büyük bir dosya varsa (GitHub almaz, yalnız o makinede kalır); bir dosya bir programda açık olduğu için 10 dakikadan uzun bekliyorsa; beynin içinde ayrı bir git reposu varsa (dosyaları eşitlenmez); kaybolan notlar varsa; bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
 - **Kilit:** aynı anda tek eşitleme (`.git/brain/sync.lock`). Kilidi işletim sistemi tutar: sahibi nasıl biterse bitsin (çökme dahil) hemen açılır.
 - **Dosyaların güvende:** birleştirme önce git'in içinde yapılır, değişen dosyalar sonra tek tek yerine konur. Bir programda açık olan dosya bekler, sonraki turda gelir; geri kalan her şey devam eder. Bilgisayar tam ortada kapanırsa sonraki tur kaldığı yerden sürer.
-- **Kayıp freni:** çöpe atılmadan ortadan kaybolan not (bir programın hatası, yarım kopyalanmış klasör) saklanır: bir seferde 10'a kadar notun kopyası `trash/<zaman>-deleted/` içine konur ve sana söylenir; daha çoksa eşitleme durur ve sorar (`brain sync now restore` ya da `brain sync now deleted`). Başka makineden böyle bir silme gelirse ve bir not birden boşalırsa da aynısı geçerli.
+- **Kayıp freni:** çöpe atılmadan ortadan kaybolan not (bir programın hatası, yarım kopyalanmış klasör) saklanır: bir seferde 10'a kadar notun kopyası `trash/<zaman>-deleted/` içine konur ve sana söylenir; daha çoksa eşitleme durur ve sorar (`brain sync now restore` ya da `brain sync now deleted`). Başka makineden böyle bir silme gelirse ve bir not birden boşalırsa da aynısı geçerli. Kendi çöpe attığın ya da çöpten boşalttığın notlar için diğer makineler soru sormaz.
 - **Web'den yazılanlar** bir sonraki turda gider.
 - **Çakışma:**
   - `plans/` ve `diary/` madde madde birleşir: bir makinede işaretlenen, diğerinde eklenen madde ikisi de kalır; silinen madde geri gelmez. Aynı maddeyi iki taraf farklı değiştirdiyse ikisi de durur.
   - Başka bir notta iki taraf aynı yeri değiştirdiyse senin hâlin yerinde kalır, diğeri `ad.conflict-<makine>-YYYY-MM-DD.md` olarak yanına yazılır. Doctor ve web gösterir.
   - Silme, düzenlemeye karşı kazanmaz: bir makinede çöpe giden, diğerinde düzenlenen not yerinde kalır.
-  - İki makinede aynı adı almış iki ayrı not (`note-2026-12-22`) ikisi de kalır, ikincisi `note-2026-12-22-2` olur.
+  - İki makinede aynı adı almış iki ayrı not (`note-2026-12-22`) ikisi de kalır, ikincisi `note-2026-12-22-2` olur; yapıştırılan iki resim için de böyle, onlarla yazılan bağlantılar da yeni ada döner.
   - Windows'un kabul etmediği dosya adı (Linux'tan gelen) her yerde çalışan benzer bir ad alır.
 - **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın. İlk yedek, klasörü ayarladıktan hemen sonra başlar ve klasöre bakar: içinde başka dosyalar varsa reddeder, çünkü yedek onları taşırdı.
 - **`private/`:** repoda ve Drive'da düz durur (özel repo); ajanlar sen istemedikçe okumaz.

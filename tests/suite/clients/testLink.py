@@ -7,12 +7,13 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from tests.helpers import ROOT, run
 
 from clients import agents as agentsModule, hookFile, link  # noqa: E402
 from context import build as context  # noqa: E402
+from doctor import doctor  # noqa: E402
 
 
 class TestLink(unittest.TestCase):
@@ -308,7 +309,7 @@ class TestLink(unittest.TestCase):
         self.assertEqual(bak.read_text(encoding="utf-8"), '{"model": "opus"}')  # only brain wrote since: still the user's own file
         self.writeSettings(linked.replace(b"opus", b"mine"))
         link.link(self.project, self.brain, "third", ["claude"])
-        self.assertEqual(bak.read_bytes(), linked.replace(b"opus", b"mine"))  # one .bak, overwritten
+        self.assertEqual(bak.read_text(encoding="utf-8"), '{"model": "opus"}')  # never over it with a file that has brain's hooks
         self.assertEqual(sorted(p.name for p in self.settings.parent.iterdir()),
                          ["settings.local.json", "settings.local.json.bak"])
 
@@ -353,6 +354,8 @@ class TestLink(unittest.TestCase):
 
     def testUnlinkOfTheFirstBrainLeavesTheSecond(self):  # links made before 0.26.0: both brains' hooks in one file
         other = Path(self.tmp.name) / "otherBrain"
+        (other / "memory").mkdir(parents=True)
+        (other / "AGENTS.md").write_text("x")
         link.link(self.project, self.brain, None, ["claude"])
         both = json.loads(self.settings.read_text(encoding="utf-8"))
         for event, groups in link.claudeGroups(other, "myApp").items():
@@ -368,6 +371,20 @@ class TestLink(unittest.TestCase):
         self.assertEqual({hookFile.brainOf(c) for c in self.commands()}, {other})
         self.assertNotIn(f'"{self.brain.as_posix()}"', self.hookTexts())
         self.assertEqual(link.loadLinks()[str(self.project)]["brain"], str(other))
+
+    def testUnlinkAfterTheBrainMoved(self):
+        self.writeSettings('{"model": "opus"}')
+        link.link(self.project, self.brain, None)
+        new = self.brain.with_name("movedBrain")
+        self.brain.rename(new)
+        d = doctor.Doctor(new, False, date.today())
+        doctor.checkLinks(d)
+        self.assertTrue(any(str(self.project) in text and "not there any more" in text for text in (i["message"] for i in d.items)), d.items)
+        self.assertEqual(link.projectsOf(new), [str(self.project)])  # brain delete takes it out too
+        self.assertTrue(link.unlink(self.project, new))
+        self.assertEqual({p.relative_to(self.project).as_posix(): p.read_text() for p in self.project.rglob("*") if p.is_file()},
+                         {".claude/settings.local.json": '{"model": "opus"}'})
+        self.assertEqual(link.loadLinks(), {})
 
     # ---- unlink gives the files back byte for byte ----
 

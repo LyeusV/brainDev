@@ -328,6 +328,10 @@ def checkLinks(d: Doctor) -> None:
         d.add("info", f"{linkTool.LINKS_FILE.name} could not be read or has the wrong shape; counted as empty "
                       "(brain link in each project folder writes it again)")
     ours = linkTool.linksOf(brain)
+    for p, info in linkTool.loadLinks().items():
+        if p not in ours and linkTool.isGone(info) and Path(p).is_dir():
+            d.add("warn", f"linked folder {p} still names a brain that is not there any more ({info['brain']}): there, "
+                          "`brain link` ties it to this brain, `brain unlink` takes it out")
     for p, info in ours.items():
         project = Path(p)
         if not project.is_dir():

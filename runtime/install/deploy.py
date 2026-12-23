@@ -325,7 +325,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     if check:
         print("\n".join(plan) if plan else "no file changes")
         return []
-    if not plan and have == new and manifest.read(target).get("version") == new and manifestFiles(target) and not update.unfinished(target):
+    if not any(not line.startswith(("leave ", "skip ")) for line in plan) and have == new and manifest.read(target).get("version") == new and manifestFiles(target) and not update.unfinished(target):
         print("already up to date")
         update.finished(target)
         return []

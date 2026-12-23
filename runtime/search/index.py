@@ -320,8 +320,9 @@ class Index:
         if not private:
             where.append("private = 0")
         if tops:
-            where.append("top IN (%s)" % ",".join("?" * len(tops)))
-            args += list(tops)
+            deep = [t for t in tops if "/" in t]  # projects/shop: a folder in a folder
+            where.append("(top IN (%s)%s)" % (",".join("?" * len(tops)), " OR substr(rel, 1, ?) = ?" * len(deep)))
+            args += [*tops, *(x for t in deep for x in (len(t) + 1, t + "/"))]
         skip = list(skip)
         if skip:
             where.append("rel NOT IN (%s)" % ",".join("?" * len(skip)))

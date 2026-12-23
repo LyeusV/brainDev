@@ -28,7 +28,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
-from core import fsUtil, paths
+from core import fsUtil, lock, paths
 from core.sections import BLOCKS, blockSpan, foreign
 from links.parse import links as parseLinks, namer, resolver
 from search import index
@@ -264,9 +264,25 @@ def moc(brain: Path, folder: str, preview: bool = False, rels: list[str] | None 
 
 
 def afterSession(brain: Path, hold=nullcontext) -> list[str]:
-    """The pass after a session: changed notes since the last pass (all of them now and then). hold: see run."""
+    """The pass after a session, one at a time: while one runs, it goes once more for the sessions that ended meanwhile.
+    hold: see run."""
     if not index.available():
         return []
+    asked, report = lock.lockPath(brain, "linksAsked"), []
+    asked.parent.mkdir(parents=True, exist_ok=True)
+    asked.touch()
+    while asked.exists():
+        try:
+            with lock.held(brain, "links", 0):
+                asked.unlink(missing_ok=True)
+                report += onePass(brain, hold)
+        except lock.Busy:
+            break
+    return report
+
+
+def onePass(brain: Path, hold) -> list[str]:
+    """Changed notes since the last pass (all of them now and then)."""
     st = readState(brain)
     full = time.time() - float(st.get("lastFull") or 0) > FULL_EVERY
     now = time.time()  # before the pass: a note changed while it runs is looked at next time

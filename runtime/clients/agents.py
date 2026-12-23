@@ -97,6 +97,37 @@ def brainFiles(brain: Path) -> dict[str, str]:
     return out
 
 
+def asIn(brain: Path, src: Path) -> dict[str, bytes]:
+    """The brain's hook files with brain's handlers written as in src (a backup of an older version): that version's doctor knows
+    only its own way to write them. The user's entries stay as they are now."""
+    out = {}
+    for rel in fresh(brain):
+        try:
+            then, _ = hookFile.load(src / rel, rel)
+            data, text = hookFile.load(brain / rel, rel)
+            if rel == AGY:
+                if not then.get(AGY_KEY):
+                    continue
+                data = {**data, AGY_KEY: then[AGY_KEY]}
+            else:
+                for each in (then, data):
+                    hookFile.checkHooks(each.get("hooks"), rel)
+                ours = {}
+                for event, groups in (then.get("hooks") or {}).items():
+                    only = [{**g, "hooks": [h for h in g.get("hooks", []) if isinstance(h, dict) and hookFile.isHook(h.get("command"), src)]} for g in groups]
+                    if only := [g for g in only if g["hooks"]]:
+                        ours[event] = only
+                if not ours:
+                    continue
+                data["hooks"] = data.get("hooks") or {}
+                hookFile.place(data["hooks"], lambda c: hookFile.isHook(c, brain), ours)
+            if text.strip():
+                out[rel] = hookFile.patch(text, data).encode("utf-8")
+        except (Skip, OSError):
+            continue
+    return out
+
+
 def outdated(brain: Path) -> list[str]:
     """Hook files of the brain that are missing or whose brain handlers are not today's."""
     return [rel for rel, text in brainFiles(brain).items()

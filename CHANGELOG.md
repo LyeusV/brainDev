@@ -2,6 +2,38 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.1 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (loss of notes):
+- Sync: what you wrote into a note while it waited for its turn (open in a program) is merged when the other machine goes on writing it; before, the newer text could replace it.
+- Sync: text and links never land inside or get lost with brain's `## Related` and `## Contents` blocks when both machines changed a note.
+- A new task or note never replaces one that sync brought with the same name at that moment.
+
+Fixed (sync):
+- Two notes, tasks or pictures that got the same name on two machines both stay, and links written with them follow the new name.
+- Emptying the trash on one machine no longer stops the sync of the others with a question; notes moved and edited in one go are not taken for lost ones, and big moves are compared in under a second.
+- Fewer needless conflict copies: a point made into a checkbox, a task moved on both machines.
+- When sync brings a new version of brain to another computer, its hook files are brought up to date by themselves.
+
+Fixed (undo):
+- What sync and the links pass write is never counted as the agent's work, and what the agent does meanwhile is never counted as theirs.
+- A file that changes while `brain undo --apply` runs is skipped and named, never written over.
+
+Fixed (secret check): passwords in bold, code marks, tables and more sentences are found; test counts, sizes and the like are no longer blocked; more ways to write a file from the shell are seen, also after `cd`.
+
+Fixed:
+- `brain unlink` works after the brain was moved, and `brain doctor` names such projects.
+- `brain rollback` writes the agents' hooks the way that version did; before, its doctor reported false problems.
+- The `.bak` of a project's settings stays the file from before brain.
+- `brain related` with a note that does not exist is an error and changes nothing.
+- `brain search --folder` takes folders inside folders (`projects/shop`) in any case, and says when there is none.
+- A done task that is opened again loses its done date.
+- An own `brain-*` skill no longer makes every update write a new backup.
+- Web page: an emoji cut in two, a file name Windows cannot hold and a name that is not UTF-8 no longer end in a server error.
+- A captured `rules.md` or `profile.md` never hides the memory note of that name.
+
 ## 0.26.0 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

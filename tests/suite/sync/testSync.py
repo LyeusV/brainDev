@@ -1,5 +1,6 @@
 """brain sync: two machines (two clones) and a bare repo as the remote; real git, real concurrent writers."""
 
+import json
 import os
 import socket
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 from tests import helpers  # noqa: F401
 
+from clients import agents  # noqa: E402
 from sync import drive, hooks, oldRebase, service, sync  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from doctor import doctor  # noqa: E402
@@ -274,6 +276,31 @@ class TestTurnAndStatus(SyncCase):
         hooks.end(self.a)
         self.assertEqual(sync.ahead(self.a), 0)
         self.assertIn("plans/e.md", git(self.remote, "ls-tree", "-r", "--name-only", "main"))
+
+
+class TestNewCode(SyncCase):
+    """The other machine was updated; sync brought its program files."""
+
+    def testHookFilesFollowTheNewVersion(self):
+        old = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f'python "{self.b.as_posix()}/.brain/hooks/stop.py" --agent codex'}]}]},
+               "mine": 1}
+        write(self.b, ".codex/hooks.json", json.dumps(old))
+        write(self.b, ".claude/settings.json", '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python \\"$CLAUDE_PROJECT_DIR/.brain/hooks/stop.py\\""}]}]}}')
+        elsewhere = '{"brain": {"Stop": [{"type": "command", "command": "python3 /brain/.brain/hooks/stop.py"}]}}'  # made in a container
+        write(self.b, ".agents/hooks.json", elsewhere)
+        write(self.a, ".brain/version.txt", "version: 9.9.9\n")
+        sync.syncNow(self.a)
+        with mock.patch.object(hooks, "background") as started:
+            sync.syncNow(self.b)
+            sync.syncNow(self.b)
+        started.assert_called_once_with(self.b, "code")
+        hooks.newCode(self.b)
+        self.assertEqual(agents.outdated(self.b), [".agents/hooks.json"])
+        self.assertEqual(read(self.b, ".agents/hooks.json"), elsewhere)
+        self.assertEqual(json.loads(read(self.b, ".codex/hooks.json"))["mine"], 1)
+        (self.b / ".codex/hooks.json").unlink()  # this machine has no Codex files: none are made
+        hooks.newCode(self.b)
+        self.assertFalse((self.b / ".codex/hooks.json").exists())
 
 
 class TestWarningsAndRecovery(SyncCase):
@@ -812,6 +839,7 @@ class TestRealHooks(unittest.TestCase):
             write(a, "projects/fromPc.md", "# from pc\n")
             subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync"], check=True, capture_output=True)
             env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}
+            env.pop("BRAIN_NO_BACKGROUND", None)
 
             def hook(script, *args):
                 return subprocess.run([sys.executable, "-I", str(b / ".brain/hooks" / script), *args],

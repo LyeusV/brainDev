@@ -209,6 +209,8 @@ def run(brain: Path, clock=time.time, sleep=time.sleep, turn=None, loops: int | 
     with _infoLock:
         sync.writeJson(sync.home(brain) / INFO_FILE, {"pid": me, "host": socket.gethostname(), "beat": time.time(),
                                                       "started": time.time()})
+    from sync import hooks  # noqa: PLC0415
+    hooks.newCode(brain)  # the version before this one may not have done it when it took the new code
     stopping = threading.Event()
     oldHandler = None
     if threading.current_thread() is threading.main_thread():

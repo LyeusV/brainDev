@@ -243,6 +243,23 @@ class TestAuto(unittest.TestCase):
             auto.run = real
         self.assertIn("knowledge/late.md", auto.changedNotes(self.brain, auto.readState(self.brain)["lastPass"]))
 
+    def testNoSuchNote(self):
+        before = self.text("projects/shop/shop.md")
+        r = run("related", "nope.md", "--brain", str(self.brain))
+        self.assertEqual((r.returncode, r.stderr.strip()), (1, "error: no note nope.md"))
+        self.assertEqual(self.text("projects/shop/shop.md"), before)
+
+    def testSessionsThatEndTogetherShareOnePass(self):
+        calls = []
+
+        def during(brain, hold):
+            calls.append(1)
+            if len(calls) == 1:
+                self.assertEqual([auto.afterSession(brain), auto.afterSession(brain)], [[], []])
+            return ["x"]
+        with mock.patch.object(auto, "onePass", during):
+            self.assertEqual(auto.afterSession(self.brain), ["x", "x"])
+
 
 if __name__ == "__main__":
     unittest.main()

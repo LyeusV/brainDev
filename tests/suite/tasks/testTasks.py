@@ -76,6 +76,14 @@ class TestTasks(unittest.TestCase):
         with self.assertRaises(tasks.Changed):
             tasks.move(self.brain, rel, "blocked", old)
 
+    def testOpenAgainIsNotDone(self):
+        rel = tasks.add(self.brain, "ship it")
+        for back in (lambda: tasks.move(self.brain, rel, "active"),
+                     lambda: tasks.edit(self.brain, rel, tasks.find(self.brain, rel)["hash"], status="waiting")):
+            self.assertTrue(tasks.done(self.brain, rel)["done"])
+            back()
+            self.assertEqual(tasks.find(self.brain, rel)["done"], "")
+
     def testNeverOverATaskThatSyncJustBrought(self):
         real = tasks.journaled
 

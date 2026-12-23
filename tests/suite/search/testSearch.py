@@ -197,6 +197,19 @@ class TestIndex(unittest.TestCase):
         self.assertIn("notes/light.md", self.paths("\u0131\u015f\u0131kl", prefix=True))
         self.assertIn("notes/plain.md", self.paths("\u0131s\u0131tma"))
 
+    def testFolder(self):
+        write(self.brain, "projects/shop/deep/quokka.md", "# Quokka\n")
+        write(self.brain, "projects/shopping.md", "# Quokka\n")
+        write(self.brain, "knowledge/q.md", "# Quokka\n")
+        for folder, found in (("Projects/Shop", ["deep/quokka.md"]), ("projects", ["quokka.md", "shopping.md"]),
+                              ("projects\\shop, KNOWLEDGE", ["deep/quokka.md", "knowledge/q.md"])):
+            r = run("search", "quokka", "--folder", folder, "--brain", str(self.brain))
+            hits = [line for line in r.stdout.splitlines() if ".md  (" in line]
+            self.assertEqual(len(hits), len(found), (folder, r.stdout))
+            self.assertTrue(all(f in r.stdout for f in found), (folder, r.stdout))
+        r = run("search", "quokka", "--folder", "nope", "--brain", str(self.brain))
+        self.assertEqual((r.returncode, r.stderr.strip()), (1, "error: no folder nope in the brain"))
+
 
 if __name__ == "__main__":
     unittest.main()

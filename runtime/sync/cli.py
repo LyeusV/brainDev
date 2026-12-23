@@ -132,6 +132,8 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
                     sync.updateState(brain, driveTestError=str(e)[:300])
                 finally:
                     sync.updateState(brain, driveTestRunning=None)
+            elif values and values[0] == "code":
+                hooks.newCode(brain)
             elif values and values[0] in ("push", "end"):
                 hooks.runBackground(brain, values[0])
         else:

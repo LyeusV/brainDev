@@ -246,7 +246,12 @@ def move(brain: Path, name: str, status: str, expected: str | None = None, proof
     t = find(brain, name)
     if status == "done":
         return done(brain, name, proof, expected)
-    return update(brain, t["path"], lambda text: setFields(text, {"status": status}), expected)
+    return update(brain, t["path"], lambda text: setFields(text, {"status": status, **reopened(t)}), expected)
+
+
+def reopened(t: dict) -> dict:
+    """A closed task that is open again was not done on that day."""
+    return {"done": ""} if t["done"] else {}
 
 
 def done(brain: Path, name: str, proof: str = "", expected: str | None = None) -> dict:
@@ -320,6 +325,8 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
                 text = re.sub(r"(?m)^(#[ \t]+.+)$", lambda m: f"{m.group(1)}\n\nProject: [[{project}]]", text, count=1)
         if closing:
             values["done"] = today()
+        elif status and status != "done":
+            values |= reopened(t)
         text = setFields(text, values)
         if notes is not None and notes.strip("\n").rstrip() != t["description"]:
             text = setDescription(text, notes)

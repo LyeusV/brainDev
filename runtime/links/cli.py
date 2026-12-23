@@ -31,7 +31,10 @@ def related(brain: Path, notes: list[str], everything: bool, preview: bool, remo
     elif not everything:
         print("give notes, or --all")
         return 1
-    report = auto.run(brain, rels, preview)
+    if missing := [rel for rel in rels or [] if not (brain / rel).is_file()]:
+        print(f"error: no note {', '.join(missing)}", file=sys.stderr)
+        return 1
+    report = auto.run(brain, rels, preview, contents=rels is None)
     print("\n".join(report) if report else "related: nothing to change")
     if preview and report:
         print("(preview: nothing written)")
