@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.25.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -205,9 +205,11 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 <summary><b>Updates</b>: the system is renewed, your notes stay</summary>
 
 - `brain update` installs the **newest published release** from GitHub: downloads the files GitHub packs for that version, backs up the brain, installs, removes the download. It is the only way to update; unpublished code never reaches a brain. Saying "update my brain" works too.
-- The version of a brain is in `.brain/version.txt`. The whole brain is copied to `%LOCALAPPDATA%\brain\backups\` before each update (the last 3 are kept).
+- The version of a brain is in `.brain/version.txt`. The whole brain is copied to `%LOCALAPPDATA%\brain\backups\` before each update (the last 3 are kept, and the last one of another version).
+- An update is all or nothing: a file open in another program or read-only stops it before anything is changed, and the message names the file. One that was cut short (the computer went off): run `brain update --force`.
+- In the agents' hook files (`.claude/settings.json` ...) only brain's own entries are changed; your permissions and hooks stay as you wrote them. Codex asks you to trust changed hooks once more (`/hooks`).
 - Notes are not touched; only a missing folder, `memory/` file or template is added. A system file you changed is copied to `trash/` before it is replaced. Note templates (`templates/`) you did not change are renewed, changed ones are yours.
-- `brain rollback` puts back only the files an update wrote: your own skills, your files in `.brain/` and your rules in `AGENTS.md` stay.
+- `brain rollback` puts back only the files an update wrote: your own skills, your files in `.brain/` and your rules in `AGENTS.md` stay. `--all` swaps the whole brain, also all or nothing; the current one goes to `trash/`.
 - Links to other folders inside the brain (symlink, junction) are not in the backup; a broken one does not stop an update.
 - **No leftovers:** before a version is published, `tools/updateCheck.py` compares a brain updated from the last release with a new one, file by file; any difference stops the release.
 - A brain from before the first release cannot be updated: copy your notes, remove it with `brain delete`, make a new one. If that brain has no such command, from the folder of the new version: `python runtime/brain.py delete --brain <brain folder>`.
@@ -227,7 +229,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `update --notice on\|off` | one "new version" line a day at session start (default on; one anonymous request to GitHub a day) |
 | `rollback [--list] [--from <name>] [--all]` | puts back the system files of the last (or a chosen) backup; `--all`: the whole brain; `--list`: the backups |
 | `setup` | this machine's hook files, in a cloned or copied brain; also the brain's Obsidian settings if you use it |
-| `path on\|off\|status` | the short `brain` command (one line in the Windows PATH, `~/.local/bin/brain` on Linux) |
+| `path on\|off\|status` | the short `brain` command, in new terminals (Windows: one line in the PATH and `.brain\brain.exe`; Linux: `~/.local/bin/brain`) |
 | `title ["<name>"]` | the brain's name (web page, tab, lock screen, capture window; e.g. "Ali's Brain"); none: shows it; `""`: the default, Brain. Written to `settings.json` |
 | `deploy <folder>` | for development: puts the code of this folder into a brain (`AGENTS.md`, `CLAUDE.md`, hook files, `brain-*` skills, `.brain/`), after a full backup |
 | `deploy <folder> --check` | only shows the versions and the files that would change |
@@ -322,7 +324,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 
 | Feature | On | Off | Default | Writes to |
 |---|---|---|---|---|
-| Short `brain` command | `brain path on` | `brain path off` | off | user PATH / `~/.local/bin/brain` |
+| Short `brain` command | `brain path on` | `brain path off` | off | user PATH and `.brain\brain.exe` / `~/.local/bin/brain` |
 | Capture key (Windows) | `brain hotkey on` | `brain hotkey off` | off | background listener (~30 MB), start-up shortcut |
 | The brain in a project folder | `brain link` | `brain unlink` | - | that folder's agent settings |
 | Recall | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
@@ -345,15 +347,15 @@ Rule: data that can be lost without harm goes to `%LOCALAPPDATA%\brain\` (Linux:
 One command removes it all: `brain delete` (linked projects, capture key, sync service, PATH, data folder, the brain itself). If a project cannot be unlinked, it stops before deleting anything and says why. The GitHub repo and the Drive backup stay. One by one:
 
 - In `%LOCALAPPDATA%\brain\`:
-  - `backups\`: before updates, the last 3
+  - `backups\`: before updates, the last 3 and the last one of another version
   - `search\`: the search index
   - `undo\`: one file per brain with copies of its notes (never `private/`) for `brain undo`, 14 days, at most about 400 MB
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice)
   - `capture.json` and `captureListener.*`
-- In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` removes them; delete the `.bak` files yourself.
-- User PATH: one line `<brain>\.brain` (`brain path off`).
+- In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.
+- User PATH: one line `<brain>\.brain` (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced.
 - Task Scheduler `brainSync-<hash>` (checks the service at sign-in and every 4 hours); on Linux `~/.config/systemd/user/brainSync-<hash>.service` and `.timer` (`brain sync service off`).
 - Start-up folder: `brainCapture.lnk` and the background listener (`brain hotkey off`; it also removes the "disabled" mark Windows keeps for the shortcut).
 - `.git\brain\` in the brain: this machine's sync settings (not in git).
@@ -481,7 +483,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
   - `tools/`: `test.py` (runs the tests in parallel), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
 - **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).
 - **Web page:** `cd web && npm install && npm run build` (written to `runtime/web/static/` and committed; a brain needs no Node).
-- **Release:** raise `VERSION`, write what changed for users in [CHANGELOG.md](CHANGELOG.md) (the release's text), commit, push, `python tools/release.py --publish` (checks first, then makes the release `v<version>` with `LyeusV-brainDev-<version>.zip`; needs `gh`). Without `--publish` it only checks.
+- **Release:** raise `VERSION`, write what changed for users in [CHANGELOG.md](CHANGELOG.md) (the release's text), commit, push, `python tools/release.py --publish` (checks first, also that GitHub's tests of exactly this commit are finished and green, then makes the release `v<version>` with `LyeusV-brainDev-<version>.zip`; needs `gh`). Without `--publish` it only checks.
 </details>
 
 <details>

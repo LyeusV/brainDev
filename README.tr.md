@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.25.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -212,17 +212,15 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 <details>
 <summary><b>Güncelleme</b>: sistem yenilenir, notların kalır</summary>
 
-- Beyindeki sürüm `.brain/version.txt`'de yazar.
-- Her deploy'dan önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3).
-- Deploy notlara dokunmaz; yalnız eksik iskelet klasörünü, eksik `memory/` dosyasını ve şablonu ekler. Beyinde değiştirdiğin bir sistem dosyasını üzerine yazmadan önce `trash/`'e kopyalar.
-- Güvenli sıra: `deploy --trial` → `deploy --check` → `deploy` → sorun varsa `brain rollback`.
-- `brain update` GitHub'da **yayınlanan son sürümü** (release) kurar: indirir (GitHub'ın o sürüm için kendi paketlediği dosyalar), yedekler, kurar, indirdiğini siler. Güncellemenin tek yolu budur; yayınlanmamış kod hiç gelmez.
-- `brain rollback` yalnız deploy'un yazdığı dosyaları geri alır: kendi becerilerin, `.brain/`'deki kendi dosyaların ve `AGENTS.md`'deki kuralların kalır.
-- Değiştirmediğin not şablonları (`templates/`) güncellenir; değiştirdiğin senindir, dokunulmaz.
-- Beynin içindeki klasör bağlantıları (link, junction) yedeğe ve denemeye alınmaz, bozuk olsalar da güncellemeyi durdurmaz.
-- **Güncelleme çöp bırakmaz:** her sürüm yayınlanmadan önce `tools/updateCheck.py` son sürümden güncellenmiş bir beyni yeni kurulmuş bir beyinle dosya dosya karşılaştırır; fark varsa yayın durur.
+- `brain update` GitHub'da **yayınlanan son sürümü** (release) kurar: GitHub'ın o sürüm için paketlediği dosyaları indirir, beyni yedekler, kurar, indirdiğini siler. Güncellemenin tek yolu budur; yayınlanmamış kod beyne hiç gelmez. Ajana "beynimi güncelle" demek de olur.
+- Beyindeki sürüm `.brain/version.txt`'de yazar. Her güncellemeden önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3 yedek ve başka sürümün son yedeği durur).
+- Güncelleme ya tamamen olur ya hiç: başka programda açık ya da salt okunur bir dosya onu hiçbir şey değişmeden durdurur, mesaj dosyanın adını söyler. Yarıda kesildiyse (bilgisayar kapandı): `brain update --force`.
+- Ajanların hook dosyalarında (`.claude/settings.json` ...) yalnız brain'in kendi satırları değişir; senin izinlerin ve hook'ların yazdığın gibi kalır. Codex, değişen hook'lara bir kez daha güvenmeni ister (`/hooks`).
+- Notlara dokunulmaz; yalnız eksik klasör, `memory/` dosyası ya da şablon eklenir. Değiştirdiğin bir sistem dosyası üzerine yazılmadan önce `trash/`'e kopyalanır. Değiştirmediğin not şablonları (`templates/`) yenilenir, değiştirdiğin senindir.
+- `brain rollback` yalnız güncellemenin yazdığı dosyaları geri alır: kendi becerilerin, `.brain/`'deki kendi dosyaların ve `AGENTS.md`'deki kuralların kalır. `--all` bütün beyni değiştirir, o da ya tamamen ya hiç; şimdiki beyin `trash/`'e gider.
+- Beynin içindeki klasör bağlantıları (link, junction) yedeğe alınmaz; bozuk olan güncellemeyi durdurmaz.
+- **Çöp kalmaz:** her sürüm yayınlanmadan önce `tools/updateCheck.py` son sürümden güncellenmiş bir beyni yeni kurulmuş bir beyinle dosya dosya karşılaştırır; fark varsa yayın durur.
 - İlk release'ten önce kurulmuş beyin güncellenmez: notlarını kopyala, `brain delete` ile sil, yenisini kur. Komut o beyinde yoksa yeni sürümün klasöründen: `python runtime/brain.py delete --brain <beyin klasörü>`.
-- Ajana "beynimi güncelle" demek de olur.
 </details>
 
 ## Komutlar
@@ -242,7 +240,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık; GitHub'a günde bir isimsiz istek) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları; Obsidian kullanıyorsan onun ayarları da |
-| `path on\|off\|status` | kısa `brain` komutu (Windows PATH'ine tek satır, Linux `~/.local/bin/brain`) |
+| `path on\|off\|status` | kısa `brain` komutu, yeni açılan terminallerde (Windows: PATH'e tek satır ve `.brain\brain.exe`; Linux: `~/.local/bin/brain`) |
 | `title ["<ad>"]` | beynin adı (web, sekme, kilit sayfası, yakalama penceresi; ör. "Ali's Brain"); adsız: gösterir; `""`: varsayılan Brain. `settings.json`'a yazar |
 </details>
 
@@ -334,7 +332,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 
 | Özellik | Aç | Kapat | Varsayılan | Neye yazar |
 |---|---|---|---|---|
-| Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i / `~/.local/bin/brain` |
+| Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i ve `.brain\brain.exe` / `~/.local/bin/brain` |
 | Yakalama kısayolu (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | arka plan dinleyicisi (~30 MB), Başlangıç kısayolu |
 | Başka proje klasöründe beyin | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
 | Recall | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
@@ -357,7 +355,7 @@ Kural: kaybolursa zarar vermeyen veri `%LOCALAPPDATA%\brain\`'e (Linux `~/.local
 Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitleme servisi, PATH, veri klasörü, beynin kendisi). Bir projenin bağlantısı kaldırılamazsa hiçbir şey silmeden durur ve nedenini söyler. GitHub reposuna ve Drive yedeğine dokunmaz. Tek tek:
 
 - `%LOCALAPPDATA%\brain\` içinde:
-  - `backups\`: deploy öncesi yedekler, son 3
+  - `backups\`: güncelleme öncesi yedekler, son 3 ve başka sürümün son yedeği
   - `search\`: arama indeksi
   - `undo\`: `brain undo` için beyin başına bir dosya, notların kopyaları (`private/` hiç), 14 gün, en çok ~400 MB
   - `recall\`, `recall.json`
@@ -367,8 +365,8 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye)
   - `sync\`
   - `capture.json` ve `captureListener.*`
-- Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` kaldırır; `.bak` dosyalarını elle silersin.
-- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`).
+- Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` bunları çıkarır, dosyaların eski hâline döner; `.bak` dosyalarını elle silersin. Bir proje tek beyne bağlıdır: başka beyne bağlamak ilkini çıkarır. Beyin yerinde değilse (taşındı, disk takılı değil) hook'ları hiçbir şey yapmaz ve kimseyi engellemez.
+- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`). Yanındaki `brain.exe` bilgisayarında, Python'un pip'iyle gelen küçük başlatıcıdan yapılır; PowerShell böylece her argümanı yazıldığı gibi geçirir. Eşitlenmez.
 - Görev Zamanlayıcı `brainSync-<hash>` (oturum açılışında ve 4 saatte bir servisi denetler); Linux'ta `~/.config/systemd/user/brainSync-<hash>.service` ve `.timer` (`brain sync service off`).
 - Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`; Windows'un bu kısayol için tuttuğu "kapalı" işaretini de siler).
 - Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
@@ -501,7 +499,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `tools/`: `test.py` (testleri paralel koşar), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
 - **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
-- **Sürüm yayınlama:** `VERSION`'ı artır, kullanıcı için neyin değiştiğini [CHANGELOG.md](CHANGELOG.md)'ye yaz (release'in metni olur), commit ve push et, `python tools/release.py --publish` (önce denetler, sonra `v<sürüm>` release'ini `LyeusV-brainDev-<sürüm>.zip` ile açar; `gh` ister). `--publish`'siz: yalnız denetler. Repo public değilse beyinler release'i göremez.
+- **Sürüm yayınlama:** `VERSION`'ı artır, kullanıcı için neyin değiştiğini [CHANGELOG.md](CHANGELOG.md)'ye yaz (release'in metni olur), commit ve push et, `python tools/release.py --publish` (önce denetler, GitHub'daki testlerin tam bu commit için bitmiş ve yeşil olduğuna da bakar, sonra `v<sürüm>` release'ini `LyeusV-brainDev-<sürüm>.zip` ile açar; `gh` ister). `--publish`'siz: yalnız denetler. Repo public değilse beyinler release'i göremez.
 </details>
 
 <details>

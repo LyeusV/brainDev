@@ -2,6 +2,30 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.0 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+After the update: Codex asks you once to trust brain's hooks again (`/hooks`). Agent sessions from before the update can no longer be taken back with `brain undo`.
+
+New:
+- `brain undo` sees everything an agent did in the brain, also what it moved, deleted or wrote with shell commands and scripts, in Claude, Codex and Antigravity. What you or another program changed in the meantime stays. It works without git.
+- An update or a rollback is all or nothing: a file that is open in a program stops it before anything changes, with the file's name; one that was cut short can simply be run again.
+- `brain init` ends with the next steps.
+- Web page: a draft in each tab, `Try again` when the server does not answer, and a question with both texts when a note was changed in two places.
+
+Fixed (loss of text on the web page): an add the server refuses waits on the page with its text; a pasted picture arrives also when you leave the note; emptying the trash deletes exactly the files you were shown; moving open plan items takes whole trees and only from `## Plan`.
+
+Fixed:
+- A project linked to a brain that is gone (moved, disk not connected) no longer blocks the agent's edits.
+- In the agents' hook files only brain's own entries change; your permissions, hooks and formatting stay, and `brain unlink` gives the files back as they were.
+- A project belongs to one brain: linking it to another takes the first one out.
+- `brain` in PowerShell passes every argument on as typed (`&`, `%`, `|`); needs `brain path on` once, brains that have it get it with the update.
+- `brain doctor` and `brain status` name an update that was cut short, a damaged file list and empty notes instead of ending in an error.
+- Capture window: Enter pressed before the tab's link was read waits for it.
+- `brain delete` never takes a drive, your home folder or a folder above it.
+- Web page: health is worked out apart, so the overview is there at once.
+
 ## 0.25.0 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.25.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
