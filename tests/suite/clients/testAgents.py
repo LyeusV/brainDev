@@ -119,11 +119,31 @@ class TestBrainFilesKeepTheUsers(unittest.TestCase):
                               b'\\"$CLAUDE_PROJECT_DIR/.brain/hooks/stop.py\\""}]}]}\r\n}')
         self.assertEqual(agents.writeBrainFiles(self.brain), [agents.CLAUDE, agents.CODEX, agents.AGY])
         raw = self.file.read_bytes()
-        self.assertTrue(raw.startswith(b'{\r\n    "permissions": { "allow": ["Bash(ls)"] },\r\n'))
+        self.assertTrue(raw.startswith(b'{\r\n    "permissions": { "allow": ["Bash(ls)"]'))
         self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
         data = json.loads(raw)
         self.assertEqual(data["hooks"]["Stop"], [{"hooks": [{"type": "command", "command": "echo mine"}]}, *agents.claudeHooks()["Stop"]])
+        self.assertEqual(data["permissions"], {"allow": ["Bash(ls)"], "ask": agents.ASK})
         self.assertEqual(agents.writeBrainFiles(self.brain), [])
+
+    def testClaudeAsksBeforePrivate(self):
+        """The user's own rules stay; one of ours that the user wrote under "allow" is off for good."""
+        agents.writeBrainFiles(self.brain)
+        self.assertEqual(json.loads(self.file.read_text())["permissions"], {"ask": agents.ASK})
+        for perms, after in (({"ask": ["Bash(rm *)"], "deny": ["Read(x)"]}, {"ask": ["Bash(rm *)", *agents.ASK], "deny": ["Read(x)"]}),
+                             ({"allow": agents.ASK, "ask": agents.ASK}, {"allow": agents.ASK}), ({"allow": agents.ASK[1:]}, {"allow": agents.ASK[1:], "ask": agents.ASK[:1]}),
+                             ([], []), ({"ask": "x"}, {"ask": "x"})):
+            self.file.write_text(json.dumps({"permissions": perms}))
+            agents.writeBrainFiles(self.brain)
+            self.assertEqual(json.loads(self.file.read_text())["permissions"], after)
+            self.assertEqual(agents.writeBrainFiles(self.brain), [])
+
+    def testRollbackTakesTheQuestionOut(self):
+        old = self.brain / "old"
+        (old / ".claude").mkdir(parents=True)
+        (old / ".claude/settings.json").write_text(json.dumps({"hooks": agents.claudeHooks()}))
+        agents.writeBrainFiles(self.brain)
+        self.assertEqual(json.loads(agents.asIn(self.brain, old)[agents.CLAUDE]), {"hooks": agents.claudeHooks()})
 
     def testBrainMovedAndUserEntries(self):
         old = agents.codexHooks(Path("C:/old/brain"))
@@ -140,7 +160,7 @@ class TestBrainFilesKeepTheUsers(unittest.TestCase):
     def testBrokenFileGoesToTrash(self):
         self.file.write_text('{"permissions": ')
         agents.writeBrainFiles(self.brain)
-        self.assertEqual(json.loads(self.file.read_text()), {"hooks": agents.claudeHooks()})
+        self.assertEqual(json.loads(self.file.read_text()), {"hooks": agents.claudeHooks(), "permissions": {"ask": agents.ASK}})
         self.assertEqual([f.read_text() for f in self.brain.glob("trash/*/.claude/settings.json")], ['{"permissions": '])
 
 

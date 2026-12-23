@@ -4,6 +4,7 @@ scripts, brain's own commands), exact writes, parallel sessions, conflicts, what
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -342,13 +343,22 @@ class TestWhoWroteIt(Brain):
         self.undo("sessNEW1", "--apply")
         self.assertEqual(self.text("knowledge/a.md"), "three\n")
 
-    def testBlockedWriteAndSystemFoldersAreNotRecorded(self):
-        token = "ghp_" + "a1B2c3D4e5" * 4
-        r = subprocess.run([sys.executable, "-I", str(self.brain / ".brain/hooks/preToolUse.py")], capture_output=True,
-                           input=json.dumps({"session_id": "sessDDDD", "tool_name": "Write", "cwd": str(self.brain), "tool_input":
-                                             {"file_path": str(self.brain / "knowledge/b.md"), "content": token}}).encode())
-        self.assertEqual(r.returncode, 2)
-        self.assertIsNone(journal.find(self.brain, "sessDDDD"))
+    def testFolderInTheFilesPlace(self):
+        """An empty file gave way to a folder of its name with an empty file in it: taken for a move, undo stopped halfway."""
+        self.put("knowledge/x.md", "")
+
+        def swap():
+            (self.brain / "knowledge/x.md").unlink()
+            self.put("knowledge/x.md/in.md", "")
+        self.turn("sessFOLD", swap)
+        out = self.undo("sessFOLD", "--apply", "--force").stdout
+        self.assertTrue((self.brain / "knowledge/x.md").is_file(), out)
+        again = re.search(r"undo (\S+) --apply", out)
+        self.assertTrue(again, out)
+        self.undo(again[1], "--apply", "--force")
+        self.assertTrue((self.brain / "knowledge/x.md/in.md").is_file())
+
+    def testSystemFoldersAreNotRecorded(self):
         self.turn("sessSYST", lambda: (self.put(".brain/x.txt", "x"), self.put("trash/y.md", "y"), self.put("knowledge/a.md", "z")))
         self.assertEqual(list(self.plan("sessSYST")[1]), ["knowledge/a.md"])
 
@@ -540,6 +550,17 @@ class TestContent(Brain):
         self.assertIn("a file in private/: made by the session, moved to trash/", out)
         self.assertNotIn("bankName", out)
         self.assertFalse((self.brain / "private/bankName.md").exists())
+
+    def testOpenPrivateFileIsNotNamed(self):
+        """A program holds the file: the system's message has its whole path."""
+        with mock.patch.object(journal, "WRITER", "web"):
+            WebStore(self.brain).write("private/bankName.md", "# x\n", "web")
+        session = journal.find(self.brain, f"web-{datetime.now():%Y%m%d}")
+        items, path = journal.plan(self.brain, session), str(self.brain / "private" / "bankName.md")
+        with mock.patch.object(journal, "toTrash", side_effect=PermissionError(13, "in use", path, 32, path)):
+            said = [cli.told(line, items) for line in journal.apply(self.brain, session, items, True)]
+        self.assertTrue(said[0].startswith("failed a file in private/: "), said)
+        self.assertNotIn("bankName", str(said))
 
     def testAnotherPrivateNoteIsNoReason(self):
         """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""

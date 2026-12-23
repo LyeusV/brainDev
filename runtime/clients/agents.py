@@ -25,9 +25,12 @@ from trash import trash
 AGENTS = ["claude", "codex", "antigravity"]
 TIMEOUT = 20
 AGY_KEY = "brain"  # top-level key in .agents/hooks.json
-MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit|NotebookEdit"}  # Claude, linked project: run the secret check only on edits
+MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit|NotebookEdit"}  # Claude, linked project: keep the old text (brain undo) only on edits
 SHELL_TOO = "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"  # in the brain also on shell commands
 CLAUDE, CODEX, AGY = ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"  # in the brain
+# Claude asks the user before it opens a file in private/ (a Read rule covers no shell command); a search through all
+# folders skips private/ by the brain's .ignore file.
+ASK = ["Read(/**/private/**)", "Bash(*private/*)", "PowerShell(*private*)"]
 GONE = "brain: its folder cannot be reached now, so nothing about the user is loaded. Tell the user (moved, or a disk not connected?)."
 
 
@@ -39,6 +42,23 @@ def claudeHooks(brain: Path | None = None, project: str = "", matcher: str = SHE
     return {"SessionStart": group("SessionStart", "sessionStart.py", *(["--project", project] if project else [])),
             "UserPromptSubmit": group("UserPromptSubmit", "userPrompt.py"), "Stop": group("Stop", "stop.py"),
             "SessionEnd": group("SessionEnd", "sessionEnd.py"), "PreToolUse": group("PreToolUse", "preToolUse.py")}
+
+
+def withAsk(settings: dict, rules: list[str], ours: list[str]) -> dict:
+    """Put `rules` under permissions.ask of Claude's settings, and none of `ours` besides. A rule that the user wrote under
+    "allow" is switched off; entries of the user, and a layout we do not know, stay as they are."""
+    perms = settings.get("permissions", {})
+    if not isinstance(perms, dict) or not all(isinstance(perms.get(k, []), list) for k in ("ask", "allow")):
+        return settings
+    now, want = perms.get("ask", []), [r for r in rules if r not in perms.get("allow", [])]
+    ask = [r for r in now if r in want or r not in ours]
+    ask += [r for r in want if r not in ask]
+    if ask == now:
+        return settings
+    settings["permissions"] = {k: v for k, v in {**perms, "ask": ask}.items() if k != "ask" or v}
+    if not settings["permissions"]:
+        del settings["permissions"]
+    return settings
 
 
 def command(brain: Path, script: str, agent: str, project: str | None = None) -> str:
@@ -75,7 +95,7 @@ def agyHooks(brain: Path, project: str | None = None) -> dict:
 
 def fresh(brain: Path) -> dict[str, dict]:
     """The brain's own hook files without anything of the user."""
-    return {CLAUDE: {"hooks": claudeHooks()}, CODEX: {"hooks": codexHooks(brain)}, AGY: {AGY_KEY: agyHooks(brain)}}
+    return {CLAUDE: withAsk({"hooks": claudeHooks()}, ASK, ASK), CODEX: {"hooks": codexHooks(brain)}, AGY: {AGY_KEY: agyHooks(brain)}}
 
 
 def brainFiles(brain: Path) -> dict[str, str]:
@@ -91,6 +111,8 @@ def brainFiles(brain: Path) -> dict[str, str]:
                 hookFile.checkHooks(data.get("hooks"), rel)
                 data["hooks"] = data.get("hooks") or {}
                 hookFile.place(data["hooks"], lambda c: hookFile.isHook(c, brain), new["hooks"])
+                if rel == CLAUDE:
+                    withAsk(data, ASK, ASK)
         except (Skip, OSError):
             data, text = new, ""
         out[rel] = hookFile.patch(text, data) if text.strip() else json.dumps(data, indent=2) + "\n"
@@ -121,6 +143,9 @@ def asIn(brain: Path, src: Path) -> dict[str, bytes]:
                     continue
                 data["hooks"] = data.get("hooks") or {}
                 hookFile.place(data["hooks"], lambda c: hookFile.isHook(c, brain), ours)
+                if rel == CLAUDE:
+                    perms = then.get("permissions")
+                    withAsk(data, [r for r in ASK if isinstance(perms, dict) and r in (perms.get("ask") or [])], ASK)
             if text.strip():
                 out[rel] = hookFile.patch(text, data).encode("utf-8")
         except (Skip, OSError):

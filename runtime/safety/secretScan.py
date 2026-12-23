@@ -1,16 +1,9 @@
-"""Find secrets (passwords, keys, tokens) before they land in notes.
-
-  python .brain/hooks/preToolUse.py   Claude PreToolUse hook (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)
-                                  into the brain that contain a secret; reads hook JSON from stdin, exit 2 = block
-Shell commands: blocked only when the command text holds a secret and writes into the brain outside private/: a write
-target (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, sed -i x, open(x, 'w'), Path(x).write_text,
-node's writeFileSync('x')) inside the brain, `brain capture` / `brain task add|done`,
-or a script write call (.write(, print(file=, open(.., 'w')) without a readable target, run in the brain or naming a
-brain path outside private/. `2>&1`, `> /dev/null`, the clipboard and words in a commit message are no write. A guess
-from the text: a script or `brain capture <file>` that reads the secret from elsewhere is missed, and so is a secret in
-a commit message. Linked projects run this hook only for Write/Edit (Bash there is too frequent); Codex and Antigravity
-have no such hook.
-Also used by doctor (existing notes) and capture (text captures). Never prints the secret itself.
+"""Find secrets (passwords, keys, tokens) in a text. Nothing is blocked (user, 2026-12-23): doctor names the notes that hold one,
+capture says it before it saves. Never prints the secret itself.
+writesIntoBrain: does a shell command write into the brain outside private/ (for the card reminder)? Decided by the write
+targets (`> x`, `| tee x`, Set-Content/Out-File x, cp/mv destination, sed -i x, open(x, 'w'), Path(x).write_text, node's
+writeFileSync('x')), `brain capture` / `brain task add|done`, or a script write call (.write(, print(file=, open(.., 'w'))
+without a readable target, run in the brain or naming a brain path outside private/.
 Found: known token formats and webhook links; passwords in links, command lines, login headers, cookies and Wi-Fi lines;
 `name = value` / `name: value` (.env, config, JSON, YAML, XML) and Turkish or English sentences ("şifrem ...",
 "the password is ..."). A password counts from 7 characters with letters and digits (or symbols), or as a number (PIN);
@@ -19,17 +12,15 @@ changeme), references in code (os.environ[...], config.api_key) and paths do not
 Markdown marks (plain): **Password:** X, `X`, | Password | X | and a table's column named Password.
 Known limits (a guess from the text, not a proof): a password made only of words (correcthorsebatterystaple) or
 under 7 characters; a password with no word such as "password" or "şifre" next to it ("kedi1234 is the one");
-seed phrases and short recovery codes; .pgpass lines; a secret split over two edits (an edit that adds only the value),
-encoded, or in a picture or a PDF.
+seed phrases and short recovery codes; .pgpass lines; a secret that is encoded, or in a picture or a PDF. No secret: the
+pwd= of a link (Zoom puts it into every invitation).
 """
 
 import base64
 import itertools
-import json
 import os
 import posixpath
 import re
-import sys
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -43,7 +34,7 @@ RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is
 # The name of a group says how the value in it is judged: p password, k key, w word after "password" in a sentence,
 # t the same after a short name (no number), b base64 of a Basic login, g a bare "token <value>", v only the placeholder check (none: the whole match).
 START = r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?"  # the name may have a prefix: DB_PASSWORD, app.client_secret
-PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|(?:(?:şifre|sifre)(?!le(?:me|n|y|d|t))|parola)[a-zıi]{0,4}|psk|(?:wpa|wi-?fi|network)[_ -]?key|(?:wi-?fi|ağ)[ _-]anahtar[a-zıi]{0,4}|_pass)"
+PASS_NAME = r"(?:password|passwd|(?<![?&])pwd|passphrase|passcode|(?:(?:şifre|sifre)(?!le(?:me|n|y|d|t))|parola)[a-zıi]{0,4}|psk|(?:wpa|wi-?fi|network)[_ -]?key|(?:wi-?fi|ağ)[ _-]anahtar[a-zıi]{0,4}|_pass)"
 SHORT_NAME = r"(?<![A-Za-z])(?:pass|pw)"  # also "pass: 1523" of a test run: a number is no password here
 MINE = r"(?:s|['’]?(?:[ıi]m(?:[ıi]z)?|[ıi]n(?:[ıi]z)?|[ıi]))?"  # keys, key'im, token'ımız
 KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_ -]?key)?|token" + MINE + r"|api[_ -]?key" + MINE + r"|access[_ -]?key|account[_-]?key|private[_-]?key|"
@@ -331,13 +322,6 @@ def scan(text: str) -> list[str]:
     return found
 
 
-def written(toolInput: dict) -> str:
-    parts = [toolInput.get(key, "") for key in ("content", "new_string", "new_source")]
-    edits = toolInput.get("edits")
-    parts += [e.get("new_string", "") for e in (edits if isinstance(edits, list) else []) if isinstance(e, dict)]
-    return "\n".join(p for p in parts if isinstance(p, str))
-
-
 def unquote(arg: str) -> str:
     return arg[1:-1] if len(arg) > 1 and arg[0] == arg[-1] and arg[0] in "\"'" else arg
 
@@ -480,53 +464,3 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
         return any(mentions)
     last = folder(len(command))
     return last is not None and not fsUtil.isPrivate((last / "x").relative_to(brain).as_posix())
-
-
-def shellHook(data: dict, brain: Path) -> str | None:
-    """A shell command that writes a secret into the brain (see the module doc), or None."""
-    command = data["tool_input"].get("command") if isinstance(data.get("tool_input"), dict) else None
-    if not isinstance(command, str):
-        return None
-    found = scan(command)
-    if not found or not writesIntoBrain(command, data.get("cwd"), brain):
-        return None
-    return blockMessage(found)
-
-
-def hook(data: dict, brain: Path = BRAIN) -> str | None:
-    """Reason to block, or None."""
-    if isinstance(data, dict) and data.get("tool_name") in SHELL_TOOLS:
-        return shellHook(data, brain)
-    if not isinstance(data, dict) or data.get("tool_name") not in EDIT_TOOLS:
-        return None
-    toolInput = data.get("tool_input")
-    target = toolInput.get("file_path", toolInput.get("notebook_path")) if isinstance(toolInput, dict) else None
-    if not isinstance(target, str):
-        return None
-    path = Path(target)
-    if not path.is_absolute():
-        path = Path(data["cwd"] if isinstance(data.get("cwd"), str) else ".") / path
-    path = path.resolve()
-    if path != brain and brain not in path.parents:
-        return None
-    if fsUtil.isPrivate(path.relative_to(brain).as_posix()):  # secrets are allowed in private/ (never read by agents)
-        return None
-    found = scan(written(toolInput))
-    if not found:
-        return None
-    return blockMessage(found)
-
-
-def blockMessage(found: list[str]) -> str:
-    return (f"brain: blocked, this looks like a secret ({', '.join(found)}). Secrets go only into a new file in private/. "
-            "Tell the user; put it there or save a placeholder like <secret in private/> instead.")
-
-
-def main() -> None:
-    try:
-        reason = hook(json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}"))
-    except Exception:  # a broken check must not block the agent
-        reason = None
-    if reason:
-        sys.stderr.write(reason + "\n")
-        sys.exit(2)

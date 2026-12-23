@@ -99,15 +99,6 @@ class TestHookProcess(unittest.TestCase):
                            input=b"[]", capture_output=True, env=full, timeout=60)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, b"{}"))  # crash: Antigravity still gets valid JSON
 
-    def testSecretStillBlocks(self):
-        secret = json.dumps({"tool_name": "Write", "tool_input": {
-            "file_path": str(self.brain / "inbox" / "a.md"), "content": "key AKIAABCDEFGHIJKLMNOP"}}).encode()
-        r = self.hook("preToolUse.py", secret)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn(b"AWS key", r.stderr)
-        r = self.hook("preToolUse.py", secret, BRAIN_SKIP="1")  # the secret block ignores BRAIN_SKIP
-        self.assertEqual(r.returncode, 2)
-
     def testSkipDoesNothing(self):
         for name in HOOKS:
             r = self.hook(name, b"{}", BRAIN_SKIP="1")
@@ -165,17 +156,15 @@ class TestHookSafeInProcess(unittest.TestCase):
         self.addCleanup(sys.modules.pop, name, None)
         return name
 
-    def code(self, module, block=False, argv=("hook.py",)):
+    def code(self, module, argv=("hook.py",)):
         with mock.patch.object(sys, "argv", list(argv)), mock.patch.object(sys, "stdout") as out:
             out.reconfigure = lambda **k: None
             with self.assertRaises(SystemExit) as e:
-                hookSafe.run("test", module, block)
+                hookSafe.run("test", module)
         return e.exception.code, "".join(c.args[0] for c in out.write.call_args_list)
 
-    def testDeliberateBlockOnlyWhenAllowed(self):
-        mod = self.fake(lambda: sys.exit(2))
-        self.assertEqual(self.code(mod, block=True)[0], 2)
-        self.assertEqual(self.code(mod, block=False)[0], 0)  # argparse-style exit 2 elsewhere fails open
+    def testNoExitCodeBlocksTheAgent(self):
+        self.assertEqual(self.code(self.fake(lambda: sys.exit(2)))[0], 0)  # argparse ends with 2, and 2 would block
 
     def testCrashFailsOpen(self):
         mod = self.fake(lambda: 1 / 0)

@@ -132,7 +132,7 @@ def begin(st: Store, brain: Path, agent: str, data: dict, prompt: bool) -> None:
 
 @quiet
 def started(brain: Path, agent: str, data: dict) -> None:
-    """SessionStart. Claude and Codex say later when a turn begins; the others are at work from here on."""
+    """SessionStart. Claude says later when a turn begins; the others are at work from here on (Codex runs it with the first message)."""
     with Store(brain) as st:
         if agent == "claude":
             look(st)
@@ -461,7 +461,9 @@ def pairMoves(items: list[dict], first: dict, now: dict) -> None:
     news = [i for i in items if i["action"] == "trash"]
     for gone in [i for i in items if i["old"] and not i["now"]]:
         old = gone["old"]
-        same = [n for n in news if old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":")]
+        same = [n for n in news if (old in (first[n["rel"]], n["now"]) or noCopy(old) and now[n["rel"]][1].startswith(old[1:] + ":"))
+                and not f"{n['rel']}/".startswith(gone["rel"] + "/") and not gone["rel"].startswith(n["rel"] + "/")]
+        # not these: a folder took the place of the file, or the file that of the folder: what is new goes first
         if not same:
             if on := next((i for i in items if not i["old"] and not i["now"] and first[i["rel"]] == old and i.get("conflict")), None):
                 gone["conflict"] = f"it went to {on['rel']}, {on['conflict']}"
@@ -584,7 +586,7 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
         except fsUtil.Changed:
             report.append(f"skipped {rel}: it was changed just now; run brain undo again")
         except (OSError, fsUtil.WriteRefused) as e:
-            report.append(f"failed {rel}: {e}")
+            report.append(f"failed {rel}: {fsUtil.hidePrivate(str(e))}")
     try:
         settle(brain, "undo", sid, rels)
     except sqlite3.Error:

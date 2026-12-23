@@ -24,6 +24,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 
 ## Testing
 - Whole suite: `python tools/test.py` (parallel, ~2-3 min; words choose files); Linux: the same in WSL on a copy; both run on GitHub at each push. Web: `cd web && npm run check && npm test`.
+- After a change in sync, merge, undo or the cards: `python tools/fuzz.py` too (random cases; it prints the seed that repeats one).
 - Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
 - Before creating a test brain, list it under "Open test traces" in the session log (`projects/brainDev/sessionLog.md` in the brain, not in git; `brain sync` backs it up); remove the line once cleaned.
 - Traces to clean: the test folder, `~/.claude/projects/<test folder slug>`, the test path in `~/.claude.json`, `%LOCALAPPDATA%\brain` if it did not exist before.

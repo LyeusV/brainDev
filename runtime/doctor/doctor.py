@@ -531,13 +531,16 @@ def checkSecrets(d: Doctor) -> None:
         known = known["notes"] if known.get("code") == code and isinstance(known.get("notes"), dict) else {}
     except (OSError, ValueError, RecursionError, AttributeError):
         known = {}
-    now = {}
+    now, found = {}, []
     for n in d.readable():
         old = known.get(n.rel)
         kinds = old[2] if isinstance(old, list) and len(old) == 3 and old[:2] == n.mark else secretScan.scan(n.text)
         now[n.rel] = [*n.mark, kinds]
         if kinds:
-            d.add("warn", f"looks like a secret ({', '.join(kinds)}) in {n.rel}: move it to private/")
+            found.append(f"{n.rel} ({', '.join(kinds)})")
+    if found:
+        d.add("remind", f"looks like a secret in {len(found)} notes: agents can read it, sync and backups keep it as plain text; not wanted: "
+                        f"move it to private/: {short(found)}")
     if now != known:
         with contextlib.suppress(OSError):
             fsUtil.atomicWrite(file, json.dumps({"code": code, "notes": now}))

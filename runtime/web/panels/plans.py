@@ -2,6 +2,7 @@
 ticked). Writes: add an item to any day's `## Plan` (default today), mark it done or open again, edit it (text, done,
 notes, another day), move all open ones to another day, delete it (to the trash, K17: tasks/planItems.py), make it a task note (promote)."""
 
+import contextlib
 import hashlib
 import json
 import re
@@ -245,6 +246,7 @@ def promote(store, body: dict) -> dict:
     if status == "done" and doneWhen and not (proof or "").strip():
         raise PanelError(400, "needProof")
     out = {}
+    taken = f"{body.get('id')}-taken"  # the item is gone too: another one with the same text stays
     if made is not None:
         there = taskNotes.load(store.brain, store.path(made)) if store.path(made).is_file() else None
         if there is None:
@@ -252,10 +254,10 @@ def promote(store, body: dict) -> dict:
         taskCall(lambda: out.update(taskNotes.edit(store.brain, made, there["hash"], title=title, due=due, doneWhen=doneWhen,
                                                    status=status, project=project, proof=proof, notes=notes)))
         once.done(store, body.get("id"), out["path"])
-        try:
-            takeItem(store, body, keep=False)  # the first request may not have come that far
-        except PanelError:
-            pass
+        if once.before(store, taken) is None:  # the first request did not come that far
+            with contextlib.suppress(PanelError):
+                takeItem(store, body, keep=False)
+                once.done(store, taken)
         return {**data(store, {}), "task": out["path"]}
 
     def make():  # done goes through taskNotes.done: the done date and the proof line, like on the board
@@ -266,6 +268,8 @@ def promote(store, body: dict) -> dict:
     taskCall(make)
     once.done(store, body.get("id"), out["path"])
     takeItem(store, body, keep=False)  # it lives on as the task note
+    if body.get("id"):
+        once.done(store, taken)
     return {**data(store, {}), "task": out.get("path", "")}
 
 

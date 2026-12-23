@@ -510,13 +510,14 @@ class TestReview4(Base):
             "Stop": [{"hooks": [user, {"type": "command", "command": f'python -I "{runtime}/hooks/stop.py"'}]}]}}), project)
         self.link(project, {"brain": str(self.brain), "name": "proj", "agents": ["claude"]})  # no hookSet: before 5.3
         found = self.items()
-        self.assertTrue([i for i in found if i["level"] == "fixable" and "lacks new brain hooks (UserPromptSubmit, SessionEnd)" in i["message"]], found)
+        self.assertTrue([i for i in found if i["level"] == "fixable" and "lacks new brain hooks (UserPromptSubmit, SessionEnd, question before private/)" in i["message"]], found)
         self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))  # without --fix nothing changes
         self.items(fix=True)
         data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual(list(data["hooks"]), ["SessionStart", "Stop", "UserPromptSubmit", "SessionEnd"])
         self.assertIn("/.brain/hooks/userPrompt.py", data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
         self.assertEqual(data["hooks"]["Stop"][0]["hooks"][0], user)
+        self.assertEqual(data["permissions"], {"ask": linkTool.askRule(self.brain)})
         self.assertEqual(json.loads(linkTool.LINKS_FILE.read_text())[str(project)]["hookSet"], linkTool.HOOK_SET)
         del data["hooks"]["UserPromptSubmit"]  # the user removes it: never added back
         settings.write_text(json.dumps(data), encoding="utf-8")

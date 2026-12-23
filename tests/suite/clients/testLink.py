@@ -56,6 +56,8 @@ class TestLink(unittest.TestCase):
         link.link(self.project, self.brain, None)
         data = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertIn(self.brain.as_posix(), data["permissions"]["additionalDirectories"])
+        self.assertEqual(data["permissions"]["ask"], link.askRule(self.brain))
+        self.assertRegex(data["permissions"]["ask"][0], r"^Read\(//[a-z][^:]*/brain/\*\*/private/\*\*\)$")
         cmds = self.commands()
         self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
         self.assertTrue(any("hooks/sessionStart.py';sys.argv+=['--project','myApp'];" in c for c in cmds))
@@ -163,7 +165,7 @@ class TestLink(unittest.TestCase):
         self.assertFalse(link.LINKS_FILE.parent.exists())
 
     def testUnlinkKeepsUserSettings(self):
-        own = {"permissions": {"allow": ["Bash(npm test)"], "additionalDirectories": ["D:/data"]},
+        own = {"permissions": {"allow": ["Bash(npm test)"], "additionalDirectories": ["D:/data"], "ask": ["Read(x)"]},
                "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]},
                "model": "opus"}
         self.settings.parent.mkdir()

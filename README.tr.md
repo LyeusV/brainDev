@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.12` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.13` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -72,7 +72,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 | **Yakalar** | `Ctrl+Alt+B`: sekme, link, metin, resim, dosya, pencere görüntüsü → `inbox/` |
 | **Her projede çalışır** | `brain link` ile başka klasörde de aynı beyin |
 | **Kaybetmez** | silme = `trash/`, güncellemeden önce yedek, `brain undo` |
-| **Korur** | şifre ve anahtar yazılmadan yakalanır, `private/` AI'dan saklı |
+| **Korur** | `private/` AI'dan saklı; Claude oradan dosya açmadan önce sana sorar |
 | **Kendini kontrol eder** | `brain doctor`, token maliyeti raporu |
 | **Tarayıcıda açılır** | `brain web`: notlar, görevler, arama, eşitleme, bağlantı grafiği; telefona uygun |
 | **Eşitler** | isteğe bağlı: GitHub üzerinden PC ↔ sunucu, Google Drive yedeği |
@@ -92,7 +92,9 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
   - Sonradan başkasının değiştirdiği ya da aynı anda çalışan başka bir oturumun değiştirmiş olabileceği dosyalar söylenir ve olduğu gibi kalır; `--force` onları da geri alır.
   - Kapsam dışı: `private/` içindeki ve 5 MB'tan büyük dosyaların içeriği (kopyası tutulmaz), 14 günden eski değişiklikler. `private/`a taşınan not yalnız `--force` ile geri gelir. Ajan çalışırken elle değiştirdiğin bir dosya onun işi sayılabilir.
   - Web'de yapılan değişiklikler günlük bir oturumdur (`brain undo <YYYYMMDD>`). Geri alma da geri alınabilir.
-- **Korur:** Claude yazmadan önce şifre, PIN, anahtar, kurtarma anahtarı, giriş linki, çerez ve "şifrem ..." gibi cümleleri yakalar; onun yazdığı `brain capture` ve `brain task add` komutlarında da. İyi bir tahmindir, garanti değildir. `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
+- **Korur:** AI, sen oradan bir not istemedikçe `private/`'ı okumaz ve aramaz; istediğinde de Claude Code dosyayı açmadan önce sana sorar (bağlı projelerde de). Soruyu kapatmak için aynı kuralı `.claude/settings.json`'da `permissions.allow` altına yaz.
+  - Şifre ve anahtarları istediğin nota yazabilirsin, engel yok. Yer söylemezsen AI onları `private/`'a koyar. Bir notta şifre var gibi görünüyorsa `brain doctor` ve yakalama söyler (tahmindir).
+  - Eşitleme açıksa `private/` dahil bütün notlar git reposuna ve Drive yedeğine düz metin olarak girer.
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`
   - **Notlar:** zamana göre sade bir liste (dosya adı, ilk satır, saat); klasörler açıp kapattığın etiketler. Not bir sayfa gibi açılır, okunur ve kopyalanır; `Düzenle` ile yazılır, kendiliğinden kaydeder. `+` ya da `n` hızlı not. Kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe ("Geri al" ile).
@@ -116,7 +118,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
 - AI sen "hard delete" demedikçe kalıcı silmez; çöpü yalnız sen boşaltırsın. Eski oturum kartları arşivlenirken metinleri günlüğe taşınır.
-- Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Claude'da da bir programın panoya kopyaladığı ya da commit mesajındaki gizli bilgi görülmez.
+- Codex ve Antigravity `private/` için soru sormaz (bunu yalnız Claude Code yapabilir); onlarda bu, AI'a verilen bir talimattır. Claude'un çalıştırdığı bir betik de durdurulmaz.
 - Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#eşitleme-ve-sunucu) olarak verilir.
 </details>
 
@@ -129,7 +131,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
   - `SessionStart`: bağlamı kurar, eski kartları arşivler, eşitlemeyi çeker.
   - `UserPromptSubmit` (Claude, Codex): Recall ve düzeltme ipucu.
   - `Stop`: kart hatırlatıcısı.
-  - `PreToolUse` (yalnız Claude): gizli bilgi engeli.
+  - `PreToolUse` (yalnız Claude): düzenlemeden önce dosyanın eski hâlini undo için saklar.
   - Hepsi undo kaydını da tutar: her turdan önce ve sonra hangi dosyaların değiştiğine bakılır (3000 notta 30-90 ms).
   - `SessionEnd` (Claude, Codex): link turu ve eşitleme.
 - **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı en çok 8000 karakterle verilir (programların sınırı 10000). Her parçanın kendi bütçesi var; birikmiş eski plan maddeleri ya da uzun bir konu kuralları dışarı itemez: eski maddeler sayıya döner, uzun Status kısaltılır (`brain doctor` da söyler), profil, soul ve `[permanent]` kurallar hiç kesilmez.
@@ -154,7 +156,7 @@ brain/
 ├── memory/                  profile, soul, rules, threads, journal
 ├── lastSessions/            oturum kartları
 ├── templates/, skillsLocal/ şablonlar, beceri eklerin
-├── private/                 AI okumaz
+├── private/                 sen istemedikçe AI okumaz
 ├── trash/                   silinenler
 ├── settings.json            beynin adı (`brain title`); senin dosyan, eşitlenir, deploy dokunmaz
 └── .brain/                  deploy'un kodu (elle dokunma); .brain/README.md İngilizce README'nin kopyası, AI gerektiğinde okur
@@ -496,9 +498,9 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `web/`: web sayfasının kaynağı (Svelte).
   - `template/`: boş beyin.
   - `skills/`: `brain-*` becerileri.
-  - `tests/suite/<özellik>/`: testler.
-  - `tools/`: `test.py` (testleri paralel koşar), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
-- **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
+  - `tests/suite/<özellik>/`: testler; `tests/fuzz/`: eşitleme, birleştirme ve undo için rastgele testler.
+  - `tools/`: `test.py` (testleri paralel koşar), `fuzz.py` (rastgele testler), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
+- **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Rastgele testler: `python tools/fuzz.py` (iki eşitlenen makinede uydurma günler, rastgele düzenleme ve undo; bir durumu tekrarlayan numarayı yazar). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
 - **Sürüm yayınlama:** `VERSION`'ı artır, kullanıcı için neyin değiştiğini [CHANGELOG.md](CHANGELOG.md)'ye yaz (release'in metni olur), commit ve push et, `python tools/release.py --publish` (önce denetler, GitHub'daki testlerin tam bu commit için bitmiş ve yeşil olduğuna da bakar, sonra `v<sürüm>` release'ini `LyeusV-brainDev-<sürüm>.zip` ile açar; `gh` ister). `--publish`'siz: yalnız denetler. Repo public değilse beyinler release'i göremez.
 </details>

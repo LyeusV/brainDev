@@ -107,39 +107,18 @@ class TestSecretScan(unittest.TestCase):
         kinds = {kind for kind, _ in goldenCases()}
         self.assertEqual({name for name, _ in secretScan.PATTERNS} - kinds, set())
 
-    def testHookIgnoresWrongShapes(self):
-        note = str(self.brain / "inbox" / "x.md")
-        for data in [[], 5, "x", None, {"tool_name": "Write", "tool_input": 7},
-                     {"tool_name": "Write", "tool_input": {"file_path": 5, "content": FAKE_GH}},
-                     {"tool_name": "Write", "cwd": 5, "tool_input": {"file_path": "x.md", "content": FAKE_GH}},
-                     {"tool_name": "MultiEdit", "tool_input": {"file_path": note, "edits": 5}},
-                     {"tool_name": "MultiEdit", "tool_input": {"file_path": note, "edits": [5, {"new_string": 7}]}}]:
-            self.assertIsNone(secretScan.hook(data, self.brain.resolve()), data)
+    def testNothingIsBlocked(self):
+        """The user decides what goes into a note (2026-12-23): Claude may write a secret anywhere, also by a command."""
+        for tool, toolInput in (("Write", {"file_path": str(self.brain / "notes/x.md"), "content": f"key {FAKE_GH}"}),
+                                ("Bash", {"command": f"echo 'password: Hunter2xyz' > {self.brain.as_posix()}/notes/x.md"}), ("Write", 7)):
+            r = subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")], capture_output=True,
+                               input=json.dumps({"session_id": "sessNOBL", "tool_name": tool, "cwd": str(self.brain), "tool_input": toolInput}).encode())
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""), toolInput)
 
-    def hookRun(self, data):
-        return subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")],
-                              input=json.dumps(data).encode(), capture_output=True)
-
-    def testHookBlocksOnlyBrainWrites(self):
-        note = str(self.brain / "inbox" / "x.md")
-        r = self.hookRun({"tool_name": "Write", "tool_input": {"file_path": note, "content": f"key {FAKE_GH}"}})
-        self.assertEqual(r.returncode, 2)
-        self.assertIn(b"GitHub token", r.stderr)
-        self.assertNotIn(FAKE_GH.encode(), r.stderr)
-        r = self.hookRun({"tool_name": "Edit", "tool_input": {"file_path": note, "new_string": "fine text"}})
-        self.assertEqual(r.returncode, 0)
-        outside = str(Path(self.tmp.name) / "project" / ".env")
-        r = self.hookRun({"tool_name": "Write", "tool_input": {"file_path": outside, "content": FAKE_GH}})
-        self.assertEqual(r.returncode, 0)
-        secret = str(self.brain / "private" / "bank.md")
-        r = self.hookRun({"tool_name": "Write", "tool_input": {"file_path": secret, "content": f"key {FAKE_GH}"}})
-        self.assertEqual(r.returncode, 0)
-        r = self.hookRun({"tool_name": "MultiEdit", "tool_input": {
-            "file_path": note, "edits": [{"old_string": "a", "new_string": "password: Hunter2xyz"}]}})
-        self.assertEqual(r.returncode, 2)
-        r = subprocess.run([sys.executable, str(self.brain / ".brain" / "hooks" / "preToolUse.py")],
-                           input=b"not json", capture_output=True)
-        self.assertEqual(r.returncode, 0)
+    def testMeetingLinksAreNoSecret(self):
+        for text in ("https://us05web.zoom.us/j/8412345678?pwd=aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW.1", "- [ ] 14:00 https://zoom.us/j/841?a=1&pwd=Xy12Zz98Qw"):
+            self.assertEqual(secretScan.scan(text), [], text)
+        self.assertEqual(secretScan.scan("pwd=aB3dE5fG7hJ9"), ["password or key"])
 
     def testHookInSettings(self):
         settings = json.loads((self.brain / ".claude" / "settings.json").read_text())
@@ -155,32 +134,25 @@ class TestSecretScan(unittest.TestCase):
         if "~" not in buf.value:
             self.skipTest("this drive makes no short names")
         for at in (buf.value, buf.value.replace("\\", "/"), "/" + buf.value.replace("\\", "/").replace(":", "", 1)):
-            data = {"tool_name": "Bash", "cwd": "C:/", "tool_input": {"command": f"echo {FAKE_GH} >> '{at}/k.md'"}}
-            self.assertIsNotNone(secretScan.hook(data, folder.resolve()), at)
+            self.assertTrue(secretScan.writesIntoBrain(f"echo x >> '{at}/k.md'", "C:/", folder.resolve()), at)
 
-    def testShellWriteIntoBrain(self):  # 6.3 problem 1: a note written by a script skipped the check
+    def testShellWriteIntoBrain(self):
         brain, other = str(self.brain), str(Path(self.tmp.name) / "app")
-        def shell(command, cwd=brain, tool="Bash"):
-            return secretScan.hook({"tool_name": tool, "cwd": cwd, "tool_input": {"command": command}},
-                                   self.brain.resolve())
-        self.assertIsNotNone(shell(f"echo 'key {FAKE_GH}' > inbox/x.md"))
-        self.assertIsNotNone(shell(f"python - <<'EOF'\nopen('n.md','w').write('{FAKE_GH}')\nEOF"))
-        self.assertIsNotNone(shell(f"Set-Content {brain}\\inbox\\x.md '{FAKE_GH}'", cwd=other, tool="PowerShell"))
-        self.assertIsNone(shell(f"echo '{FAKE_GH}' > private/gh.md"))  # private/ is the place for secrets
-        self.assertIsNone(shell(f"curl -H 'Authorization: token {FAKE_GH}' https://api.github.com"))  # no write
-        self.assertIsNone(shell(f"echo 'key {FAKE_GH}' > .env", cwd=other))  # not the brain
-        self.assertIsNone(shell("echo 'plain note' > inbox/x.md"))
-        for data in [{"tool_name": "Bash"}, {"tool_name": "Bash", "tool_input": {"command": 5}},
-                     {"tool_name": "Bash", "cwd": 5, "tool_input": {"command": f"echo {FAKE_GH} > x"}}]:
-            self.assertIsNone(secretScan.hook(data, self.brain.resolve()), data)
+        def shell(command, cwd=brain):
+            return secretScan.writesIntoBrain(command, cwd, self.brain.resolve())
+        self.assertTrue(shell(f"echo 'key {FAKE_GH}' > inbox/x.md"))
+        self.assertTrue(shell(f"python - <<'EOF'\nopen('n.md','w').write('{FAKE_GH}')\nEOF"))
+        self.assertTrue(shell(f"Set-Content {brain}\\inbox\\x.md '{FAKE_GH}'", cwd=other))
+        self.assertFalse(shell(f"echo '{FAKE_GH}' > private/gh.md"))
+        self.assertFalse(shell(f"curl -H 'Authorization: token {FAKE_GH}' https://api.github.com"))  # no write
+        self.assertFalse(shell(f"echo 'key {FAKE_GH}' > .env", cwd=other))  # not the brain
 
     @unittest.skipUnless(os.name == "nt", "Windows only: Git Bash path forms")
     def testShellWriteTargets(self):  # review 6 risks 7, 8, nits 9, 10: decided by the write target, not by words
         brain, other = str(self.brain), str(Path(self.tmp.name) / "app")
         bash = "/" + brain[0].lower() + brain[2:].replace("\\", "/")  # C:\x\brain as Git Bash /c/x/brain
-        def shell(command, cwd=brain, tool="Bash"):
-            return secretScan.hook({"tool_name": tool, "cwd": cwd, "tool_input": {"command": command}},
-                                   self.brain.resolve())
+        def shell(command, cwd=brain):
+            return secretScan.writesIntoBrain(command, cwd, self.brain.resolve())
         token = "a1B2c3D4e5f6G7h8"
         quiet = [f"curl -s -H 'Authorization: token {FAKE_GH}' https://api.github.com/user 2>&1",
                  f"gh auth status 2>&1; echo {FAKE_GH} | gh auth login --with-token",
@@ -189,19 +161,19 @@ class TestSecretScan(unittest.TestCase):
                  f"curl -H 'X: {FAKE_GH}' https://x.io | tee -a private/log.md",
                  f"cp {brain}/inbox/a.md {other}/b.md; echo {FAKE_GH}"]
         for command in quiet:
-            self.assertIsNone(shell(command), command)
+            self.assertFalse(shell(command), command)
         loud = [f"echo '{FAKE_GH}' > notes/a.md; ls private/",  # a private/ mention elsewhere exempts nothing
                 f"echo {FAKE_GH} | tee knowledge/k.md",
                 f"echo {FAKE_GH} >> {bash}/knowledge/k.md",
                 f"python - <<'EOF'\nwith open('k.md', 'w') as f:\n    print('{FAKE_GH}', file=f)\nEOF",
                 f"python - <<'EOF'\nimport pathlib\npathlib.Path('k.md').write_text('{FAKE_GH}')\nEOF"]
         for command in loud:
-            self.assertIsNotNone(shell(command), command)
-        self.assertIsNotNone(shell(f"echo {FAKE_GH} > {bash}/knowledge/k.md", cwd=other))  # Git Bash path
-        self.assertIsNotNone(shell(f"python -c \"open(r'{brain}/knowledge/k.md','w').write('{FAKE_GH}')\"", cwd=other))
-        self.assertIsNone(shell(f"echo {FAKE_GH} > {brain}Backup/k.md", cwd=other))  # a sibling folder is no brain
-        self.assertIsNone(shell(f"echo {FAKE_GH} > {brain}/private/k.md", cwd=other))
-        self.assertIsNone(shell(f"python - <<'EOF'\nopen(p, 'w').write('{FAKE_GH}')  # {brain}/private/k.md\nEOF",
+            self.assertTrue(shell(command), command)
+        self.assertTrue(shell(f"echo {FAKE_GH} > {bash}/knowledge/k.md", cwd=other))  # Git Bash path
+        self.assertTrue(shell(f"python -c \"open(r'{brain}/knowledge/k.md','w').write('{FAKE_GH}')\"", cwd=other))
+        self.assertFalse(shell(f"echo {FAKE_GH} > {brain}Backup/k.md", cwd=other))  # a sibling folder is no brain
+        self.assertFalse(shell(f"echo {FAKE_GH} > {brain}/private/k.md", cwd=other))
+        self.assertFalse(shell(f"python - <<'EOF'\nopen(p, 'w').write('{FAKE_GH}')  # {brain}/private/k.md\nEOF",
                                 cwd=other))
 
     def testMoreWaysToWriteAndChangedFolder(self):
@@ -227,13 +199,10 @@ class TestSecretScan(unittest.TestCase):
             self.assertFalse(secretScan.writesIntoBrain(command, str(brain), brain), command)
         self.assertTrue(secretScan.writesIntoBrain(f"cd '{brain}' && echo {s} > notes/x.md", str(brain.parent), brain))
 
-    def testWaysAroundTheCheck(self):
-        """brain's own write commands, in-place edits, node, notebooks and odd spellings of a path are checked too."""
+    def testOtherWaysToWrite(self):
+        """brain's own write commands, in-place edits, node and odd spellings of a path are writes too."""
         brain, other = self.brain.resolve().as_posix(), Path(self.tmp.name).resolve() / "app"
         other.mkdir()
-
-        def check(tool, toolInput, cwd=brain):
-            return secretScan.hook({"tool_name": tool, "cwd": str(cwd), "tool_input": toolInput}, self.brain.resolve())
 
         for command, cwd in [(f'python .brain/brain.py capture "{FAKE_GH}"', brain), (f'brain capture "{FAKE_GH}"', other),
                              (f'python .brain/brain.py task add "rotate {FAKE_GH}"', brain),
@@ -243,13 +212,12 @@ class TestSecretScan(unittest.TestCase):
                              (f"node -e \"require('fs').writeFileSync('inbox/a.md','{FAKE_GH}')\"", brain),
                              (f"node -e \"require('fs').appendFileSync('{brain}/inbox/a.md','{FAKE_GH}')\"", other),
                              (f"echo {FAKE_GH} > {brain}/private/../inbox/a.md", other)]:
-            self.assertIsNotNone(check("Bash", {"command": command}, cwd), command)
+            self.assertTrue(secretScan.writesIntoBrain(command, str(cwd), self.brain.resolve()), command)
         for command, cwd in [(f"echo {FAKE_GH} | clip", brain), (f"sed 's/x/{FAKE_GH}/' inbox/a.md", brain),
                              (f"sed -i 's/x/{FAKE_GH}/' {other.as_posix()}/a.md", brain),
                              (f'brain capture --brain {other.as_posix()} "{FAKE_GH}"', other),
                              (f'echo "run brain capture {FAKE_GH}"', brain)]:
-            self.assertIsNone(check("Bash", {"command": command}, cwd), command)
-        self.assertIsNotNone(check("NotebookEdit", {"notebook_path": f"{brain}/inbox/a.ipynb", "new_source": FAKE_GH}))
+            self.assertFalse(secretScan.writesIntoBrain(command, str(cwd), self.brain.resolve()), command)
 
     def testScanIsLinear(self):  # review 6 bug 11: quadratic regexes stalled the hook on long runs
         import base64
@@ -286,8 +254,8 @@ class TestSecretScan(unittest.TestCase):
         (self.brain / "private" / "bank.md").write_text("password: Hunter2xyz", encoding="utf-8")
         found = doctor.check(self.brain)
         msgs = " ".join(m for _, m in found)
-        self.assertIn("looks like a secret (password or key) in resources/aws.md", msgs)
-        self.assertIn("in resources/aws.md: move it to private/", msgs)
+        self.assertIn("move it to private/: resources/aws.md (password or key)", msgs)
+        self.assertEqual([level for level, m in found if "looks like a secret" in m], ["remind"])
         self.assertIn("1 private files", msgs)
         self.assertNotIn("bank", msgs)
         self.assertNotIn("Hunter2xyz", msgs)

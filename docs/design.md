@@ -38,6 +38,7 @@
 | K22 | 0.8.0: SQLite FTS5 + BM25 arama, Recall, kodla yazılan `## Related` linkleri (onaysız), `brain undo`, `brain task` + Kanban, `[scope: <proje>]` kurallar. Arka plan ajan kuyruğu yok: inbox yalnız kullanıcı söyleyince işlenir. `extract` 0.24.0'da kalktı (2026-12-22, kullanıcı): sayfa, PDF, DOCX ve resmi ajan kendisi okur; YouTube altyazısı ve ses/video `candidates.md`'de. |
 | K23 | Sürümler (2026-12-18, kullanıcı): 1.0.0'dan sonra Semantic Versioning, `MAJOR.MINOR.PATCH`. PATCH (1.0.1, 1.0.26): hata düzeltme ve küçük iyileştirme. MINOR (1.1.0): yeni özellik, eski beyinler aynen çalışır; PATCH sıfırlanır. MAJOR (2.0.0): uyumu bozan değişiklik (ör. geçiş gerektiren yeni veri biçimi, kaldırılan komut); MINOR ve PATCH sıfırlanır. Her sürüm commit'i `VERSION`'ı değiştirir. |
 | K24 | Güncelleme çöp bırakmaz (2026-12-22, kullanıcı: "release ile değişmiyor, çöp kalıyor ya da çakışıyorsa sistemi bozar"). Güncellenen beyin, aynı sürümden yeni kurulan beyinle dosya dosya aynı olmalı, notlar aynen kalmalı. Denetim `tools/updateCheck.py` (son release etiketinden); `release.py --publish` fark varsa durur. Sistem dosyaları manifest ile silinir; bunun dışında bir şey değişirse (şablon ya da iskelet dosyası, veri biçimi, beyin dışına yazılan iz, ayar adı) aynı sürümde temizlik/geçiş adımı ve testi yazılır. İlk release'ten önceki beyinler desteklenmez (deploy reddeder): `brain delete` + yeni kurulum. |
+| K25 | Şifreyi nota yazmak kullanıcının kararıdır (2026-12-23, kullanıcı: "izin verilmeli, burada bilinç kullanıcıda"): Claude'un yazma öncesi şifre engeli kalktı, `?pwd=` içeren toplantı linki şifre sayılmaz. Yer söylenmezse ajan şifreyi `private/`a koyar; doctor (hatırlatma) ve yakalama yalnız haber verir. `private/`: ajan yalnız kullanıcı o notu isterse okur, Claude Code açmadan önce sorar (`permissions.ask`; beyinde Read, Bash, PowerShell; bağlı projede Read). Kullanıcı aynı kuralı `permissions.allow` altına yazarsa sorulmaz. Codex ve Antigravity'de bunun karşılığı yok. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -58,7 +59,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
 - `projects/<p>/<p>.md`: proje notu, isteğe bağlı `rules.md`. `tasks/`: projesiz görev notları.
 - `areas/` (kişiler `areas/people/<ad>.md`), `knowledge/` (+ `index.md`), `resources/`, `attachments/`, `archive/`.
 - `memory/`: `profile.md`, `soul.md`, `rules.md`, `threads.md`, `journal.md`. `lastSessions/`: oturum kartları.
-- `templates/`, `private/` (AI okumaz, aramaz), `trash/` (yalnız kullanıcı boşaltır), `skillsLocal/` (kullanıcının beceri ekleri).
+- `templates/`, `private/` (kullanıcı istemedikçe AI okumaz, aramaz), `trash/` (yalnız kullanıcı boşaltır), `skillsLocal/` (kullanıcının beceri ekleri).
 - `settings.json`: beynin ayarları (bugün yalnız `title`); kullanıcının dosyası, eşitlenir, deploy dokunmaz (0.11.0).
 - `.brain/` (deploy'un kodu, `version.txt`, `manifest.json`), `.ignore` (`private/`, `trash/`, `inbox/.raw/`), `.gitattributes` (LF; `.cmd`/`.bat`/`.ps1` CRLF).
 
@@ -114,9 +115,9 @@ brainDev/
 ├── web/           web arayüzünün kaynağı (Svelte); derlenmiş hâli runtime/web/static/
 ├── template/      boş beyin iskeleti
 ├── skills/        brain-* becerileri
-├── tests/         suite/<özellik>/ (runtime'ı yansıtır), helpers.py
+├── tests/         suite/<özellik>/ (runtime'ı yansıtır), fuzz/ (rastgele testler), helpers.py
 ├── CHANGELOG.md   sürümlerde kullanıcı için ne değişti (release metni)
-└── tools/         test.py (paralel test), release.py (release), updateCheck.py (K24), snapshot.ps1 (dış iz kontrolü)
+└── tools/         test.py (paralel test), fuzz.py (rastgele test), release.py (release), updateCheck.py (K24), snapshot.ps1 (dış iz kontrolü)
 ```
 
 ## Durum ve yol haritası
@@ -177,6 +178,7 @@ brainDev/
 - 0.26.10 (2026-12-23): dokuzuncu tur (iki Antigravity, bir Codex) ve üç ajanla canlı inbox + undo denemesi. Yeni kararlar: `brain undo` çöpe iki ayrı adla koyar: `<zaman>-undo/` = undo'nun kaldırdığı dosya (gerçekten çöpe gitti), `<zaman>-replaced/` = yerine eskisi konan sürüm (notun kendisi yaşıyor); kayıp koruması ikisini böyle ayırır, tahmin etmez. Çöpteki dosya yalnız kendi yolundaki notun yerine sayılır. 10'dan fazla notun bir anda boşalması da eşitlemeyi durdurur. Karşı tarafta çöpe atılmış not "taşınmış" sayılmaz (aynı şablondan benzer dosyaya düzenleme karışmasın). Birleştirme sonucu yazılınca dosya sayısı denetlenir: git, adı klasörle çakışan dosyayı sessizce düşürüyor. Undo'da bir metnin `private/`ye gittiği, nottan eksilen tek bir satırın orada bulunmasıyla anlaşılır. Kod bloğu kuralı tek yerde: `core/sections.py withoutCode`.
 - 0.26.11 (2026-12-23): onuncu tur (iki Antigravity, bir Codex) ve yakalama penceresinin canlı denemesi. Yeni kararlar: web'in okuduğu her metin LF'e çevrilir (`Store.text`, `base.head`); CRLF ve BOM'lu bir beynin bütün çıktıları LF olanla aynı olmalı. Undo, geri getireceği metni `private/`deki bütün metin dosyalarıyla karşılaştırır (yalnız o oturumda değişenlerle değil): satırların yarısı, o oturumda değişen dosyada tek satır yeter. Başka makineden boş gelen notlar da kayıp frenine girer. `--json` çıktısı da `private/` adı vermez.
 - 0.26.12 (2026-12-23): on birinci tur (iki Antigravity: biri izin, biri kota yüzünden yarım; bir Codex: gerçek hata yok). `private/` dosya adlarının ajana ulaştığı bütün yollar tek tek tarandı (hook'lar, komutlar, web ekranları). Yeni kararlar: git'in ve sistemin hata metni `fsUtil.hidePrivate()`'ten geçer (`GitError`, `SyncError`, `recordError`); `brain restore` listesi `private/` dosyalarını yalnız sayar; konu karşılaştırmasında ı ile i aynıdır.
+- 0.26.13 (2026-12-23): son geniş hata turu (üç Codex, iki Claude incelemesi) ve K25. Yeni kararlar: yayımlanan sürümden sonra kod donar; yalnız not kaybı, sızıntı, güvenlik ve sık karşılaşılan hata düzeltilir, nadir olanlar `candidates.md`'deki bilinenler listesine yazılır (kullanıcı, 2026-12-23: düzeltirken başka yeri bozma döngüsü bitsin). Rastgele testler repoya girdi (`tools/fuzz.py`, `tests/fuzz/`): her push'ta kısa, eşitleme/birleştirme/undo değişince uzun koşu. Web'de göreve çevrilen maddenin plandan alındığı `once` ile işaretlenir.
 
 **Sıradaki:**
 1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.

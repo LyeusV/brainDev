@@ -244,7 +244,7 @@ def body(card: dict) -> str:
     below = re.sub(r"<!-- brain:(?=(?:related|contents) )", lambda m: m.group() if code(m.start()) else "<!-- brain ", below)
     code = inCode(below)
     below = re.sub(r"(?m)^#{1,6}(?=[ \t])", lambda m: m.group() if code(m.start()) else ("##" + m.group())[:6], below)
-    return closed("\n".join(x for x in (front, above, below.strip()) if x))
+    return "\n".join(x for x in (front, above, below.strip()) if x)
 
 
 # ---- archive ----
@@ -286,7 +286,7 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
         content = body(c)
         diary = names.dayPath(brain, "diary", i["date"])
         current = text(diary, diaryStart(brain, i["date"]))
-        entry = f"### {title}\n{content}\n" if content else f"### {title}\n"
+        entry = f"### {title}\n{closed(content)}\n" if content else f"### {title}\n"
         there = f"\n{entry.strip()}\n" in f"\n{current}\n"  # anywhere: what it quotes may look like the end of the section
         lines.append(f"move {rel(c['path'])} ({'over ' + str(CAP) + ' chars' if c['why'] == 'cap' else 'older day'})"
                      + (f": already in {rel(diary)}" if there else f" -> {rel(diary)} ## Sessions"))

@@ -1317,6 +1317,15 @@ class TestPlanTrees(Brain):
         plans.promote(self.store, body)
         self.assertEqual((self.items(), len(tasks.data(self.store, {})["tasks"])), ([], 1))
 
+    def testPromoteSentAgainLeavesTheTwin(self):
+        """The answer was lost: the second request took the next item with the same text out of the plan."""
+        self.plan("## Plan\n- [ ] site\n  - [ ] test\n- [ ] app\n  - [ ] test\n")
+        body = {"id": "33333333-dddd", "day": self.DAY, "line": 2, "text": "test", "title": "test"}
+        for _ in range(3):
+            plans.promote(self.store, body)
+        self.assertEqual([i[0] for i in self.items()], ["site", "app", "test"])
+        self.assertEqual(len(tasks.data(self.store, {})["tasks"]), 1)
+
     def testNotesAnotherOneWrote(self):
         """The page shows old notes of an item: nothing is written over the new ones."""
         self.plan("## Plan\n- [ ] a\n  new words\n")

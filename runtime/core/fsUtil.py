@@ -123,8 +123,11 @@ def inWords(rel: str) -> str:
     return "a file in private/" if isPrivate(rel) else rel
 
 
-PRIVATE_NAME = re.compile(r"""(['"`])(?:[^'"`\n]*[/\\])?private[/\\]+[^'"`\n]+\1|
-    (?<![^\s'"`(])(?:[^\s'"`(]*[/\\])?private[/\\]+(?:[^\s'"`.:,;)]|\.\w)[^'"`\n]*?(?=$|[\n'"`]|:\s|,\s|\s(?:is|has|in)\s|\s\()""", re.I | re.X)
+# in "double" quotes; in 'single' ones and `these`, where a quote before a letter is part of the name (Ahmet'in notu.md); in none
+PRIVATE_NAME = re.compile(r"""\"(?:[^"\n]*[/\\])?private[/\\]+[^"\n]+\"|
+    (['`])(?:(?:[^'"`\n]|['`](?=\w)){0,400}[/\\])?private[/\\]+(?:[^'"`\n]|['`](?=\w))+\1|
+    (?<![^\s'"`(])(?:[^\s'"`(]*[/\\])?private[/\\]+(?:[^\s'"`.:,;)]|\.\w)(?:[^'"`\n]|['`](?=\w))*?
+    (?=$|[\n"]|['`](?!\w)|:\s|,\s|\s(?:is|has|in)\s|\s\()""", re.I | re.X)
 
 
 def hidePrivate(text: str) -> str:

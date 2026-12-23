@@ -2,6 +2,38 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.13 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.13.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+The first release since 0.23.3. This part sums up everything since then; the parts below have the details.
+
+After the update:
+- Codex asks you once to trust brain's hooks again (`/hooks`).
+- Agent sessions from before the update cannot be taken back with `brain undo`.
+- Linked projects: run `brain doctor --fix` once; Claude then asks before it opens a file in `private/` there too.
+- With sync on, the other computers and the server get the new version by themselves; run `brain doctor --fix` there once and restart the server's web page.
+
+Changed:
+- **Passwords:** nothing blocks them any more; you decide what goes into a note, also Zoom links with a password. The AI puts one into `private/` when you name no place. `brain doctor` and capture still tell you when a note seems to hold one.
+- **`private/`:** the AI reads a note there only when you ask for it, and Claude Code then asks you before it opens the file.
+- **Removed:** `brain extract`, `brain extras`, `brain capture --extract`. When you say "process the inbox", the AI reads web pages, PDF, DOCX and pictures itself. YouTube subtitles and speech are not read for now.
+
+New:
+- **Sync** no longer lets git change your files: the merge is worked out first, then the changed files are put in place one by one. A file that is open in a program waits. When many notes are gone or empty at once, sync stops and asks.
+- **`brain undo`** sees everything an agent did in the brain, also with shell commands and scripts, in Claude, Codex and Antigravity. What you or others changed meanwhile stays. The undo can be undone.
+- **`brain update`** and `brain rollback` are all or nothing.
+- **Web page:** a draft in each tab; what you write without a connection waits and is sent once; when a note was changed in two places it shows both texts and asks; plan items older than 14 days stay in view.
+- **Search** finds names with a Turkish ending ("Ahmet'in"), words typed with either i or ı, and exact phrases in quotes.
+- Many cases where a note, a plan line or a card could get lost, doubled or mixed up are fixed.
+
+New in this version, beside the first two changes above:
+- Web page: "Make it a task" sent again after a lost answer took another plan item with the same words out of the plan.
+- `brain undo`: a file that gave way to a folder of the same name.
+- A session card with a code block that is never closed: its `**Open:**` and `**Decision:**` lines are filed again.
+- Names of files in `private/` were still shown by an error that an older version had written down, and by git's message about a name with an apostrophe.
+- For developers: `python tools/fuzz.py`, random tests of sync, merge and undo.
+
 ## 0.26.12 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.12.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

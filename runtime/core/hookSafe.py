@@ -6,9 +6,7 @@
   (nothing; `{}` for Antigravity, which expects JSON). The error class, hook name and time
   (no note text, no path; the brain as a short path hash) go to HOOK_ERRORS (last KEEP_ERRORS);
   brain doctor reports those of its own brain.
-- block=True (PreToolUse secret scan): its deliberate exit 2 still blocks the write.
-- BRAIN_SKIP=1 (internal: nested `claude -p` runs, tests): the hook does nothing (empty answer),
-  except the secret scan (block=True), which always runs.
+- BRAIN_SKIP=1 (internal: nested `claude -p` runs, tests): the hook does nothing (empty answer).
 - BRAIN_HOOK_RAISE=1 (internal: deploy --trial, tests): crashes are not hidden.
 - stdout and stderr are UTF-8 (Windows consoles default to cp1252/cp857).
 """
@@ -76,10 +74,10 @@ def utf8() -> None:
             pass
 
 
-def run(hook: str, module: str, block: bool = False, func: str = "main") -> None:
-    """Run module.func() as hook; always exits (0, or 2 for a deliberate block)."""
+def run(hook: str, module: str, func: str = "main") -> None:
+    """Run module.func() as hook; always exits with 0."""
     utf8()
-    if enabled("BRAIN_SKIP") and not block:
+    if enabled("BRAIN_SKIP"):
         sys.stdout.write(emptyAnswer())
         sys.exit(0)
     try:
@@ -87,7 +85,7 @@ def run(hook: str, module: str, block: bool = False, func: str = "main") -> None
         failed = None
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-        if code != 0 and (block and code == 2 or enabled("BRAIN_HOOK_RAISE")):
+        if code != 0 and enabled("BRAIN_HOOK_RAISE"):
             raise
         failed = e if code != 0 else None  # an unexpected exit (argparse error, sys.exit("...")): fail open
     except BaseException as e:

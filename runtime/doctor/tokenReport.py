@@ -3,7 +3,7 @@
 Only on request; nothing of this runs at session start.
 1. Static estimate (always): what a Claude session started in the brain loads (session start context per section,
    as build() really prints it, AGENTS.md managed part and user block, CLAUDE.md, the brain-* skill list: name and
-   description as the client lists them), what loads only sometimes (Stop reminder, PreToolUse block message), what
+   description as the client lists them), what loads only sometimes (Stop reminder), what
    loads only on use (skill bodies), and each linked folder's session start.
    Tokens are an ESTIMATE: characters / CHARS_PER_TOKEN (about right for English; Turkish and code need more tokens).
 2. Real use (when Claude session logs exist): <claude dir>/projects/<slug of the brain or a linked folder>/*.jsonl,
@@ -27,7 +27,6 @@ from context import build as context
 from context import recall
 from install import userBlock
 from memory import cardReminder, cards
-from safety import secretScan
 
 CHARS_PER_TOKEN = 4  # estimate only: English text ~4 characters per token; Turkish and code are denser
 LARGEST = 3          # every-session items flagged "largest"
@@ -86,7 +85,6 @@ def static(brain: Path, now: datetime | None = None, linksFile: Path = LINKS_FIL
                           "abcd1234", brain / cards.DIR / "session-2026-01-01-0000-claude-abcd1234.md")}))))
     items.append(item("sometimes", "recall: fitting notes for a message (at most, when one fits; brain recall off)",
                       recall.BUDGET + 80))
-    items.append(item("sometimes", "PreToolUse block (secret in a write)", len(secretScan.blockMessage(["GitHub token"]))))
     for path, name in sorted(links(brain, linksFile).items()):
         linked = context.build(brain, now, project=name, session=cards.UNKNOWN_SESSION)
         items.append(item("linked", f"linked {name}: session start context", len(linked), bool(context.truncated(linked))))

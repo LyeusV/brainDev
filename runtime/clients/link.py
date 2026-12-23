@@ -1,8 +1,8 @@
 """brain link / unlink / links: use the brain from other project folders.
 
 Per agent, link writes only (paths in the project):
-- claude:      .claude/settings.local.json  SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse (secret check) hooks, brain in
-                                            additionalDirectories
+- claude:      .claude/settings.local.json  SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse (brain undo) hooks, brain in
+                                            additionalDirectories, a question before private/ (askRule)
 - codex:       .codex/hooks.json            SessionStart, UserPromptSubmit, Stop, SessionEnd hooks
                .codex/config.toml           marked block: brain in sandbox_workspace_write.writable_roots
 - antigravity: .agents/hooks.json           SessionStart + Stop hooks under the "brain" key
@@ -17,7 +17,7 @@ Guards (link, unlink, doctor --fix and deploy through refresh):
 - a JSON file that does not parse, is not an object or has an unexpected hooks layout is never changed: that
   agent is skipped with a message (Skip).
 - only our entries change: handlers whose command runs a script in <brain>/.brain/ (path compared without case
-  and slash differences), the brain in additionalDirectories, the "brain" key (Antigravity; refused if it holds something
+  and slash differences), the brain in additionalDirectories, askRule, the "brain" key (Antigravity; refused if it holds something
   that is not brain's), the marked TOML block. User entries keep their order; ours stay where they were.
 - no change, no write.
 - backup: before a file that holds user entries changes, it is copied to <file>.bak next to it (one per file; the file as it was
@@ -26,7 +26,7 @@ Guards (link, unlink, doctor --fix and deploy through refresh):
 - link refuses the root of a drive, the home folder, the brain, a folder inside it and a folder holding it.
 refresh (doctor --fix, deploy) only rewrites the command of our handlers that are still there: it never adds back
 what the user removed (a hook, the brain in additionalDirectories, the config.toml block). The one addition:
-a hook event that link began writing after the link was made (HOOK_SET, addNewHooks), once.
+a hook event (or ASK) that link began writing after the link was made (HOOK_SET, addNewHooks), once.
 """
 
 import copy
@@ -55,9 +55,11 @@ LINKS_FILE = paths.DATA_DIR / "links.json"
 # Bump HOOK_SET when link starts writing a new hook event (NEW_EVENTS: set -> agent -> events). links.json keeps the
 # set of each link (none: 1); doctor --fix adds the newer events once (addNewHooks), so a hook the user removes later
 # is never added back.
-HOOK_SET = 3
+HOOK_SET = 4
+ASK = "question before private/"  # no hook: askRule
 NEW_EVENTS = {2: {"claude": ["UserPromptSubmit"], "codex": ["UserPromptSubmit"]},
-              3: {"claude": ["SessionEnd"], "codex": ["SessionEnd"]}}  # brain sync push at session end
+              3: {"claude": ["SessionEnd"], "codex": ["SessionEnd"]},  # brain sync push at session end
+              4: {"claude": [ASK]}}
 
 
 def hookCommands(brain: Path, name: str) -> dict:
@@ -244,7 +246,13 @@ def removeOurs(settings: dict, brain: Path, mine=None) -> dict:
             del perms["additionalDirectories"]
         if not perms:
             del settings["permissions"]
-    return settings
+    return agents.withAsk(settings, [], askRule(brain))
+
+
+def askRule(brain: Path) -> list[str]:
+    """Claude asks the user before it opens a file in the brain's private/ (agents.ASK is for the brain's own folder)."""
+    path = brain.as_posix()
+    return [f"Read({f'//{path[0].lower()}{path[2:]}' if path[1:2] == ':' else f'/{path}'}/**/private/**)"]
 
 
 def removeAll(settings: dict, brain: Path) -> dict:
@@ -262,7 +270,7 @@ def addOurs(settings: dict, brain: Path, name: str) -> dict:
     dirs = settings.setdefault("permissions", {}).setdefault("additionalDirectories", [])
     if not any(samePath(d, brain) for d in dirs):
         dirs.append(brain.as_posix())
-    return settings
+    return agents.withAsk(settings, askRule(brain), askRule(brain))
 
 
 def claudeGroups(brain: Path, name: str) -> dict:
@@ -620,6 +628,9 @@ def addEvents(data: dict, brain: Path, name: str, agent: str, events: list[str])
     if agent not in ("claude", "codex") or not any(True for _ in ourHandlers(data, agent, brain)):
         return False
     groups, hooks, changed = groupsFor(brain, name, agent), data.setdefault("hooks", {}), False
+    if ASK in events:
+        before = data.get("permissions")
+        changed = agents.withAsk(data, askRule(brain), askRule(brain)).get("permissions") != before
     for event in events:
         if event in groups and not any(ourHandler(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
             hooks.setdefault(event, []).extend(copy.deepcopy(groups[event]))

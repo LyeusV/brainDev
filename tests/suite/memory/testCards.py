@@ -294,6 +294,11 @@ class TestArchive(unittest.TestCase):
         text = threads.read_text(encoding="utf-8")
         self.assertEqual((text.count("### "), "an example" in text), (1, False))
 
+    def testOpenAndDecisionUnderAFenceNeverClosed(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "left open", "- ran:\n```\nls\n**Open:** ticket"))
+        cards.archive(self.brain, NOW)
+        self.assertIn("### left open\nStatus: open (2026-12-01)\nNext step: ticket", self.read("memory/threads.md"))
+
     def testTopicWithADotlessI(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "\u0131\u015f\u0131k", "**Open:** bulbs"))
         threads = self.brain / "memory" / "threads.md"

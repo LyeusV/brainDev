@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: "${{ matrix.python }}"}
       - run: python tools/test.py -j 4
+      - run: python tools/fuzz.py --quick -j 4
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -156,7 +156,10 @@ def saveConfig(brain: Path, cfg: dict) -> None:
 
 
 def state(brain: Path) -> dict:
-    return readJson(home(brain) / "state.json")
+    st = readJson(home(brain) / "state.json")
+    if isinstance(error := st.get("lastError"), dict):  # one that a version before 0.26.12 wrote down names private files
+        error["message"] = fsUtil.hidePrivate(str(error.get("message", "?")))
+    return st
 
 
 def updateState(brain: Path, **values) -> dict:

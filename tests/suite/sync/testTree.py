@@ -615,6 +615,7 @@ class TestLossBrake(Two):
         self.assertNotIn("mine.md", said[0])
 
     def testAPointerFromAnOlderVersionBecomesTheFile(self):
+        git(self.a, "config", "core.trustctime", "false")  # Linux: else git sees the change by it
         write(self.a, "resources/arm/.gitattributes", "*.pdf filter=lfs -text\n")
         write(self.a, "resources/arm/manual.pdf", "pointer!\n")
         os.utime(self.a / "resources/arm/manual.pdf", (1e9, 1e9))

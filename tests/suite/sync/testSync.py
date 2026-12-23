@@ -117,6 +117,13 @@ class TestBasics(SyncCase):
         self.assertTrue(any("could not pull" in l for l in lines), lines)
         self.assertTrue(sync.state(self.b).get("lastError"))
 
+    def testOldErrorNamesNoPrivateFile(self):
+        """An error that a version before 0.26.12 wrote down is shown until the next good turn, by doctor and status too."""
+        sync.updateState(self.b, lastError={"time": "2026-12-22 10:00", "message": "cannot read private/Big client/buy it.md: denied"})
+        self.assertEqual(sync.state(self.b)["lastError"]["message"], "cannot read a file in private/: denied")
+        sync.updateState(self.b, failures=1)
+        self.assertNotIn("client", str(sync.status(self.b)["lastError"]))
+
 
 class TestMerges(SyncCase):
     def testAppendsOnBothSidesKeepBothLines(self):

@@ -253,6 +253,18 @@ class TestFsUtil(unittest.TestCase):
         self.assertEqual(dst.read_bytes(), b"png")
         self.assertEqual(int(dst.stat().st_mtime), int(src.stat().st_mtime))
 
+    def testMessagesNameNoPrivateFile(self):
+        hidden = "a file in private/"
+        for text, want in (("pathspec 'private/my'secret.md' did not match", f"pathspec {hidden} did not match"),
+                           ("cannot read private/Ahmet'in notu.md: denied", f"cannot read {hidden}: denied"),
+                           ("'C:/Lye's brain/private/a b.md' is locked, 'notes/x.md' too", f"{hidden} is locked, 'notes/x.md' too"),
+                           ('open "private/x y\'s.md" failed, "notes/a.md" fine', f'open {hidden} failed, "notes/a.md" fine'),
+                           ("can't read C:\\b\\Private\\x.md: no", f"can't read {hidden}: no"),
+                           ("can't open 'private/a.md' or 'private/b'c.md'", f"can't open {hidden} or {hidden}")):
+            self.assertEqual(fsUtil.hidePrivate(text), want)
+        for text in ("nothing in private/ (hidden)", "secrets go to `private/`.", "files in private/, and more", "see 'private/'"):
+            self.assertEqual(fsUtil.hidePrivate(text), text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.12` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.13` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -70,7 +70,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 | **Captures** | `Ctrl+Alt+B`: tab, link, text, picture, file, window picture → `inbox/` |
 | **Works in every project** | `brain link` brings the same brain to another folder |
 | **Loses nothing** | delete = `trash/`, a backup before every update, `brain undo` |
-| **Protects** | stops passwords and keys before they are written; `private/` is hidden from the AI |
+| **Protects** | `private/` is hidden from the AI; Claude asks you before it opens a file there |
 | **Checks itself** | `brain doctor`, a report of what it costs in tokens |
 | **Opens in the browser** | `brain web`: notes, tasks, search, sync, link graph; made for phones too |
 | **Syncs** | optional: PC ↔ server over GitHub, a Google Drive backup |
@@ -90,7 +90,9 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
   - Files somebody changed later, or that another session running at the same time may have changed, are named and left alone unless you add `--force`.
   - Not covered: the content of files in `private/` and of files over 5 MB (no copy is kept), and changes older than 14 days. A note that went into `private/` comes back only with `--force`. What you change by hand while an agent works can count as its work.
   - Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`). An undo can be undone too.
-- **Protects:** catches passwords, PINs, keys, recovery keys, login links, cookies and sentences like "my password is ..." before Claude writes them, also in `brain capture` and `brain task add` typed by it. It is a good guess, not a guarantee. The AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
+- **Protects:** the AI does not read or search `private/` unless you ask for a note there; Claude Code then still asks you before it opens the file (also in linked projects). To switch that question off, put the same rule under `permissions.allow` in `.claude/settings.json`.
+  - You may write passwords and keys anywhere; nothing blocks them. The AI puts them into `private/` when you name no place. `brain doctor` and capture tell you when a note seems to hold one (a guess).
+  - With sync on, all notes, `private/` too, go into the git repo and the Drive backup as plain text.
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
@@ -114,7 +116,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - No AI runs in the background and the inbox is not processed by itself. The only scheduled job, if you switch it on, is the sync check (git + rclone, no AI).
 - No global settings: everything is per folder and can be undone. What is written outside the brain: [the list](#written-outside-the-brain).
 - The AI deletes nothing for good unless you say "hard delete"; only you empty the trash. The archive of old session cards moves their text into the diary.
-- Codex and Antigravity have no secret check before a write (only Claude has the hook for it). In Claude it does not see what a program copies to the clipboard or a commit message.
+- Codex and Antigravity have no question before a file in `private/` (only Claude Code can ask); there it is an instruction to the AI. A script that Claude runs is not stopped either.
 - It does not connect to your server: the steps are given as [commands to run](#sync-and-server).
 </details>
 
@@ -127,7 +129,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
   - `SessionStart`: builds the context, files old cards, pulls the sync.
   - `UserPromptSubmit` (Claude, Codex): Recall, and a hint after a correction.
   - `Stop`: reminds the agent of its card.
-  - `PreToolUse` (Claude only): the secret check.
+  - `PreToolUse` (Claude only): keeps the old text of a file before an edit, for undo.
   - All of them also keep the undo record: a look at which files changed, before and after each turn (30-90 ms with 3000 notes).
   - `SessionEnd` (Claude, Codex): the link pass and the sync.
 - **Context:** the `memory/` files, today's plan, the last session cards and the task line, within 8000 characters (the clients cut at 10000). Each part has its own budget, so many old open plan items or one long topic cannot push the rules out: old open items become a number, a long Status is shortened (and `brain doctor` names it), profile, soul and `[permanent]` rules are never cut.
@@ -152,7 +154,7 @@ brain/
 ├── memory/                  profile, soul, rules, threads, journal
 ├── lastSessions/            session cards
 ├── templates/, skillsLocal/ note templates, your additions to skills
-├── private/                 the AI does not read it
+├── private/                 the AI does not read it unless you ask
 ├── trash/                   deleted things
 ├── settings.json            the brain's name (`brain title`); yours, synced, never touched by deploy
 └── .brain/                  the code (do not edit); .brain/README.md is a copy of this page
@@ -400,7 +402,7 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
   - Two different notes that got the same name on two machines (`note-2026-12-22`) both stay, the second as `note-2026-12-22-2`; the same for two pasted pictures, and links written with them follow.
   - A file name Windows cannot hold (from Linux) gets a similar name that works everywhere.
 - **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup starts right after you set the folder and looks into it: one that holds other files is refused, because a backup would move them away.
-- **`private/`** is plain text in the repo and in Drive (a private repo); agents do not read it.
+- **`private/`** is plain text in the repo and in Drive (a private repo); agents do not read it unless you ask.
 </details>
 
 <details>
@@ -480,9 +482,9 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
   - `web/`: source of the web page (Svelte).
   - `template/`: the empty brain.
   - `skills/`: the `brain-*` skills.
-  - `tests/suite/<feature>/`: tests.
-  - `tools/`: `test.py` (runs the tests in parallel), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
-- **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).
+  - `tests/suite/<feature>/`: tests; `tests/fuzz/`: random tests of sync, merge and undo.
+  - `tools/`: `test.py` (runs the tests in parallel), `fuzz.py` (random tests), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
+- **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Random tests: `python tools/fuzz.py` (made-up days on two synced machines, random edits and undo; it prints the number that repeats a case). Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).
 - **Web page:** `cd web && npm install && npm run build` (written to `runtime/web/static/` and committed; a brain needs no Node).
 - **Release:** raise `VERSION`, write what changed for users in [CHANGELOG.md](CHANGELOG.md) (the release's text), commit, push, `python tools/release.py --publish` (checks first, also that GitHub's tests of exactly this commit are finished and green, then makes the release `v<version>` with `LyeusV-brainDev-<version>.zip`; needs `gh`). Without `--publish` it only checks.
 </details>
