@@ -298,9 +298,10 @@ class TestDoctorRedesign(Base):
         with mock.patch.object(update, "BACKUPS", self.root / "backups"):
             update.backup(self.brain)
             update.begun(self.brain)
+            (self.brain / ".brain" / "brain.py").write_text("new version")
             (self.brain / ".btRollback.tmp" / "new").mkdir(parents=True)
             found = self.levels()
-            self.assertTrue(self.has(found, "error", "the last update was cut short"))
+            self.assertTrue(self.has(found, "error", "was cut short, brain's program files"))
             self.assertIn("cut short", update.notice(self.brain))
             self.assertTrue(self.has(found, "fixable", "a copy left by a rollback"))
             self.levels(fix=True)

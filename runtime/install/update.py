@@ -185,7 +185,7 @@ def notice(brain: Path, now: datetime | None = None) -> str:
     """One line if the last update was cut short or a newer version exists; checks at most once a day per brain. Never raises."""
     try:
         if unfinished(brain):
-            return "brain: its last update was cut short; tell the user to run `brain update --force`."
+            return "brain: its last update or rollback was cut short; tell the user to run `brain update --force`."
         state = loadState()
         today = f"{(now or datetime.now()):%Y-%m-%d}"
         checked = state.setdefault("checked", {})

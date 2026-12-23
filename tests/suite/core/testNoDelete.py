@@ -16,7 +16,7 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 ALLOW = {
     "trash/trash.py": (5, "trash empty (user command), one file on the web Trash screen (user, confirmed), empty trash folders, a "
                            "trashed plan item once its lines are back in the plan"),
-    "install/deploy.py": (4, "__pycache__, empty runtime folders, trial copy"),
+    "install/deploy.py": (5, "__pycache__, empty runtime folders, trial copy, a rollback's own copy of the backup (.btRollback.tmp/)"),
     "install/swap.py": (1, "files deploy wrote that a version no longer has (changed ones are in trash/ before), an unchanged template"),
     "install/remove.py": (2, "brain delete: the whole brain, only after the user typed its name in a terminal"),
     "install/rollback.py": (4, "its own copy of the backup and list in .btRollback.tmp/, an empty trash folder it made (--all moves notes "

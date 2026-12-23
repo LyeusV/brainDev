@@ -205,7 +205,7 @@ def checkSystem(d: Doctor) -> None:
         d.add("warn", "AGENTS.md: user rules markers are broken (one missing, doubled or in the wrong order); "
                       "the next deploy copies the file to trash/ and writes an empty block. Fix the markers first")
     if update.unfinished(brain):
-        d.add("error", "the last update was cut short, brain's program files are half old, half new: run brain update --force")
+        d.add("error", "the last update or rollback was cut short, brain's program files are half old, half new: run brain update --force")
     version = update.installed(brain).get("version")
     d.add("info", f"version {version}") if version else d.add("warn", "no version in .brain/version.txt")
 
