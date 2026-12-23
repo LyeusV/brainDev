@@ -21,8 +21,9 @@ from sync import sync
 from trash import trash
 
 KEEP_IN_PLACE = {".git", trash.TRASH, paths.ROLLING}  # --all: never moved nor overwritten
-LAST = {f"{RUNTIME_DIR}/brain.py": 1, f"{RUNTIME_DIR}/{manifest.FILE}": 2, f"{RUNTIME_DIR}/{update.VERSION_FILE}": 3}  # an old
-# brain.py cannot start when the files around it are half new: the one that can (0.25.0 and newer) stays until the end
+LAST = {f"{RUNTIME_DIR}/{manifest.FILE}": 1, f"{RUNTIME_DIR}/{update.VERSION_FILE}": 2, f"{RUNTIME_DIR}/brain.py": 3}  # an old
+# brain.py does not know that something is unfinished: the one that does (0.25.0 and newer) stays until the end
+FROM = "from.txt"  # in ROLLING: the backup this rollback is for
 
 
 def trashStamp(brain: Path) -> str:
@@ -43,6 +44,9 @@ def rollback(brain: Path, name: str | None, listOnly: bool, whole: bool = False)
         print("\n".join(f"{b.name}  version {update.installed(b).get('version', '?')}" for b in found)
               or f"no backups in {update.backupDir(brain)}")
         return
+    if not name:  # cut short before it swapped: its own backup of the state before is the newest now, but not the one meant
+        with suppress(OSError):
+            name = next((b.name for b in found if b.name == fsUtil.readText(brain / paths.ROLLING / FROM)), None)
     src = next((b for b in found if b.name == name), None) if name else found[0]
     if src is None:
         sys.exit(f"error: no backup {name}; see brain rollback --list")
@@ -100,9 +104,11 @@ def wholeBrain(brain: Path, src: Path) -> None:
     except swap.Blocked as e:
         raise swap.Blocked(f"nothing was rolled back: {e}. Close the program that uses it (editor, Obsidian, a terminal in that "
                            "folder), then run it again.") from None
-    before, coming = update.backup(brain, protect=src), brain / paths.ROLLING
+    coming = brain / paths.ROLLING
     drop(coming)  # a copy that was cut short; nothing was swapped then
     try:
+        fsUtil.atomicWrite(coming / FROM, src.name)
+        before = update.backup(brain, protect=src)
         for name in tops(src, brain):
             if (src / name).is_dir():
                 shutil.copytree(fsUtil.longPath(src / name), fsUtil.longPath(coming / "new" / name))
@@ -110,7 +116,7 @@ def wholeBrain(brain: Path, src: Path) -> None:
                 fsUtil.copyFile(src / name, coming / "new" / name)
         fsUtil.atomicWrite(coming / "plan.json", json.dumps({"backup": src.name, "before": str(before), "trash": trashStamp(brain),
                                                              "old": tops(brain, brain), "new": tops(src, brain)}, indent=2))
-    except (OSError, KeyboardInterrupt) as e:
+    except (OSError, KeyboardInterrupt, SystemExit) as e:  # SystemExit: update.backup
         drop(coming)
         raise swap.Blocked(f"nothing was rolled back: the backup could not be copied ({str(e)[:300]})") from None
     finish(brain, undo=True)
@@ -222,5 +228,11 @@ def system(brain: Path, src: Path) -> None:
     swap.check(brain, files)
     for copy in manifest.keep(brain, keep):
         print(f"note: your version of {copy.split('/', 2)[2]} is in {copy}")
-    swap.write(brain, files, LAST)
+    update.begun(brain, src)
+    try:
+        swap.write(brain, files, LAST)
+    except (swap.Blocked, KeyboardInterrupt) as e:
+        if not getattr(e, "mixed", False):
+            update.finished(brain)  # everything is as it was
+        raise
     tidy(brain)

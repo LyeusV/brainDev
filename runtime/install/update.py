@@ -300,10 +300,11 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
     return dst
 
 
-def begun(brain: Path) -> None:
-    """An update starts to write; its backup is there."""
-    if not unfinished(brain):
-        fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps({"backup": backups(brain)[0].name, "version": versionText(brain)}))
+def begun(brain: Path, back: Path | None = None) -> None:
+    """An update starts to write; its backup is there. back: a rollback to that backup starts."""
+    if back or not unfinished(brain):
+        mark = {"backup": (back or backups(brain)[0]).name, "version": None if back else versionText(brain)}
+        fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps(mark))
 
 
 def unfinished(brain: Path) -> Path | None:
@@ -313,7 +314,7 @@ def unfinished(brain: Path) -> Path | None:
     try:
         mark = json.loads(fsUtil.readText(backupDir(brain) / UNFINISHED))
         saved = backupDir(brain) / mark["backup"]
-        if mark["version"] != versionText(brain):
+        if mark["version"] not in (None, versionText(brain)):
             return None
         old = {f.relative_to(saved): f for f in fsUtil.walkFiles(saved / ".brain", {"__pycache__"})}
         return saved if any(not (brain / rel).is_file() or (brain / rel).read_bytes() != f.read_bytes() for rel, f in old.items()) else None

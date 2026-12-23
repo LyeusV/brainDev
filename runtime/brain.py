@@ -43,6 +43,7 @@ Notes and memory are never touched by deploy.
 """
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +51,24 @@ from pathlib import Path
 if sys.version_info < (3, 10):  # before the imports below, which an older Python cannot read
     sys.exit("error: brain needs Python 3.10 or newer; this is " + sys.version.split()[0])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runtime folder; also under python -I
+
+
+def again(*runtime: str) -> int:
+    """This command once more in a new process: the files it was loaded from are another version's now."""
+    return subprocess.run([sys.executable, *(runtime or (__file__, *sys.argv[1:]))], stdout=sys.stderr if runtime else None).returncode
+
+
+def finishRollback() -> None:
+    """A `rollback --all` was cut short. The copy it made of the brain before has a complete runtime and finishes it."""
+    brain = Path(__file__).resolve().parent.parent
+    try:
+        plan = json.loads((brain / ".btRollback.tmp" / "plan.json").read_text(encoding="utf-8"))  # core/paths.py: ROLLING
+        runtime = Path(plan["before"]) / ".brain" / "brain.py"
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if Path(__file__).resolve().parent.name == ".brain" and runtime.is_file():  # else main() does it with these files
+        code = again("-B", str(runtime), "rollback", "--brain", str(brain))
+        sys.exit(code if code or sys.argv[1:2] == ["rollback"] else again())
 
 
 def incomplete(error: Exception) -> None:
@@ -70,6 +89,7 @@ def incomplete(error: Exception) -> None:
     sys.exit(subprocess.run([sys.executable, "-B", str(runtime), *sys.argv[1:], *args]).returncode)
 
 
+finishRollback()
 try:
     from capture import capture, hotkey
     from clients import agents, link as links
@@ -85,7 +105,7 @@ try:
     from sync import cli as syncCli
     from web import control as web
     if paths.DEPLOYED and update.unfinished(paths.ROOT):  # they load, but a command could still fail or do harm half way
-        raise RuntimeError("an update runs right now or was cut short")
+        raise RuntimeError("an update or a rollback runs right now or was cut short")
 except Exception as e:  # not only ImportError: any two versions can meet
     if Path(__file__).resolve().parent.name != ".brain":
         raise  # brainDev
@@ -250,6 +270,8 @@ def main() -> None:
         rollback.resume(here.resolve())
         if args.command == "rollback":
             return
+        if DEPLOYED and here.resolve() == paths.ROOT:
+            sys.exit(again())
 
     if args.command == "sync":
         sys.exit(syncCli.run(resolveBrain(args.brain), args.action, args.values, args.asJson))

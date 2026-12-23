@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -365,15 +366,16 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
     tidy(target)
     update.finished(target)
     print(f"{len(plan)} files changed; deployed {new} to {target}")
-    for line in links.refresh(target):
-        print(line)
+    tell(lambda: "\n".join(links.refresh(target)))
     restartPrograms(target)
     return kept
 
 
 def tidy(target: Path) -> None:
     """Caches of removed modules, empty folders of removed files, temp files of a killed update in the folders only deploy writes
-    to; the launcher can be run (a release archive lost that)."""
+    to, the copy of a killed rollback; the launcher can be run (a release archive lost that)."""
+    if not paths.rollingBack(target):
+        shutil.rmtree(fsUtil.longPath(target / paths.ROLLING), ignore_errors=True)
     for name in (RUNTIME_DIR, ".claude", ".codex", ".agents", ".obsidian"):
         for temp in filter(fsUtil.isTemp, fsUtil.walkFiles(target / name)):
             with contextlib.suppress(OSError):  # brain doctor --fix takes it later
@@ -396,9 +398,19 @@ def restartPrograms(target: Path) -> None:
     since before 0.25.0 gets its brain.exe."""
     from capture import hotkey  # noqa: PLC0415
     from sync import service as syncService  # noqa: PLC0415
-    for note in (hotkey.restartIfRunning(target), syncService.restart(target), pathSetup.refresh(target / RUNTIME_DIR)):
-        if note:
-            print(note)
+    tell(lambda: hotkey.restartIfRunning(target))
+    tell(lambda: syncService.restart(target))
+    tell(lambda: pathSetup.refresh(target / RUNTIME_DIR))
+
+
+def tell(step: Callable[[], str | None]) -> None:
+    """One step after the files are in place; when it fails the update is still done."""
+    try:
+        note = step()
+    except Exception as e:
+        note = f"note: the files are in place, but a step after it failed ({type(e).__name__}: {e}); see brain doctor"
+    if note:
+        print(note)
 
 
 def trial(target: Path, folder: Path | None, keep: bool) -> None:

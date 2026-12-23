@@ -213,16 +213,23 @@ class TestEveryStep(unittest.TestCase):
         self.assertEqual(differ(tree(self.brain), old), [])
         self.assertEqual(len(list((self.brain / "trash").glob("*/notes/later.md"))), 1)
 
-    def testSystemRollbackLockedAtEveryStep(self):
+    def testSystemRollbackKilledOrLockedAtEveryStep(self):
         now, again = self.saved("1.0.0", "2.0.0")
         rollback.rollback(self.brain, None, False)
         done = tree(self.brain)
 
         def after(ended):
-            if ended:
-                self.assertIn("nothing was rolled back", str(ended.code))
-            self.assertEqual(differ(tree(self.brain), now if ended else done), [])
-        self.everyStep(again, lambda: rollback.rollback(self.brain, None, False), after, False)
+            if killed:
+                self.assertTrue(update.unfinished(self.brain) or tree(self.brain) in (now, done))
+                rollback.rollback(self.brain, None, False)
+                self.assertEqual(differ(tree(self.brain), done), [])
+            else:
+                if ended:
+                    self.assertIn("nothing was rolled back", str(ended.code))
+                self.assertEqual(differ(tree(self.brain), now if ended else done), [])
+            self.assertIsNone(update.unfinished(self.brain))
+        for killed in (True, False):
+            self.everyStep(again, lambda: rollback.rollback(self.brain, None, False), after, killed)
 
 
 class TestOpenFile(unittest.TestCase):
@@ -316,6 +323,32 @@ class TestOpenFile(unittest.TestCase):
             self.assertNotIn("not shipped", r.stdout)
             self.assertFalse((file.parent / ".btx1.tmp").exists())
             self.assertEqual((self.own("status").returncode, len(update.backups(self.brain))), (0, 1))
+
+    def testCutShortRollbackIsFinishedByACompleteRuntime(self):
+        """Of `rollback --all` only the plan is left to do and .brain/ is a mix; the next command, whichever, finishes it first."""
+        with mock.patch.object(update, "BACKUPS", Path(self.data) / "brain" / "backups"):
+            old = update.backup(self.brain)
+            (self.brain / "notes" / "later.md").write_text("later")
+            with mock.patch.object(rollback, "finish", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                rollback.rollback(self.brain, None, False, whole=True)
+            self.assertTrue(paths.rollingBack(self.brain))
+            (self.brain / ".brain" / "core" / "paths.py").write_text("")  # nothing here can be imported now
+            r = self.own("search", "later")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("rolled back the whole brain", r.stderr)
+            self.assertNotIn("rolled back", r.stdout)
+            self.assertFalse((self.brain / paths.ROLLING).exists())
+            self.assertEqual(differ(tree(self.brain), tree(old)), [])
+
+    def testKilledBeforeTheSwapTheSameBackupIsMeant(self):
+        with mock.patch.object(update, "BACKUPS", Path(self.data) / "brain" / "backups"):
+            update.backup(self.brain)
+            (self.brain / "notes" / "later.md").write_text("later")
+            with mock.patch.object(rollback, "trashStamp", side_effect=Killed), self.assertRaises(Killed):
+                rollback.rollback(self.brain, None, False, whole=True)
+        self.assertEqual(len(self.backups()), 2)  # the newest holds later.md
+        self.assertEqual(self.own("rollback", "--all").returncode, 0)
+        self.assertFalse((self.brain / "notes" / "later.md").exists())
 
     def testRolledBackByAnOlderVersion(self):  # it leaves the mark; the next update still needs a backup of its own
         with mock.patch.object(update, "BACKUPS", self.root / "backups"):
