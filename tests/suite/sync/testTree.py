@@ -99,12 +99,12 @@ class TestDisturbed(Two):
         for name in ("replace", "unlink"):
             real = getattr(os, name)
 
-            def first(*a, real=real):
+            def first(*a, real=real, **k):
                 rel = Path(a[-1]).name
                 if rel in texts and Path(a[-1]).parent == Path(tree.fsUtil.longPath(self.a / "notes")):
                     write(self.a, f"notes/{rel}", texts.pop(rel))
                     raise PermissionError(5, "held")
-                return real(*a)
+                return real(*a, **k)
             patch = mock.patch.object(tree.os, name, first)
             patch.start()
             self.addCleanup(patch.stop)
