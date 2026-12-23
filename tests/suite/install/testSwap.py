@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -46,7 +47,10 @@ class Breaker:
         return self.real[name](*args, **kw)
 
     def __enter__(self):
-        self.patches = [mock.patch.object(os, name, lambda *a, _n=name, **kw: self.step(_n, *a, **kw)) for name in OPS]
+        steps = {name: lambda *a, _n=name, **kw: self.step(_n, *a, **kw) for name in OPS}
+        self.patches = [mock.patch.object(os, name, step) for name, step in steps.items()]
+        if own := getattr(pathlib, "_NormalAccessor", None):  # Python 3.10: Path keeps its own references to them
+            self.patches += [mock.patch.object(own, name, staticmethod(step)) for name, step in steps.items()]
         self.patches.append(mock.patch.object(fsUtil, "RETRY_WAIT", 0))
         for p in self.patches:
             p.start()
