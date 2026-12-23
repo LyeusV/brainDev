@@ -19,16 +19,17 @@ least MIN_SHARED of the note's KEYWORDS most telling words (search/index.py) and
 a note already linked in the text is not listed again. No pick: the block is removed.
 Contents hub: <folder>/<folderName>.md or <folder>/index.md (projects/<p>/<p>.md, areas/<a>/<a>.md); the pass
 writes only into an existing hub, `brain moc <folder>` creates <folder>/<folderName>.md when there is none.
-State (K6): <data>/links/<brain key>.json = {"lastPass": time, "lastFull": time, "wrote": {rel: file time}}.
+State (K6): <data>/links/<brain key>.json = {"lastPass": time, "lastFull": time, "wrote": {rel: file time}, "names": hash}.
 """
 
+import hashlib
 import json
 import re
 import time
 from contextlib import nullcontext
 from pathlib import Path
 
-from core import fsUtil, lock, paths
+from core import fsUtil, lock, names, paths
 from core.sections import BLOCKS, blockSpan, foreign, marks
 from links.parse import links as parseLinks, namer, resolver
 from search import index
@@ -60,13 +61,16 @@ def saveState(brain: Path, **values) -> None:
 
 
 def inScope(rel: str, days: bool = False) -> bool:
+    """Not a conflict copy: it goes when the user has compared it."""
     parts = rel.split("/")
-    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
+    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel) \
+        and not names.CONFLICT_COPY.search(rel)
 
 
 def linkable(rel: str) -> bool:
-    """[[...]] can name the note: one with these letters in its name is no link for Obsidian, nor for brain."""
-    return not re.search(r"[\[\]|#^]", rel)
+    """[[...]] can name the note: one with these letters in its name is no link for Obsidian, nor for brain. Not a conflict
+    copy (inScope)."""
+    return not re.search(r"[\[\]|#^]", rel) and not names.CONFLICT_COPY.search(rel)
 
 
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
@@ -170,6 +174,23 @@ def changedNotes(brain: Path, since: float, wrote: dict | None = None) -> list[s
     """Notes changed since then; not those whose last change was our own block (wrote: rel -> file time)."""
     return [rel for rel, path, st in index.visible(brain) if inScope(rel, days=True) and st.st_mtime > since
             and (wrote or {}).get(rel) != st.st_mtime_ns]
+
+
+def deadLinks(brain: Path) -> list[str]:
+    """The notes whose Related block names a note that is gone (deleted, renamed) or a conflict copy. Looked for only when
+    a note came or went since the last pass."""
+    rels = [rel for rel, _, _ in index.visible(brain)]
+    now = hashlib.sha1("\n".join(sorted(r for r in rels if inScope(r))).encode("utf-8", "replace")).hexdigest()
+    if readState(brain).get("names") == now:
+        return []
+    resolve, out = resolver(rels), []
+    here = [r for r in rels if inScope(r, days=True)]
+    for rel, found in zip(here, fsUtil.sideBySide(lambda rel: read(brain / rel), here)):
+        if found and (span := blockSpan(found[1], "related")):
+            named = [resolve(x, rel) for x in re.findall(r"(?m)^- \[\[(.+)\]\]", found[1][span[0]:span[1]])]
+            out += [rel] if any(not n or not linkable(n) for n in named) else []
+    saveState(brain, names=now)
+    return out
 
 
 def edits(ix: index.Index, notes: list[str] | None, rels: list[str], name) -> list[tuple]:
@@ -304,7 +325,8 @@ def onePass(brain: Path, hold) -> list[str]:
     full = time.time() - float(st.get("lastFull") or 0) > FULL_EVERY
     now = time.time()  # before the pass: a note changed while it runs is looked at next time
     wrote = st.get("wrote")
-    notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0), wrote if isinstance(wrote, dict) else {})
+    dead = deadLinks(Path(brain).resolve())
+    notes = None if full else [*changedNotes(brain, float(st.get("lastPass") or 0), wrote if isinstance(wrote, dict) else {}), *dead]
     report = run(brain, notes, hold=hold)
     saveState(brain, lastPass=now, lastFull=now if full else st.get("lastFull", 0))
     return report

@@ -57,7 +57,7 @@ class TestDisturbed(Two):
             p = hold(self, self.a / "notes/shared.md", share)
             for _ in range(2):
                 self.assertIn(sync.tick(self.a), ("ok", "pushed"))  # everything else goes on
-            self.assertEqual(list(sync.state(self.a)["waiting" if share else "waiting"]), ["notes/shared.md"])
+            self.assertEqual(list(sync.state(self.a)["waiting"]), ["notes/shared.md"])
             p.kill()
             p.wait()
         self.check()

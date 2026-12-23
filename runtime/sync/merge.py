@@ -147,7 +147,7 @@ def notesOf(base: list[str], ours: list[str], theirs: list[str]) -> list[str]:
         return theirs
     if theirs == base:
         return ours
-    new = [x for x in theirs if x not in base]
+    new = theirs[len(base):] if theirs[:len(base)] == base else [x for x in theirs if x not in base]
     if any(FENCE.match(x) for x in new):  # a fenced block stays whole
         return ours if all(x in ours for x in new) else ours + new
     return ours + [x for x in new if x not in ours]
@@ -186,24 +186,24 @@ def threeWay(base: list, ours: list, theirs: list, both, kept) -> list:
     b, t, have = ({x.key: x for x in side} for side in (base, theirs, ours))
     mine, other = staying(ours, b, t, kept), staying(theirs, b, have, kept)
     out = [both(b.get(x.key), x, t[x.key]) if x.key in t else x for x in ours if x.key in mine]
-    place, last = {}, None  # what ours added: the old item it stands behind
+    rank = {key: n for n, key in enumerate(b)}
+    place, last = {}, -1  # what ours added: the old item it stands behind
     for x in ours:
-        if x.key in b:
-            last = x.key
-        else:
+        last = rank.get(x.key, last)
+        if x.key not in b:
             place[x.key] = last
-    before = old = None
+    before, old = None, -1
     for x in theirs:
         if x.key not in have and x.key in other:
             at = next((i + 1 for i, o in enumerate(out) if o.key == before), 0)
-            while at < len(out) and out[at].key not in t and place.get(out[at].key, x) == old and out[at].depth() >= x.depth():
+            while at < len(out) and out[at].key not in t and place.get(out[at].key, len(b)) <= old and out[at].depth() >= x.depth():
                 at += 1  # behind what ours added at the same place
             while at < len(out) and out[at].depth() > x.depth():
                 at += 1  # never between an item and what stands under it
             out.insert(at, x)
         if x.key in mine or x.key in other:
             before = x.key
-        old = x.key if x.key in b else old
+        old = rank.get(x.key, old)
     return out
 
 
@@ -274,6 +274,13 @@ def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[b
     text, left = together(rel, *parts[0])
     text = text.rstrip(b"\r\n") + b"\n" + "".join(f"\n{block}\n" for block in parts[1].values()).encode("utf-8")
     return (text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") if b"\r\n" in ours else text), left
+
+
+def onlyBlocks(was: bytes | None, now: bytes) -> bool:
+    """Nothing but brain's own blocks changed: no edit of anybody."""
+    if was is None or not (parts := apart(was, was, now)):
+        return False
+    return parts[0][0].replace(b"\r\n", b"\n") == parts[0][2].replace(b"\r\n", b"\n")
 
 
 def together(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:

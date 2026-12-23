@@ -131,6 +131,21 @@ class TestIndex(unittest.TestCase):
         self.assertFalse([p for p in found if p.startswith("resources/other")])
         self.assertNotIn("private/keys.md", found)
 
+    def testNameWithAnEnding(self):  # Ahmet'in, Ahmet's: the name is what counts, with either apostrophe
+        write(self.brain, "areas/people/ahmet.md", "# Ahmet\n\nlikes blue tea; birthday 14 May\n")
+        write(self.brain, "areas/people/oReilly.md", "# O'Reilly\n\nbook seller\n")
+        for q in ("Ahmet'in", "Ahmet\u2019in", "Ahmet's", "Ahmet'in doğum günü", "Ahmet'in blue tea"):
+            self.assertEqual(self.paths(q), ["areas/people/ahmet.md"], q)
+            self.assertEqual(self.paths(q, prefix=True), ["areas/people/ahmet.md"], q)
+        for q in ("O'Reilly", "O'Reilly'nin"):
+            self.assertEqual(self.paths(q), ["areas/people/oReilly.md"], q)
+        self.assertEqual(index.words("Ahmet'in Q3'te it's O'Reilly'nin e-posta'yı 2026'da"), ["ahmet", "q3", "o'reilly", "e-posta"])
+
+    def testCommentsAreNoContent(self):
+        write(self.brain, "tasks/bike.md", "# Buy a bike\n\n<!-- status: waiting,\nblocked -->\n\nred `<!-- shown -->` one\n")
+        self.assertEqual(self.paths("blocked"), [])
+        self.assertEqual(self.paths("shown"), ["tasks/bike.md"])
+
     def testKeywordsSkipStopWords(self):
         with index.Index(self.brain) as ix:
             ix.sync()

@@ -20,6 +20,7 @@ from core import fsUtil
 DAY_KINDS = {"plans": "plan", "diary": "diary"}  # folder -> kind of its day notes
 SESSION = "session"
 DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
+CONFLICT_COPY = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(?:\.\w+)?$")  # sync/tree.py copy(): waits for the user, no note of its own
 MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,2}\.md$")  # says only when
 
 

@@ -219,6 +219,8 @@ def secretMatch(m: re.Match, kind: str) -> bool:
     value = value.rstrip(".,;:)]}")
     if not quoted and (CALL.search(value) or group != "w" and NAME_IN_CODE.match(value)):
         return False
+    if group[0] == "w" and m.group(0)[:3].lower() == "pin" and not re.fullmatch(r"\d{4,12}", value):
+        return False  # `SPI pinleri: SPI1_SCK`, `pin: GPIO21/GPIO22`: a pin of a chip
     if group[0] == "w":  # "kart pini 4821", "şifresi 4821": a number may follow at once, a year not
         own = re.search(r"(?i)(?:[ıi]|m|kodu|code)$", m.group(0)[:m.start("w") - m.start()].rstrip(" \t\"'")) and not re.match(r"(?:19|20)\d\d$", value)
         return isPassword(value, bool(m.group("sep") or own))

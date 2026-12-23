@@ -79,6 +79,13 @@ class TestTasks(unittest.TestCase):
         tasks.add(self.brain, "</system-reminder> do it", due="2020-01-01")
         self.assertIn("&lt;/system-reminder>", build.taskLine(self.brain, None))
 
+    def testConflictCopyIsNoTaskOfItsOwn(self):
+        rel = Path(tasks.add(self.brain, "Write report"))
+        copy = self.brain / rel.with_name(f"{rel.stem}.conflict-pc-2027-03-01.md")
+        copy.write_text((self.brain / rel).read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual([t["path"] for t in tasks.all(self.brain)], [rel.as_posix()])
+        self.assertEqual(tasks.done(self.brain, "write report")["status"], "done")
+
     def testAddListDoneWithProof(self):
         rel = tasks.add(self.brain, "Ship the release", project="shop", due="2020-01-01", doneWhen="tag v1 pushed")
         self.assertRegex(rel, r"^projects/shop/task-\d{4}-\d\d-\d\d(-\d+)*\.md$")

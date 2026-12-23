@@ -188,11 +188,16 @@ class TestStore(Brain):
 class TestTasks(Brain):
     def testListAddToggle(self):
         self.write("plans/plan-2026-12-10.md", "# 2026-12-10\n\n## Plan\n- [ ] old open\n- [x] old done\n")
-        self.write("plans/plan-2026-11-01.md", "## Plan\n- [ ] too old\n")
+        self.write("plans/plan-2026-11-01.md", "## Plan\n- [ ] too old\n- [x] and done\n")
+        self.write("plans/plan-2026-11-02.md", "## Plan\n- [x] all done\n")
         d = plans.data(self.store, {})
+        self.assertEqual([(x["day"], [i["text"] for i in x["items"]]) for x in d["older"]], [("2026-11-01", ["too old"])])
         self.assertEqual(d["days"][0]["day"], "2026-12-16")
         self.assertEqual([i["text"] for day in d["days"] for i in day["items"]], ["old open", "old done"])
-        self.assertEqual((d["days"][1]["open"], d["openCount"]), (1, 1))
+        self.assertEqual((d["days"][1]["open"], d["openCount"]), (1, 2))
+        d = plans.editItem(self.store, {"day": "2026-11-01", "line": 1, "text": "too old", "newDay": "2026-12-16"})
+        self.assertEqual(([i["text"] for i in d["days"][0]["items"]], d["older"]), (["too old"], []))
+        plans.deleteItem(self.store, {"day": "2026-12-16", "line": d["days"][0]["items"][0]["line"], "text": "too old"})
         plans.add(self.store, {"text": "later", "day": "2026-12-20"})
         plans.add(self.store, {"text": "tomorrow", "day": "2026-12-17"})
         d = plans.data(self.store, {})

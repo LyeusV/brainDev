@@ -5,7 +5,7 @@ notes, another day), move all open ones to another day, delete it (to the trash,
 import re
 from datetime import timedelta
 
-from core import names
+from core import fsUtil, names
 from core.sections import closed
 from tasks import planItems
 from tasks import tasks as taskNotes
@@ -17,6 +17,7 @@ from web.panels.tasks import MAX_NOTES, optional, taskCall
 
 NAME = "plans"
 DAYS = 14
+OLDEST = 365  # days back an item that was never ticked is still looked for
 LOCK = "plans"
 ESCAPED = re.compile(r"^(\s*)\\(?=[-*]\s+\[[ xX]\])")
 
@@ -47,8 +48,8 @@ def noteLines(notes: str, lead: str) -> list[str]:
 
 
 def planDays(store) -> dict:
-    """{day: rel} of plans/plan-YYYY-MM-DD.md from DAYS ago on (later days too), newest first."""
-    since = f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
+    """{day: rel} of plans/plan-YYYY-MM-DD.md from OLDEST days ago on (later days too), newest first."""
+    since = f"{store.today() - timedelta(days=OLDEST):%Y-%m-%d}"
     found = {}
     for rel, path in store.notes("plans"):
         when = names.dayOf(path.name, "plans")
@@ -57,12 +58,27 @@ def planDays(store) -> dict:
     return dict(sorted(found.items(), reverse=True))
 
 
+def older(store, days: dict) -> list[dict]:
+    """The items of these days that are not done: [{day, path, items}]; a day without one is left out."""
+    def look(day: tuple[str, str]) -> dict | None:
+        try:
+            text = store.read(day[1])
+        except OSError:
+            return None
+        found = [i for i in itemsOf(text) if not i["done"]] if "[ ]" in text else []
+        return {"day": day[0], "path": day[1], "items": found} if found else None
+    return [d for d in fsUtil.sideBySide(look, list(days.items())) if d]
+
+
 def data(store, query: dict) -> dict:
     """days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
-    done ones too (they stay, ticked). `open`: items not done; `rest`: moveOpen has something to move; `busy`: cannot be read now."""
+    done ones too (they stay, ticked). older: what is not done of the days before those (more than DAYS ago). `open`: items not done; `rest`: moveOpen has something to move; `busy`: cannot be read now."""
     today = f"{store.today():%Y-%m-%d}"
     days = {today: {"day": today, "path": names.dayRel("plans", today), "items": []}}
-    for d, rel in planDays(store).items():
+    known, since = planDays(store), f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
+    for d, rel in known.items():
+        if d < since:
+            continue
         try:
             text = store.read(rel)
         except OSError:  # another program holds this one: the other days still show
@@ -75,7 +91,8 @@ def data(store, query: dict) -> dict:
         d.update(today=d["day"] == today, later=d["day"] > today, open=sum(1 for i in d["items"] if not i["done"]))
     order = [days[today]] + sorted((d for d in days.values() if d["later"]), key=lambda d: d["day"]) \
         + sorted((d for d in days.values() if d["day"] < today), key=lambda d: d["day"], reverse=True)
-    return {"today": today, "days": order, "openCount": sum(d["open"] for d in order),
+    old = older(store, {d: rel for d, rel in known.items() if d < since})
+    return {"today": today, "days": order, "older": old, "openCount": sum(d["open"] for d in order) + sum(len(d["items"]) for d in old),
             "projects": taskNotes.projects(store.brain)}
 
 

@@ -70,6 +70,14 @@ class TestAuto(unittest.TestCase):
         self.assertIn("[[guitar", g)
         self.assertNotIn("[[pg", g)
 
+    def testShortTasksAreNotRelatedByTheirTemplate(self):
+        for title in ("Buy a new bicycle", "Pasaport yenile", "Renew car insurance", "Call the bank", "Fix the lamp"):
+            r = run("task", "add", title, "--brain", str(self.brain))
+            self.assertEqual(r.returncode, 0, r.stderr)
+        auto.run(self.brain)
+        for f in (self.brain / "tasks").glob("*.md"):
+            self.assertNotIn("## Related", f.read_text(encoding="utf-8"), f.name)
+
     def testIdempotentAndOnlyOurBlock(self):
         auto.run(self.brain)
         before = self.text("projects/shop/shop.md")
@@ -121,6 +129,22 @@ class TestAuto(unittest.TestCase):
         self.assertIn("related: resources/guitar9.md (4 links)", report)
         self.assertTrue(all("guitar" in line for line in report), report)  # it and its neighbours, nothing else
         self.assertIn("[[guitar9]]", self.text("resources/guitar0.md"))
+
+    def testGoneNotesAndConflictCopiesAreNotNamed(self):
+        copy = "resources/guitar1.conflict-pc-2027-03-01.md"
+        write(self.brain, copy, body("guitar", 1))
+        write(self.brain, "projects/shop/deploy.conflict-pc-2027-03-01-2.md", "# Deploy\n\nSteps.\n")
+        auto.afterSession(self.brain)
+        self.assertNotIn("## Related", self.text(copy))
+        named = lambda word: [p.name for p in self.brain.rglob("*.md") if f"[[{word}" in p.read_text(encoding="utf-8")]  # noqa: E731
+        self.assertEqual((named("guitar1.conflict"), named("deploy.conflict")), ([], []))
+        self.assertTrue(named("guitar1]]"))
+        (self.brain / "resources/guitar1.md").unlink()
+        auto.afterSession(self.brain)
+        self.assertEqual(named("guitar1]]"), [])
+        self.assertTrue(named("guitar2]]"))
+        with mock.patch.object(auto, "read", side_effect=AssertionError):  # nothing came or went: no note is opened
+            self.assertEqual(auto.deadLinks(self.brain), [])
 
     def testOneBadNoteStopsNothing(self):
         """Not UTF-8, read-only, held open by a program: the other notes get their links, these stay as they are."""

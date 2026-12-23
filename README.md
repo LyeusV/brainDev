@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.5` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.6` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -82,7 +82,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Reminds:** with each message the AI gets the path and one short line of up to 3 matching notes (`brain recall off` switches it off; no match, nothing added).
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
-- **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way).
+- **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way, a name also with an ending behind an apostrophe: "Ahmet'in").
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
@@ -95,7 +95,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Opens in the browser:** `brain web`
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
   - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian.
-  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place, moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
+  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`.

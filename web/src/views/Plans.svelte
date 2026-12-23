@@ -128,6 +128,7 @@
   let ahead = $derived(days.filter((d) => d.today || d.later));
   let past = $derived(days.filter((d) => !d.today && !d.later));
   let late = $derived(past.flatMap((day) => day.items.filter((i: any) => !i.done).map((i: any) => ({ day, i }))));
+  let older = $derived((p.data?.older ?? []).flatMap((day: any) => day.items.map((i: any) => ({ day, i }))) as any[]);
   const left = (d: string) => days.find((x) => x.day === d)?.items.filter((i: any) => !i.done).length ?? 0;
   const name = (day: any) => day.path.slice(day.path.lastIndexOf("/") + 1, -3);
   const weekday = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString(lang(), { weekday: "short", timeZone: "UTC" });
@@ -217,10 +218,16 @@
             </div>
           </form>
         {/if}
-        {#if late.length}
+        {#if late.length || older.length}
           <section class="day late">
-            <header class="dayHead"><h2>{t("tasks.late")}</h2><span class="muted small count">{late.length}</span></header>
-            <ul class="rows">{#each late as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
+            <header class="dayHead"><h2>{t("tasks.late")}</h2><span class="muted small count">{late.length + older.length}</span></header>
+            {#if late.length}<ul class="rows">{#each late as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>{/if}
+            {#if older.length}
+              <details class="settled older">
+                <summary>{t("tasks.older", { n: older.length })}</summary>
+                <ul class="rows">{#each older as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
+              </details>
+            {/if}
           </section>
         {/if}
         {#each ahead as day (day.day)}{@render dayList(day)}{/each}

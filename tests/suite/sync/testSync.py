@@ -158,6 +158,27 @@ class TestMerges(SyncCase):
         sync.syncNow(self.a)
         self.assertEqual(read(self.a, "projects/p.md"), "v2 edited\n")
 
+    def testDeleteWinsOverBrainsOwnBlock(self):
+        """The links pass of the other machine wrote its block into notes that were deleted or renamed here: nobody edited them."""
+        from core.sections import BLOCKS  # noqa: PLC0415
+        start, end = BLOCKS["related"]
+        for n in ("gone", "old", "kept"):
+            write(self.a, f"knowledge/{n}.md", f"# {n}\n\nabout {n}\n")
+        sync.syncNow(self.a)
+        sync.syncNow(self.b)
+        for n in ("gone", "kept"):
+            (self.a / f"knowledge/{n}.md").unlink()
+        (self.a / "knowledge/old.md").unlink()
+        write(self.a, "knowledge/new.md", "# new\n\nabout old\n")
+        for n in ("gone", "old", "kept"):
+            write(self.b, f"knowledge/{n}.md", f"# {n}\n\nabout {n}\n" + ("one more line\n" if n == "kept" else "")
+                  + f"\n{start}\n## Related\n- [[other]]\n{end}\n")
+        for brain in (self.a, self.b, self.a):
+            sync.syncNow(brain)
+        for brain in (self.a, self.b):
+            self.assertEqual(sorted(p.name for p in (brain / "knowledge").glob("*.md") if p.name != "index.md"), ["kept.md", "new.md"])
+            self.assertIn("one more line", read(brain, "knowledge/kept.md"))
+
     def testConcurrentWritersLoseNothing(self):
         errors = []
 

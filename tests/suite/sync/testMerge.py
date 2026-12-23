@@ -288,6 +288,14 @@ class TestByItem(unittest.TestCase):
             self.check(trip, plan(), now, now)
         self.check(trip, plan(), trip, plan())
 
+    def testLineChangedAndLineAddedBehindIt(self):
+        for a, b in (("- a", "- b"), ("a", "b")):
+            self.check(plan(a, "", b), plan(a, "", b + "2"), plan(a, "", b, "", "- c"), plan(a, "", b + "2", "", "- c"))
+
+    def testSecondCodeBlockUnderAnItem(self):
+        one, two = ("  ```", "  one", "  ```"), ("  ```", "  two", "  ```")
+        self.check(plan("- [ ] x", *one), plan("- [x] x", *one, "  note"), plan("- [ ] x", *one, *two), plan("- [x] x", *one, "  note", *two))
+
     def testNewCardStaysInItsSection(self):
         """The server files a card under Sessions while the pc writes a new section behind it."""
         base = "# D\n\n## Sessions\n\n### one\ntext one\n"

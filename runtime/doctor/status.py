@@ -20,8 +20,9 @@ def health(brain: Path) -> str:
 def plan(brain: Path) -> str:
     from web.panels import plans  # noqa: PLC0415
     from web.store import Store  # noqa: PLC0415
-    days = plans.data(Store(brain), {})["days"]
-    late = sum(d["open"] for d in days if not d["today"] and not d["later"])
+    found = plans.data(Store(brain), {})
+    days = found["days"]
+    late = sum(d["open"] for d in days if not d["today"] and not d["later"]) + sum(len(d["items"]) for d in found["older"])
     held = [d["day"] for d in days if d.get("busy")]
     return f"{days[0]['open']} open of {len(days[0]['items'])} today" + (f", {late} late" if late else "") \
         + (f"; could not be read (open in another program?): {', '.join(held)}" if held else "")

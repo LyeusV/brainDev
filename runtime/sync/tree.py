@@ -149,7 +149,7 @@ def dropRepos(brain: Path) -> bool:
 
 def merge(brain: Path, base: Tree, ours: Tree, theirs: Tree, mine: str, other: str) -> Merged:
     """Three trees -> one. Each file: the side that changed it wins; both changed it: sync/merge.py puts the two together;
-    what cannot be put together keeps ours in place and theirs next to it. A delete never wins over an edit; an edit follows
+    what cannot be put together keeps ours in place and theirs next to it. A delete never wins over an edit (brain's own blocks are none); an edit follows
     a note the other side moved. mine, other: the machines' names (for conflict copies)."""
     base = sameMoves(brain, base, ours, theirs)
     ours, renamed = sameNames(brain, base, ours, theirs)
@@ -251,7 +251,10 @@ def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str,
         edited, side = (o or t), (theirs if o else ours)
         place = movedTo(brain, path, b[1], was, base, side) if b else None
         if place is None:
-            out.tree[path] = edited
+            if path.lower().endswith(".md") and notes.onlyBlocks(was, blob(brain, edited[1])):
+                out.moved.add(path)  # the links pass alone wrote it: the delete counts
+            else:
+                out.tree[path] = edited
             return
         there = out.tree.get(place) or side[place]
         text, left = notes.combine(place, was, blob(brain, there[1]), blob(brain, edited[1]))  # the edit follows the move

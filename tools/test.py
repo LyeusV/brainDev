@@ -57,7 +57,7 @@ if __name__ == "__main__":
             print(f"FAIL {m[0].rsplit('.', 1)[0]}\n{err[-3000:]}")
         elif first[1]:
             print(f"passed alone, failed in parallel: {m[0].rsplit('.', 1)[0]}")
-            print("\n".join(first[2].splitlines()[1:20]))
+            print(first[2][-2500:])
     bad = sum(1 for _, code, _ in again if code)
     print(f"{sum(count(e) for _, _, e in again)} tests in {len(files)} files, {bad} groups failed, {time.monotonic() - start:.0f} s")
     sys.exit(1 if bad else 0)

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.5` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.6` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -84,7 +84,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez).
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
-- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da bulunur); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
+- **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da, bir ad kesme işaretli ekiyle de bulunur: "Ahmet'in"); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
 - **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir (birden çok: `[scope: a, b]`).
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
@@ -97,7 +97,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Tarayıcıda açılır:** `brain web`
   - **Notlar:** zamana göre sade bir liste (dosya adı, ilk satır, saat); klasörler açıp kapattığın etiketler. Not bir sayfa gibi açılır, okunur ve kopyalanır; `Düzenle` ile yazılır, kendiliğinden kaydeder. `+` ya da `n` hızlı not. Kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe ("Geri al" ile).
   - **Düzenleyici:** telefonda klavyenin üstünde duran araç çubuğu, wiki link için `Ctrl+K`; yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) gider ve notta görünür. `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır.
-  - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde, tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
+  - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
   - **Görevler:** büyük işler, her biri kendi notu; sütunlar: yapılacak, aktif, bekliyor, engelli, bitti.
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.
   - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a.

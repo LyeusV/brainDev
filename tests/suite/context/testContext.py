@@ -351,7 +351,7 @@ class TestContext(unittest.TestCase):
 
     def testBoxInCodeIsNoOpenItem(self):
         self.write("plans/plan-2026-12-05.md", "- [ ] real\n```\n- [ ] example\n```\n")
-        self.assertEqual(context.openPlanItems(self.brain, NOW.date()), ["- 2026-12-05: real"])
+        self.assertEqual(context.openPlanItems(self.brain, NOW.date()), (["- 2026-12-05: real"], 0))
 
     def testProfileWithStarBullets(self):
         self.write("memory/profile.md", "# Profile\n* a\n+ b\n* c\n")
@@ -392,6 +392,8 @@ class TestContext(unittest.TestCase):
         lines = self.section(out, "plans/ open items, last 14 days")
         self.assertEqual(lines, ["- 2026-11-22: edge day", "- 2026-12-04: a", "- 2026-12-04: nested c"])
         self.assertIn("- [ ] today item", out)
+        self.assertNotIn("too old", out)
+        self.assertIn("plans: 1 open items are more than 14 days old", out)  # its number: nothing is left out silently
 
     def testOldOpenItemsNeverPushOutRules(self):
         """5 open items a day for 13 days and 30 rules (3 permanent): every rule is there."""

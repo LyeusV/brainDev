@@ -9,10 +9,10 @@ lastContact: YYYY-MM-DD
 # personName
 
 ## Said
-What the user or the person said; with date.
+<!-- What the user or the person said; with date. -->
 
 ## Guess
-Your inferences, each marked (guess).
+<!-- Your inferences, each marked (guess). -->
 
 ## Contacts
 - YYYY-MM-DD: what happened

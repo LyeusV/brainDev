@@ -132,12 +132,14 @@
       for (const file of files) {
         let insert: string;
         try { insert = await sendPicture(file, toPrivate) + "\n"; } catch (e) { show(errorText(e), "error"); continue; }
+        const from = place.at, after = places.filter((x, i) => x.at > from || (x.at === from && i > places.indexOf(place)));
         if (view === v) {  // the cursor that still stands there goes behind the picture: its caption is typed next
-          const cursor = v.state.selection.main, here = cursor.empty && cursor.head === place.at;
-          v.dispatch({ changes: { from: place.at, insert }, ...(here ? { selection: { anchor: place.at + insert.length } } : {}),
+          const cursor = v.state.selection.main, here = cursor.empty && cursor.head === from;
+          v.dispatch({ changes: { from, insert }, ...(here ? { selection: { anchor: from + insert.length } } : {}),
             userEvent: "input.paste", scrollIntoView: true });
-        } else { late(insert, place.at, last); last = last.slice(0, place.at) + insert + last.slice(place.at); }
-        place.at += insert.length;
+        } else { late(insert, from, last); last = last.slice(0, from) + insert + last.slice(from); }
+        place.at = from + insert.length;
+        for (const x of after) if (view !== v || x.at === from) x.at += insert.length;  // pasted later: it stands behind this one
       }
       places = places.filter((x) => x !== place);
     })();

@@ -15,6 +15,8 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
     shown = n; state.data = data;
     return true;
   }
+  /** The answer to a change. A newer one is shown already: did it know this change? What comes now does. */
+  function settle(n: number, data: T) { if (!take(n, data) && n <= shown) reload(); }
   async function reload() {
     const n = ++asked;
     state.loading = true;
@@ -33,7 +35,7 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
     const n = changing = ++asked, ended = () => { if (changing === n) changing = 0; };
     try {
       const out = await api.act(name, action, body);
-      take(n, out);
+      settle(n, out);
       ended();
       return out;
     } catch (err) {
@@ -47,7 +49,7 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
   /** For a change that is sent another way (lib/queue.ts): called when it is sent, gives what takes its answer. */
   function ask(): (data: T) => void {
     const n = ++asked;
-    return (data) => { if (!take(n, data)) reload(); };  // another change was shown first: does it know this one?
+    return (data) => settle(n, data);
   }
   reload();
   // live: loaded again when the tab is looked at after a while (not a screen that would lose its place)

@@ -51,6 +51,8 @@ class TestSecretScan(unittest.TestCase):
         hits = {
             "password: Hunter2xyz": "password or key",
             "şifre = abc12345XY": "password or key",
+            "kart pini: 482913": "password or key", "PIN kodu 4821": "password or key",
+            "| Kart | Pin |\n|---|---|\n| banka | 482913 |": "password or key",
             "api_key=9f8e7d6c5b4a": "password or key",
             FAKE_GH: "GitHub token",
             "sk-ant-" + "x1" * 15: "Anthropic key",
@@ -64,6 +66,8 @@ class TestSecretScan(unittest.TestCase):
                      "password: private/private-2026-12-22-nas.md", "password: [[private-2026-12-22]]", "Şifre private/nas-2026.md içinde",
                      "| NAS | password: private/nas-2026.md |", "Şifreleme: AES-256-GCM", "şifreleme: ChaCha20-Poly1305 v2",
                      "şifrelendi: 2026-12-22T10:00", "the password is in Bitwarden",
+                     "- I2C pinleri: GPIO21/GPIO22", "SPI pinleri: SPI1_SCK, SPI1_MISO", "servo pin: PA8/TIM1_CH1",
+                     "| Signal | Pin |\n|---|---|\n| SCK | PA5/SPI1_SCK |\n| MOSI | GPIO23_MOSI |",
                      "reviewAt: 2026-12-10", "sk-learn is a library"]:
             self.assertEqual(secretScan.scan(text), [], text)
 

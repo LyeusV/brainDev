@@ -2,6 +2,23 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.6 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.6.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (sync):
+- A note deleted or renamed on one machine stays so when the other machine only refreshed the `## Related` or `## Contents` list brain writes into it; it used to come back.
+- Conflict copies are no notes of their own: no `## Related` list names them and a task's copy is not counted as a second task. A list that names a deleted note is refreshed after the next session, not after a week.
+- Plans and the diary: a line added behind a line the other machine changed stays behind it; a second code block under an item keeps its ``` lines.
+
+Fixed (search): "Ahmet'in" and "Ahmet's" find the note about Ahmet, with either apostrophe. The comment in the task template no longer makes every task "related" to every other and is not searched (the index is built again once).
+
+Fixed (plans): items not done for more than 14 days no longer disappear: the Plans page keeps them folded under "Older, not done", and session start and `brain status` give their number.
+
+Fixed:
+- Two pictures pasted one after the other on a slow connection stay in order.
+- Secret check: notes on electronics (`SPI pins: SPI1_SCK`, a "Pin" column) are no longer taken for a PIN; a PIN is 4 to 12 digits.
+
 ## 0.26.5 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.5.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

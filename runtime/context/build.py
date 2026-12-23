@@ -50,6 +50,7 @@ PROJECT_BUDGET = 2000  # linked project note: cut from the end, old decisions fi
 PLAN_BUDGET = 2000     # today's plan: cut from the end, open items last (planOrder)
 OPEN_BUDGET = 800      # unfinished items of earlier plans: the oldest become a number
 OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this many days back
+OLD_PLAN_DAYS = 365    # and only their number, this many days back
 JOURNAL_DAYS = 7       # journal reminder when the last entry is older (and there is newer work)
 SOUL_WARN = 600        # memory/soul.md: never cut, warn above this (doctor too)
 PROFILE_WARN = 2500    # memory/profile.md: never cut, warn above this (doctor too)
@@ -60,6 +61,7 @@ TRUNCATED = "\n[truncated: context over the client limit]\n"
 CUT = "[truncated: read {}]"  # one per cut section, where the cut is
 WHY_CUT = "[truncated: Why: parts dropped, read {}]"
 OPEN_CUT = "+{n} older open items: plans/"
+OLD_PLANS = "plans: {n} open items are more than {days} days old, not listed here (brain web, Plans, or plans/)"
 SHORTENED = "[shortened]"
 # Files with the user's standing instructions; everything after them is note data (DATA_MARK).
 HELP_LINES = {  # format help of template/memory files (AGENTS.md has it): never sent as context
@@ -330,18 +332,23 @@ def datedFiles(brain: Path, folders: tuple[str, ...]) -> dict[str, Path]:
     return found
 
 
-def openPlanItems(brain: Path, today: date) -> list[str]:
-    """Unfinished `- [ ]` items of the last OPEN_PLAN_DAYS days before today (plans/), oldest first."""
-    since = f"{today - timedelta(days=OPEN_PLAN_DAYS):%Y-%m-%d}"
-    items = []
-    for day, f in sorted(datedFiles(brain, ("plans",)).items()):
-        if since <= day < f"{today:%Y-%m-%d}":
-            text = neutralize(read(f))
-            code = planItems.fenced(text)
-            for n, line in enumerate(text.split("\n")):
-                if n not in code and (m := OPEN_ITEM.match(line)):
-                    items.append(f"- {day}: {m.group(1)}")
-    return items
+def openPlanItems(brain: Path, today: date) -> tuple[list[str], int]:
+    """Unfinished `- [ ]` items of the days before today (plans/): those of the last OPEN_PLAN_DAYS days, oldest first,
+    and how many older ones there are."""
+    since, oldest = (f"{today - timedelta(days=n):%Y-%m-%d}" for n in (OPEN_PLAN_DAYS, OLD_PLAN_DAYS))
+    items, older = [], 0
+    days = [(day, f) for day, f in sorted(datedFiles(brain, ("plans",)).items()) if oldest <= day < f"{today:%Y-%m-%d}"]
+    for (day, _), text in zip(days, fsUtil.sideBySide(read, [f for _, f in days])):
+        if "[ ]" not in text:
+            continue
+        text = neutralize(text)
+        code = planItems.fenced(text)
+        found = [f"- {day}: {m.group(1)}" for n, line in enumerate(text.split("\n")) if n not in code and (m := OPEN_ITEM.match(line))]
+        if day >= since:
+            items += found
+        else:
+            older += len(found)
+    return items, older
 
 
 def taskLine(brain: Path, project: str | None) -> str:
@@ -468,6 +475,9 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
     head += [line for line in (inboxLine(brain, today), taskLine(brain, project), journalLine(brain, today, cardText),
                                correction) if line]
     head += sizeWarnings(brain)
+    earlier, older = openPlanItems(brain, today)
+    if older:
+        head.append(OLD_PLANS.format(n=older, days=OPEN_PLAN_DAYS))
 
     failed: list[Path] = []
 
@@ -488,7 +498,6 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         projectRules = part(f"projects/{project}/rules.md", False)
         projectNote = part(f"projects/{project}/{project}.md")
     plan = part(names.dayRel("plans", f"{today:%Y-%m-%d}"))
-    earlier = openPlanItems(brain, today)
     openPlans = Part("plans/", earlier, f"plans/ open items, last {OPEN_PLAN_DAYS} days", cut=OPEN_CUT) if earlier else None
     threads, threadOrder = None, []
     for p in (rules, projectRules):

@@ -33,15 +33,17 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_BYTES = 2_000_000  # a bigger .md file is no note
-SCHEMA = 6  # bump to rebuild every index after a change of columns or tokenizer
+SCHEMA = 7  # bump to rebuild every index after a change of columns or tokenizer
 WEIGHTS = "1.0, 5.0, 1.0, 1.0"  # bm25 weights: name, title, body, plain
 WAIT = 5.0  # seconds for another process that writes the index
 MAX_PIECES = 12  # of a file name; a longer one is no name anybody types
-WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*", re.UNICODE)
+WORD = re.compile(r"[^\W_]+(?:[-'\u2019][^\W_]+)*", re.UNICODE)
+ENDING = re.compile(r"(?<=[^\W_]{2})['\u2019][^\W_]+\Z")  # Ahmet'in, Ahmet's: the name is searched; O'Reilly stays whole
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 DIGITS = re.compile(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$", re.M)
+COMMENT = re.compile(r"^[ \t]*<!--(?:(?!-->).)*-->[ \t]*$", re.M | re.S)  # a template's hint on lines of its own: nobody's words
 OUR_BLOCK = re.compile(r"<!-- brain:(\w+) start[^\n]*-->(?:(?!<!-- brain:\1 start).)*?<!-- brain:\1 end -->", re.S)  # links/auto.py: not indexed
 STOP = frozenset("""a about above after again against all also am an and any are as at be because been before being
 below between both but by can could did do does doing done down during each few for from further had has have having
@@ -101,8 +103,8 @@ def nameWords(stem: str) -> str:
 
 
 def parts(rel: str, text: str) -> tuple[str, str]:
-    """(title, body) of a note; the link blocks brain writes (links/auto.py) are left out: they are no content."""
-    text = OUR_BLOCK.sub("", text)
+    """(title, body) of a note; the link blocks brain writes (links/auto.py) and comments are left out: they are no content."""
+    text = COMMENT.sub("", OUR_BLOCK.sub("", text))
     body, front = text, ""
     m = FRONT.match(text)
     if m:
@@ -357,7 +359,7 @@ def words(text: str) -> list[str]:
     """Search words of a text: lower case, no stop words, at least 2 characters (and not only digits)."""
     out = []
     for w in WORD.findall(text):
-        p = w.lower().strip("-'")
+        p = ENDING.sub("", w.lower())
         if len(p) >= 2 and p not in STOP and not p.isdigit():
             out.append(p)
     return out
@@ -368,7 +370,7 @@ def expression(query: str, mode: str = "and", prefix: bool = False) -> str:
     phrases = re.findall(r'"([^"]+)"', query)
     rest = re.sub(r'"[^"]*"|\.md\b', " ", query)
     terms = [quote(p) for p in phrases if p.strip()]
-    plain = [w for w in (x.lower() for x in WORD.findall(rest)) if w]
+    plain = [ENDING.sub("", x.lower()) for x in WORD.findall(rest)]
     for i, w in enumerate(plain):
         terms.append(quote(w, prefix and i == len(plain) - 1 and len(w) >= 2))
     return (" OR " if mode == "or" else " AND ").join(terms)
