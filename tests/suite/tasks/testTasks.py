@@ -61,6 +61,14 @@ class TestTasks(unittest.TestCase):
             tasks.find(self.brain, "buy milk")
         self.assertIn(milk.split("/")[1][:-3], run("task", "list", "--status", "done", "--brain", str(self.brain)).stdout)
 
+    def testProjectFieldChangedInPlace(self):
+        """The file is where it belongs already: it keeps its name, links to it stay whole."""
+        for rel, field, new in (("tasks/task-2026-01-02.md", "shop", ""), ("projects/shop/task-2026-01-03.md", "other", "shop")):
+            (self.brain / rel).write_text(f"---\ntype: 'task'\nproject: {field}\nstatus: active\n---\n# x\n", encoding="utf-8")
+            t = tasks.edit(self.brain, rel, tasks.find(self.brain, rel)["hash"], project=new)
+            self.assertEqual((t["path"], t["project"]), (rel, new))
+            self.assertTrue((self.brain / rel).is_file())
+
     def testClosedTwiceKeepsItsDay(self):
         rel = tasks.add(self.brain, "x")
         with mock.patch.object(tasks, "today", return_value="2026-01-02"):

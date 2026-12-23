@@ -58,11 +58,15 @@ def planDays(store) -> dict:
 
 def data(store, query: dict) -> dict:
     """days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
-    done ones too (they stay, ticked). `open`: items not done; `rest`: moveOpen has something to move."""
+    done ones too (they stay, ticked). `open`: items not done; `rest`: moveOpen has something to move; `busy`: cannot be read now."""
     today = f"{store.today():%Y-%m-%d}"
     days = {today: {"day": today, "path": names.dayRel("plans", today), "items": []}}
     for d, rel in planDays(store).items():
-        text = store.read(rel)
+        try:
+            text = store.read(rel)
+        except OSError:  # another program holds this one: the other days still show
+            days[d] = {"day": d, "path": rel, "items": [], "busy": True}
+            continue
         found = itemsOf(text)
         if found or d == today:
             days[d] = {"day": d, "path": rel, "items": found, "rest": bool(planItems.openParts(text))}

@@ -93,7 +93,7 @@ finishRollback()
 try:
     from capture import capture, hotkey
     from clients import agents, link as links
-    from core import fsUtil, paths, pythonCheck
+    from core import fsUtil, lock, paths, pythonCheck
     from doctor import doctor, tokenReport
     from install import deploy, init, obsidian, pathSetup, rollback, update
     from memory import cards
@@ -427,6 +427,8 @@ def guarded() -> None:
         sys.exit("error: a note is not UTF-8; `brain doctor` names it, `brain doctor --fix` repairs it.")
     except trash.TrashError as e:
         sys.exit(f"error: {e}")
+    except lock.Busy:
+        sys.exit("error: another program of brain is writing at this moment; run it again.")
     except PermissionError as e:
         sys.exit(f"error: {e.filename2 or e.filename}: {e.strerror}. Read-only, or open in another program: close that, then run it again.")
 

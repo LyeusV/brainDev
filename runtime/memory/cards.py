@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
-from core.sections import appendTo, closed, headingsAt
+from core.sections import appendTo, closed, headingsAt, inCode
 
 DIR = "lastSessions"
 CAP = 3000  # characters of all card files together
@@ -229,11 +229,12 @@ def liveText(brain: Path) -> tuple[str, str]:
 
 
 def body(card: dict) -> str:
-    """All the card's text but its heading, for the diary: what stood above the heading first. Its other `## ` headings
-    go one level down, so they stay inside the diary's Sessions."""
+    """All the card's text but its heading, for the diary: what stood above the heading first. Its other headings go two
+    levels down, so they stay under the card's own `### `."""
     front, above, _, below = pieces(card)
-    head, more = split(below)
-    return closed("\n".join(x for x in (front, above, (head + "".join("#" + part for part in more)).strip()) if x))
+    code = inCode(below)
+    below = re.sub(r"(?m)^#{1,6}(?=[ \t])", lambda m: m.group() if code(m.start()) else ("##" + m.group())[:6], below)
+    return closed("\n".join(x for x in (front, above, below.strip()) if x))
 
 
 # ---- archive ----

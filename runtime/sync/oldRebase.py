@@ -8,14 +8,15 @@ from datetime import date
 from pathlib import Path
 
 from core import fsUtil
-from sync import git, merge
+from sync import git, merge, tree
 from sync.git import GitError
 
 MARK = "rebasing"    # .git/brain/: the open rebase is ours, not the user's
 LATE = "lateEdits"   # .git/brain/: notes written while it was open
 
 
-def recover(brain: Path) -> None:
+def recover(brain: Path, remoteRef: str = "") -> None:
+    """remoteRef: given on the first turn of this version after an older one."""
     g = Path(brain) / ".git"
     mark, late = g / "brain" / MARK, g / "brain" / LATE
     if mark.exists():
@@ -26,6 +27,31 @@ def recover(brain: Path) -> None:
                 raise GitError("a half-done merge could not be undone; look at `git status` in the brain")
     putLate(brain, late)
     mark.unlink(missing_ok=True)
+    if remoteRef:
+        halfSwitched(Path(brain), remoteRef)
+
+
+def halfSwitched(brain: Path, remoteRef: str) -> None:
+    """A rebase that could not begin because a program held a note (`could not detach HEAD`): the other machine's files are in
+    place, our commit is still the newest one. The next look would take them for our edits and so undo what we wrote: our texts
+    go back into their places first, and are merged."""
+    head, remote = (git.text(brain, "rev-parse", "-q", "--verify", x, check=False) for x in ("HEAD", remoteRef))
+    base = git.text(brain, "merge-base", head, remote, check=False) if head and remote else ""
+    if not base or base in (head, remote) or tree.ownWork(brain):
+        return
+    was, ours, theirs = (tree.ls(brain, x) for x in (base, head, remote))
+
+    def here(path: str) -> str | None:
+        try:
+            return tree.sha(brain, path, Path(fsUtil.longPath(brain / path)), [x[path][1] for x in (ours, theirs) if path in x])
+        except OSError:
+            return ""
+    if not any(here(p) == e[1] for p, e in theirs.items() if e != was.get(p) and e != ours.get(p)):
+        return
+    for path, (mode, sha) in ours.items():
+        if mode in (tree.FILE, tree.PROGRAM) and was.get(path) != ours[path] != theirs.get(path) \
+                and here(path) == (theirs[path][1] if path in theirs else None):
+            fsUtil.atomicWrite(brain / path, tree.blob(brain, sha), root=brain)
 
 
 def saveLate(brain: Path, g: Path, late: Path) -> None:

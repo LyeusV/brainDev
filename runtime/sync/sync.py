@@ -594,7 +594,7 @@ def recoverLeftovers(brain: Path) -> None:
                 f.unlink()
         except OSError:
             pass
-    oldRebase.recover(brain)
+    oldRebase.recover(brain, remoteRef() if state(brain).get("repos") is None else "")
 
 
 def syncNow(brain: Path, deleted: str = "") -> dict:

@@ -1,14 +1,18 @@
 """trash / restore / trash empty, and old session cards moving to diary/."""
 
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 from tests.helpers import run
 
 
 from memory import cards  # noqa: E402
+from trash import trash  # noqa: E402
 
 
 class TestTrash(unittest.TestCase):
@@ -85,6 +89,20 @@ class TestTrash(unittest.TestCase):
         r = self.cli("trash", "empty", "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.brain / "trash").exists())
+
+    def testWhatComesWhileItAsksStays(self):
+        """`brain trash empty` waits for "yes"; the web or another session puts a note into the trash meanwhile."""
+        self.cli("trash", "resources/topic/a.md")
+        late = self.brain / "trash" / "2026-12-23-0900" / "inbox" / "late.md"
+
+        def answer(_):
+            late.parent.mkdir(parents=True)
+            late.write_text("late", encoding="utf-8")
+            return "yes"
+        with mock.patch("builtins.input", answer), contextlib.redirect_stdout(io.StringIO()) as out:
+            trash.empty(self.brain, False)
+        self.assertIn("deleted 1 files", out.getvalue())
+        self.assertEqual([p.name for p in (self.brain / "trash").rglob("*") if p.is_file()], ["late.md"])
 
     def testDoctorAndContextSkipTrash(self):
         (self.brain / "resources" / "topic" / "b.md").write_text(encoding="utf-8", data="[[gone]]")

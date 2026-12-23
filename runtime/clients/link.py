@@ -34,7 +34,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -744,6 +743,8 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
         record.save(entry)
     saveLinks(lambda links: links.update({str(project): entry}))
     print(f"linked {project} -> {brain} (project name: {name}; agents: {', '.join(done)})")
+    if same := [p for p, i in linksOf(brain).items() if p != str(project) and str(i.get("name")).lower() == name.lower()]:
+        print(f"note: {same[0]} is linked under this name too: both use projects/{name}/. To keep them apart: brain link --name <other name>")
     print("open a new session in the project. Codex: trust the hooks once with /hooks.")
 
 
@@ -826,8 +827,13 @@ def moveProject(brain: Path, name: str, where: str) -> bool:
             print(f"error: archive/{src.name} exists already; nothing moved (rename one of them)")
             return False
     fsUtil.check(dst, brain)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dst))
+    from trash import trash  # noqa: PLC0415
+    try:
+        trash.carry(src, dst)  # whole or not at all
+    except trash.TrashError as e:
+        print(f"error: projects/{src.name}/ was not moved: a note in it is open in another program. Close it, then run "
+              f"`brain unlink {src.name} --{where}`" if e.code == "busy" else f"error: {e}")
+        return False
     print(f"moved projects/{src.name}/ -> {dst.relative_to(brain).as_posix()}/")
     return True
 

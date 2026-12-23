@@ -213,18 +213,22 @@ def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, 
     for path, (mode, sha_) in ours.items():
         if base.get(path) != (mode, sha_) and path.lower().endswith(".md") and mode in (FILE, PROGRAM):
             text = blob(brain, sha_)
-            if (new := newNames(text, renamed)) != text:
+            if (new := newNames(text, renamed, path.rpartition("/")[0])) != text:
                 out[renamed.get(path, path)] = (mode, keep(brain, new))
     return out, renamed
 
 
-def newNames(text: bytes, renamed: dict[str, str]) -> bytes:
-    """The text with the new names in its paths (inbox/a.md) and wiki links ([[a]], [[inbox/a]], ![[a.png|300]])."""
+def newNames(text: bytes, renamed: dict[str, str], folder: str) -> bytes:
+    """The text with the new names in its paths (inbox/a.md) and wiki links ([[a]], [[inbox/a]], ![[a.png|300]]), and in the
+    `file: a.pdf` of a captured file's card, which lies in the same folder."""
     for old, new in sorted(renamed.items(), key=lambda x: "/." in x[0]):  # inbox/a.md before inbox/.raw/a.md: [[a]] means the first
         text = re.sub(rb"(?<![\w./-])" + re.escape(old.encode()) + rb"(?![\w-])", lambda m, new=new: new.encode(), text)
         a, b = (x.removesuffix(".md").encode() for x in (old, new))
         text = re.sub(rb"(\[\[(?:" + re.escape(a.rpartition(b"/")[0]) + rb"/)?)" + re.escape(a.rpartition(b"/")[2]) + rb"(?=(?:\.md)?[\]|#])",
                       lambda m, b=b: m.group(1) + b.rpartition(b"/")[2], text)
+        if old.rpartition("/")[0] == folder:
+            text = re.sub(rb"(?m)^(file:[ \t]*)" + re.escape(old.rpartition("/")[2].encode()) + rb"(?=[ \t]*\r?$)",
+                          lambda m, new=new: m.group(1) + new.rpartition("/")[2].encode(), text)
     return text
 
 
@@ -468,7 +472,7 @@ def apply(brain: Path, waiting: dict) -> tuple[dict, dict]:
                 if want:
                     setMode(target, want[0])
             elif now == (have and have[1]):
-                replace(brain, incoming / path, target, want)
+                replace(brain, incoming / path, target, want, lambda: sha(brain, path, target, [now]) == now)
             elif now is None:  # deleted or moved here meanwhile, changed there: a delete never wins over an edit
                 replace(brain, incoming / path, target, want)
             elif want:
@@ -519,10 +523,10 @@ def sha(brain: Path, path: str, target: Path, known: list[str]) -> str | None:
     return out.stdout.decode().strip()
 
 
-def replace(brain: Path, new: Path, target: Path, want) -> None:
-    """target gets the content of new (want None: it goes); all or nothing."""
+def replace(brain: Path, new: Path, target: Path, want, same=lambda: True) -> None:
+    """target gets the content of new (want None: it goes); all or nothing. same: it still holds what it is replaced for."""
     if want is None:
-        attempt(lambda: os.unlink(target), target)
+        attempt(lambda: os.unlink(target), target, same)
         for folder in target.parents:  # like git: no empty folder stays
             if folder == Path(fsUtil.longPath(brain)):
                 break
@@ -537,11 +541,12 @@ def replace(brain: Path, new: Path, target: Path, want) -> None:
     if not os.path.islink(new):
         with open(new, "r+b") as f:  # on the disk before it replaces the old one: a power cut leaves no empty note
             os.fsync(f.fileno())
-    attempt(lambda: os.replace(new, target), target)
+    attempt(lambda: os.replace(new, target), target, same)
 
 
-def attempt(act, target: Path) -> None:
-    """A few quick tries (Windows: an antivirus or indexer holds a file for a moment); a read-only file is not spared."""
+def attempt(act, target: Path, same) -> None:
+    """A few quick tries (Windows: an antivirus or indexer holds a file for a moment); a read-only file is not spared. The
+    program that held it may have saved before it let go: then it waits, and the next look merges it."""
     for n in range(4):
         try:
             return act()
@@ -555,6 +560,8 @@ def attempt(act, target: Path) -> None:
             if fsUtil.readOnly(target):
                 os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
             time.sleep(0.05 * (n + 1))
+            if not same():
+                raise
 
 
 def setMode(target: Path, mode: str) -> None:

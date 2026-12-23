@@ -205,6 +205,63 @@ class TestByItem(unittest.TestCase):
         self.check(plan("- [ ] ship A", "- [ ] ship B"), plan(*a, "- [ ] ship B"), plan("- [ ] ship A", "- [ ] ship B", "  - [x] test"),
                    plan(*a, "- [ ] ship B", "  - [x] test"))
 
+    def testSameHeadingUnderTwoHeadings(self):
+        """`### Morning` of Home is not the one of Work; the same new card on both sides is still one."""
+        work = "## Work\n### Morning\n- [ ] report\n### Evening\n- [ ] mail\n"
+        home, school = "## Home\n### Morning\n- [ ] dishes\n", "## School\n### Morning\n- [ ] exam\n"
+        done = work.replace("[ ] report", "[x] report") + home + "note of the pc\n"
+        self.check(work + home, done, school + work + home, school + done)
+        self.check(work + home, school + work + home, done, school + done)
+        self.check(work + home, work, done, work.replace("[ ] report", "[x] report") + home + "note of the pc\n")
+        one, two = ("## Sessions\n### {0}:00 \u00b7 {1}\n#### Done\n- {1}\n".format(h, t) for h, t in (("09", "pc"), ("10", "laptop")))
+        got = merge.byItem("", one, two)
+        for text in ("### 09:00 \u00b7 pc\n#### Done\n- pc\n", "### 10:00 \u00b7 laptop\n#### Done\n- laptop\n"):
+            self.assertIn(text, got)
+        self.assertEqual(got.count("## Sessions\n"), 1)
+        self.assertEqual(merge.byItem("", one, one + "#### Next\n- x\n"), one + "#### Next\n- x\n")
+
+    def testRandomEditsUnderSameHeadings(self):
+        import random  # noqa: PLC0415
+        rnd = random.Random(11)
+
+        def text(items: dict) -> str:
+            out, last = ["# d", ""], (None, None)
+            for (top, sub, name), done in items.items():
+                out += [f"## {top}"] * (top != last[0]) + [f"### {sub}"] * ((top, sub) != last) + [f"- [{'x' if done else ' '}] {name}"]
+                last = top, sub
+            return "\n".join(out) + "\n"
+
+        def read_(text: str) -> dict:
+            out, top, sub = {}, "", ""
+            for line in text.splitlines():
+                if line.startswith("### "):
+                    sub = line[4:]
+                elif line.startswith("## "):
+                    top, sub = line[3:], ""
+                elif m := merge.ITEM.match(line):
+                    self.assertNotIn((top, sub, m.group(4)), out, text)
+                    out[top, sub, m.group(4)] = m.group(2) == "x"
+            return out
+        for _ in range(400):
+            keys = [(top, sub, f"i{n}") for top in ("Work", "Home", "School") for sub in ("Morning", "Evening") for n in range(rnd.randint(1, 3))]
+            fixed = {k for k in keys if k[0] != "School" and k[2] == "i0"}  # both names are there twice, always
+            base = {k: rnd.random() < .3 for k in keys if k in fixed or rnd.random() < .7}
+            sides = []
+            for side in "ab":
+                now = {k: (not base[k] if rnd.random() < .3 else base[k]) if k in base else None for k in keys if k not in base or k in fixed or rnd.random() > .2}
+                sides.append({k: v if v is not None else False for k, v in now.items() if v is not None or rnd.random() < .3})
+            want = {}
+            for k in {*sides[0], *sides[1]}:
+                one, two, was = sides[0].get(k), sides[1].get(k), base.get(k)
+                if one is not None and two is not None:
+                    want[k] = two if one == (was or False) else one
+                else:
+                    has, lacks = (sides[0], sides[1]) if two is None else (sides[1], sides[0])
+                    part = lambda items, k=k: {x: v for x, v in items.items() if x[:2] == k[:2]}  # noqa: E731
+                    if was is None or has[k] != was or not part(lacks) and part(has) != part(base):  # a changed part stays whole
+                        want[k] = has[k]
+            self.assertEqual(read_(merge.byItem(text(base), *map(text, sides))), want, (base, sides))
+
     def testBlocksStayWhole(self):
         one, two = "```\nls a\n\n# no heading\n```\n", "```\nls b\n```\n"
         self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
@@ -286,6 +343,48 @@ class TestOldPowerCut(Two):
             sync.syncNow(self.b)
         self.assertEqual(read(self.b, "notes/x.md"), "typed now\n2\n3\n")
         self.meet()
+
+
+class TestUpdatedWhileANoteWasOpen(Two):
+    """0.24 or older pulled the update while a program held a note: `could not detach HEAD`, the server's files in place, our
+    commit still the newest one."""
+    def testOurTextsComeBack(self):
+        for name in ("both", "pc", "server", "gone", "after"):
+            self.share(f"notes/{name}.md", f"{name}\n\n2\n\n3\n")
+        for name in ("both", "server"):
+            write(self.a, f"notes/{name}.md", f"{name}\n\n2\n\n3 server\n")
+        write(self.a, "notes/newThere.md", "new there\n")
+        sync.syncNow(self.a)
+        for name in ("both", "pc", "after"):
+            write(self.b, f"notes/{name}.md", f"{name} pc\n\n2\n\n3\n")
+        write(self.b, "notes/newHere.md", "new here\n")
+        (self.b / "notes/gone.md").unlink()
+        sync.commitLocal(self.b, sync.config(self.b))
+        sync.fetch(self.b, sync.config(self.b))
+        git(self.b, "-c", "core.autocrlf=false", "read-tree", "--reset", "-u", "origin/main")  # what the failed checkout left: every file is the server's
+        git(self.b, "read-tree", "--reset", "HEAD")
+        write(self.b, "notes/after.md", "after pc\n\n2 written since\n\n3\n")
+        sync.updateState(self.b, repos=None)
+        self.meet()
+        for brain in (self.a, self.b):
+            for name, text in (("both", "both pc\n\n2\n\n3 server\n"), ("pc", "pc pc\n\n2\n\n3\n"), ("server", "server\n\n2\n\n3 server\n"),
+                               ("after", "after pc\n\n2 written since\n\n3\n"), ("newHere", "new here\n"), ("newThere", "new there\n")):
+                self.assertEqual(read(brain, f"notes/{name}.md"), text, name)
+        self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
+    def testANormalFirstTurnChangesNothing(self):
+        """The user put the old text back on purpose, nothing of the other machine is in place."""
+        self.share("notes/x.md", "1\n")
+        self.share("notes/y.md", "1\n")
+        write(self.a, "notes/y.md", "server\n")
+        sync.syncNow(self.a)
+        write(self.b, "notes/x.md", "2\n")
+        sync.commitLocal(self.b, sync.config(self.b))
+        sync.fetch(self.b, sync.config(self.b))
+        write(self.b, "notes/x.md", "1\n")
+        sync.updateState(self.b, repos=None)
+        self.meet()
+        self.assertEqual((read(self.a, "notes/x.md"), read(self.b, "notes/y.md")), ("1\n", "server\n"))
 
 
 class TestSettingsAndWarnings(Two):

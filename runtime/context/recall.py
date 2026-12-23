@@ -151,8 +151,9 @@ def render(hits: list[dict]) -> str:
     each = max(60, room // len(hits))
     for h in hits:
         snip = re.sub(r"^(\.\.\.)?\s*---.*?---\s*", "", h["snippet"], flags=re.S)
-        line = f"- {h['path']}{' ' + OUTSIDE if h['outside'] else ''}: {snip}"
-        lines.append(neutralize(line[:each - 3] + "..." if len(line) > each else line))
+        head = f"- {h['path']}{' ' + OUTSIDE if h['outside'] else ''}"  # whole, however long: the agent opens it by its path
+        left = each - len(head) - 2
+        lines.append(neutralize(f"{head}: {snip}" if len(snip) <= left else f"{head}: {snip[:left - 3]}..." if left > 20 else head))
     return "\n".join(lines)
 
 

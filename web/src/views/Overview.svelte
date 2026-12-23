@@ -58,7 +58,7 @@
         <ul class="list">
           {#each d.today.items as i}<li class:done={i.done}>{i.done ? "✓" : "○"} {i.text}</li>{/each}
         </ul>
-      {:else}<p class="muted">{t("tasks.none")}</p>{/if}
+      {:else}<p class="muted">{t(d.today.busy ? "error.busy" : "tasks.none")}</p>{/if}
     </section>
     <section class="card">
       <h2>{t("overview.cards")}</h2>

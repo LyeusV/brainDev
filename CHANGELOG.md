@@ -2,6 +2,29 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.3 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.3.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (loss of notes):
+- Sync: a note that another program saves and closes in the moment sync tries to replace it is looked at again and merged.
+- Updating from 0.24 or older while a note was open: the texts of this machine that the old sync had half replaced come back and are merged.
+- `brain trash empty` deletes only the files it counted; a note that comes into the trash while it asks "type yes" stays.
+
+Fixed (sync):
+- Plans and diary: two headings with the same name (`### Morning` under Work and under Home) are no longer mixed up when both machines change the day. A session card's own headings go under the card in the diary.
+- Two machines capture a different file with the same name: the card of the renamed one names its own file.
+- Files that your own global git ignore list names (`*.zip`, `build/`) are synced too; before, they stayed on one machine without a word.
+
+Fixed:
+- Secret check: `password: private/...`, `password: [[private-...]]` and `Şifreleme: AES-256-GCM` are no secrets; `New-Item -Path private/... -Value` is allowed.
+- `brain unlink <name> --archive` with a note open in another program moves nothing and says so; before, it left half a copy in both places.
+- `brain link` says when another folder is linked under the same name (both then share `projects/<name>/`).
+- `brain doctor` says when the brain's `settings.json` is broken, and goes on with the other repairs after one that fails.
+- Web page: a plan that another program holds says so instead of looking empty; the Trash list opens too.
+- A task moved to the project it is in already stays where it is; a heading inside a code fence no longer ends a section.
+- Recall shows the whole path of a note, however long; the inbox count no longer counts a captured `.md` file twice.
+
 ## 0.26.2 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.2.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

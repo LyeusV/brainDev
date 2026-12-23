@@ -28,7 +28,7 @@ from urllib.parse import unquote
 from clients import agents, hookFile, link as linkTool
 from clients.link import readJson
 from context import build as context
-from core import fsUtil, hookSafe, names, paths, pythonCheck
+from core import fsUtil, hookSafe, names, paths, pythonCheck, settings
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
@@ -109,6 +109,7 @@ class Note:
         self.private = fsUtil.isPrivate(rel)
         self.text: str | None = None  # .md only; None: not read (other file, private) or unreadable
         self.error = ""               # unreadable: error class
+        self.mark: list[int] = []     # its time and size just before text was read
 
 
 class Doctor:
@@ -123,7 +124,11 @@ class Doctor:
 
     def repair(self, message: str, action) -> None:
         if self.fix:
-            action()
+            try:
+                action()
+            except OSError as e:  # one that cannot be repaired never stops the others
+                self.add("warn", f"{message}: could not be repaired ({e.strerror or type(e).__name__}); read-only, or open in another program?")
+                return
             self.add("fixed", message)
         else:
             self.add("fixable", message)
@@ -136,6 +141,8 @@ class Doctor:
                 n = Note(f, f.relative_to(self.brain).as_posix())
                 if f.suffix == ".md" and not n.private:
                     try:
+                        st = f.stat()
+                        n.mark = [st.st_mtime_ns, st.st_size]
                         n.text = readBytes(f).decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
                     except OSError as e:
                         n.error = type(e).__name__
@@ -191,7 +198,23 @@ def toUtf8(brain: Path, n: Note) -> None:
     raw = readBytes(n.path)
     dst = trash.freePlace(brain, n.rel)
     fsUtil.atomicWrite(dst, raw, root=brain)
-    fsUtil.atomicWrite(n.path, fsUtil.decode(raw), root=brain)
+    try:
+        fsUtil.atomicWrite(n.path, fsUtil.decode(raw), root=brain, expect=raw)
+    except OSError:
+        fsUtil.unlink(dst)  # the note is as it was: no copy for every try
+        trash.removeEmpty(brain / trash.TRASH)
+        raise
+
+
+def checkSettings(d: Doctor) -> None:
+    """The user's own file: named, never repaired."""
+    try:
+        if not isinstance(json.loads(fsUtil.readText(d.brain / settings.FILE) or "{}"), dict):
+            raise ValueError
+    except OSError:  # there is none, or a program holds it
+        pass
+    except (ValueError, RecursionError):
+        d.add("warn", f"{settings.FILE} cannot be read as JSON, so the brain's title is not known: correct it, or move it to the trash")
 
 
 def checkSystem(d: Doctor) -> None:
@@ -500,14 +523,9 @@ def checkSecrets(d: Doctor) -> None:
         known = {}
     now = {}
     for n in d.readable():
-        try:
-            st = n.path.stat()
-            mark = [st.st_mtime_ns, st.st_size]
-        except OSError:
-            mark = []
         old = known.get(n.rel)
-        kinds = old[2] if mark and isinstance(old, list) and len(old) == 3 and old[:2] == mark else secretScan.scan(n.text)
-        now[n.rel] = [*mark, kinds]
+        kinds = old[2] if isinstance(old, list) and len(old) == 3 and old[:2] == n.mark else secretScan.scan(n.text)
+        now[n.rel] = [*n.mark, kinds]
         if kinds:
             d.add("warn", f"looks like a secret ({', '.join(kinds)}) in {n.rel}: move it to private/")
     if now != known:
@@ -549,13 +567,15 @@ def rawInUse(d: Doctor, raw: Note) -> bool:
 
 def checkInbox(d: Doctor) -> None:
     """Waiting cards (oldest), and inbox/.raw files whose card was processed or filed and that nothing uses."""
-    cardsByName, waiting = {}, []
+    cardsByName, waiting, files = {}, [], set()
     for n in d.readable():
         if n.parts[0] == "inbox" and n.parts[1:2] != [".raw"]:
             head = frontmatter(n.text)
             cardsByName[n.path.name] = head
             t = mtime(n.path)
             waiting.append((head.get("captured", "")[:10] or (f"{date.fromtimestamp(t):%Y-%m-%d}" if t else ""), n.rel))
+            files |= {n.rel[:n.rel.rindex("/") + 1] + head["file"]} if head.get("captured") and head.get("file") else set()
+    waiting = [w for w in waiting if w[1] not in files]  # a captured .md and its card are one
     if waiting:
         oldest = min((w for w in waiting if w[0]), default=("",))[0] or "unknown"
         level = "warn" if oldest != "unknown" and oldest < ago(d.today, INBOX_OLD_DAYS) else "remind"
@@ -748,7 +768,7 @@ def checkHotkey(d: Doctor) -> None:
         d.repair(message, fix)
 
 
-CHECKS = [("structure", checkStructure), ("system", checkSystem), ("unreadable", checkUnreadable),
+CHECKS = [("structure", checkStructure), ("system", checkSystem), ("settings", checkSettings), ("unreadable", checkUnreadable),
           ("hooks", checkHooks), ("manifest", checkManifest), ("temps", checkTemps), ("links", checkLinks),
           ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
           ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),

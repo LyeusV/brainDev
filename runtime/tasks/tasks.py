@@ -59,6 +59,8 @@ def fields(text: str) -> dict:
                     value = json.loads(value)
                 except ValueError:
                     pass
+            elif len(value) > 1 and value[0] == value[-1] == "'":
+                value = value[1:-1].replace("''", "'")
             out[key.strip()] = value
     return out
 
@@ -374,8 +376,10 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
 
     if not moved:
         return update(brain, rel, change, expected)
-    update(brain, rel, change, expected)  # the text first, then the place: a failure between leaves one whole note
+    now = update(brain, rel, change, expected)  # the text first, then the place: a failure between leaves one whole note
     folder = brain / "projects" / project if project else brain / "tasks"
+    if folder == path.parent:  # only its field named another project
+        return now
     with lock.held(brain, LOCK):
         target, n = folder / path.name, 2
         while target.exists():

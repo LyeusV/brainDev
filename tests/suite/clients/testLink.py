@@ -54,6 +54,14 @@ class TestLink(unittest.TestCase):
         self.assertEqual(len(cmds), 5)  # SessionStart, UserPromptSubmit, Stop, SessionEnd, PreToolUse
         self.assertTrue(any("'--project','other'" in c for c in cmds))
 
+    def testTwoFoldersOfOneName(self):
+        other = Path(self.tmp.name) / "old" / self.project.name
+        other.mkdir(parents=True)
+        for project, name, said in ((self.project, None, 0), (other, None, 1), (other, "second", 0)):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                link.link(project, self.brain, name)
+            self.assertEqual(out.getvalue().count("is linked under this name too"), said)
+
     def testUnlinkMovesProjectOnlyWhenAsked(self):  # decision 2026-12-13
         note = self.brain / "projects" / "myApp" / "myApp.md"
         note.parent.mkdir(parents=True)
@@ -69,6 +77,22 @@ class TestLink(unittest.TestCase):
             (self.brain / "projects" / "old").mkdir()
             self.assertTrue(link.moveProject(self.brain, "old", "trash"))
         self.assertEqual(len(list((self.brain / "trash").glob("*/projects/old"))), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only: an open file cannot be moved")
+    def testUnlinkMovesAllOrNothing(self):
+        folder = self.brain / "projects" / "shop"
+        folder.mkdir(parents=True)
+        for n in "ab":
+            (folder / f"{n}.md").write_text(n, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with open(folder / "b.md", encoding="utf-8"):
+                for where in ("archive", "trash"):
+                    self.assertFalse(link.moveProject(self.brain, "shop", where))
+            self.assertIn("Close it, then run `brain unlink shop --archive`", out.getvalue())
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.md", "b.md"])
+            self.assertFalse((self.brain / "archive" / "shop").exists())
+            self.assertTrue(link.moveProject(self.brain, "shop", "archive"))
+        self.assertEqual(sorted(p.name for p in (self.brain / "archive" / "shop").iterdir()), ["a.md", "b.md"])
 
     def testUnlinkCliArchive(self):
         brain = Path(self.tmp.name) / "b"

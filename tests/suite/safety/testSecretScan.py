@@ -60,7 +60,10 @@ class TestSecretScan(unittest.TestCase):
         for text, kind in hits.items():
             self.assertIn(kind, secretScan.scan(text), text)
         for text in ["No secrets (passwords, keys, tokens) in notes.", "token: <in password manager>",
-                     "password: short1", "secret: true", "the password is in Bitwarden",
+                     "password: short1", "secret: true",
+                     "password: private/private-2026-12-22-nas.md", "password: [[private-2026-12-22]]", "Şifre private/nas-2026.md içinde",
+                     "| NAS | password: private/nas-2026.md |", "Şifreleme: AES-256-GCM", "şifreleme: ChaCha20-Poly1305 v2",
+                     "şifrelendi: 2026-12-22T10:00", "the password is in Bitwarden",
                      "reviewAt: 2026-12-10", "sk-learn is a library"]:
             self.assertEqual(secretScan.scan(text), [], text)
 
@@ -199,10 +202,12 @@ class TestSecretScan(unittest.TestCase):
         for command in (f"echo {s} &> notes/x.md", f"echo {s} &>> notes/x.md", f"echo {s} >| notes/x.md", f"tee notes/x.md <<< {s}",
                         f"PYTHONUTF8=1 python .brain/brain.py capture {s}", f"env A=1 brain capture {s}", f"brain.exe capture {s}",
                         f"ac notes/x.md {s}", f"cd notes && echo {s} > x.md", f"cd private && cd .. && echo {s} > x.md",
+                        f"New-Item -Path notes/x.md -Value {s}", f"ni notes/x.md -Value {s}", f"New-Item -Value {s} -Path notes/x.md",
                         f"(cd private && ls); echo {s} > notes/x.md", f"cd $X; echo {s} > notes/x.md",
                         f"cd private && python -c \"open(p, 'w').write({s})\" && cd ../notes && echo {s} > x.md"):
             self.assertTrue(secretScan.writesIntoBrain(command, str(brain), brain), command)
-        for command in (f"cd private && echo {s} > nas.md", f"cd private\necho {s} >> nas.md", f"cd '{brain.parent}'; echo {s} > nas.md",
+        for command in (f"cd private && echo {s} > nas.md", f"cd private\necho {s} >> nas.md",
+                        f"New-Item -Path private/nas.md -Value {s}", f"New-Item -ItemType File -Path private/nas.md -Value {s}", f"cd '{brain.parent}'; echo {s} > nas.md",
                         f"cd private && python -c \"open(p, 'w').write({s})\""):
             self.assertFalse(secretScan.writesIntoBrain(command, str(brain), brain), command)
         self.assertTrue(secretScan.writesIntoBrain(f"cd '{brain}' && echo {s} > notes/x.md", str(brain.parent), brain))

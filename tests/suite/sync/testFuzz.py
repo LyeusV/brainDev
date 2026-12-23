@@ -142,10 +142,10 @@ class Days:
                 raise Killed
             return run(*a, **k)
 
-        def held(brain, new, target, want):
+        def held(brain, new, target, want, *same):
             if (m.name, target.as_posix().split(f"/{m.name}/", 1)[1]) in self.open:
                 raise PermissionError(13, "open in a program")
-            return replace(brain, new, target, want)
+            return replace(brain, new, target, want, *same)
 
         def late(*a):
             for rel in self.rnd.sample(self.notes(m), 1):

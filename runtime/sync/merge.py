@@ -53,7 +53,8 @@ class Section:
     blanks: int
     units: list[Unit]
     tail: int  # empty lines after the last unit
-    parent = None
+    over: tuple = ()  # the headings it stands under, outermost first
+    parent: tuple | None = None  # key of the last of them
 
     def depth(self) -> int:
         return 0
@@ -71,8 +72,10 @@ def fenceEnd(lines: list[str], at: int) -> int | None:
                  if (c := FENCE.match(lines[n])) and c.group(1).startswith(m.group(1)) and not lines[n].strip(" \t`~")), None)
 
 
-def parse(text: str) -> list[Section]:
+def parse(text: str, twice: frozenset = frozenset()) -> list[Section]:
+    """twice: headings whose name says too little (`### Morning` under two others): they are told apart by those above them."""
     sections = [Section(("", 0), None, 0, [], 0)]
+    heads: list[Section] = []  # the headings the next line stands under
     seen: dict = {}
     above: list[Unit] = []  # the items the next line may stand under, outermost first
     blanks = n = 0
@@ -92,7 +95,12 @@ def parse(text: str) -> list[Section]:
         whole = lines[n:end + 1] if end is not None else []  # the rest of a fenced block
         if HEADING.match(line):
             now.tail, name = blanks, line.strip()
-            sections.append(Section((name, nth("section", name)), line, 0, [], 0))
+            level = lambda h: len(h.lstrip()) - len(h.lstrip().lstrip("#"))  # noqa: E731
+            heads = [s for s in heads if level(s.heading) < level(line)]
+            under = heads[-1].key if heads and name in twice else ()
+            sections.append(Section((name, nth("section", name, under), under), line, 0, [], 0, tuple(s.key[0] for s in heads),
+                                    heads[-1].key if heads else None))
+            heads.append(sections[-1])
             above, blanks = [], 0
             continue
         n += len(whole)
@@ -188,6 +196,13 @@ def threeWay(base: list, ours: list, theirs: list, both, kept) -> list:
     return out
 
 
+def ambiguous(base: list[Section], ours: list[Section], theirs: list[Section]) -> frozenset:
+    """Headings that are more than once in one of the texts, and new ones that both sides wrote under different headings."""
+    out = {s.key[0] for side in (base, ours, theirs) for s in side if s.key[1]}
+    was, mine, other = ({s.key[0]: s.over for s in side} for side in (base, ours, theirs))
+    return frozenset(out | {n for n in mine if n in other and n not in was and mine[n] != other[n]})
+
+
 def byItem(base: str, ours: str, theirs: str) -> str:
     sameUnit = lambda was, now: was.body() == now.body()  # noqa: E731
     sameSection = lambda was, now: [(u.key, u.body()) for u in was.units] == [(u.key, u.body()) for u in now.units]  # noqa: E731
@@ -198,7 +213,10 @@ def byItem(base: str, ours: str, theirs: str) -> str:
         if any(u.key[0] == "item" for u in real):  # the template's empty `- [ ]` goes once there is an item
             units = real
         return Section(one.key, one.heading, one.blanks, units, max(one.tail, two.tail))
-    return render(threeWay(parse(base), parse(ours), parse(theirs), section, sameSection))
+    texts = [parse(x) for x in (base, ours, theirs)]
+    if twice := ambiguous(*texts):
+        texts = [parse(x, twice) for x in (base, ours, theirs)]
+    return render(threeWay(*texts, section, sameSection))
 
 
 def byLine(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes, bool]:

@@ -176,7 +176,7 @@
     {#if day.today && day.items.length}<div class="progress" aria-hidden="true"><span style:width={`${(100 * done) / day.items.length}%`}></span></div>{/if}
     {#if day.items.length}
       <ul class="rows">{#each day.items as i (i.line + ":" + i.text)}{@render row(day, i, false)}{/each}</ul>
-    {:else}<p class="muted small none">{t("tasks.none")}</p>{/if}
+    {:else}<p class="muted small none">{t(day.busy ? "error.busy" : "tasks.none")}</p>{/if}
   </section>
 {/snippet}
 

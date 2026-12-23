@@ -1174,6 +1174,40 @@ class TestPlanTrees(Brain):
             plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "notes": shown})
         self.assertEqual((self.items(), self.text()), ([("a", False, shown)], "## Plan\n- [ ] a\n  ```\n  - [ ] in code\n  ```\n"))
 
+    def testCapturedMarkdownFileWaitsOnce(self):
+        from context import build  # noqa: PLC0415
+        from doctor import doctor  # noqa: PLC0415
+        from web.panels import review  # noqa: PLC0415
+        self.write("inbox/capture-2026-12-16.md", "---\ntype: capture\ncaptured: 2026-12-16 09:00\nfile: lecture.md\nstatus: new\n---\n# lecture\n")
+        self.write("inbox/lecture.md", "# lecture\n")
+        self.write("inbox/own.md", "own\n")
+        self.assertEqual(sorted(i["path"] for i in review.inbox(self.store)), ["inbox/capture-2026-12-16.md", "inbox/own.md"])
+        self.assertIn("inbox: 2 waiting", build.inboxLine(self.brain, self.store.today()))
+        self.assertTrue(any("inbox: 2 waiting" in i["message"] for i in doctor.collect(self.brain)))
+
+    def testHeldPlanLeavesTheOtherDays(self):
+        from doctor import status  # noqa: PLC0415
+        self.plan("## Plan\n- [ ] today\n")
+        self.plan("## Plan\n- [ ] next\n", self.NEXT)
+        real = self.store.read
+
+        def read(rel):
+            if self.NEXT in rel:
+                raise PermissionError(13, "in use")
+            return real(rel)
+        with mock.patch.object(type(self.store), "read", lambda _, rel: read(rel)):
+            days = plans.data(self.store, {})["days"]
+        self.assertEqual([(d["day"], len(d["items"]), d.get("busy", False)) for d in days], [(self.DAY, 1, False), (self.NEXT, 0, True)])
+        out = plans.deleteItem(self.store, {"day": self.DAY, "line": 1, "text": "today"})
+        with mock.patch.object(trashPanel.trash.fsUtil, "readNote", side_effect=PermissionError(13, "in use")):
+            self.assertEqual([i["id"] for i in trashPanel.data(self.store, {})["items"]], [out["trashed"]])
+        self.assertIn("today", status.plan(self.brain))
+
+    def testPlanHeadingInCode(self):
+        self.plan("# d\n```\n## Plan\n```\n\n## Plan\n- [ ] a\n")
+        plans.add(self.store, {"text": "b", "day": self.DAY})
+        self.assertEqual(self.text(), "# d\n```\n## Plan\n```\n\n## Plan\n- [ ] a\n- [ ] b\n")
+
     def testNotesKeepTheirShape(self):
         self.plan("## Plan\n- [ ] a\n")
         shown = "list:\n- one\n  - under one\n- [ ] typed box"

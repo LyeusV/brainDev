@@ -8,6 +8,7 @@ The functions without sys.exit (moveOne, restoreOne, deleteForGood, entries) ser
 for good there is the user's own act: one file or the whole trash, each confirmed on the page (K17).
 """
 
+import contextlib
 import os
 import shutil
 import sys
@@ -144,7 +145,10 @@ def entries(brain: Path) -> list[dict]:
         except OSError:
             continue
         item = planItems.TRASHED.match(rel)  # a plan item shows its own text
-        text = planItems.ITEM.match(fsUtil.readNote(f).split("\n")[0]) if item else None
+        try:
+            text = planItems.ITEM.match(fsUtil.readNote(f).split("\n")[0]) if item else None
+        except OSError:  # held by another program: listed by its name
+            text = None
         out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime,
                     "item": text.group(4) if text else "", "day": item.group(1) if item else ""})
     return out
@@ -263,10 +267,7 @@ def empty(brain: Path, yes: bool) -> None:
             continue
         except OSError:
             left.append(f"{stamp}/{rel}")
-    if left:
-        removeEmpty(brain / TRASH)
-    else:
-        shutil.rmtree(fsUtil.longPath(brain / TRASH), **fsUtil.RMTREE_READONLY)
+    removeEmpty(brain / TRASH)  # only what was counted above goes: a note may have come into the trash meanwhile
     print(f"deleted {len(found) - len(left)} files")
     if left:
         sys.exit(f"error: {len(left)} files are open in another program, close it and run again: {', '.join(left[:5])}")
@@ -276,8 +277,7 @@ def removeEmpty(root: Path) -> None:
     root = Path(fsUtil.longPath(root))
     if not root.is_dir():
         return
-    for d in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+    for d in [*sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True), root]:
         if not any(d.iterdir()):
-            d.rmdir()
-    if not any(root.iterdir()):
-        root.rmdir()
+            with contextlib.suppress(OSError):  # something came into it right now
+                d.rmdir()

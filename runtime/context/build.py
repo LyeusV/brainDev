@@ -90,6 +90,7 @@ WHY = re.compile(r"\s*\**\bWhy:\**.*?(?=\s*(?:\[permanent\])?\s*(?:~~)?\s*$)", r
 THREAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?\**(?:Status|Next step)\**:", re.I)
 JOURNAL_ENTRY = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
 CAPTURED = re.compile(r"^captured:\s*(\d{4}-\d{2}-\d{2})", re.M)
+CARD_FILE = re.compile(r"^file:[ \t]*(\S.*?)[ \t]*\r?$", re.M)  # a card's captured file, beside it
 MARKER = re.compile(r"\[truncated: (?:Why: parts dropped, )?read ([^\]]+)\]")
 ONBOARD_MIN_FACTS = 3  # fewer "- " lines in profile.md: add onboarding instruction
 ONBOARDING = """
@@ -359,17 +360,21 @@ def inboxLine(brain: Path, today: date) -> str:
     inbox = brain / "inbox"
     if not inbox.is_dir():
         return ""
-    days = []
+    days, files = {}, set()
     for f in inbox.rglob("*.md"):
         if {".raw", "private"} & {p.lower() for p in f.relative_to(inbox).parts[:-1]}:
             continue
         try:
             with f.open("rb") as fh:
-                m = CAPTURED.search(fh.read(INBOX_HEAD_BYTES).decode("utf-8", "ignore"))
+                text = fh.read(INBOX_HEAD_BYTES).decode("utf-8", "ignore")
+            m = CAPTURED.search(text)
+            if m and (file := CARD_FILE.search(text)):
+                files.add(f.with_name(file.group(1)))
             day = date.fromisoformat(m.group(1)) if m else date.fromtimestamp(f.stat().st_mtime)
         except (OSError, ValueError):
             day = today
-        days.append(day)
+        days[f] = day
+    days = [day for f, day in days.items() if f not in files]  # a captured .md and its card are one
     if not days:
         return ""
     age = (today - min(days)).days

@@ -79,8 +79,8 @@ class TestDisturbed(Two):
     def testEditedWhileItWaits(self):
         self.both()
         real = tree.replace
-        with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want:
-                               (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "shared.md" else real(b, new, target, want)):
+        with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want, *same:
+                               (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "shared.md" else real(b, new, target, want, *same)):
             sync.tick(self.a)
             write(self.a, "notes/shared.md", "pc\n2\n3 while it waited\n4\n5\n6\n7\n")
             sync.tick(self.a)
@@ -89,6 +89,32 @@ class TestDisturbed(Two):
         self.meet()
         self.assertEqual(read(self.b, "notes/shared.md"), "pc\n2\n3 while it waited\n4\n5\n6\nserver\n")
 
+    def testSavedBetweenTwoTries(self):
+        """The program that held the note saves and closes it before the second try: its text is newer than what was compared."""
+        self.share("notes/gone.md", "1\n")
+        self.both()
+        (self.b / "notes/gone.md").unlink()
+        sync.syncNow(self.b)
+        texts = {"shared.md": "pc\n2\n3 saved right then\n4\n5\n6\n7\n", "gone.md": "1\nsaved right then\n"}
+        for name in ("replace", "unlink"):
+            real = getattr(os, name)
+
+            def first(*a, real=real):
+                rel = Path(a[-1]).name
+                if rel in texts and Path(a[-1]).parent == Path(tree.fsUtil.longPath(self.a / "notes")):
+                    write(self.a, f"notes/{rel}", texts.pop(rel))
+                    raise PermissionError(5, "held")
+                return real(*a)
+            patch = mock.patch.object(tree.os, name, first)
+            patch.start()
+            self.addCleanup(patch.stop)
+        sync.tick(self.a)
+        self.assertEqual(texts, {})
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual(read(brain, "notes/shared.md"), "pc\n2\n3 saved right then\n4\n5\n6\nserver\n")
+            self.assertEqual(read(brain, "notes/gone.md"), "1\nsaved right then\n")
+
     def testEditedWhileItWaitsAndTheServerGoesOn(self):
         """What was saved while the file waited was only in the list; the server's next edit replaced it there."""
         for last in ("5 server again", None):  # another edit, or the note goes
@@ -96,8 +122,8 @@ class TestDisturbed(Two):
             write(self.b, "notes/open.md", "1 server\n\n2\n\n3\n\n4\n\n5\n")
             sync.tick(self.b)
             real = tree.replace
-            with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want:
-                                   (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "open.md" else real(b, new, target, want)):
+            with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want, *same:
+                                   (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "open.md" else real(b, new, target, want, *same)):
                 sync.tick(self.a)
                 write(self.a, "notes/open.md", "1\n\n2\n\n3 saved here\n\n4\n\n5\n")
                 sync.tick(self.a)
@@ -157,8 +183,11 @@ class TestDisturbed(Two):
     def testUsersGitSettingsChangeNothing(self):
         config = Path(self.tmp.name) / "gitconfig"
         config.write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = nothing\n[core]\n\tautocrlf = true\n\thooksPath = "
-                          + (Path(self.tmp.name) / "hooks").as_posix() + "\n[merge]\n\trenames = true\n", encoding="utf-8")
+                          + (Path(self.tmp.name) / "hooks").as_posix() + "\n\texcludesFile = " + (Path(self.tmp.name) / "ignore").as_posix()
+                          + "\n\tattributesFile = " + (Path(self.tmp.name) / "attributes").as_posix() + "\n[merge]\n\trenames = true\n", encoding="utf-8")
         (Path(self.tmp.name) / "hooks").mkdir()
+        (Path(self.tmp.name) / "ignore").write_text("*.zip\nbuild/\n", encoding="utf-8")
+        (Path(self.tmp.name) / "attributes").write_text("*.md text eol=lf\n", encoding="utf-8")
         for name in ("pre-push", "post-checkout", "post-index-change"):
             f = Path(self.tmp.name) / "hooks" / name
             f.write_bytes(b"#!/bin/sh\nexit 1\n")
@@ -166,9 +195,12 @@ class TestDisturbed(Two):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config)}):
             self.both()
             write(self.a, "notes/crlf.md", "a\r\nb\r\n")
+            write(self.a, "resources/book.zip", "zip")
+            write(self.a, "projects/app/build/how.md", "how\n")
             for brain in (self.a, self.b, self.a):
                 self.assertIn(sync.tick(brain), ("ok", "pushed"))
-        self.assertEqual(read(self.b, "notes/crlf.md"), "a\r\nb\r\n")
+        self.assertEqual([read(self.b, x) for x in ("notes/crlf.md", "resources/book.zip", "projects/app/build/how.md")],
+                         ["a\r\nb\r\n", "zip", "how\n"])
         self.check()
 
     def testLineEndsChangedByAttributesAreNoEdit(self):
@@ -312,6 +344,18 @@ class TestSameNames(Two):
                 self.assertEqual(read(brain, f"diary/of-{who}.md"),
                                  f"- [[capture-2026-12-23{end}]], [[inbox/capture-2026-12-23{end}|it]], [[capture-2026-12-23-0900{end}]]\n")
         self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
+    def testTheCardOfACapturedFileNamesItsOwnFile(self):
+        for brain, who in ((self.a, "pc"), (self.b, "laptop")):
+            write(brain, "inbox/invoice.pdf", f"\0{who}")
+            write(brain, f"inbox/capture-2026-12-23-{'0900' if who == 'pc' else '1000'}.md", f"---\nfile: invoice.pdf\n---\n# {who}\n")
+            write(brain, f"notes/{who}.md", "file: invoice.pdf\n")  # another folder's
+        self.meet()
+        for brain in (self.a, self.b):
+            for who, time_, end in (("pc", "0900", ""), ("laptop", "1000", "-2")):
+                self.assertEqual(read(brain, f"inbox/capture-2026-12-23-{time_}.md"), f"---\nfile: invoice{end}.pdf\n---\n# {who}\n")
+                self.assertEqual(read(brain, f"inbox/invoice{end}.pdf"), f"\0{who}")
+                self.assertEqual(read(brain, f"notes/{who}.md"), "file: invoice.pdf\n")
 
     def testBothMoveATaskToTheSameProject(self):
         text = "---\nstatus: active\nproject: {}\n---\n# Paint the wall\n\nred\n\nblue\n"

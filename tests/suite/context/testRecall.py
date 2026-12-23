@@ -137,6 +137,16 @@ class TestRecall(unittest.TestCase):
         self.assertIn("--reindex", calls[0])
 
 
+class TestRender(unittest.TestCase):
+    def testPathAndMarkAreNeverCut(self):
+        hits = [{"path": f"resources/{'x' * n}.md", "outside": True, "snippet": "words " * 30} for n in (5, 90, 200)]
+        lines = recall.render(hits).split("\n")[1:]
+        for h, line in zip(hits, lines):
+            self.assertTrue(line.startswith(f"- {h['path']} {recall.OUTSIDE}"), line)
+        self.assertLess(len(lines[0]), 150)
+        self.assertTrue(lines[0].endswith("..."))
+
+
 class TestHook(unittest.TestCase):
     def testHookPrintsNothingOnBadInput(self):
         env = {**os.environ, "BRAIN_HOOK_RAISE": "1"}

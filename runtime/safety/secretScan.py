@@ -43,11 +43,11 @@ RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is
 # The name of a group says how the value in it is judged: p password, k key, w word after "password" in a sentence,
 # t the same after a short name (no number), b base64 of a Basic login, g a bare "token <value>", v only the placeholder check (none: the whole match).
 START = r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?"  # the name may have a prefix: DB_PASSWORD, app.client_secret
-PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|(?:şifre|sifre|parola)[a-zıi]{0,4}|psk|wpa[_ -]?key|_pass)"
+PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|(?:(?:şifre|sifre)(?!le(?:me|n|y|d|t))|parola)[a-zıi]{0,4}|psk|wpa[_ -]?key|_pass)"
 SHORT_NAME = r"(?<![A-Za-z])(?:pass|pw)"  # also "pass: 1523" of a test run: a number is no password here
 KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_-]?key)?|token|api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key|"
             r"preshared[_-]?key|app[_-]?key|auth[_-]?key|_pat(?![A-Za-z])|encryption[_-]?key|signing[_-]?key|credentials?|"
-            r"(?:api|gizli|özel|erişim)[ _-]?anahtar[ıi]?)")
+            r"(?:api|gizli|özel|erişim|şifreleme)[ _-]?anahtar[ıi]?)")
 ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?[ \t]{0,10}(?::=|=>|=(?!=)|:(?!:))[ \t]{0,10}"
 
 
@@ -126,7 +126,7 @@ PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}]|\$\(|x{4,}|\*{3,}|0{6,}|example
                          r"^(?:pass(?:word)?|secret|pwd|token|test|demo)\d?$")
 # words that look like a password next to "password" and are none: tools and methods, dates, versions
 NOT_PASSWORD = re.compile(r"(?i)^(?:(?:1|one|last)password|keepass(?:xc)?\d*|(?:sha|md|aes|rsa|ed|argon|bcrypt|scrypt|"
-                          r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}|[2m]fa|"
+                          r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}(?:-(?:gcm|cbc|ctr|ccm|xts|siv|rsa|ecdsa|poly1305|sha\d{1,3})){0,3}|[2m]fa|"
                           r"\d{4}-\d{2}-\d{2}.{0,8}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4}|\d{2,5}x\d{2,5}|"
                           r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|[*&][A-Za-z_-]+)$")  # the last: a YAML alias
 CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"]
@@ -142,6 +142,8 @@ WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is
     r"(?:^|[;&|\n({])[ \t]{0,10}tee\b(?:[ \t]{1,10}-{1,2}[A-Za-z-]{1,20})*[ \t]{1,10}" + TARGET,
     r"(?:^|[;&|\n({])[ \t]{0,10}(?:ac|sc)[ \t]{1,10}(?!-)" + TARGET,  # Windows PowerShell: Add-Content, Set-Content
     r"\b(?:Set-Content|Add-Content|Out-File)\b(?:[ \t]{1,10}-(?:Literal)?(?:File)?Path)?[ \t]{1,10}(?!-)" + TARGET,
+    r"\b(?:New-Item|ni)\b[ \t]{1,10}(?!-)" + TARGET,
+    r"\bNew-Item\b[^;&|\n]{0,200}?[ \t]-(?:Literal)?Path[ \t]{1,10}" + TARGET,
     r"\bopen\([ \t]{0,10}" + TARGET + r"[ \t]{0,10},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]",
     r"\bPath\([ \t]{0,10}" + TARGET + r"[ \t]{0,10}\)[ \t]{0,10}\.[ \t]{0,10}write_(?:text|bytes)\b",
     r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\([ \t]{0,10}(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}')",  # node
@@ -174,8 +176,8 @@ def placeholder(value: str, kind: str = "") -> bool:
 
 
 def reference(value: str) -> bool:
-    """A path, a link or a variable instead of the value itself."""
-    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!vault)", value))
+    """A path, a link (also to the note in private/ that holds it) or a variable instead of the value itself."""
+    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!vault|!?\[\[|(?:[\w.-]{1,60}[\\/]){0,8}private[\\/])", value))
 
 
 def isPassword(value: str, sep: bool = True) -> bool:

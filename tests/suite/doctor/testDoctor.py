@@ -621,6 +621,39 @@ class TestReview4(Base):
         found = str(self.levels())
         self.assertEqual([n in found for n in ("noteOne", "noteTwo", "noteThree")], [False, True, False])
 
+    def testSavedWhileTheDoctorReads(self):
+        """A secret typed between the reading and the check is new next time, not known as clean."""
+        note = self.write("knowledge/a.md", "nothing\n") or self.brain / "knowledge" / "a.md"
+        d = doctor.Doctor(self.brain, False, date(2026, 12, 10))
+        d.notes()
+        note.write_text("password: Xk29!vPq77\n", encoding="utf-8")
+        doctor.checkSecrets(d)
+        self.assertEqual([i for i in d.items if "a.md" in i["message"]], [])
+        self.assertTrue(self.has(self.levels(), "warn", "knowledge/a.md"))
+
+    def testOneThatCannotBeRepairedStopsNone(self):
+        raw = "k\u0131sa yaz\n".encode("cp1254")
+        for n in "abc":
+            (self.brain / "knowledge" / f"{n}.md").write_bytes(raw)
+        real = doctor.fsUtil.atomicWrite
+
+        def held(path, *a, **k):
+            if Path(path).name == "b.md" and "trash" not in Path(path).parts:
+                raise PermissionError(13, "in use")
+            return real(path, *a, **k)
+        for _ in range(2):
+            with mock.patch.object(doctor.fsUtil, "atomicWrite", held):
+                found = self.levels(fix=True)
+            self.assertTrue(self.has(found, "warn", "knowledge/b.md is not UTF-8"), found)
+            self.assertEqual([(self.brain / "knowledge" / f"{n}.md").read_bytes() == raw for n in "abc"], [False, True, False])
+            self.assertEqual(sorted(p.name for p in (self.brain / "trash").rglob("*.md")), ["a.md", "c.md"])
+
+    def testBrokenSettings(self):
+        file = self.brain / "settings.json"
+        for text, bad in (("", False), ("{}", False), ('{"title": "x"', True), ("[1]", True)):
+            file.write_text(text, encoding="utf-8")
+            self.assertEqual(self.has(self.levels(), "warn", "settings.json cannot be read"), bad, text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,7 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 # Files that may delete: number of delete calls and why. Everything else in runtime/ must never delete;
 # a new delete call in a listed file fails too until its count is raised here (review every new one).
 ALLOW = {
-    "trash/trash.py": (6, "trash empty (user command), the shown files on the web Trash screen (user, confirmed), empty trash folders, a "
+    "trash/trash.py": (4, "trash empty (user command), the shown files on the web Trash screen (user, confirmed), empty trash folders, a "
                            "trashed plan item once its lines are back in the plan"),
     "install/deploy.py": (5, "__pycache__, empty runtime folders, trial copy, a rollback's own copy of the backup (.btRollback.tmp/)"),
     "install/swap.py": (1, "files deploy wrote that a version no longer has (changed ones are in trash/ before), an unchanged template"),
@@ -23,6 +23,7 @@ ALLOW = {
                                "to trash/)"),
     "install/update.py": (5, "old backups in %LOCALAPPDATA%, its own unpacked release folders and update mark there"),
     "core/fsUtil.py": (3, "own temp file after a failed or interrupted atomic write; unlink(): the one its callers here use"),
+    "doctor/doctor.py": (1, "the trash copy it made of a note it could not repair after all (the note is as it was)"),
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
     "clients/link.py": (4, "files that brain link added to project folders and links.json"),

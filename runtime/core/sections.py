@@ -99,7 +99,8 @@ def nextHeading(text: str, at: int) -> int | None:
 
 
 def section(text: str, name: str) -> tuple[int, int] | None:
-    m = re.search(rf"(?m)^## {re.escape(name)}[ \t]*$", text)
+    code = inCode(text)
+    m = next((m for m in re.finditer(rf"(?m)^## {re.escape(name)}[ \t]*$", text) if not code(m.start())), None)
     if not m:
         return None
     ends = [nextHeading(text, m.end())]

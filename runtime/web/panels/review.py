@@ -10,6 +10,7 @@ from web.panels.base import day, frontmatter, firstLine, head
 NAME = "review"
 STALE_DAYS = 14
 CAPTURED = re.compile(r"^captured:\s*(\d{4}-\d{2}-\d{2})", re.M)
+CARD_FILE = re.compile(r"^file:[ \t]*(\S.*?)[ \t]*\r?$", re.M)
 NEXT = re.compile(r"^(?:[-*]\s+)?\**Next step\**:\s*(.+)$", re.I | re.M)
 
 
@@ -21,15 +22,17 @@ def mtimeDay(path) -> date | None:
 
 
 def inbox(store) -> list[dict]:
-    today, out = store.today(), []
+    today, out, files = store.today(), [], set()
     for rel, path in store.notes("inbox"):
         text = head(path)
         m = CAPTURED.search(text)
         captured = day(m.group(1)) if m else mtimeDay(path)
+        if m and (file := CARD_FILE.search(text)):
+            files.add(rel[:rel.rindex("/") + 1] + file.group(1))
         out.append({"path": rel, "first": firstLine(path),
                     "captured": f"{captured:%Y-%m-%d}" if captured else "",
                     "age": (today - captured).days if captured else None})
-    return sorted(out, key=lambda i: i["captured"])
+    return sorted((i for i in out if i["path"] not in files), key=lambda i: i["captured"])  # a captured .md and its card are one
 
 
 def threads(store) -> list[dict]:

@@ -41,6 +41,7 @@ def count(err: str) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")  # a failure's text may hold letters the console does not have
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("-j", type=int, default=max(2, (os.cpu_count() or 4) * 3 // 5))
     p.add_argument("words", nargs="*")

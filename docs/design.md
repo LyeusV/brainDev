@@ -167,6 +167,7 @@ brainDev/
   - Undo: `journal.others(brain, ad, rels)` yalnız brain'in gerçekten yazdığı dosyaları brain'e yazar; aynı anda ajanın değiştirdiği ajanın kalır. `undo --apply` her dosyaya yazmadan hemen önce bakar.
   - İkinci bilgisayar: eşitleme yeni sürüm getirince `sync bg code` hook dosyalarını yeniler (`link.afterNewCode`; container'daki yol farklıysa dokunmaz). `rollback` hook satırlarını yedekteki sürümün yazdığı biçime döndürür (`agents.asIn`).
 - 0.26.2 (2026-12-23): aynı turun öbür iki incelemesi (web + yakalama; bağlam, görev, kart). Yeni karar: doktorun gizli bilgi taraması değişmemiş notu yeniden okumaz (`%LOCALAPPDATA%\brain\doctor\`), web sağlık kontrolünü ayrı süreçte çalıştırır.
+- 0.26.3 (2026-12-23): ikinci hata arama turu (iki inceleme, 12 bulgu). Yeni kararlar: kullanıcının genel git ayarındaki ignore ve attributes dosyaları brain'in sync'inde sayılmaz; plan ve günlük birleştirmede aynı adlı iki başlık üst başlığıyla ayrılır; günlüğe geçen kartın kendi başlıkları iki seviye iner (`####`).
 
 **Sıradaki:**
 1. İlk release çıktı: v0.23.1 (2026-12-22, demo). Arkadaşlar eski beyni silip bunu kurar; kullanıcı ve arkadaşlar dener, bulunan hatalar yeni sürümlerle düzelir.

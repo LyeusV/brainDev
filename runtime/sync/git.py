@@ -11,9 +11,10 @@ NET_TIMEOUT = 1800  # a big file on a slow line takes long; a dead line is notic
 SLOW = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree (sha1 repositories)
-# the user's own git settings must not change or stop the sync: line ends, hooks, commit signing
+# the user's own git settings must not change or stop the sync: line ends, hooks, commit signing, what git ignores or filters everywhere
 FIXED = ("-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.longpaths=true",
-         "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.fsync=committed", "-c", "core.fsyncMethod=batch")
+         "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.fsync=committed", "-c", "core.fsyncMethod=batch",
+         "-c", "core.excludesFile=/dev/null", "-c", "core.attributesFile=/dev/null")
 
 
 class GitError(Exception):

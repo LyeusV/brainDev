@@ -299,7 +299,7 @@ class TestArchive(unittest.TestCase):
                      "## not a heading", "- last line", "### 2026-11-30 23:50 \u00b7 first part \u00b7 abcd0001",
                      "### 2026-12-01 00:40 \u00b7 second part \u00b7 abcd0001"):
             self.assertIn(line + "\n", day)
-        self.assertIn("### 10:00 \u00b7 abcd0002\n### Notes\n- no card heading\n", self.read("diary/diary-2026-12-02.md"))
+        self.assertIn("### 10:00 \u00b7 abcd0002\n#### Notes\n- no card heading\n", self.read("diary/diary-2026-12-02.md"))
         self.assertIn("### first part\nStatus: open (2026-12-01)\nNext step: call Ann", self.read("memory/threads.md"))
 
     def testTwoHeadingsArchivedOnceAfterACrash(self):
