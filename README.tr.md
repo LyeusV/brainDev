@@ -88,7 +88,10 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir.
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
-- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiği her şeyi gösterir ve geri alır; web'de yapılan değişiklikler de günlük bir oturumdur (`brain undo <YYYYMMDD>`).
+- **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiklerini (düzenleme, taşıma, silme, betik) gösterir ve onayınla geri alır.
+  - Sonradan başkasının değiştirdiği ya da aynı anda çalışan başka bir oturumun değiştirmiş olabileceği dosyalar söylenir ve olduğu gibi kalır; `--force` onları da geri alır.
+  - Kapsam dışı: `private/` içindeki ve 5 MB'tan büyük dosyaların içeriği (kopyası tutulmaz), 14 günden eski değişiklikler. Ajan çalışırken elle değiştirdiğin bir dosya onun işi sayılabilir.
+  - Web'de yapılan değişiklikler günlük bir oturumdur (`brain undo <YYYYMMDD>`). Geri alma da geri alınabilir.
 - **Korur:** Claude yazmadan önce şifre, anahtar, giriş linki, çerez ve "şifrem ..." gibi cümleleri yakalar; onun yazdığı `brain capture` ve `brain task add` komutlarında da. İyi bir tahmindir, garanti değildir. `private/` AI'dan saklıdır (AI okumaz, aramada çıkmaz; eşitleme açıksa git yedeğine ve Drive'a diğer notlar gibi girer).
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`
@@ -126,7 +129,8 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
   - `SessionStart`: bağlamı kurar, eski kartları arşivler, eşitlemeyi çeker.
   - `UserPromptSubmit` (Claude, Codex): Recall ve düzeltme ipucu.
   - `Stop`: kart hatırlatıcısı.
-  - `PreToolUse` (yalnız Claude): gizli bilgi engeli ve undo kaydı.
+  - `PreToolUse` (yalnız Claude): gizli bilgi engeli.
+  - Hepsi undo kaydını da tutar: her turdan önce ve sonra hangi dosyaların değiştiğine bakılır (3000 notta 30-90 ms).
   - `SessionEnd` (Claude, Codex): link turu ve eşitleme.
 - **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı en çok 8000 karakterle verilir (programların sınırı 10000). Her parçanın kendi bütçesi var; birikmiş eski plan maddeleri ya da uzun bir konu kuralları dışarı itemez: eski maddeler sayıya döner, uzun Status kısaltılır (`brain doctor` da söyler), profil, soul ve `[permanent]` kurallar hiç kesilmez.
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
@@ -278,8 +282,8 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 
 | Komut | Ne yapar |
 |---|---|
-| `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan en yeni oturum) / oturumlar; web'in o günkü değişiklikleri: `undo <YYYYMMDD>` |
-| `undo [<oturum>] --apply [--force]` | geri alır (oturumun hâli `trash/`'e); `--force`: sonraki oturumun değiştirdiği dosyalar da |
+| `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan: ajanın kendi oturumu, yoksa bir şey değiştiren son oturum) / oturumlar; web'in o günkü değişiklikleri: `undo <YYYYMMDD>` |
+| `undo [<oturum>] --apply [--force]` | geri alır (oturumun hâli `trash/`'e); `--force`: başkasının sonradan değiştirdiği ya da değiştirmiş olabileceği dosyalar da |
 | `trash <yol>...` | çöpe taşır (`trash/YYYY-MM-DD-HHmm/<eski yol>`) |
 | `restore [<yol>]` | çöpü listeler ya da geri koyar (üzerine yazmaz) |
 | `trash empty [--yes]` | çöpü kalıcı boşaltır (yalnız sen) |
@@ -355,7 +359,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
 - `%LOCALAPPDATA%\brain\` içinde:
   - `backups\`: deploy öncesi yedekler, son 3
   - `search\`: arama indeksi
-  - `undo\`: oturumların ilk hâlleri, son 30 oturum / 14 gün
+  - `undo\`: `brain undo` için beyin başına bir dosya, notların kopyaları (`private/` hiç), 14 gün, en çok ~400 MB
   - `recall\`, `recall.json`
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`

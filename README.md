@@ -86,7 +86,10 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project.
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
-- **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows everything an agent session changed in the brain and takes it back. Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`).
+- **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
+  - Files somebody changed later, or that another session running at the same time may have changed, are named and left alone unless you add `--force`.
+  - Not covered: the content of files in `private/` and of files over 5 MB (no copy is kept), and changes older than 14 days. What you change by hand while an agent works can count as its work.
+  - Changes made on the web page are one session per day (`brain undo <YYYYMMDD>`). An undo can be undone too.
 - **Protects:** catches passwords, keys, login links, cookies and sentences like "my password is ..." before Claude writes them, also in `brain capture` and `brain task add` typed by it. It is a good guess, not a guarantee. The AI does not read or search `private/` (with sync on, it goes into the git repo and the Drive backup like every other note).
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
@@ -124,7 +127,8 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
   - `SessionStart`: builds the context, files old cards, pulls the sync.
   - `UserPromptSubmit` (Claude, Codex): Recall, and a hint after a correction.
   - `Stop`: reminds the agent of its card.
-  - `PreToolUse` (Claude only): the secret check and the undo record.
+  - `PreToolUse` (Claude only): the secret check.
+  - All of them also keep the undo record: a look at which files changed, before and after each turn (30-90 ms with 3000 notes).
   - `SessionEnd` (Claude, Codex): the link pass and the sync.
 - **Context:** the `memory/` files, today's plan, the last session cards and the task line, within 8000 characters (the clients cut at 10000). Each part has its own budget, so many old open plan items or one long topic cannot push the rules out: old open items become a number, a long Status is shortened (and `brain doctor` names it), profile, soul and `[permanent]` rules are never cut.
   - Old cards and open topics are cut first; `profile` and `soul` never.
@@ -266,8 +270,8 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 
 | Command | What it does |
 |---|---|
-| `undo [<session>] [--diff]` / `undo --list` | what an agent session changed in the brain (default: the newest) / the sessions; web changes of a day: `undo <YYYYMMDD>` |
-| `undo [<session>] --apply [--force]` | takes it back (the session's version goes to `trash/`); `--force`: also files a later session changed |
+| `undo [<session>] [--diff]` / `undo --list` | what an agent session changed in the brain (default: the agent's own session, else the last one that changed something) / the sessions; web changes of a day: `undo <YYYYMMDD>` |
+| `undo [<session>] --apply [--force]` | takes it back (the session's version goes to `trash/`); `--force`: also files somebody else changed later or may have changed |
 | `trash <path>...` | moves to the trash (`trash/YYYY-MM-DD-HHmm/<old path>`) |
 | `restore [<path>]` | lists the trash or puts something back (never over a file) |
 | `trash empty [--yes]` | empties the trash for good (only you) |
@@ -343,7 +347,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
 - In `%LOCALAPPDATA%\brain\`:
   - `backups\`: before updates, the last 3
   - `search\`: the search index
-  - `undo\`: files as they were before sessions, the last 30 sessions / 14 days
+  - `undo\`: one file per brain with copies of its notes (never `private/`) for `brain undo`, 14 days, at most about 400 MB
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice)
