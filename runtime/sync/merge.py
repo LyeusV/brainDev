@@ -53,11 +53,11 @@ class Section:
     blanks: int
     units: list[Unit]
     tail: int  # empty lines after the last unit
-    over: tuple = ()  # the headings it stands under, outermost first
+    over: tuple = ()  # the headings it stands under, outermost first (not the note's `# ` title: it may differ or be missing)
     parent: tuple | None = None  # key of the last of them
 
     def depth(self) -> int:
-        return 0
+        return len(self.over)
 
 
 def indent(line: str) -> int:
@@ -65,11 +65,16 @@ def indent(line: str) -> int:
 
 
 def fenceEnd(lines: list[str], at: int) -> int | None:
-    """The line that closes the fenced block opened at `at`; None: no fence there, or it is never closed."""
+    """The last line of the fenced block opened at `at` (it ends with its list item, see core/sections.py fences); None: no
+    fence there, or it is never closed."""
     if not (m := FENCE.match(lines[at])):
         return None
-    return next((n for n in range(at + 1, len(lines))
-                 if (c := FENCE.match(lines[n])) and c.group(1).startswith(m.group(1)) and not lines[n].strip(" \t`~")), None)
+    for n in range(at + 1, len(lines)):
+        if (c := FENCE.match(lines[n])) and c.group(1).startswith(m.group(1)) and not lines[n].strip(" \t`~"):
+            return n
+        if not c and indent(lines[n]) < indent(lines[at]) and (BULLET.match(lines[n]) or lines[n].startswith("##")):
+            return n - 1
+    return None
 
 
 def parse(text: str, twice: frozenset = frozenset()) -> list[Section]:
@@ -100,7 +105,7 @@ def parse(text: str, twice: frozenset = frozenset()) -> list[Section]:
             under = heads[-1].key if heads and name in twice else ()
             sections.append(Section((name, nth("section", name, under), under), line, 0, [], 0, tuple(s.key[0] for s in heads),
                                     heads[-1].key if heads else None))
-            heads.append(sections[-1])
+            heads += [sections[-1]] if level(line) > 1 else []
             above, blanks = [], 0
             continue
         n += len(whole)
@@ -216,7 +221,11 @@ def byItem(base: str, ours: str, theirs: str) -> str:
     texts = [parse(x) for x in (base, ours, theirs)]
     if twice := ambiguous(*texts):
         texts = [parse(x, twice) for x in (base, ours, theirs)]
-    return render(threeWay(*texts, section, sameSection))
+    out, last = threeWay(*texts, section, sameSection), {t[-1].key for t in texts}
+    for one, two in zip(out, out[1:]):  # what stood at the end of its text has no empty line behind it yet
+        if one.key in last and not one.tail and two.heading.startswith("## ") and any(s.tail for s in out):
+            one.tail = 1
+    return render(out)
 
 
 def byLine(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes, bool]:

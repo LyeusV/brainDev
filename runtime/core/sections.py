@@ -20,25 +20,45 @@ BLOCKS = {
                  "<!-- brain:contents end -->"),
 }
 OURS = re.compile(r"^- \[\[(?:(?!\[\[).)+\]\]\s*$")  # a line of our blocks: one link (`[draft] a` is a name too), nothing else
-FENCED = re.compile(r"(?ms)^[ \t]*(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n.*?^[ \t]*\1[`~]*[ \t]*$")  # ```like this``` on one line opens nothing
+# a line that opens or closes a code fence (```like this``` on one line does neither), a list line, a heading
+STOPS = re.compile(r"(?m)^([ \t]*)(?:(`{3,}(?=[^`\n]*$)|~{3,})([^\n]*)|(?:[-*+]|\d{1,9}[.)]|#{2,6})[ \t][^\n]*)$")
+
+
+def fences(text: str) -> tuple[list[tuple[int, int]], str]:
+    """(start, end) of the code fences, and the mark (with its indentation) of one that is still open at the end. One that is
+    never closed is no fence for what follows it, but one inside a list item ends with that item, as in Markdown: the next
+    list line or heading that stands further left is text again."""
+    spans, at, left, dead = [], 0, "", []
+    while "```" in text or "~~~" in text:
+        start = mark = None
+        for m in STOPS.finditer(text, at):
+            indent = len(m[1].expandtabs(4))
+            if mark is None:
+                if m[2] and not any(m[2].startswith(k) and indent <= d for k, d in dead):  # what never ended one ends no like one
+                    start, mark, depth = m, m[2], indent
+            elif m[2] and m[2].startswith(mark) and not m[3].strip("`~ \t"):
+                spans.append((start.start(), m.end()))
+                mark = None
+            elif not m[2] and indent < depth:
+                spans.append((start.start(), m.start()))
+                mark = None
+        if mark is None:
+            break
+        left, at = left or start[1] + mark, start.end()
+        dead.append((mark, depth))
+    return spans, left
 
 
 def inCode(text: str):
-    """at -> it stands in a closed code fence."""
-    spans = [m.span() for m in FENCED.finditer(text)] if "```" in text or "~~~" in text else []
+    """at -> it stands in a code fence."""
+    spans, _ = fences(text)
     return lambda at: any(a <= at < b for a, b in spans)
 
 
 def closed(text: str) -> str:
     """text with a code fence that was left open closed: what is put under it would become code."""
-    fence = ""
-    for line in text.split("\n"):
-        if m := re.match(r"[ \t]*(`{3,}(?=[^`]*$)|~{3,})", line):
-            if not fence:
-                fence = m.group(1)
-            elif line.strip().startswith(fence) and not line.strip().strip("`~"):
-                fence = ""
-    return f"{text}\n{fence}" if fence else text
+    left = fences(text)[1]
+    return f"{text}\n{left}" if left else text
 
 
 def marks(text: str, mark: str) -> list[int]:
@@ -110,9 +130,13 @@ def section(text: str, name: str) -> tuple[int, int] | None:
 
 
 def appendTo(text: str, name: str, entry: str) -> str:
-    """text with entry at the end of section `## name` (the section is added at the end if missing)."""
+    """text with entry at the end of section `## name` (the section is added at the end if missing). A code fence left open
+    above it is closed: a fence in the entry would make the heading code."""
     if section(text, name) is None:
-        text = text.rstrip("\n") + f"\n\n## {name}\n"
+        text = closed(text.rstrip("\n")) + f"\n\n## {name}\n"
     start, end = section(text, name)
+    if (above := closed(text[:start].rstrip("\n"))) != text[:start].rstrip("\n"):
+        text = above + "\n\n" + text[start:]
+        start, end = section(text, name)
     body = text[start:end].rstrip("\n") + "\n" + entry
     return text[:start] + body + ("\n" + text[end:] if end < len(text) else "")

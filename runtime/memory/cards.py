@@ -230,8 +230,11 @@ def liveText(brain: Path) -> tuple[str, str]:
 
 def body(card: dict) -> str:
     """All the card's text but its heading, for the diary: what stood above the heading first. Its other headings go two
-    levels down, so they stay under the card's own `### `."""
+    levels down, so they stay under the card's own `### `. brain's block marks that it quotes are marks no more: the next pass
+    would take the text between them for a block of the diary."""
     front, above, _, below = pieces(card)
+    code = inCode(below)
+    below = re.sub(r"<!-- brain:(?=(?:related|contents) )", lambda m: m.group() if code(m.start()) else "<!-- brain ", below)
     code = inCode(below)
     below = re.sub(r"(?m)^#{1,6}(?=[ \t])", lambda m: m.group() if code(m.start()) else ("##" + m.group())[:6], below)
     return closed("\n".join(x for x in (front, above, below.strip()) if x))

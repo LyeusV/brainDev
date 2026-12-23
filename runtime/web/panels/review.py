@@ -4,13 +4,13 @@ active projects not touched for STALE_DAYS days. Read-only."""
 import re
 from datetime import date
 
+from core.names import cardFiles
 from doctor.doctor import threadList
 from web.panels.base import day, frontmatter, firstLine, head
 
 NAME = "review"
 STALE_DAYS = 14
 CAPTURED = re.compile(r"^captured:\s*(\d{4}-\d{2}-\d{2})", re.M)
-CARD_FILE = re.compile(r"^file:[ \t]*(\S.*?)[ \t]*\r?$", re.M)
 NEXT = re.compile(r"^(?:[-*]\s+)?\**Next step\**:\s*(.+)$", re.I | re.M)
 
 
@@ -27,8 +27,8 @@ def inbox(store) -> list[dict]:
         text = head(path)
         m = CAPTURED.search(text)
         captured = day(m.group(1)) if m else mtimeDay(path)
-        if m and (file := CARD_FILE.search(text)):
-            files.add(rel[:rel.rindex("/") + 1] + file.group(1))
+        if m:
+            files.update(rel[:rel.rindex("/") + 1] + x for x in cardFiles(text))
         out.append({"path": rel, "first": firstLine(path),
                     "captured": f"{captured:%Y-%m-%d}" if captured else "",
                     "age": (today - captured).days if captured else None})

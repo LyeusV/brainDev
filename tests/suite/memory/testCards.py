@@ -276,6 +276,15 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(self.read("diary/diary-2026-12-01.md").count("### 10:00 · t"), 1)
         self.assertIn("### t\nStatus: open", self.read("memory/threads.md"))
 
+    def testTwoCardsThatQuoteAWholeBlock(self):
+        block = "<!-- brain:related start: written by brain, edits here are replaced -->\n## Related\n- [[shop]]\n<!-- brain:related end -->"
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), *(card("2026-12-01", t, f"- saw:\n{block}\n- {t} end") for t in ("one", "two")))
+        cards.archive(self.brain, NOW)
+        day = self.read("diary/diary-2026-12-01.md")
+        self.assertEqual([day.count(x) for x in ("- one end", "- two end", "[[shop]]", "## Sessions\n", "<!-- brain:")], [1, 1, 2, 1, 0], day)
+        self.assertEqual(cards.archive(self.brain, NOW), 0)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md"), day)
+
     def testSameHeadingDifferentBodyNotLost(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "- first"), card("2026-12-01", "t", "- second"))
         cards.archive(self.brain, NOW)

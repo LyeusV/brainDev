@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,29 @@ class TestLink(unittest.TestCase):
         (brain / "projects" / "gone").mkdir()
         r = run("unlink", "gone", "--trash", "--brain", str(brain))  # by name, not linked
         self.assertIn("-> trash/", r.stdout)
+
+    def testUnlinkByTheProjectsName(self):
+        """What the instructions tell the agent: `brain unlink <name> --archive`, from any folder."""
+        brain = Path(self.tmp.name) / "b"
+        self.assertEqual(run("init", str(brain)).returncode, 0)
+        other = Path(self.tmp.name) / "other" / "myApp"
+        other.mkdir(parents=True)
+        (self.project / "myApp").mkdir()  # the package folder of the same name is not what is linked
+        for folder in (self.project, other):
+            self.assertEqual(run("link", str(folder), "--brain", str(brain)).returncode, 0)
+        r = run("unlink", "myApp", "--brain", str(brain), cwd=self.project)
+        self.assertEqual((r.returncode, "2 folders are linked as myApp" in r.stderr), (1, True))
+        (brain / "projects" / "myApp").mkdir(exist_ok=True)
+        (brain / "projects" / "myApp" / "myApp.md").write_text("# myApp\n", encoding="utf-8")
+        r = run("unlink", "MyApp", "--archive", "--brain", str(brain), cwd=self.project)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((brain / "archive" / "myApp" / "myApp.md").is_file())
+        self.assertEqual(run("links", "--brain", str(brain)).stdout.strip(), "no links")
+        self.assertFalse((self.project / ".claude").exists() or (other / ".claude").exists())
+        self.assertEqual(run("link", str(other), "--brain", str(brain)).returncode, 0)
+        shutil.rmtree(other)
+        r = run("unlink", "myApp", "--brain", str(brain), cwd=self.project)  # the folder is gone, the link is not
+        self.assertEqual((r.returncode, run("links", "--brain", str(brain)).stdout.strip()), (0, "no links"), r.stderr)
 
     def testUnlinkRemovesEverythingWeCreated(self):
         link.link(self.project, self.brain, None)

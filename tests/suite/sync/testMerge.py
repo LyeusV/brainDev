@@ -262,6 +262,19 @@ class TestByItem(unittest.TestCase):
                         want[k] = has[k]
             self.assertEqual(read_(merge.byItem(text(base), *map(text, sides))), want, (base, sides))
 
+    def testTitleMayDifferOrBeMissing(self):
+        """Both machines make the day's plan; one of them without its `# ` title: one Plan, not two."""
+        for title in ("", "# Wednesday\n\n"):
+            got = merge.byItem("", "# 2026-12-24\n\n## Plan\n- [ ] a\n\n## Notes\n", title + "## Plan\n- [ ] b\n")
+            self.assertEqual((got.count("## Plan"), [x in got for x in ("- [ ] a\n", "- [ ] b\n")]), (1, [True, True]), got)
+
+    def testNewCardStaysInItsSection(self):
+        """The server files a card under Sessions while the pc writes a new section behind it."""
+        base = "# D\n\n## Sessions\n\n### one\ntext one\n"
+        two, notes = "\n### two\ntext two\n", "\n## Notes\n- n\n"
+        self.check(base, base + notes, base + two, base + two + notes)
+        self.check(base, base + two, base + notes, base + two + notes)
+
     def testBlocksStayWhole(self):
         one, two = "```\nls a\n\n# no heading\n```\n", "```\nls b\n```\n"
         self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
@@ -269,6 +282,9 @@ class TestByItem(unittest.TestCase):
         self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
         one, two = "| a | b |\n|---|---|\n| 1 | 2 |\n", "text\n| c | d |\n|---|---|\n| 3 | 4 |\n"
         self.check(plan("- [ ] a"), plan("- [ ] a", notes=one), plan("- [ ] a", notes=two), plan("- [ ] a", notes=one + two))
+        one = ["- [ ] a", "  ```", "  never closed"]  # ends with its item
+        two = ["- [ ] c", "  ```", "  x", "  ```"]
+        self.check(plan(*one, "- [ ] b", *two), plan(*one, "- [x] b", *two), plan(*one, "- [ ] b", "  note", *two), plan(*one, "- [x] b", "  note", *two))
         self.check(plan("- [ ] a"), plan("- [ ] a", notes="```\nnever closed\n"), plan("- [x] a"), plan("- [x] a", notes="```\nnever closed\n"))
 
     def testRandomEditsLoseNothingAndNeverComeBack(self):

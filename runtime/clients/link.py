@@ -809,6 +809,11 @@ def projectFolder(brain: Path, name: str) -> Path | None:
     return None
 
 
+def named(brain: Path, name: str) -> list[Path]:
+    """The folders linked to this brain under this project name (`brain unlink shop`)."""
+    return [Path(p) for p, i in linksOf(brain).items() if str(i.get("name")).lower() == name.strip().lower()]
+
+
 def moveProject(brain: Path, name: str, where: str) -> bool:
     """`brain unlink --trash|--archive`: projects/<name>/ -> trash/<YYYY-MM-DD-HHmm>/projects/<name>/ or archive/<name>/.
     Never over an existing folder; nothing is deleted (K17). True if moved."""

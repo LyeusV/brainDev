@@ -2,16 +2,17 @@
 card, a decision and a plan item were wiped by the next links pass)."""
 
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
 
 from tests.helpers import run
 
-from core.sections import BLOCKS, appendTo, blockStart, section  # noqa: E402
+from core.sections import BLOCKS, appendTo, blockStart, closed, fences, section  # noqa: E402
 from links import auto  # noqa: E402
 from memory import cards  # noqa: E402
-from tasks.planItems import addItem  # noqa: E402
+from tasks.planItems import addItem, items  # noqa: E402
 
 START, END = BLOCKS["related"]
 BLOCK = f"{START}\n## Related\n- [[shop]]\n{END}\n"
@@ -29,6 +30,23 @@ class TestSections(unittest.TestCase):
         text = "## Sessions\n### one\n```sh\n## not a heading\n```\n- x\n\n## Next\nz\n"
         self.assertTrue(text[slice(*section(text, "Sessions"))].endswith("- x\n\n"))
         self.assertEqual(section("## A\n```\n## B\n", "A"), (0, 9))  # a fence that is never closed hides nothing
+
+    def testAFenceInAListItemEndsWithTheItem(self):
+        text = "- [ ] deploy\n  ```\n  npm run deploy\n- [ ] call Ali\n- [ ] restart\n  ```\n  - [ ] no item\n  ```\n"
+        self.assertEqual([b.text for b in items(text)], ["deploy", "call Ali", "restart"])
+        self.assertEqual([text[a:b] for a, b in fences(text)[0]], ["  ```\n  npm run deploy\n", "  ```\n  - [ ] no item\n  ```"])
+        self.assertEqual(closed("a\n  ```\n  b"), "a\n  ```\n  b\n  ```")
+        start = time.process_time()
+        for long in ("```a\n" * 50_000, "  ```a\n- x\n" * 30_000, "- a\n" * 100_000 + "```\n"):
+            fences(long)
+        self.assertLess(time.process_time() - start, 10)
+
+    def testAnOpenFenceAboveTheSectionIsClosed(self):
+        """Else a fence in the entry would close it, and the heading would be code: one more `## Sessions` per card."""
+        text = "# d\n\n```\nls\n\n## Sessions\n### one\n"
+        for n in range(3):
+            text = appendTo(text, "Sessions", f"### {n}\n```\ncode\n```\n")
+        self.assertEqual((text.count("## Sessions"), text.startswith("# d\n\n```\nls\n```\n\n## Sessions\n### one\n### 0\n")), (1, True), text)
 
     def testAMarkWithoutItsEndIsNoBlock(self):
         self.assertIsNone(blockStart(f"text {START}\n"))

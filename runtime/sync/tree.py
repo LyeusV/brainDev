@@ -16,6 +16,7 @@ power cut or a locked file at any moment loses nothing: the next turn goes on fr
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -24,6 +25,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote, unquote_to_bytes
 
 from core import fsUtil, names
 from sync import git, merge as notes
@@ -219,8 +221,15 @@ def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, 
 
 
 def newNames(text: bytes, renamed: dict[str, str], folder: str) -> bytes:
-    """The text with the new names in its paths (inbox/a.md) and wiki links ([[a]], [[inbox/a]], ![[a.png|300]]), and in the
-    `file: a.pdf` of a captured file's card, which lies in the same folder."""
+    """The text with the new names in its paths (inbox/a.md) and links ([[a]], [[inbox/a]], ![[a.png|300]], ![](../inbox/a.png)),
+    and in the `file: a.pdf` of a captured file's card, which lies in the same folder. folder: the note's own."""
+    def link(m: re.Match) -> bytes:
+        path, name = unquote_to_bytes(m[2]).decode("utf-8", "replace"), m[2].rpartition(b"/")[2]
+        new = renamed.get(posixpath.normpath(posixpath.join(folder, path)), "").rpartition("/")[2]
+        if not new:
+            return m[0]
+        return m[1] + m[2][:len(m[2]) - len(name)] + (quote(new).encode() if b"%" in name else new.encode())
+    text = re.sub(rb"(\]\((?:<(?=[^>\n]*>))?)((?<=<)[^>#\n]+|(?<!<)[^)#\s]+)", link, text)
     for old, new in sorted(renamed.items(), key=lambda x: "/." in x[0]):  # inbox/a.md before inbox/.raw/a.md: [[a]] means the first
         text = re.sub(rb"(?<![\w./-])" + re.escape(old.encode()) + rb"(?![\w-])", lambda m, new=new: new.encode(), text)
         a, b = (x.removesuffix(".md").encode() for x in (old, new))

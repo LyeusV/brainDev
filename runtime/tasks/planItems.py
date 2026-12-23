@@ -8,7 +8,7 @@ holds its raw lines; restoring it writes them back into that day's plan, not a f
 import re
 from dataclasses import dataclass, field
 
-from core.sections import FENCED, blockStart, section
+from core.sections import blockStart, fences, section
 
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])(?:\s|$)")
@@ -37,11 +37,11 @@ def depthOf(line: str) -> int:
 
 
 def fenced(text: str) -> set[int]:
-    """Line numbers inside closed code fences (the marks too): a box there is an example, no item."""
+    """Line numbers inside code fences (the marks too): a box there is an example, no item."""
     out: set[int] = set()
-    for m in FENCED.finditer(text):
-        first = text.count("\n", 0, m.start())
-        out.update(range(first, first + m.group(0).count("\n") + 1))
+    for start, end in fences(text)[0]:
+        first = text.count("\n", 0, start)
+        out.update(range(first, first + text[start:end].rstrip("\n").count("\n") + 1))
     return out
 
 

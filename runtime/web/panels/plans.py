@@ -6,6 +6,7 @@ import re
 from datetime import timedelta
 
 from core import names
+from core.sections import closed
 from tasks import planItems
 from tasks import tasks as taskNotes
 from tasks.planItems import addItem, addLines
@@ -37,7 +38,7 @@ def noteLines(notes: str, lead: str) -> list[str]:
     """An item's notes as lines indented under it (blank lines dropped: other Markdown programs would end the item there)."""
     if not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "tooLong" if isinstance(notes, str) else "badInput")
-    notes = notes.replace("\r\n", "\n")
+    notes = closed(notes.replace("\r\n", "\n"))
     out, code = [], planItems.fenced(notes)
     for n, x in enumerate(notes.split("\n")):
         if x.strip():  # a note line that looks like a checkbox item is escaped: it would become an item (not in code)

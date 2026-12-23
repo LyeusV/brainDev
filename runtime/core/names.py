@@ -23,6 +23,15 @@ DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
 MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,2}\.md$")  # says only when
 
 
+CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- \[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")
+CARD_BYTES = 4096  # enough of an inbox card for its fields and files
+
+
+def cardFiles(text: str) -> list[str]:
+    """The captured files an inbox card names (they lie next to it): a captured .md and its card are one."""
+    return [a or b for a, b in CARD_FILE.findall(text)]
+
+
 def dayName(folder: str, day: str) -> str:
     """plan-2026-12-22.md for ("plans", "2026-12-22")."""
     return f"{DAY_KINDS[folder]}-{day}.md"

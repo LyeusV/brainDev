@@ -22,7 +22,7 @@ if str(RUNTIME) not in sys.path:
     sys.path.insert(0, str(RUNTIME))
 
 
-def run(*args, data=None, input=None):
+def run(*args, data=None, input=None, cwd=None):
     env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
     return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
-                          encoding="utf-8", env=env, input=input)
+                          encoding="utf-8", env=env, input=input, cwd=cwd)

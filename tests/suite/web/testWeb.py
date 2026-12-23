@@ -1125,7 +1125,7 @@ class TestPlanTrees(Brain):
         self.assertEqual((day["rest"], day["open"]), (False, 2))  # "above" and "an idea" are open but not of the Plan
 
     def testNoteAfterCodeStaysWhole(self):
-        self.plan("## Plan\n- [ ] a\n  ```\n- [ ] in code\n  ```\n- [ ] b\n")
+        self.plan("## Plan\n- [ ] a\n  ```\n  - [ ] in code\nnot indented\n  ```\n- [ ] b\n")
         self.assertEqual([i[0] for i in self.items()], ["a", "b"])
         self.assertEqual(self.moveRest(), 2)
         self.assertEqual(self.text(), "## Plan\n")
@@ -1174,12 +1174,21 @@ class TestPlanTrees(Brain):
             plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "notes": shown})
         self.assertEqual((self.items(), self.text()), ([("a", False, shown)], "## Plan\n- [ ] a\n  ```\n  - [ ] in code\n  ```\n"))
 
+    def testOpenFenceInANoteTakesNoOtherItem(self):
+        self.plan("## Plan\n- [ ] deploy\n- [ ] call Ali\n- [ ] restart\n")
+        plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "deploy", "notes": "```\nnpm run deploy"})
+        plans.editItem(self.store, {"day": self.DAY, "line": 6, "text": "restart", "notes": "```\nnpm restart\n```"})
+        self.assertEqual([x[0] for x in self.items()], ["deploy", "call Ali", "restart"])
+        self.assertIn("- [ ] deploy\n  ```\n  npm run deploy\n  ```\n- [ ] call Ali\n", self.text())
+
     def testCapturedMarkdownFileWaitsOnce(self):
         from context import build  # noqa: PLC0415
         from doctor import doctor  # noqa: PLC0415
         from web.panels import review  # noqa: PLC0415
-        self.write("inbox/capture-2026-12-16.md", "---\ntype: capture\ncaptured: 2026-12-16 09:00\nfile: lecture.md\nstatus: new\n---\n# lecture\n")
+        self.write("inbox/capture-2026-12-16.md", "---\ntype: capture\ncaptured: 2026-12-16 09:00\nwhy: " + "çok " * 200 +
+                   "\nfile: lecture.md\nstatus: new\n---\n# lecture\n\n## Also captured\n\n- [[week 2.md]] (from `C:/x/week 2.md`)\n- see [[own.md]]\n")
         self.write("inbox/lecture.md", "# lecture\n")
+        self.write("inbox/week 2.md", "# lecture 2\n")
         self.write("inbox/own.md", "own\n")
         self.assertEqual(sorted(i["path"] for i in review.inbox(self.store)), ["inbox/capture-2026-12-16.md", "inbox/own.md"])
         self.assertIn("inbox: 2 waiting", build.inboxLine(self.brain, self.store.today()))

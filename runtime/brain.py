@@ -216,7 +216,8 @@ def main() -> None:
     p.add_argument("--brain", type=Path, help="brain folder")
     for name, helpText in [("link", "use the brain in a project folder"), ("unlink", "undo link")]:
         p = sub.add_parser(name, help=helpText)
-        p.add_argument("project", type=Path, nargs="?", default=Path.cwd(), help="project folder")
+        p.add_argument("project", type=Path, nargs="?", default=Path.cwd(),
+                       help="project folder" + (", or the project's name in the brain" if name == "unlink" else ""))
         p.add_argument("--brain", type=Path, help="brain folder")
         if name == "unlink":
             where = p.add_mutually_exclusive_group()
@@ -377,10 +378,15 @@ def main() -> None:
         brain = resolveBrain(args.brain)
         project = args.project.resolve()
         move = getattr(args, "move", None)
-        if args.command == "unlink" and move and not project.is_dir():  # a project name: unlinked already
-            links.moveProject(brain, str(args.project), move)
-            return
-        if not project.is_dir():
+        folders = [project]
+        if args.command == "unlink" and str(project) not in links.loadLinks():  # a project's name in the brain
+            folders = links.named(brain, str(args.project)) or folders
+            if len(folders) > 1 and not move:
+                sys.exit(f"error: {len(folders)} folders are linked as {args.project}, name one: {', '.join(map(str, folders))}")
+        if folders == [project] and not project.is_dir():
+            if move:  # unlinked already
+                links.moveProject(brain, str(args.project), move)
+                return
             sys.exit(f"error: {project} is not a folder.")
         if project == brain or brain in project.parents:
             sys.exit("error: the brain itself needs no link.")
@@ -395,9 +401,10 @@ def main() -> None:
             if args.command == "link":
                 links.link(project, brain, args.name, chosen)
             else:
-                entry = links.loadLinks().get(str(project), {})
+                entry = links.loadLinks().get(str(folders[0]), {})
                 name = entry.get("name") if isinstance(entry.get("name"), str) else project.name
-                links.unlink(project, brain)
+                for folder in folders:
+                    links.unlink(folder, brain)
                 if move:
                     links.moveProject(brain, name, move)
         except fsUtil.WriteRefused as e:  # e.g. a settings file that is a symlink (dotfiles)

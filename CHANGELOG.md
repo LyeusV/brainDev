@@ -2,6 +2,28 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.4 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.4.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (sync):
+- Both machines make the plan of the same day, one without its `# ` title: one `## Plan` with the items of both (0.26.3 made two).
+- A session card that the server files while you add a section to the diary stays under `## Sessions`.
+- When a picture or note gets a new name because two machines chose the same one, `![](image.png)` and `[text](../inbox/note.md)` follow it too, not only `[[...]]`.
+- Session start says why sync stopped (many notes gone at once, a merge of yours that is not finished) instead of "offline?".
+
+Fixed (projects):
+- `brain unlink <name> --archive` (or `--trash`), what the instructions tell the AI, now also takes the link away; before, it only moved the folder. `brain unlink <name>` works too, also when the project's folder is gone.
+
+Fixed (plans and diary):
+- A code fence left open in the notes of one plan item no longer swallows the items under it.
+- A card that quotes brain's own `## Related` block, or a diary with an open code fence, is filed once.
+
+Fixed:
+- Secret check: PowerShell may write into `private/` with its parameters in any order (`Out-File -Encoding utf8 private/...`); `[IO.File]::WriteAllText` into other notes is seen.
+- The inbox count takes captured `.md` files and their card as one, also with a long reason and with several files.
+- `brain doctor` no longer asks to list conflict copies in `knowledge/index.md`.
+
 ## 0.26.3 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.3.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

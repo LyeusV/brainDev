@@ -14,7 +14,7 @@ from pathlib import Path
 
 import host
 from core import lock
-from sync import sync
+from sync import guard, sync
 from sync.git import GitError
 
 START_TIMEOUT = 8    # seconds for the fetch at session start
@@ -66,7 +66,10 @@ def start(brain: Path) -> list[str]:
                          "compare each with its original and keep one (brain doctor lists them).")
     except lock.Busy:
         lines.append("brain sync: another sync is running; this session uses the local copy as it is.")
-    except (GitError, sync.SyncError, OSError) as e:
+    except (sync.SyncError, guard.Vanished) as e:  # it needs the user, not the network
+        sync.recordError(brain, e)
+        lines.append(f"brain sync: {e}")
+    except (GitError, OSError) as e:
         sync.recordError(brain, e)
         lines.append("brain sync: could not pull (offline?); working on the local copy, it syncs later.")
     try:

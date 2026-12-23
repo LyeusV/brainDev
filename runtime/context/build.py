@@ -53,7 +53,6 @@ OPEN_PLAN_DAYS = 14    # unfinished `- [ ]` items of earlier plans/ days, this m
 JOURNAL_DAYS = 7       # journal reminder when the last entry is older (and there is newer work)
 SOUL_WARN = 600        # memory/soul.md: never cut, warn above this (doctor too)
 PROFILE_WARN = 2500    # memory/profile.md: never cut, warn above this (doctor too)
-INBOX_HEAD_BYTES = 600  # inbox cards: only this much is read (for `captured:`)
 # Client limits on hook output; written as bytes with LF (main), so the count is exact. Keep a margin.
 CODEX_MAX_BYTES = 9000     # Codex: 10000 bytes (Turkish letters are 2 bytes)
 CLAUDE_MAX_UNITS = 9500    # Claude Code: 10000 UTF-16 units (an emoji is 2), else only a ~2000 char preview
@@ -90,7 +89,6 @@ WHY = re.compile(r"\s*\**\bWhy:\**.*?(?=\s*(?:\[permanent\])?\s*(?:~~)?\s*$)", r
 THREAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?\**(?:Status|Next step)\**:", re.I)
 JOURNAL_ENTRY = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})\s*$", re.M)
 CAPTURED = re.compile(r"^captured:\s*(\d{4}-\d{2}-\d{2})", re.M)
-CARD_FILE = re.compile(r"^file:[ \t]*(\S.*?)[ \t]*\r?$", re.M)  # a card's captured file, beside it
 MARKER = re.compile(r"\[truncated: (?:Why: parts dropped, )?read ([^\]]+)\]")
 ONBOARD_MIN_FACTS = 3  # fewer "- " lines in profile.md: add onboarding instruction
 ONBOARDING = """
@@ -366,10 +364,10 @@ def inboxLine(brain: Path, today: date) -> str:
             continue
         try:
             with f.open("rb") as fh:
-                text = fh.read(INBOX_HEAD_BYTES).decode("utf-8", "ignore")
+                text = fh.read(names.CARD_BYTES).decode("utf-8", "ignore")
             m = CAPTURED.search(text)
-            if m and (file := CARD_FILE.search(text)):
-                files.add(f.with_name(file.group(1)))
+            if m:
+                files.update(f.with_name(x) for x in names.cardFiles(text))
             day = date.fromisoformat(m.group(1)) if m else date.fromtimestamp(f.stat().st_mtime)
         except (OSError, ValueError):
             day = today

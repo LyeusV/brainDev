@@ -357,6 +357,20 @@ class TestSameNames(Two):
                 self.assertEqual(read(brain, f"inbox/invoice{end}.pdf"), f"\0{who}")
                 self.assertEqual(read(brain, f"notes/{who}.md"), "file: invoice.pdf\n")
 
+    def testMarkdownLinksFollowTheNewName(self):
+        for brain, who in ((self.a, "pc"), (self.b, "laptop")):
+            write(brain, "projects/shop/my image.png", f"\0{who}")
+            write(brain, "attachments/image.png", f"\0{who}")
+            write(brain, f"projects/shop/{who}.md", "![a](my%20image.png) ![b](<my image.png>) ![c](../../attachments/image.png \"t\") "
+                                                    "![d](image.png) ![e](https://x.io/attachments/image.png) [f](#my)\n")
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertIn("![a](my%20image.png) ", read(brain, "projects/shop/pc.md"))
+            self.assertEqual(read(brain, "projects/shop/laptop.md"),
+                             "![a](my%20image-2.png) ![b](<my image-2.png>) ![c](../../attachments/image-2.png \"t\") "
+                             "![d](image.png) ![e](https://x.io/attachments/image.png) [f](#my)\n")
+            self.assertEqual(read(brain, "projects/shop/my image-2.png"), "\0laptop")
+
     def testBothMoveATaskToTheSameProject(self):
         text = "---\nstatus: active\nproject: {}\n---\n# Paint the wall\n\nred\n\nblue\n"
         self.share("projects/app/task-2026-12-23.md", text.format("app"))
@@ -448,6 +462,13 @@ class TestLossBrake(Two):
         for rel in rels:
             (self.a / rel).unlink()
         return rels
+
+    def testSessionStartSaysWhySyncStopped(self):
+        from sync import hooks  # noqa: PLC0415
+        self.many()
+        lines = "\n".join(hooks.start(self.a))
+        self.assertIn("brain sync now restore", lines)
+        self.assertNotIn("offline", lines)
 
     def testManyStopTheSync(self):
         rels = self.many()

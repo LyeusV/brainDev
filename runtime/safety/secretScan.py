@@ -140,14 +140,15 @@ TARGET = r"(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}'|[^\s;|&<>()\"']{1,400})"  # one p
 WRITE_TARGETS = [re.compile(p, re.I) for p in (  # shell forms whose argument is the file written
     r"(?<![-=<>&0-9])[0-9&]?>>?(?![&=>])\|?[ \t]{0,10}" + TARGET,  # > x, >> x, 2> x, &> x, >| x; not 2>&1, >=, ->
     r"(?:^|[;&|\n({])[ \t]{0,10}tee\b(?:[ \t]{1,10}-{1,2}[A-Za-z-]{1,20})*[ \t]{1,10}" + TARGET,
-    r"(?:^|[;&|\n({])[ \t]{0,10}(?:ac|sc)[ \t]{1,10}(?!-)" + TARGET,  # Windows PowerShell: Add-Content, Set-Content
-    r"\b(?:Set-Content|Add-Content|Out-File)\b(?:[ \t]{1,10}-(?:Literal)?(?:File)?Path)?[ \t]{1,10}(?!-)" + TARGET,
-    r"\b(?:New-Item|ni)\b[ \t]{1,10}(?!-)" + TARGET,
-    r"\bNew-Item\b[^;&|\n]{0,200}?[ \t]-(?:Literal)?Path[ \t]{1,10}" + TARGET,
+    r"::(?:WriteAll|AppendAll)(?:Text|Lines|Bytes)\([ \t]{0,10}" + TARGET,  # PowerShell: [IO.File]::WriteAllText(x, ...)
     r"\bopen\([ \t]{0,10}" + TARGET + r"[ \t]{0,10},[ \t]{0,10}(?:mode[ \t]{0,3}=[ \t]{0,3})?[\"'][wax]",
     r"\bPath\([ \t]{0,10}" + TARGET + r"[ \t]{0,10}\)[ \t]{0,10}\.[ \t]{0,10}write_(?:text|bytes)\b",
     r"\b(?:(?:writeFile|appendFile)(?:Sync)?|createWriteStream)\([ \t]{0,10}(\"[^\"\n]{1,400}\"|'[^'\n]{1,400}')",  # node
 )]
+# PowerShell's writers (ac, sc: Add-Content, Set-Content in Windows PowerShell) and their arguments
+CMDLET = re.compile(r"(?:\b(?:Set-Content|Add-Content|Out-File|New-Item)\b|(?:^|[;&|\n({])[ \t]{0,10}(?:ac|sc|ni)(?=[ \t]))"
+                    r"((?:\"[^\"\n]{0,2000}\"|'[^'\n]{0,2000}'|[^;&|\n\"'>]){0,2000})", re.I)
+SWITCHES = ("-force", "-append", "-nonewline", "-noclobber", "-passthru", "-confirm", "-whatif", "-asbytestream", "-verbose")
 # sed/perl and their arguments up to the next ; & | > outside quotes
 IN_PLACE = re.compile(r"(?:^|[;&|\n(]|\bxargs)[ \t]{0,10}(?:sed|perl)\b((?:\"[^\"\n]{0,2000}\"|'[^'\n]{0,2000}'|"
                       r"[^;&|\n\"'>]){0,2000})")
@@ -294,6 +295,25 @@ def normPath(text: str) -> str:
     return re.sub(r"^/([a-z])/", r"\1:/", text)
 
 
+def cmdletTarget(args: list[str]) -> str:
+    """The file a PowerShell cmdlet writes: -Path (or -FilePath, -LiteralPath), else the first argument without a name;
+    New-Item's -Name comes behind it."""
+    named, first, name = {}, "", ""
+    for arg in args:
+        if re.match(r"-[A-Za-z]", arg):
+            name, _, value = arg.lower().partition(":")
+            if value:
+                named[name] = arg.partition(":")[2]
+            name = "" if value or any(s.startswith(name) for s in SWITCHES) else name
+        elif name:
+            named[name], name = arg, ""
+        else:
+            first = first or arg
+    path = next((v for n, v in named.items() if len(n) > 2 and any(p.startswith(n) for p in ("-path", "-filepath", "-literalpath", "-pspath"))), first)
+    inside = unquote(named.get("-name", ""))
+    return f"{unquote(path) or '.'}/{inside}" if inside else unquote(path)
+
+
 def writeTargets(command: str) -> list[tuple[int, str]]:
     """Paths the command writes to, as far as the text shows, with the place in the text: redirects (not 2>&1 or /dev/null),
     tee, Set-Content, Add-Content, Out-File, cp/mv/Copy-Item/Move-Item destination, open(path, 'w'), Path(path).write_text."""
@@ -306,6 +326,9 @@ def writeTargets(command: str) -> list[tuple[int, str]]:
         rest = [a for i, a in enumerate(args) if not a.startswith("-")
                 and not (i and re.match(r"-[A-Za-z]{0,5}[eEf]$|--expression$|--file$", args[i - 1]))]
         targets += [(m.start(), unquote(a)) for a in (rest if scripted else rest[1:])]  # without -e the first one is the script
+    for m in CMDLET.finditer(command):
+        if to := cmdletTarget(ARG.findall(m.group(1))):
+            targets.append((m.start(1), to))
     for m in COPY.finditer(command):
         args = [unquote(a) for a in ARG.findall(m.group(1)) if not a.startswith("-")]
         if len(args) >= 2:

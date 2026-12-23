@@ -49,7 +49,7 @@ class Days:
                     self.write(m, rel, text)
                 sync.init(m, str(remote))
             else:
-                subprocess.run(["git", "clone", "-q", str(remote), str(m)], check=True)
+                subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(remote), str(m)], check=True)
                 sync.turnOn(m)
             cfg = sync.config(m)
             cfg["machine"] = m.name

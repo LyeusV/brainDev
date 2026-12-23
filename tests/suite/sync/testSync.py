@@ -48,7 +48,7 @@ class SyncCase(unittest.TestCase):
         self.setMachine(self.a, "pc")
         sync.init(self.a, str(self.remote))
         self.b = root / "server"
-        subprocess.run(["git", "clone", "-q", str(self.remote), str(self.b)], check=True)
+        subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(self.remote), str(self.b)], check=True)
         self.setMachine(self.b, "server")
         sync.turnOn(self.b)
         self.detach = mock.patch.object(hooks, "background", side_effect=lambda brain, what: hooks.runBackground(brain, what))
@@ -828,7 +828,7 @@ class TestRealHooks(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stderr)
             mode = subprocess.run(["git", "-C", str(a), "ls-files", "-s", ".brain/brain"], capture_output=True, text=True)
             self.assertTrue(mode.stdout.startswith("100755"), mode.stdout)  # runnable on Linux even when pushed from Windows
-            subprocess.run(["git", "clone", "-q", str(remote), str(b)], check=True)
+            subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(remote), str(b)], check=True)
             self.assertFalse((b / ".claude/settings.json").exists())  # machine-local: not in the repo
             out = subprocess.run([sys.executable, str(b / ".brain/brain.py"), "setup"], capture_output=True, text=True)
             self.assertIn(".claude/settings.json", out.stdout)

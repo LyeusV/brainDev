@@ -574,7 +574,8 @@ def checkInbox(d: Doctor) -> None:
             cardsByName[n.path.name] = head
             t = mtime(n.path)
             waiting.append((head.get("captured", "")[:10] or (f"{date.fromtimestamp(t):%Y-%m-%d}" if t else ""), n.rel))
-            files |= {n.rel[:n.rel.rindex("/") + 1] + head["file"]} if head.get("captured") and head.get("file") else set()
+            if head.get("captured"):
+                files.update(n.rel[:n.rel.rindex("/") + 1] + x for x in names.cardFiles(n.text))
     waiting = [w for w in waiting if w[1] not in files]  # a captured .md and its card are one
     if waiting:
         oldest = min((w for w in waiting if w[0]), default=("",))[0] or "unknown"
@@ -595,7 +596,7 @@ def checkKnowledge(d: Doctor) -> None:
         return
     listed = {t.split("|")[0].split("#")[0].strip().lower() for t in WIKILINK.findall(index.text)}
     concept = [n for n in d.notes() if n.parts[0] == "knowledge" and n.path.suffix == ".md" and n.rel != index.rel
-               and not n.private]  # private/: counted by checkPrivate only, never named
+               and not n.private and not CONFLICT_NAME.search(n.path.name)]  # private/: counted by checkPrivate only, never named
     if missing := [n.rel for n in concept if n.path.stem.lower() not in listed]:
         d.add("warn", f"knowledge/index.md misses {len(missing)} notes: {short(missing)} (one line each: "
                       "- [[noteName]]: what it is)")
