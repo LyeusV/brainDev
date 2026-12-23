@@ -13,6 +13,7 @@ the old or the new one. Panel writes run one at a time (Web.writing), but for a 
 take their own locks.
 """
 
+import errno
 import hashlib
 import hmac
 import html
@@ -35,6 +36,7 @@ PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
 UPLOADS = ("/api/capture/upload", "/api/files/attach")  # the only POSTs whose body is a file, not JSON; its name ...: the query
 RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
+BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
@@ -71,6 +73,15 @@ class Request:
     target: str
     headers: object
     read: object = None
+
+
+def wellFormed(data):
+    """The JSON of a page with half characters (an emoji cut in two) replaced: they fit in no file."""
+    if isinstance(data, str):
+        return data if data.isascii() else data.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    if isinstance(data, list):
+        return [wellFormed(x) for x in data]
+    return {wellFormed(k): wellFormed(v) for k, v in data.items()} if isinstance(data, dict) else data
 
 
 def cookies(h) -> dict:
@@ -115,7 +126,7 @@ class Web:
         return r
 
     def json(self, status: int, data) -> Response:
-        return self.send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        return self.send(status, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))  # a file name on Linux may be no UTF-8
 
     def fail(self, status: int, code: str) -> Response:
         return self.json(status, {"error": code})
@@ -252,7 +263,11 @@ class Web:
             return self.fail(403 if locked else 503, "fileReadOnly" if locked else "busy")
         except (lock.Busy, fsUtil.Changed):  # nothing was written; the page sends it again later
             return self.fail(503, "busy")
+        except fsUtil.WriteRefused:  # a name Windows cannot hold, a place outside
+            return self.fail(400, "badInput")
         except Exception as e:  # the page shows a short reason; nothing else leaves the process
+            if isinstance(e, OSError) and (e.errno in BAD_NAME or getattr(e, "winerror", 0) == 123):
+                return self.fail(400, "badInput")
             return self.json(500, {"error": "serverError", "detail": f"{type(e).__name__}: {e}"[:300]})
         if isinstance(result, Response):
             return result
@@ -284,8 +299,8 @@ class Web:
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = {**query, "bytes": body} if path in UPLOADS else json.loads(body.decode("utf-8") or "{}")
-        except (UnicodeDecodeError, ValueError):
+            data = {**query, "bytes": body} if path in UPLOADS else wellFormed(json.loads(body.decode("utf-8") or "{}"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):
             return self.fail(400, "badBody")

@@ -812,6 +812,19 @@ class TestServerMode(Brain):
         self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **{**ok, "X_Brain_CSRF": "no"})[0], 403)
         self.assertEqual(self.call("POST", "/api/stop", {}, **ok)[0], 404)  # docker stops the container
 
+    def testOddInputIsNoServerError(self):
+        csrf = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["csrf"]
+        ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": csrf}
+        for folder in ("nul", "a\nb" if os.name == "nt" else "CON", "x" * 300, "AGENTS.md"):
+            status, body = self.call("POST", "/api/notes/create", {"folder": folder, "text": "x"}, **ok)
+            self.assertIn(status, (400, 403, 404), (folder, body))
+        status, body = self.call("POST", "/api/notes/create", {"text": "cut \ud83d emoji, whole \U0001f600"}, **ok)
+        self.assertEqual(status, 200, body)
+        self.assertEqual((self.brain / body["path"]).read_text(encoding="utf-8"), "cut \ufffd emoji, whole \U0001f600")
+        if sys.platform == "linux":  # a name that is no UTF-8 must not take the whole list away
+            (self.brain / "notes" / os.fsdecode(b"\xfd.md")).write_text("x")
+            self.assertEqual(self.call("GET", "/api/files?path=notes", Cf_Access_Jwt_Assertion="good")[0], 200)
+
     def testReadOnlyWritesNothing(self):
         from web.app import Web  # noqa: PLC0415
         from web.panels import PANELS  # noqa: PLC0415
