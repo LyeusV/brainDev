@@ -416,7 +416,7 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
   - Silme, düzenlemeye karşı kazanmaz: bir makinede çöpe giden, diğerinde düzenlenen not yerinde kalır.
   - İki makinede aynı adı almış iki ayrı not (`note-2026-12-22`) ikisi de kalır, ikincisi `note-2026-12-22-2` olur.
   - Windows'un kabul etmediği dosya adı (Linux'tan gelen) her yerde çalışan benzer bir ad alır.
-- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın. İlk yedek klasöre bakar: içinde başka dosyalar varsa reddeder, çünkü yedek onları taşırdı.
+- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın. İlk yedek, klasörü ayarladıktan hemen sonra başlar ve klasöre bakar: içinde başka dosyalar varsa reddeder, çünkü yedek onları taşırdı.
 - **`private/`:** repoda ve Drive'da düz durur (özel repo); ajanlar sen istemedikçe okumaz.
 </details>
 

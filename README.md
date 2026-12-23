@@ -396,7 +396,7 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
   - A delete never wins over an edit: a note trashed on one machine and edited on the other stays.
   - Two different notes that got the same name on two machines (`note-2026-12-22`) both stay, the second as `note-2026-12-22-2`.
   - A file name Windows cannot hold (from Linux) gets a similar name that works everywhere.
-- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup looks into the folder: one that holds other files is refused, because a backup would move them away.
+- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup starts right after you set the folder and looks into it: one that holds other files is refused, because a backup would move them away.
 - **`private/`** is plain text in the repo and in Drive (a private repo); agents do not read it.
 </details>
 
