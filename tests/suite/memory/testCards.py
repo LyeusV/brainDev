@@ -183,7 +183,7 @@ class TestArchive(unittest.TestCase):
     def testDecisionToProject(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"),
                    card("2026-12-04", "storage", "**Project:** [[notesApp]]\n**Decision:** use SQLite. Why: speed."),
-                   card("2026-12-03", "notesapp", "**Decision:** LF only"),
+                   card("2026-12-03", "x", "**Project:** [[projects/notesApp/notesApp]]\n**Decision:** LF only"),
                    card("2026-12-02", "misc", "**Decision:** something"),
                    card("2026-12-01", "z", "**Project:** ghost\n**Decision:** lost?"),
                    card("2026-11-30", "notesApp", "**Decision:** old one"))
@@ -293,6 +293,13 @@ class TestArchive(unittest.TestCase):
         cards.archive(self.brain, NOW)
         text = threads.read_text(encoding="utf-8")
         self.assertEqual((text.count("### "), "an example" in text), (1, False))
+
+    def testTopicWithADotlessI(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "\u0131\u015f\u0131k", "**Open:** bulbs"))
+        threads = self.brain / "memory" / "threads.md"
+        threads.write_text("# Open Threads\n\n### I\u015f\u0131k\nStatus: going (2026-11-20)\n\n## Closed\n", encoding="utf-8")
+        cards.archive(self.brain, NOW)
+        self.assertEqual(threads.read_text(encoding="utf-8").count("### "), 1)
 
     def testTurkishNothingOpensNoTopic(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** Yok."))

@@ -29,18 +29,11 @@ def every(st: dict) -> str:
             "manual": "only brain sync now"}[st["mode"]]
 
 
-def masked(value):
-    """value without the names of files in private/ (an agent may read it)."""
-    if isinstance(value, dict):
-        return {k: masked(v) for k, v in value.items()}
-    return [masked(v) for v in value] if isinstance(value, list) else fsUtil.inWords(value) if isinstance(value, str) else value
-
-
 def printStatus(brain: Path, asJson: bool) -> None:
     st = sync.status(brain)
     st["service"] = service.status(brain) if (brain / ".git").is_dir() else {}
     if asJson:
-        print(json.dumps(masked(st), indent=1))
+        print(json.dumps(fsUtil.masked(st), indent=1))
         return
     if not st["enabled"]:
         for w in st["warnings"]:

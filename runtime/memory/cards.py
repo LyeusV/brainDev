@@ -88,7 +88,8 @@ def said(content: str, mark: str) -> list[str]:
 
 
 def low(text: str) -> str:
-    return text.replace("\u0130", "i").lower()
+    """To compare topics: a dotless i is an i too (the card says "isik", threads.md says it with Turkish letters)."""
+    return text.replace("\u0130", "i").lower().replace("\u0131", "i")
 
 
 def closedOn(text: str, topic: str) -> str | None:
@@ -125,7 +126,9 @@ def diaryStart(brain: Path, day: str) -> str:
 
 def findProject(brain: Path, name: str) -> Path | None:
     """projects/<p>/<p>.md for a project named exactly name (case ignored), or None."""
-    name = name.strip()
+    name = name.strip().removesuffix(".md")
+    if name.startswith("projects/"):  # a link with its whole path
+        name = name.split("/")[1]
     root = brain / "projects"
     if not name or not root.is_dir():
         return None

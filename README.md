@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.11` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.12` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -275,7 +275,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `undo [<session>] [--diff]` / `undo --list` | what an agent session changed in the brain (default: the agent's own session, else the last one that changed something) / the sessions; web changes of a day: `undo <YYYYMMDD>` |
 | `undo [<session>] --apply [--force]` | takes it back (the session's version goes to `trash/`); `--force`: also files somebody else changed later or may have changed |
 | `trash <path>...` | moves to the trash (`trash/YYYY-MM-DD-HHmm/<old path>`) |
-| `restore [<path>]` | lists the trash or puts something back (never over a file) |
+| `restore [<path>]` | lists the trash (files of `private/` are only counted) or puts something back (never over a file) |
 | `trash empty [--yes]` | empties the trash for good (only you) |
 | `delete` | removes the whole brain and everything it wrote on this computer, for good (only you: it lists first and asks for the folder's name) |
 | `cards [--preview]` | files due session cards (also by itself at session start) |

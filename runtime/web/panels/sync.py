@@ -3,6 +3,7 @@ Long jobs (Drive) run detached (brain sync bg ...); the page polls this panel fo
 
 import time
 
+from core import fsUtil
 from web.panels.base import PanelError
 
 NAME = "sync"
@@ -19,7 +20,7 @@ def data(store, query: dict) -> dict:
     st["driveTestRunning"] = bool(state.get("driveTestRunning")) and time.time() - float(state["driveTestRunning"]) < 600
     st["lastDriveTest"] = state.get("lastDriveTest")
     st["driveTestError"] = state.get("driveTestError")
-    return st
+    return fsUtil.masked(st) if store.hiddenRel("private/x") else st
 
 
 def now(store, body: dict) -> dict:

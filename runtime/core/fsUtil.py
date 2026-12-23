@@ -123,6 +123,22 @@ def inWords(rel: str) -> str:
     return "a file in private/" if isPrivate(rel) else rel
 
 
+PRIVATE_NAME = re.compile(r"""(['"`])(?:[^'"`\n]*[/\\])?private[/\\]+[^'"`\n]+\1|
+    (?<![^\s'"`(])(?:[^\s'"`(]*[/\\])?private[/\\]+(?:[^\s'"`.:,;)]|\.\w)[^'"`\n]*?(?=$|[\n'"`]|:\s|,\s|\s(?:is|has|in)\s|\s\()""", re.I | re.X)
+
+
+def hidePrivate(text: str) -> str:
+    """A message of git or the system without the names of files in private/."""
+    return PRIVATE_NAME.sub("a file in private/", text)
+
+
+def masked(value):
+    """inWords for every text in a dict or list."""
+    if isinstance(value, dict):
+        return {k: masked(v) for k, v in value.items()}
+    return [masked(v) for v in value] if isinstance(value, list) else inWords(value) if isinstance(value, str) else value
+
+
 def readOnly(path: Path) -> bool:
     try:
         st = os.stat(path)

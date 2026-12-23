@@ -10,6 +10,7 @@ from unittest import mock
 from tests.helpers import run
 
 from context import build  # noqa: E402
+from core.sections import BLOCKS  # noqa: E402
 from tasks import tasks  # noqa: E402
 from web.panels import tasks as panel  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
@@ -208,6 +209,18 @@ class TestTasks(unittest.TestCase):
         other = build.build(self.brain, project="blog")
         self.assertNotIn("Use tabs", other)
         self.assertIn("Short answers", other)
+
+    def testNewSectionsStandAboveTheRelatedBlock(self):
+        block = f"{BLOCKS['related'][0]}\n## Related\n- [[a]]\n{BLOCKS['related'][1]}\n"
+        text = tasks.addProof(tasks.setDescription(f"# t\n\n{block}", "words"), "- shown\n")
+        self.assertEqual(text, f"# t\n\n## Notes\nwords\n\n## Done\n- shown\n\n{block}")
+        self.assertEqual(tasks.addProof(text, "- again\n"), text.replace("- shown", "- again\n- shown"))
+
+    def testHeadingsInACodeFence(self):
+        text = "# t\n\n## Notes\n```md\n## Done\n- example\n```\nafter\n"
+        self.assertEqual(tasks.description(text), "```md\n## Done\n- example\n```\nafter")
+        self.assertEqual(tasks.setDescription(text, tasks.description(text)), text)
+        self.assertEqual(tasks.addProof(text, "- shown\n"), text + "\n## Done\n- shown\n")
 
     def testRelatedBlockIsNotTheTasksText(self):
         from links import auto  # noqa: PLC0415

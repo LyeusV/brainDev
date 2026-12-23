@@ -90,6 +90,12 @@ class TestDoctor(Base):
         self.assertTrue((self.brain / "memory" / "soul.md").is_file())
         self.assertTrue((self.brain / "knowledge" / "index.md").is_file())
 
+    def testKnowledgeIndexWithWholePaths(self):
+        for name in ("tips", "more"):
+            (self.brain / "knowledge" / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+        (self.brain / "knowledge" / "index.md").write_text("# Knowledge\n- [[knowledge/tips]]: t\n- [[more.md|m]]: m\n", encoding="utf-8")
+        self.assertFalse(self.has(self.levels(), "warn", "knowledge/index.md misses"))
+
     def testNotes(self):
         (self.brain / "resources" / "a b.md").write_text(
             "---\nreviewAt: 2026-12-01\n---\n[[gone]] [[c]] [x](nope.md) `[[example]]`\n")

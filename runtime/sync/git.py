@@ -6,6 +6,8 @@ import signal
 import subprocess
 from pathlib import Path
 
+from core import fsUtil
+
 LOCAL_TIMEOUT = 120
 NET_TIMEOUT = 1800  # a big file on a slow line takes long; a dead line is noticed by SLOW after 20 s
 SLOW = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
@@ -20,7 +22,10 @@ FIXED = ("-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.
 
 
 class GitError(Exception):
-    """git failed or timed out; str() is git's own short message."""
+    """git failed or timed out; str() is git's own short message, without names of private files (agents read it)."""
+
+    def __init__(self, message: str):
+        super().__init__(fsUtil.hidePrivate(message))
 
 
 def env(author: str, extra: dict | None = None) -> dict:

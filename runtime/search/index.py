@@ -372,7 +372,7 @@ def phrase(text: str) -> str:
         forms = ["".join("\u0131" if x in chosen else c for x, c in enumerate(low))
                  for n in range(len(at) + 1) for chosen in map(set, itertools.combinations(at, n))]
     else:
-        forms = [low]
+        forms = [text.lower(), low]
         for w in dict.fromkeys(w for w in WORD.findall(low) if "i" in w):
             if len(forms) <= 32:
                 forms += [f.replace(w, w.replace("i", "\u0131")) for f in forms]

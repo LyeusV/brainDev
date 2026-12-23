@@ -2,6 +2,20 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.12 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.12.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (private/):
+- Names of files in `private/` no longer reach an agent through git's error messages (a locked file, a push GitHub refused), `brain undo` of what the web page made there, the list of `brain restore`, or the Sync page when `private/` is hidden.
+
+Fixed (small things):
+- A session card about "ışık" goes under the open topic "Işık" instead of opening a second one. A card that names its project with the whole path (`[[projects/shop/shop]]`) files its decision there.
+- Task notes: a new `## Notes` or `## Done` goes above brain's own block; a `## Done` in a code block is no heading.
+- A plan item moved to a day whose file has no line end at its end, and sent again after a lost answer, was refused.
+- A long phrase in quotes with many i and ı is found as it was typed.
+- Doctor: a note listed with its whole path in `knowledge/index.md` is listed; a template is no task.
+
 ## 0.26.11 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.11.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

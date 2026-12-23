@@ -20,7 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
-from core.sections import blockStart
+from core.sections import appendTo, blockStart, inCode, section
 from safety.textClean import fold
 
 STATUSES = ("inbox", "active", "waiting", "blocked", "done", "cancelled")
@@ -147,15 +147,30 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 MARK = re.compile(r"<!-- brain:\w+ (?:start|end)[^\n]*?-->\n?")
 
 
+def heading(pattern: re.Pattern, text: str) -> re.Match | None:
+    """The first such heading; one in a code fence is an example."""
+    code = inCode(text)
+    return next((m for m in pattern.finditer(text) if not code(m.start())), None)
+
+
+def addProof(text: str, line: str) -> str:
+    """text with line as the newest under `## Done`."""
+    at = section(text, "Done")
+    if not at:
+        return appendTo(text, "Done", line)
+    head = text[at[0]:].split("\n", 1)[0]
+    return text[:at[0]] + head + "\n" + line + text[at[0] + len(head) + 1:]
+
+
 def notesEnd(rest: str) -> int:
     """Where the `## Notes` body ends in rest: at `## Done`, or at a block brain writes (## Related), else at its end."""
-    m, block = END.search(rest), blockStart(rest)
+    m, block = heading(END, rest), blockStart(rest)
     return min(m.start() if m else len(rest), len(rest) if block is None else block)
 
 
 def description(text: str) -> str:
     """The task's own text: the body of its `## Notes` section (up to `## Done` or brain's own block), without the template comment."""
-    m = NOTES.search(text)
+    m = heading(NOTES, text)
     if not m:
         return ""
     rest = text[m.end():]
@@ -167,15 +182,17 @@ def setDescription(text: str, value: str) -> str:
     """text with the `## Notes` body replaced by value (the section is added if missing, before `## Done`). A
     `## Done` or `## Notes` line in value becomes `### `: it would end the section. A comment in the old body, which
     description() does not show, stays under it."""
-    value = END.sub(lambda h: "#" + h.group(0), MARK.sub("", value.replace("\r\n", "\n"))).strip("\n").rstrip()
-    m = NOTES.search(text)
+    value = MARK.sub("", value.replace("\r\n", "\n"))
+    code = inCode(value)
+    value = END.sub(lambda h: h.group() if code(h.start()) else "#" + h.group(), value).strip("\n").rstrip()
+    m = heading(NOTES, text)
     if not m:
         if not value:
             return text
-        done = END.search(text)
+        done = heading(END, text)
         if done:
             return text[:done.start()].rstrip("\n") + f"\n\n## Notes\n{value}\n\n" + text[done.start():]
-        return text.rstrip("\n") + f"\n\n## Notes\n{value}\n"
+        return appendTo(text, "Notes", value + "\n")
     rest = text[m.end():]
     if hidden := [c for c in COMMENT.findall(rest[:notesEnd(rest)]) if c not in value]:
         value = "\n\n".join(x for x in (value, "\n".join(hidden)) if x)
@@ -302,8 +319,7 @@ def done(brain: Path, name: str, proof: str = "", expected: str | None = None) -
         text = setFields(text, {"status": "done", "done": t["status"] == "done" and t["done"] or today()})
         if proof:
             line = f"- {stamp}: {proof}\n"
-            m = re.search(r"(?m)^## Done[ \t]*$", text)
-            text = (text[:m.end()] + "\n" + line + text[m.end() + 1:] if m else text.rstrip("\n") + "\n\n## Done\n" + line)
+            text = addProof(text, line)
         return text
     return update(brain, t["path"], change, expected)
 
@@ -373,8 +389,7 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
             text = text[:at] + (body if n else f"# {title}\n" + body)
         if closing and proof:
             line = f"- {datetime.now():%Y-%m-%d %H:%M}: {proof}\n"
-            m = re.search(r"(?m)^## Done[ \t]*$", text)
-            text = (text[:m.end()] + "\n" + line + text[m.end() + 1:] if m else text.rstrip("\n") + "\n\n## Done\n" + line)
+            text = addProof(text, line)
         return text
 
     if not moved:

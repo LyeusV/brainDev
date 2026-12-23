@@ -549,7 +549,7 @@ def checkNoteFields(d: Doctor) -> None:
     reviews = []
     for n in d.readable():
         head = frontmatter(n.text)
-        if head.get("type") == "task" and head.get("status") not in TASK_STATUS:
+        if head.get("type") == "task" and head.get("status") not in TASK_STATUS and n.parts[0] != "templates":
             d.add("warn", f"task status '{head.get('status', '')}' not one of {', '.join(sorted(TASK_STATUS))}: {n.rel}")
         due = head.get("reviewat", "")  # keys are lowercased
         if due and DAY.fullmatch(due[:10]) and due[:10] <= today:
@@ -608,7 +608,8 @@ def checkKnowledge(d: Doctor) -> None:
     index = d.note("knowledge/index.md")
     if not index or index.text is None:
         return
-    listed = {t.split("|")[0].split("#")[0].strip().rstrip("\\").strip().lower() for t in WIKILINK.findall(index.text)}
+    listed = {t.split("|")[0].split("#")[0].strip().rstrip("\\").strip().lower().removesuffix(".md").rsplit("/", 1)[-1]
+              for t in WIKILINK.findall(index.text)}
     concept = [n for n in d.notes() if n.parts[0] == "knowledge" and n.path.suffix.lower() == ".md" and n.rel != index.rel
                and not n.private and not CONFLICT_NAME.search(n.path.name)]  # private/: counted by checkPrivate only, never named
     if missing := [n.rel for n in concept if n.path.stem.lower() not in listed]:

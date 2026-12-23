@@ -64,6 +64,9 @@ WAITS = 600                # seconds: a file that cannot be put in place for lon
 class SyncError(Exception):
     """A sync step failed; the brain is unchanged or consistent (nothing half-merged is left)."""
 
+    def __init__(self, message: str):
+        super().__init__(fsUtil.hidePrivate(message))
+
 
 class ConfigUnreadable(SyncError):
     """config.json exists but cannot be read right now (another process replaces it); try again."""
@@ -174,7 +177,7 @@ def held(brain: Path, wait: float):
 
 
 def recordError(brain: Path, error: Exception) -> None:
-    updateState(brain, lastError={"time": f"{datetime.now():%Y-%m-%d %H:%M}", "message": str(error)[:300]})
+    updateState(brain, lastError={"time": f"{datetime.now():%Y-%m-%d %H:%M}", "message": fsUtil.hidePrivate(str(error))[:300]})
 
 
 # ---------- git helpers ----------
@@ -645,7 +648,7 @@ def tick(brain: Path) -> str:
     except (GitError, SyncError, OSError) as e:
         recordError(brain, e)
         updateState(brain, failures=int(state(brain).get("failures") or 0) + 1)
-        result = f"error: {e}"
+        result = f"error: {fsUtil.hidePrivate(str(e))}"
     from sync import drive  # noqa: PLC0415
     drive.daily(brain)  # also after a failed turn: then the second backup matters most
     return result

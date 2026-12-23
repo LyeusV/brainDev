@@ -44,6 +44,24 @@ class TestTrash(unittest.TestCase):
         self.assertEqual(self.note.read_text(encoding="utf-8"), "a")
         self.assertFalse((self.brain / "trash").exists())
 
+    def testTheListNamesNoPrivateFile(self):
+        note = self.brain / "private" / "bankName.md"
+        note.parent.mkdir(exist_ok=True)
+        note.write_text("x", encoding="utf-8")
+        self.cli("trash", "private/bankName.md", "resources/topic/a.md")
+        out = self.cli("restore").stdout
+        self.assertIn("resources/topic/a.md", out)
+        self.assertIn("(and 1 files of private/", out)
+        self.assertNotIn("bankName", out)
+        self.assertEqual(self.cli("restore", "private/bankName.md").returncode, 0)
+        self.assertTrue(note.is_file())
+        shop = self.brain / "projects" / "shop" / "private" / "bankName.md"
+        shop.parent.mkdir(parents=True)
+        shop.write_text("x", encoding="utf-8")
+        self.cli("trash", "projects/shop")
+        self.assertEqual(self.cli("restore", "projects/shop").stdout, "restored a file in private/\n")
+        self.assertTrue(shop.is_file())
+
     def testAFolderWithASlashAtItsEnd(self):
         self.assertEqual(self.cli("trash", "resources/topic/").returncode, 0)
         r = self.cli("restore", "resources/topic/")

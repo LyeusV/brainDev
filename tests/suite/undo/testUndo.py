@@ -14,6 +14,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +24,7 @@ from core import paths  # noqa: E402
 from sync import sync  # noqa: E402
 from tests.suite.sync.testSync import SyncCase, read, write  # noqa: E402
 from undo import cli, journal, store  # noqa: E402
+from web.store import Store as WebStore  # noqa: E402
 
 HOOKS = {"start": "sessionStart", "prompt": "userPrompt", "tool": "preToolUse", "stop": "stop"}
 
@@ -527,6 +529,17 @@ class TestContent(Brain):
             out = self.undo(f"sessDEL{n}", "--diff").stdout
             self.assertIn("not without --force: it went to private/", out)
             self.assertNotIn("zzSecret", out)
+
+    def testWhatTheWebPageMadeInPrivateIsNotNamed(self):
+        self.turn("sessAAAA", lambda: self.put("knowledge/a.md", "a\n"))
+        with mock.patch.object(journal, "WRITER", "web"):
+            WebStore(self.brain).write("private/bankName.md", "# x\n", "web")
+        web = f"web-{datetime.now():%Y%m%d}"
+        out = self.undo(web).stdout + self.undo(web, "--apply").stdout
+        self.assertIn("to trash/   a file in private/  (new)", out)
+        self.assertIn("a file in private/: made by the session, moved to trash/", out)
+        self.assertNotIn("bankName", out)
+        self.assertFalse((self.brain / "private/bankName.md").exists())
 
     def testAnotherPrivateNoteIsNoReason(self):
         """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""

@@ -220,6 +220,8 @@ class TestIndex(unittest.TestCase):
             self.assertEqual(self.paths(q), ["notes/pen.md"], q)
         write(self.brain, "notes/light.md", "I\u015f\u0131k yolu boyunca\n")
         self.assertEqual(self.paths('"\u0131\u015f\u0131k yolu"'), ["notes/light.md"])  # FTS reads its first letter as i
+        write(self.brain, "notes/long.md", "Bu k\u0131rm\u0131z\u0131 kitapl\u0131k bir bildiri\n")
+        self.assertEqual(self.paths('"k\u0131rm\u0131z\u0131 kitapl\u0131k bir bildiri"'), ["notes/long.md"])  # many, both kinds in a word
         self.assertEqual(self.paths('"kalem kirmizi"'), [])
         self.assertEqual(self.paths('"iki kisi izin istedi ise iki kisilik bir bilet"'), [])  # very many of them
         self.assertEqual(index.words("\u0130\u00e7in \u0130stanbul istanbul"), ["istanbul", "istanbul"])

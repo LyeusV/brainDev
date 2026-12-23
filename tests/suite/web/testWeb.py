@@ -880,6 +880,9 @@ class TestAccessToken(unittest.TestCase):
     def who(self, token):
         return self.access.identity({"cf-access-jwt-assertion": token}, {})
 
+    def testBracketsThousandsDeep(self):
+        self.assertIsNone(self.who(b64url(b"[" * 100000 + b"]" * 100000) + ".e30.AA"))
+
     def testGood(self):
         self.assertEqual(self.who(self.token()), "me@example.com")
         self.assertEqual(self.who(self.token(aud="aud1")), "me@example.com")  # aud as one string
@@ -1288,6 +1291,13 @@ class TestPlanTrees(Brain):
         plans.editItem(self.store, body)
         plans.editItem(self.store, {**body, "newText": "oat milk"})
         self.assertIn("## Plan\n- [ ] b\n- [ ] oat milk\n\n## Notes\n- [ ] milk\n", self.store.read(f"plans/plan-{self.NEXT}.md"))
+        for n, before in enumerate(("## Plan\n- [ ] milk", "- [ ] milk")):  # no line end at the end of the file
+            self.plan("## Plan\n- [ ] milk\n")
+            self.plan(before, self.NEXT)
+            body = {"id": f"66666666-fff{n}", "day": self.DAY, "line": 1, "text": "milk", "newDay": self.NEXT}
+            plans.editItem(self.store, body)
+            plans.editItem(self.store, {**body, "newText": "oat milk"})
+            self.assertEqual(self.store.read(f"plans/plan-{self.NEXT}.md").strip().split("- [ ] ")[1:], ["milk\n" + "\n## Plan\n" * n, "oat milk"])
 
     def testFilesWithWindowsLineEnds(self):
         """Notepad and PowerShell write CRLF: a plan got a second `## Plan`, diary sessions were not shown, code became links."""

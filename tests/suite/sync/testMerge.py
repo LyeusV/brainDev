@@ -503,6 +503,15 @@ class TestSettingsAndWarnings(Two):
         write(self.a, "notes/n.md", "n\n")
         self.assertIn("Large files", sync.tick(self.a))
 
+    def testARefusalNamesNoPrivateFile(self):
+        hook = self.remote / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\necho 'error: File private/bank pin.mp4 is 123.00 MB; this exceeds the limit, GH001'\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        write(self.a, "notes/n.md", "n\n")
+        said = [sync.tick(self.a) for _ in range(4)][-1] + str(sync.status(self.a)) + str(sync.warnings(self.a))
+        self.assertIn("a file in private/ is 123.00 MB", said)
+        self.assertNotIn("bank", said)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -194,7 +194,7 @@ def put(store, rel: str, new: list[str]) -> int:
 
     def write(old: str) -> str:
         text = addLines(old, new)
-        same = next((n for n, (a, b) in enumerate(zip(old.split("\n"), text.split("\n"))) if a != b), old.count("\n"))  # lines above it
+        same = next((n for n, (a, b) in enumerate(zip(old.split("\n"), text.split("\n"))) if a != b), old.count("\n") + 1)  # lines above it
         at[0] = next((b.start for b in planItems.items(text) if b.start >= same), 0)
         return text
     store.update(rel, write, LOCK, store.fromTemplate("plans", day))

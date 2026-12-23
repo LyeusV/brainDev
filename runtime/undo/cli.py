@@ -36,11 +36,17 @@ def counted(old: list[str], now: list[str]) -> str:
     return f"+{lines.count('+')} -{lines.count('-')} lines"
 
 
+def told(line: str, items: list[dict]) -> str:
+    """line without the names of files in private/ (an agent may read it)."""
+    for rel in sorted({r for i in items for r in (i["rel"], i.get("to")) if r and fsUtil.isPrivate(r)}, key=len, reverse=True):
+        line = line.replace(rel, fsUtil.inWords(rel))
+    return line
+
+
 def describe(brain: Path, st: Store, it: dict, diff: bool) -> list[str]:
     both = texts(brain, st, it) if it["action"] in ("restore", "recreate") else None
     if it["action"] == "move":
-        to = "private/" if fsUtil.isPrivate(it["to"]) else it["to"]
-        line = f"  {WORDS['move']}  {it['rel']} -> {to}"
+        line = f"  {WORDS['move']}  {it['rel']} -> {it['to']}"
     else:
         line = f"  {WORDS[it['action']]}  {it['rel']}"
     notes = [HINT[it["action"]] + (f" {counted(*both)}" if both and it["action"] == "restore" else ""), it["why"]]
@@ -63,7 +69,7 @@ def show(brain: Path, s: dict, items: list[dict], diff: bool) -> list[dict]:
     print(f"session {s['id']}" + (f" (the undo of {s['about']})" if s["about"] else "") + ": undo would")
     with Store(brain, wait=10) as st:
         for it in rest[:SHOWN]:
-            print("\n".join(describe(brain, st, it, diff)))
+            print(told("\n".join(describe(brain, st, it, diff)), items))
     if len(rest) > SHOWN:
         print(f"  ... and {len(rest) - SHOWN} more files")
     if same:
@@ -110,7 +116,7 @@ def undo(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool,
         extra = f"; {len(todo) - len(free)} more with --force" if len(free) < len(todo) else ""
         print(f"preview only: {len(free)} files{extra}. To undo: brain undo {s['id']} --apply")
         return 0
-    lines = journal.apply(brain, s, todo, force)
+    lines = [told(x, items) for x in journal.apply(brain, s, todo, force)]
     more = set([x for x in lines[:-1] if not x.startswith(("failed ", "skipped "))][SHOWN:])
     print("\n".join(x for x in lines if x not in more))
     if more:

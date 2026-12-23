@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.11` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.12` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -283,7 +283,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `undo [<oturum>] [--diff]` / `undo --list` | bir ajan oturumunun beyindeki değişikliklerini gösterir (varsayılan: ajanın kendi oturumu, yoksa bir şey değiştiren son oturum) / oturumlar; web'in o günkü değişiklikleri: `undo <YYYYMMDD>` |
 | `undo [<oturum>] --apply [--force]` | geri alır (oturumun hâli `trash/`'e); `--force`: başkasının sonradan değiştirdiği ya da değiştirmiş olabileceği dosyalar da |
 | `trash <yol>...` | çöpe taşır (`trash/YYYY-MM-DD-HHmm/<eski yol>`) |
-| `restore [<yol>]` | çöpü listeler ya da geri koyar (üzerine yazmaz) |
+| `restore [<yol>]` | çöpü listeler (`private/` dosyalarını yalnız sayar) ya da geri koyar (üzerine yazmaz) |
 | `trash empty [--yes]` | çöpü kalıcı boşaltır (yalnız sen) |
 | `delete` | bütün beyni ve bu bilgisayara yazdığı her şeyi kalıcı siler (yalnız sen: önce listeler, klasör adını yazdırır; geri dönüşü yok) |
 | `cards [--preview]` | vakti gelen oturum kartlarını taşır (oturum başında kendiliğinden de) |

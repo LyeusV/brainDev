@@ -115,7 +115,7 @@ class Access:
             header = json.loads(b64(head))
             claims = json.loads(b64(body))
             signature = b64(sig)
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):  # RecursionError: brackets in brackets, thousands deep
             return None
         if not isinstance(header, dict) or not isinstance(claims, dict) or header.get("alg") != "RS256":
             return None

@@ -211,13 +211,17 @@ def deleteForGood(brain: Path, idents: list[str]) -> list[str]:
 def restore(brain: Path, path: str | None) -> None:
     found = items(brain)
     if not path:
-        print("\n".join(f"{stamp}/{rel}" for stamp, rel in found) or "trash is empty")
+        shown = [f"{stamp}/{rel}" for stamp, rel in found if not fsUtil.isPrivate(rel)]
+        if len(shown) < len(found):  # an agent may read this list
+            shown.append(f"(and {len(found) - len(shown)} files of private/: their names are in {TRASH}/)")
+        print("\n".join(shown) or "trash is empty")
         return
     path = path.replace("\\", "/").removeprefix(f"{TRASH}/").rstrip("/")
     match = [(s, r) for s, r in found if f"{s}/{r}" == path or r == path or f"{s}/{r}".startswith(path + "/")
              or r.startswith(path + "/")]
     if not match:
         sys.exit(f"error: {path} is not in the trash; see brain restore")
+    said = (lambda rel: rel) if fsUtil.isPrivate(f"{path}/x") else fsUtil.inWords  # a file of private/ that was not asked for by name
     stamp = match[0][0]  # newest
     moved = 0
     for s, rel in match:
@@ -229,15 +233,15 @@ def restore(brain: Path, path: str | None) -> None:
             continue
         dst = brain / rel
         if dst.exists():
-            print(f"skipped {rel}: a file is already there; not overwritten")
+            print(f"skipped {said(rel)}: a file is already there; not overwritten")
             continue
         refused(brain, dst)
         try:
             carry(brain / TRASH / s / rel, dst)
         except TrashError as e:
-            print(f"skipped {rel}: {e}")
+            print(f"skipped {said(rel)}: {e if said(rel) == rel else e.code}")
             continue
-        print(f"restored {rel}")
+        print(f"restored {said(rel)}")
         moved += 1
     removeEmpty(brain / TRASH)
     if moved < sum(1 for s, _ in match if s == stamp):
@@ -270,7 +274,7 @@ def empty(brain: Path, yes: bool) -> None:
     removeEmpty(brain / TRASH)  # only what was counted above goes: a note may have come into the trash meanwhile
     print(f"deleted {len(found) - len(left)} files")
     if left:
-        sys.exit(f"error: {len(left)} files are open in another program, close it and run again: {', '.join(left[:5])}")
+        sys.exit(f"error: {len(left)} files are open in another program, close it and run again: {', '.join(map(fsUtil.inWords, left[:5]))}")
 
 
 def removeEmpty(root: Path) -> None:
