@@ -237,6 +237,21 @@ class TestTurns(Brain):
         self.assertIn("skipped knowledge/a.md: there is a new file at its place", self.undo("sessLOWR", "--apply").stdout)
         self.assertEqual(self.text("knowledge/A.MD"), "codex\n")
 
+    @unittest.skipUnless(os.name == "nt", "names that differ only in case are two files elsewhere")
+    def testMoveWaitsForTheMoveThatFreesItsPlace(self):
+        self.put("knowledge/m.md", "M\n")
+
+        def work():
+            os.rename(self.brain / "knowledge/m.md", self.brain / "projects/x.md")
+            os.rename(self.brain / "knowledge/a.md", self.brain / "knowledge/M.MD")
+        self.turn("sessWAIT", work)
+        after = self.files()
+        back = self.undo("sessWAIT", "--apply").stdout.split("brain undo ")[-1].split()[0]
+        self.assertEqual({r: self.text(r) for r in ("knowledge/a.md", "knowledge/m.md")},
+                         {"knowledge/a.md": "old A\n", "knowledge/m.md": "M\n"})
+        self.undo(back, "--apply")  # a.md goes to M.MD, where m.md still is
+        self.assertEqual(self.files(), after)
+
     def testTurnGoesOnWhileAStopHookSendsTheAgentBack(self):
         self.hook("start", "codexGGG", "codex")
         self.hook("prompt", "codexGGG", "codex", prompt="x")
