@@ -542,6 +542,13 @@ class TestOddInput(unittest.TestCase):
         cards = "".join(p.read_text(encoding="utf-8") for p in (self.brain / "inbox").glob("capture-*.md"))
         self.assertIn("# CLAUDE.md", cards)  # the card keeps the original name
 
+    def testCapturedNoteNeverHidesAMemoryNote(self):
+        (self.brain / "memory").mkdir(exist_ok=True)
+        (self.brain / "memory/rules.md").write_text("# Rules")
+        for _ in range(2):
+            capture.claimFile(self.brain, self.brain / "inbox", "rules", ".md")
+        self.assertEqual(sorted(p.name for p in (self.brain / "inbox").glob("*ules*")), ["capturedRules.md", "capturedRules2.md"])
+
     def testPrivateFileStaysThere(self):
         (self.brain / "private").mkdir()
         (self.brain / "private" / "bank.md").write_text("iban", encoding="utf-8")

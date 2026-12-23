@@ -92,8 +92,9 @@ def journaled(brain: Path, path: Path, new: bool = False) -> Path:
 
 def claimFile(brain: Path, folder: Path, stem: str, ext: str) -> Path:
     """A new empty folder/<stem><ext> (else <stem>2, 3 ...): made at once, so two captures at the same moment never
-    get the same name. A name an agent would load as instructions gets "captured" in front."""
-    if f"{stem}{ext}".lower() in AGENT_FILES:
+    get the same name. A name an agent would load as instructions, or that a memory/ note has ([[rules]] must stay that
+    one), gets "captured" in front."""
+    if f"{stem}{ext}".lower() in AGENT_FILES or ext == ".md" and (brain / "memory" / f"{stem}.md").is_file():
         stem = "captured" + stem[0].upper() + stem[1:]
     path, n = folder / f"{stem}{ext}", 2
     fsUtil.check(path, brain)
