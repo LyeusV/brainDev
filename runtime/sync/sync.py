@@ -39,6 +39,7 @@ from pathlib import Path
 from core import fsUtil, lock
 from sync import git, guard, oldRebase, tree
 from sync.git import GitError
+from undo import journal
 
 REMOTE, BRANCH = "origin", "main"
 MODES = ("live", "interval", "manual")
@@ -217,7 +218,10 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     deleted: what to do with many notes that are gone: "" stop, "restore", "deleted" (let them go)."""
     if own := tree.ownWork(brain):
         raise SyncError(f"a git merge or rebase of yours is not finished in the brain ({own}); finish or abort it, then sync goes on")
-    waiting = tree.finish(brain)
+    waiting = []
+    if tree.readWaiting(brain):
+        with journal.others(brain, "sync"):
+            waiting = tree.finish(brain)
     look = tree.stage(brain, MAX_FILE)
     if state(brain).get("repos") is None or look.repos != state(brain)["repos"]:
         look.changed |= tree.dropRepos(brain)
@@ -245,7 +249,8 @@ def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
         git.run(brain, "read-tree", "--reset", "HEAD")
         raise guard.stop(gone, "from this machine")
     if deleted == "restore":
-        guard.putBack(brain, before, gone + empty)
+        with journal.others(brain, "sync"):
+            guard.putBack(brain, before, gone + empty)
         tree.put(brain, gone + empty)
     elif gone or empty:
         kept = guard.keepCopies(brain, before, gone + empty)
@@ -299,7 +304,8 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
     made = tree.write(brain, remote, real, out.tree)
     commit = remote if made == remoteTree else \
         git.text(brain, "commit-tree", made, "-p", remote, "-m", message(cfg), author=cfg["machine"])
-    tree.switch(brain, commit, ours, out.tree)
+    with journal.others(brain, "sync"):  # brain undo: the other machine's changes are no session's work here
+        tree.switch(brain, commit, ours, out.tree)
     if out.copies:
         updateState(brain, conflicts=sorted({*(state(brain).get("conflicts") or []), *out.copies}))
     return new, out.copies

@@ -271,7 +271,9 @@ def afterSession(brain: Path, hold=nullcontext) -> list[str]:
     now = time.time()  # before the pass: a note changed while it runs is looked at next time
     wrote = st.get("wrote")
     notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0), wrote if isinstance(wrote, dict) else {})
-    report = run(brain, notes, hold=hold)
+    from undo import journal  # noqa: PLC0415
+    with journal.others(brain, "links"):  # no session's work
+        report = run(brain, notes, hold=hold)
     saveState(brain, lastPass=now, lastFull=now if full else st.get("lastFull", 0))
     return report
 

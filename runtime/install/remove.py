@@ -21,6 +21,7 @@ from core import fsUtil, paths
 from install import pathSetup, update
 from search import index
 from sync import service, sync
+from undo.store import gone
 
 KEYED = ("search", "undo", "web")  # DATA_DIR/<name>/<brain key>/
 KEY = re.compile(r"^[0-9a-f]{12}$")
@@ -44,7 +45,8 @@ def hotkeyOurs(brain: Path) -> bool:
 def otherBrains(brain: Path) -> bool:
     """Another brain keeps something in the data folder."""
     key, backups = index.brainKey(brain), update.backupDir(brain).name
-    names = {name: {p.name for p in (paths.DATA_DIR / name).glob("*") if KEY.match(p.name)} - {key} for name in KEYED}
+    names = {name: {p.name for p in (paths.DATA_DIR / name).glob("*") if KEY.match(p.name) and not (name == "undo" and gone(p))}
+             - {key} for name in KEYED}
     names["backups"] = {p.name for p in update.BACKUPS.glob("*")} - {backups}
     if any(names.values()) or len(links.loadLinks()) > len(links.linksOf(brain)):
         return True

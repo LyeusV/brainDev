@@ -437,6 +437,9 @@ def main() -> None:
     except Exception:  # never break the turn
         pass
     remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
+    if data is not None:
+        from undo import journal  # noqa: PLC0415
+        journal.stopped(BRAIN, agent, data, goesOn=remind)  # brain undo: what this turn changed
     if remind:
         decision = "continue" if agent == "antigravity" else "block"
         print(json.dumps({"decision": decision, "reason": reason(session8(agent, data), cardFile(agent, data))}))
