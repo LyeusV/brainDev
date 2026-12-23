@@ -150,17 +150,41 @@ def openParts(text: str) -> list[tuple[list[str], list[tuple[int, int]]]]:
     return [(shifted(moved), cuts) for moved, cuts in parts if moved]
 
 
+def above(lines: list[str], line: int, depth: int) -> str:
+    """The list line that something of this depth at this line stands under ("" none)."""
+    for x in reversed(lines[:line]):
+        if BULLET.match(x) and depthOf(x) < depth:
+            return x.strip()
+    return ""
+
+
+def deleted(text: str, item: Branch, raw: list[str]) -> str:
+    """What the trash keeps of an item: its lines, and for one under another that one's text: putBack looks for it."""
+    parent = above(text.split("\n"), item.start, item.depth) if item.depth else ""
+    return "\n".join(raw) + "\n" + (f"<!-- under: {parent.replace('--', '- -')} -->\n" if parent else "")
+
+
+UNDER = re.compile(r"\n<!-- under: (.*) -->\s*$")
+
+
 def putBack(text: str, line: int, raw: str) -> str:
-    """text with the deleted item's raw lines at their old line, or at the end of the Plan when that place is gone."""
+    """text with the deleted item's raw lines at their old line, or at the end of the Plan when that place is gone (outside
+    the Plan now, or under another item)."""
     raw = raw.replace("\r\n", "\n").rstrip("\n")
+    if parent := UNDER.search(raw):
+        raw = raw[:parent.start()].rstrip("\n")
     lines = text.split("\n")
-    span, block = section(text, "Plan"), blockStart(text)
-    last = len(lines) if block is None else text.count("\n", 0, block)  # never into brain's own block, code or notes
-    free = line >= len(lines) or not lines[line][:1].isspace() or ITEM.match(lines[line])
-    if span and text.count("\n", 0, span[0]) < line <= last and free and not {line - 1, line} <= fenced(text):
-        lines.insert(line, raw)
-        return "\n".join(lines)
     first, *rest = raw.split("\n")
+    span = section(text, "Plan")
+    if span:
+        head = text.count("\n", 0, span[0])
+        end = len(lines) if span[1] == len(text) else text.count("\n", 0, span[1])
+        last = max((n for n in range(head, end) if lines[n].strip()), default=head)
+        free = line >= len(lines) or not lines[line][:1].isspace() or ITEM.match(lines[line])
+        mine = ITEM.sub(r"\4", above(lines, line, depthOf(first))) == ITEM.sub(r"\4", parent[1].replace("- -", "--")) if parent else True
+        if head < line <= last + 1 and free and mine and not {line - 1, line} <= fenced(text):
+            lines.insert(line, raw)
+            return "\n".join(lines)
     m = ITEM.match(first)
     if not m:  # not an item any more (edited by hand in the trash): kept as one
         return addItem(text, first.strip() or "?", " ", rest)

@@ -294,6 +294,14 @@ def writableRetry(func, path, _exc) -> None:
     func(path)
 
 
+def unlink(path: Path) -> None:
+    """Delete one file, a read-only one too (Windows refuses it at first)."""
+    try:
+        os.unlink(longPath(path))
+    except PermissionError:
+        writableRetry(os.unlink, longPath(path), None)
+
+
 # extra arguments for shutil rmtree: it then also removes read-only files (a copied or backed-up .git/)
 RMTREE_READONLY = {"onexc": writableRetry} if sys.version_info >= (3, 12) else {"onerror": writableRetry}
 

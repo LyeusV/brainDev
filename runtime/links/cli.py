@@ -5,6 +5,7 @@ from pathlib import Path
 
 from links import auto
 from search import index
+from search.cli import asSpelled
 
 
 def related(brain: Path, notes: list[str], everything: bool, preview: bool, removeAll: bool, after: bool) -> int:
@@ -12,8 +13,8 @@ def related(brain: Path, notes: list[str], everything: bool, preview: bool, remo
         print("error: this Python's SQLite has no FTS5; related links need it", file=sys.stderr)
         return 1
     if removeAll:
-        done = auto.remove(brain)
-        print(f"removed brain's link blocks from {len(done)} notes")
+        done = auto.remove(brain, preview)
+        print(f"would remove brain's link blocks from {len(done)} notes" if preview else f"removed brain's link blocks from {len(done)} notes")
         return 0
     if after:
         auto.afterSession(brain)
@@ -52,6 +53,11 @@ def moc(brain: Path, folder: str, preview: bool) -> int:
         except ValueError:
             print("error: the folder is not in the brain", file=sys.stderr)
             return 1
+    if folder := folder.replace("\\", "/").strip("/"):
+        if (found := asSpelled(brain, folder)) is None:
+            print(f"error: no folder {folder} in the brain", file=sys.stderr)
+            return 1
+        folder = found
     report = auto.moc(brain, folder, preview)
     print("\n".join(report) if report else "contents: already up to date")
     return 0

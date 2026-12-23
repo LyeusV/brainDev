@@ -12,6 +12,7 @@ from unittest import mock
 from tests.helpers import run
 
 from context import build as context  # noqa: E402
+from core import sections  # noqa: E402
 from memory import cardReminder, cards  # noqa: E402
 
 
@@ -196,17 +197,61 @@ class TestArchive(unittest.TestCase):
         self.assertFalse((self.brain / "projects" / "ghost").exists())
         self.assertIn("**Decision:** something", self.read("diary/diary-2026-12-02.md"))  # never lost
 
+    def testFiledOnceWhateverTheTextLooksLike(self):
+        related = "\n".join(sections.BLOCKS["related"])
+        for n, body in enumerate(("```brain doctor``` says fine\n## 2026-12-10 11:00 · more · 11111111\n- y",
+                                  "```\nnever closed\n## a line\n- y", f"quoted:\n{related}\n- y", "~~~\n```\n~~~\n```x\n- y")):
+            with self.subTest(body=body):
+                self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-10", f"odd{n}", body), card("2026-12-09", f"plain{n}"))
+                self.assertEqual(cards.archive(self.brain, NOW), 2)
+                self.assertEqual(cards.archive(self.brain, NOW), 0)
+                self.assertEqual(self.read("diary/diary-2026-12-10.md").count(f"· odd{n}"), 1)
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-10", "last"))
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+        self.assertRegex(self.read("diary/diary-2026-12-10.md"), r"(?m)^```\n### 10:00 · odd2")  # what was left open is closed
+
+    def testHeldCardDoesNotStopTheOthers(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "held"), card("2026-12-02", "free"))
+        real = cards.fsUtil.unlink
+
+        def unlink(path):
+            if "2026-12-01" in path.name:
+                raise PermissionError(13, "in use")
+            real(path)
+        with mock.patch.object(cards.fsUtil, "unlink", unlink):
+            self.assertEqual([cards.archive(self.brain, NOW) for _ in range(2)], [1, 0])
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+        self.assertEqual(self.read("diary/diary-2026-12-01.md").count("· held"), 1)
+
+    def testReadOnlyCardIsFiled(self):
+        self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "old"))
+        for f in (self.brain / "lastSessions").glob("*2026-12-01*"):
+            f.chmod(0o444)
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+
+    def testOpenWorkUnderAClosedTopic(self):
+        threads = self.brain / "memory" / "threads.md"
+        for status, n in (("Status: done (2026-11-30)\nNext step: before 2027-01-01", 2), ("Status: done (2026-12-01)", 1), ("Status: done", 2)):
+            threads.write_text(f"# Open Threads\n\n## Closed\n\n### Shop\n{status}\n", encoding="utf-8")
+            self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "shop", "**Open:** pay the rent"))
+            cards.archive(self.brain, NOW)
+            text = threads.read_text(encoding="utf-8")
+            self.assertEqual(text.lower().count("### shop"), n, text)
+            self.assertEqual("### shop\nStatus: open (2026-12-01)\nNext step: pay the rent\n" in text.split("## Closed")[0], n == 2)
+            for f in (self.brain / "diary").glob("*.md"):
+                f.unlink()
+
+    def testWhatTheMarksSay(self):
+        self.assertEqual(cards.said("**Decision:**\n**Open:**\n**Project:** [[shop]]", "Decision"), [])
+        self.assertEqual(cards.said("**Open:**\n- one\n  - two\n\n- three\n**Open:** four\n- five", "Open"), ["one", "two", "four"])
+        self.assertEqual(cards.said("- **Open:**\n  - under\n- not it\n- **Open:** none.", "Open"), ["under"])
+        self.assertIsNone(cards.PROJECT.search("**Project:**\n[[shop]]").group(1) or None)
+
     def testCrashBeforeCardRemoved(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "t", "**Open:** o\n**Project:** notesApp\n**Decision:** d1"))
         before = self.live()
-        real = Path.unlink
-
-        def crash(path, *a, **k):
-            if path.parent.name == "lastSessions":
-                raise OSError("power cut")
-            return real(path, *a, **k)
-        with mock.patch.object(Path, "unlink", crash):
-            self.assertRaises(OSError, cards.archive, self.brain, NOW)
+        with mock.patch.object(cards.fsUtil, "unlink", side_effect=OSError("power cut")):
+            self.assertEqual(cards.archive(self.brain, NOW), 0)
         self.assertEqual(self.live(), before)  # nothing lost
         self.assertIn("### 10:00 · t", self.read("diary/diary-2026-12-01.md"))
         self.assertEqual(cards.archive(self.brain, NOW), 1)  # second run finishes, no duplicates

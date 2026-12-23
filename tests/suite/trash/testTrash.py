@@ -40,6 +40,30 @@ class TestTrash(unittest.TestCase):
         self.assertEqual(self.note.read_text(encoding="utf-8"), "a")
         self.assertFalse((self.brain / "trash").exists())
 
+    def testHeldAndMissing(self):
+        """One line for the user, never a traceback; the others still go."""
+        for n in "bc":
+            (self.note.parent / f"{n}.md").write_text(n, encoding="utf-8")
+        r = self.cli("trash", "resources/topic/a.md", "resources/topic/none.md", "resources/topic/c.md")
+        self.assertEqual((r.returncode, [p.name for p in self.note.parent.iterdir()]), (1, ["b.md"]))
+        self.assertIn("none.md does not exist", r.stderr)
+        r = run("trash", "empty", "--brain", str(self.brain), input="")
+        self.assertEqual((r.returncode, "nothing deleted" in r.stdout, r.stderr), (0, True, ""))
+        if sys.platform == "win32":
+            held = next((self.brain / "trash").rglob("a.md"))
+            with open(held, encoding="utf-8"):
+                r = self.cli("trash", "empty", "--yes")
+                self.assertEqual((r.returncode, "deleted 1 files" in r.stdout, "Traceback" in r.stderr, held.exists()), (1, True, False, True))
+                r = self.cli("restore", "resources/topic/a.md")
+                self.assertEqual((r.returncode, "Traceback" in r.stderr), (1, False))
+        r = self.cli("trash", "empty", "--yes")
+        self.assertEqual((r.returncode, (self.brain / "trash").exists()), (0, False))
+        (self.brain / "diary" / "diary-2026-01-01.md").write_bytes(b"\xfe\xfd")
+        for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
+            (self.brain / "lastSessions" / f"session-{day}-1000-claude-abcdef12.md").write_text(f"## {day} 10:00 · x · abcdef12\n", encoding="utf-8")
+        r = self.cli("cards")
+        self.assertEqual((r.returncode, "not UTF-8" in r.stderr, "Traceback" in r.stderr), (1, True, False))
+
     def testRestoreNeverOverwrites(self):
         self.cli("trash", "resources/topic/a.md")
         self.note.write_text(encoding="utf-8", data="new")

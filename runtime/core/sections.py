@@ -19,22 +19,48 @@ BLOCKS = {
     "contents": ("<!-- brain:contents start: written by brain, edits here are replaced -->",
                  "<!-- brain:contents end -->"),
 }
-OURS = re.compile(r"^- \[\[[^\]\n]*\]\]\s*$")  # a line of our blocks
-FENCED = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[`~]*[ \t]*$")
+OURS = re.compile(r"^- \[\[(?:(?!\[\[).)+\]\]\s*$")  # a line of our blocks: one link (`[draft] a` is a name too), nothing else
+FENCED = re.compile(r"(?ms)^[ \t]*(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n.*?^[ \t]*\1[`~]*[ \t]*$")  # ```like this``` on one line opens nothing
+
+
+def inCode(text: str):
+    """at -> it stands in a closed code fence."""
+    spans = [m.span() for m in FENCED.finditer(text)] if "```" in text or "~~~" in text else []
+    return lambda at: any(a <= at < b for a, b in spans)
+
+
+def closed(text: str) -> str:
+    """text with a code fence that was left open closed: what is put under it would become code."""
+    fence = ""
+    for line in text.split("\n"):
+        if m := re.match(r"[ \t]*(`{3,}(?=[^`]*$)|~{3,})", line):
+            if not fence:
+                fence = m.group(1)
+            elif line.strip().startswith(fence) and not line.strip().strip("`~"):
+                fence = ""
+    return f"{text}\n{fence}" if fence else text
+
+
+def marks(text: str, mark: str) -> list[int]:
+    """Where a block's mark stands; one in a code fence is an example."""
+    if mark not in text:
+        return []
+    code = inCode(text)
+    return [m.start() for m in re.finditer(re.escape(mark), text) if not code(m.start())]
 
 
 def blockSpan(text: str, kind: str) -> tuple[int, int] | None:
     """(start, end) of the first complete block: a start mark whose next mark is its end. A start without its end (cut
     by hand, or quoted in the text) is no block: what follows it is the user's."""
     start, end = BLOCKS[kind]
-    i = text.find(start)
-    while i >= 0:
-        j, again = text.find(end, i), text.find(start, i + 1)
-        if j < 0:
+    starts = marks(text, start)
+    ends = marks(text, end) if starts else []
+    for n, i in enumerate(starts):
+        j = next((e for e in ends if e > i), None)
+        if j is None:
             return None
-        if again < 0 or j < again:
+        if n + 1 == len(starts) or j < starts[n + 1]:
             return i, j + len(end)
-        i = again
     return None
 
 
@@ -62,11 +88,14 @@ def cutBlocks(text: str) -> tuple[str, dict[str, str]]:
     return text, found
 
 
+def headingsAt(text: str) -> list[int]:
+    """Where the `## ` headings start (not one in a closed code fence)."""
+    code = inCode(text)
+    return [m.start() for m in re.finditer(r"(?m)^## ", text) if not code(m.start())]
+
+
 def nextHeading(text: str, at: int) -> int | None:
-    """Where the next `## ` heading after at starts (not one in a closed code fence)."""
-    fences = [m.span() for m in FENCED.finditer(text)]
-    return next((m.start() for m in re.finditer(r"(?m)^## ", text)
-                 if m.start() >= at and not any(a <= m.start() < b for a, b in fences)), None)
+    return next((i for i in headingsAt(text) if i >= at), None)
 
 
 def section(text: str, name: str) -> tuple[int, int] | None:

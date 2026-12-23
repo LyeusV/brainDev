@@ -13,7 +13,7 @@
   import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
   import { loadEditor } from "../lib/editorLoad";
-  import { keep, kept, forget, adopt, allKept, compare, free, onDrafts, onScreen, newId } from "../lib/drafts";
+  import { keep, kept, stored, forget, adopt, allKept, compare, free, onDrafts, onScreen, newId } from "../lib/drafts";
   import { Writer, settled, isOurs } from "../lib/saver";
   import { putIn, addLater } from "../lib/pictures";
   import { SHOWN } from "../lib/load.svelte";
@@ -137,7 +137,8 @@
     if (!note || !writer || readOnly || conflict || gone || draft === note.text) return;
     const name = "notes:" + note.path, text = draft;
     clearTimeout(saveTimer);
-    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); }, () => show(t("drafts.kept")));
+    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); },
+      () => (stored(name) ? show(t("drafts.kept")) : show(t("drafts.noRoom"), "error")));
   }
 
   // While a note is open its text here and its kept draft are the same.
@@ -190,7 +191,7 @@
     const turn = ++opening;
     if (note && note.path !== path) flush();
     openError = "";
-    if (!path || !path.endsWith(".md")) { note = null; editing = false; openError = path ? errorText({ code: "notFound" }) : ""; return; }
+    if (!path || !path.toLowerCase().endsWith(".md")) { note = null; editing = false; openError = path ? errorText({ code: "notFound" }) : ""; return; }
     const name = "notes:" + path;
     let fresh: Note;
     try {
@@ -321,9 +322,9 @@
   // A click on a task box flips that `- [ ]` line and saves; the line comes from the same parser that drew the box.
   function tickBox(box: HTMLInputElement, article: HTMLElement) {
     const index = [...article.querySelectorAll("input[data-task]")].indexOf(box);
-    const line = taskLines(draft)[index];
-    if (line === undefined) return;
-    const lines = draft.split("\n");
+    const lines = draft.split("\n"), body = page?.body ?? "", at = taskLines(body, false)[index] ?? -1;
+    if (at < 0) return;
+    const line = at + lines.length - body.split("\n").length;  // frontmatter and the name's own line are not drawn
     const flipped = flipTask(lines[line]);
     if (flipped === lines[line]) return;
     lines[line] = flipped;
@@ -491,7 +492,7 @@
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <article class="md paper" onclick={previewClick}>
-          {#if page?.body.trim()}{@html render(page.body, note.path)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
+          {#if page?.body.trim()}{@html render(page.body, note.path, false)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
         </article>
       {/if}
       </div>

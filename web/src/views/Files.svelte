@@ -11,7 +11,7 @@
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import NoteEditor from "../components/NoteEditor.svelte";
-  import { keep, kept, forget, adopt, compare, onScreen } from "../lib/drafts";
+  import { keep, kept, stored, forget, adopt, compare, onScreen } from "../lib/drafts";
   import { Writer, settled, isOurs } from "../lib/saver";
   import { putIn, addLater } from "../lib/pictures";
 
@@ -44,7 +44,8 @@
   function flush() {
     if (!file || !writer || readOnly || conflict || file.text === null || draft === file.text) return;
     const name = "files:" + file.path, text = draft;
-    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); show(t("saved"), "ok"); }, () => show(t("drafts.kept")));
+    writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); show(t("saved"), "ok"); },
+      () => (stored(name) ? show(t("drafts.kept")) : show(t("drafts.noRoom"), "error")));
   }
   let writer: Writer<File> | null = null;
   let openPlace = $derived(file?.path ?? "");

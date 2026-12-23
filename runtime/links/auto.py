@@ -29,7 +29,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from core import fsUtil, lock, paths
-from core.sections import BLOCKS, blockSpan, foreign
+from core.sections import BLOCKS, blockSpan, foreign, marks
 from links.parse import links as parseLinks, namer, resolver
 from search import index
 
@@ -64,6 +64,11 @@ def inScope(rel: str, days: bool = False) -> bool:
     return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
 
 
+def linkable(rel: str) -> bool:
+    """[[...]] can name the note: one with these letters in its name is no link for Obsidian, nor for brain."""
+    return not re.search(r"[\[\]|#^]", rel)
+
+
 def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
     """text with its marked block set to lines (removed when lines is empty); appended at the end when new."""
     start, end = BLOCKS[kind]
@@ -76,7 +81,7 @@ def withBlock(text: str, kind: str, heading: str, lines: list[str]) -> str:
         if not block:
             return before.rstrip("\n") + "\n" + after.lstrip("\n") if after.strip() else before.rstrip("\n") + "\n"
         return before + block + after
-    if not block or start in text or end in text:  # a mark without its pair: leave the note alone
+    if not block or marks(text, start) or marks(text, end):  # a mark without its pair: leave the note alone
         return text
     return text.rstrip("\n") + "\n\n" + block + "\n"
 
@@ -107,7 +112,7 @@ def picks(ix: index.Index, rel: str, own: str, resolve) -> list[str]:
     for h in hits:
         if h["score"] < best * RELATIVE or len(out) == MAX_RELATED:
             break
-        if h["path"] in linked or h["path"].endswith("/index.md"):
+        if h["path"] in linked or h["path"].endswith("/index.md") or not linkable(h["path"]):
             continue  # linked already, or a hub (index) note
         if ix.shared(h["path"], terms) >= MIN_SHARED:
             out.append(h["path"])
@@ -146,7 +151,7 @@ def hubOf(brain: Path, folder: str, create: bool = False) -> str | None:
 
 
 def contentsLines(folder: str, hub: str, rels: list[str], name) -> list[str]:
-    return [f"- [[{name(r)}]]" for r in sorted(rels) if r.startswith(folder + "/") and r != hub and not fsUtil.isPrivate(r)]
+    return [f"- [[{name(r)}]]" for r in sorted(rels) if r.startswith(folder + "/") and r != hub and linkable(r) and not fsUtil.isPrivate(r)]
 
 
 def changedNotes(brain: Path, since: float, wrote: dict | None = None) -> list[str]:
@@ -312,8 +317,8 @@ def orphans(brain: Path) -> list[str]:
     return sorted(r for r in rels if inScope(r) and r not in linked and not r.endswith("/index.md"))
 
 
-def remove(brain: Path) -> list[str]:
-    """Take every block brain wrote out of the notes (undo of this feature)."""
+def remove(brain: Path, preview: bool = False) -> list[str]:
+    """Take every block brain wrote out of the notes (undo of this feature); preview: only which."""
     out = []
     brain = Path(brain).resolve()
     for rel, path, _ in index.visible(brain):
@@ -323,7 +328,7 @@ def remove(brain: Path) -> list[str]:
         new = text
         for kind in BLOCKS:
             new = withBlock(new, kind, "", [])
-        if new != text and write(brain, rel, text, new, stamp):
+        if new != text and (preview or write(brain, rel, text, new, stamp)):
             out.append(rel)
     return out
 

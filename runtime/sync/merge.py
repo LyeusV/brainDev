@@ -23,7 +23,7 @@ DAYS = ("plans/", "diary/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 MARKERS = (b"<<<<<<< ", b"=======", b">>>>>>> ", b"||||||| ")
 

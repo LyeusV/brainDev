@@ -26,6 +26,7 @@ from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
 
 CODE_CHECK = 15  # seconds between two looks at .brain/version.txt (server mode)
+MAX_DROP = 200 * 1024 * 1024
 TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
 
 
@@ -48,9 +49,23 @@ class Handler(BaseHTTPRequestHandler):
             BUSY.count += 1
         try:
             self.reply(method, request)
+            if method == "POST" and body is None and length.isdecimal():
+                self.drop(int(length))
         finally:
             with BUSY:
                 BUSY.count -= 1
+
+    def drop(self, size: int) -> None:
+        """A body that is too big, read and thrown away: closing before the browser has sent it would cost it the answer (it
+        would take the refusal for no connection, and send it again and again)."""
+        self.wfile.flush()
+        self.connection.settimeout(5)
+        left = min(size, MAX_DROP)
+        try:
+            while left > 0 and (piece := self.rfile.read(min(left, 65536))):
+                left -= len(piece)
+        except OSError:
+            pass
 
     def reply(self, method: str, request: Request) -> None:
         r = self.web.handle(request)

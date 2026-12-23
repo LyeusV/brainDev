@@ -2,6 +2,10 @@
 (it reads every note: the page asks for it apart and does not wait; health=now: the user pressed Refresh, and the doctor
 also looks at things outside the brain)."""
 
+import json
+import subprocess
+import sys
+
 from core import paths
 from doctor import doctor
 from install import update
@@ -19,8 +23,19 @@ def version(store) -> str:
     return v
 
 
+def collect(store) -> list[dict]:
+    """The doctor's items, worked out by a process of its own: reading and checking thousands of notes here would hold up
+    every other request for that long (one Python runs one thing at a time)."""
+    try:
+        r = subprocess.run([sys.executable, "-I", str(paths.RUNTIME / "brain.py"), "doctor", "--json", "--brain", str(store.brain)],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(r.stdout.decode("utf-8"))["items"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return doctor.collect(store.brain)
+
+
 def health(store) -> dict:
-    items = sorted(doctor.collect(store.brain), key=lambda i: doctor.ORDER.index(i["level"]))
+    items = sorted(collect(store), key=lambda i: doctor.ORDER.index(i["level"]))
     counts = {lv: sum(1 for i in items if i["level"] == lv) for lv in doctor.ORDER}
     need = [i for i in items if i["level"] in doctor.NEED]
     remind = [i for i in items if i["level"] == "remind"]

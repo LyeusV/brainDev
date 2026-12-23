@@ -16,6 +16,19 @@ test("same text twice, nested, numbered, after code and frontmatter", () => {
   assert.deepEqual(got, [11, 12, 13, 14]);
 });
 
+test("tabs, equal lines, a quote without its mark: the box is the line it stands on", () => {
+  const trip = "- [ ] trip\n\t- [ ] ticket\n\t\t- [ ] print\n\t\t- [ ] pay\n\t- [ ] hotel\n\t\t- [ ] pay\n- [ ] house\n";
+  assert.deepEqual(taskLines(trip), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(taskLines("- [ ] a\n> -   [ ] b\n\t- [x] c\n> - [x] d\n> 1. [ ] e\n\t- [ ] f\n"), [0, 1, 2, 3, 4, 5]);
+});
+
+test("a note's page that begins with a line of its own: drawn and ticked alike", () => {
+  const body = pageOf("# shopping\n---\n- [ ] milk\n\n---\n- [ ] bread\n", "shopping").body;
+  assert.equal(body.split("\n")[0], "---");
+  assert.deepEqual(taskLines(body, false), [1, 4]);
+  assert.equal(marked.parser(marked.lexer(prepare(body, false))).split("data-task").length - 1, 2);
+});
+
 test("flip", () => {
   assert.equal(flipTask("- [ ] a"), "- [x] a");
   assert.equal(flipTask("  * [X] b"), "  * [ ] b");

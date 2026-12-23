@@ -4,29 +4,30 @@
 // refuses stays here, marked, until the user tries again, takes the text back or deletes it; the ones behind it go on.
 import { api, ApiError, later } from "./api";
 import { newId } from "./drafts";
+import { ours } from "./browser";
 
 export type Item = { id: string; kind: "capture" | "note" | "plan" | "task"; text: string; note: string;
   target: string;  // capture: inbox or private; note: its folder; plan: the day
   at: string; refused?: string };
 export type Result = { saved?: string; out?: any; queued?: boolean; refused?: string };
-const KEY = "brainWeb.captureQueue";
+const KEY = () => ours("captureQueue");
 
 let watchers: (() => void)[] = [];
 export function onQueue(run: () => void): () => void {
   watchers.push(run);
   return () => { watchers = watchers.filter((w) => w !== run); };
 }
-if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => { if (e.key === KEY) changed(); });  // another tab
+if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => { if (e.key === KEY()) changed(); });  // another tab
 function changed(): void { watchers.forEach((w) => w()); }
 
 export function pending(): Item[] {
   try {
-    const items = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const items = JSON.parse(localStorage.getItem(KEY()) || "[]");
     return Array.isArray(items) ? items.filter((x) => x && typeof x.text === "string")
       .map((x) => ({ ...x, id: x.id ?? `old-${x.at}`.replace(/[^0-9A-Za-z-]/g, "-"), kind: x.kind ?? "capture" })) : [];
   } catch { return []; }
 }
-function save(items: Item[]): void { localStorage.setItem(KEY, JSON.stringify(items)); changed(); }
+function save(items: Item[]): void { localStorage.setItem(KEY(), JSON.stringify(items)); changed(); }
 
 /** Keeps its place in the line; false: this browser cannot keep it. */
 function put(item: Item): boolean {
@@ -52,7 +53,7 @@ async function send(item: Item): Promise<Result> {
 let running: Promise<unknown> = Promise.resolve();
 function alone<T>(job: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  const next = running.then(() => (locks ? locks.request(KEY, job) as Promise<T> : job()));
+  const next = running.then(() => (locks ? locks.request(KEY(), job) as Promise<T> : job()));
   running = next.catch(() => {});
   return next;
 }

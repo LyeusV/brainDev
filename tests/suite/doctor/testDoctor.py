@@ -600,6 +600,27 @@ class TestReview4(Base):
         self.assertEqual(file.read_text(encoding="utf-8"), "# Rules\n\n- k\u0131sa yaz\n")
         self.assertEqual([p.read_bytes() for p in (self.brain / "trash").rglob("rules.md")], [raw])
 
+    def testSecretsOfUnchangedNotesAreKnown(self):
+        self.write("knowledge/a.md", "password: Xk29!vPq77\n")
+        self.write("knowledge/b.md", "nothing\n")
+        self.assertTrue(self.has(self.levels(), "warn", "knowledge/a.md"))
+        with mock.patch.object(doctor.secretScan, "scan", side_effect=lambda text: ["x"] if "new" in text else []) as scan:
+            self.assertTrue(self.has(self.levels(), "warn", "knowledge/a.md"))
+            self.assertEqual(scan.call_count, 0)
+            self.write("knowledge/b.md", "something new\n")
+            self.assertTrue(self.has(self.levels(), "warn", "knowledge/b.md"))
+            self.assertEqual(scan.call_count, 1)
+        file, _ = doctor.secretsKnown(self.brain)
+        for broken in ("", "[]", '{"code": 1}', '{"notes": 5}'):
+            file.write_text(broken, encoding="utf-8")
+            self.assertTrue(self.has(self.levels(), "warn", "knowledge/a.md"), broken)
+        self.assertNotIn("Xk29", file.read_text(encoding="utf-8"))
+
+    def testLinksInCodeAreNone(self):
+        self.write("knowledge/a.md", "```\n[[noteOne]]\n```\n```this``` is [[noteTwo]]\n```\n[[noteThree]]\n```\n".replace("\n", "\r\n"))
+        found = str(self.levels())
+        self.assertEqual([n in found for n in ("noteOne", "noteTwo", "noteThree")], [False, True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

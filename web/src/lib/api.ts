@@ -1,4 +1,6 @@
 // The only way to the server: JSON in (a file as it is), JSON out, the CSRF token on every POST.
+import { isOther } from "./browser";
+
 export class ApiError extends Error {
   code: string; detail: string; status: number; data: any;
   constructor(code: string, detail = "", status = 0, data: any = null) {
@@ -18,6 +20,9 @@ export function later(e: unknown): boolean {
 const READ_MS = 30_000, WRITE_MS = 60_000;  // no answer by then counts as no connection: a page never waits for ever
 let csrf = "";
 export function setCsrf(token: string): void { csrf = token; }
+let toOther = (): void => {};
+/** run: another brain answers at this address now. Nothing is sent to it. */
+export function onOther(run: () => void): void { toOther = run; }
 let files = 0;
 export const uploading = (): boolean => files > 0;
 
@@ -42,7 +47,9 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, lim
   }
   if (response.ok && data === null) throw new ApiError("network");  // a login or error page in between, not our server
   if (method === "POST" && again && data?.error === "badCsrf") {  // the server was restarted: it has a new token
-    csrf = (await call<{ csrf: string }>("GET", "/api/status")).csrf;
+    const now = await call<{ csrf: string; brainId?: string }>("GET", "/api/status");
+    if (isOther(now.brainId)) { toOther(); throw new ApiError("network"); }
+    csrf = now.csrf;
     return call<T>(method, path, body, limit, false);
   }
   if (!response.ok) throw new ApiError(data?.error ?? "other", data?.detail ?? "", response.status, data);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, setCsrf, uploading } from "./lib/api";
+  import { api, onOther, setCsrf, uploading } from "./lib/api";
+  import { isOther, onlyHere, setBrain } from "./lib/browser";
   import { t, errorText } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
@@ -72,6 +73,8 @@
   async function connect(): Promise<boolean> {
     try {
       const status = await api.get("/api/status");
+      if (isOther(status.brainId)) { location.reload(); return false; }
+      setBrain(status.brainId);
       setCsrf(status.csrf);
       const { csrf: _csrf, user: _user, ...known } = status;
       remember("status", JSON.stringify(known));
@@ -83,6 +86,7 @@
       let known = null;
       try { known = JSON.parse(recall("status") ?? "null"); } catch { /* old value */ }
       if (e instanceof ApiError && e.code === "network" && known?.mode === "server") {
+        setBrain(known.brainId ?? "");
         if (!nav.status) nav.status = { ...known, user: "", csrf: "" };
         offline = true;
       } else if (!nav.status) error = errorText(e);
@@ -92,6 +96,7 @@
 
   onMount(() => {
     tabLives();
+    onOther(() => location.reload());  // what is typed here is kept for its own brain
     (async () => {
       await Promise.all([connect(), lookAround()]);
       if (!nav.status) return;
@@ -129,7 +134,7 @@
     const noDrop = (e: DragEvent) => { if (!e.defaultPrevented && !isTarget(e) && e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } };
     window.addEventListener("dragover", noDrop);
     window.addEventListener("drop", noDrop);
-    const leaving = (e: BeforeUnloadEvent) => { if (uploading()) e.preventDefault(); };  // a file on its way is only in this page: the browser asks
+    const leaving = (e: BeforeUnloadEvent) => { if (uploading() || onlyHere()) e.preventDefault(); };  // a file on its way, a text the browser has no room for: only in this page, the browser asks
     window.addEventListener("beforeunload", leaving);
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});

@@ -19,12 +19,12 @@ import json
 import re
 import sys
 import time
-import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, hookSafe, paths
 from memory import cardReminder
+from safety.textClean import fold
 
 BRAIN = paths.ROOT
 STATE_DIR = paths.DATA_DIR / "corrections"
@@ -42,12 +42,6 @@ CUES = re.compile(
     r"|\b(?:bunu|onu|sunu|bunlari|bir daha) yapma\b|\bbundan sonra\b|\basla\b|\bhicbir zaman\b"
     r"|(?:^|[.!?:;]\s+)(?:lutfen\s+)?her zaman\b"
     r"|\b(?:demistim|soylemistim|dedim ya)\b|\bistemiyorum\b|\btercih ederim\b")
-
-
-def fold(text: str) -> str:
-    """Lower case ASCII: Turkish letters and accents folded (I/İ/ı -> i, ş -> s ...), typographic apostrophe -> '."""
-    text = text.replace("İ", "i").replace("ı", "i").replace("’", "'").replace("ʼ", "'").lower()
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def isCorrection(prompt) -> bool:

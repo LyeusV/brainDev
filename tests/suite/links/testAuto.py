@@ -11,6 +11,7 @@ from unittest import mock
 
 from tests.helpers import run
 
+from core import sections  # noqa: E402
 from links import auto  # noqa: E402
 from memory import cardReminder  # noqa: E402
 from search import index  # noqa: E402
@@ -259,6 +260,46 @@ class TestAuto(unittest.TestCase):
             return ["x"]
         with mock.patch.object(auto, "onePass", during):
             self.assertEqual(auto.afterSession(self.brain), ["x", "x"])
+
+    def testNamesWithBrackets(self):
+        write(self.brain, "projects/shop/[draft] offer.md", body("pg", 1))
+        shop = self.text("projects/shop/shop.md")
+        for _ in range(3):
+            auto.run(self.brain)
+        self.assertNotIn("draft", self.text("projects/shop/shop.md") + self.text("knowledge/pg1.md"))
+        self.assertNotIn("draft", sections.foreign("\n".join(["<", *sections.BLOCKS["related"]]), "related"))
+        old = "\n".join([sections.BLOCKS["related"][0], "## Related", "- [[[draft] offer]]", "- [[a]] and [[b]]", sections.BLOCKS["related"][1]])
+        self.assertEqual(sections.foreign(old, "related"), "- [[a]] and [[b]]")  # what 0.26.1 wrote is ours, a sentence is not
+        auto.remove(self.brain)
+        self.assertEqual(self.text("projects/shop/shop.md"), shop)
+
+    def testBlockQuotedInCodeIsAnExample(self):
+        start, end = sections.BLOCKS["related"]
+        quoted = f"# How it looks\n\nPgBouncer pooling Postgres replication vacuum.\n\n```\n{start}\n## Related\n- [[mine]]\n{end}\n```\n"
+        write(self.brain, "knowledge/how.md", quoted)
+        for _ in range(2):
+            auto.run(self.brain)
+        text = self.text("knowledge/how.md")
+        self.assertTrue(text.startswith(quoted), text)
+        self.assertEqual(text.count(start), 2)
+        auto.remove(self.brain)
+        self.assertEqual(self.text("knowledge/how.md"), quoted)
+
+    def testRemovePreviewWritesNothing(self):
+        auto.run(self.brain)
+        before = self.text("knowledge/pg1.md")
+        r = run("related", "--remove", "--preview", "--brain", str(self.brain))
+        self.assertIn("would remove", r.stdout)
+        self.assertEqual(self.text("knowledge/pg1.md"), before)
+
+    def testMocInAnotherCase(self):
+        run("moc", "projects/shop", "--brain", str(self.brain))
+        before = self.text("projects/shop/shop.md")
+        self.assertIn("- [[deploy]]", before)
+        self.assertEqual(run("moc", "Projects/Shop", "--brain", str(self.brain)).returncode, 0)
+        self.assertEqual(self.text("projects/shop/shop.md"), before)
+        self.assertIn("shop.md", os.listdir(self.brain / "projects/shop"))
+        self.assertEqual(run("moc", "projects/none", "--brain", str(self.brain)).returncode, 1)
 
 
 if __name__ == "__main__":

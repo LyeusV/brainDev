@@ -12,6 +12,7 @@ a file, a link, a test result); without doneWhen a proof is optional. Writes tak
 and check the version: a caller that read the note gives its hash, and a note changed since is not overwritten.
 """
 
+import contextlib
 import hashlib
 import json
 import re
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from core import fsUtil, lock, names
 from core.sections import blockStart
+from safety.textClean import fold
 
 STATUSES = ("inbox", "active", "waiting", "blocked", "done", "cancelled")
 OPEN = ("inbox", "active", "waiting", "blocked")
@@ -85,9 +87,25 @@ def yaml(value) -> str:
     return text if plain or text == "" else json.dumps(text, ensure_ascii=False)
 
 
+TITLE = re.compile(r"(?m)^#[ \t]+(.+)$")
+
+
+def frontEnd(text: str) -> int:
+    """Where the note begins under its frontmatter: a `# comment` in that is no title."""
+    m = FRONT.match(text)
+    return m.end() if m else 0
+
+
 def title(text: str, rel: str) -> str:
-    m = re.search(r"^#\s+(.+)$", text, re.M)
+    m = TITLE.search(text, frontEnd(text))
     return m.group(1).strip() if m else Path(rel).stem
+
+
+def statusOf(value: str) -> str:
+    """A status written by hand: `Active`, `'active'`, `active  # now`. One that is none (doctor names it) counts as inbox:
+    a task is never in no list."""
+    word = re.sub(r"\s+#.*$", "", value).strip(" \t'\"").lower()
+    return word if word in STATUSES else "inbox"
 
 
 def walk(brain: Path):
@@ -113,13 +131,14 @@ def load(brain: Path, path: Path) -> dict | None:
         return None
     rel = path.relative_to(brain).as_posix()
     project = f.get("project") or (rel.split("/")[1] if rel.startswith("projects/") and rel.count("/") >= 2 else "")
-    return {"path": rel, "title": title(text, rel), "status": f.get("status") or "inbox", "due": f.get("due", ""),
+    return {"path": rel, "title": title(text, rel), "status": statusOf(f.get("status", "")), "due": f.get("due", ""),
             "owner": f.get("owner", ""), "doneWhen": f.get("doneWhen", ""), "project": project,
             "done": f.get("done", ""), "description": description(text), "hash": digest(text)}
 
 
 NOTES = re.compile(r"(?m)^## Notes[ \t]*$")
 END = re.compile(r"(?m)^## (?:Done|Notes)[ \t]*$")  # the Notes body ends only here: its own `## ` headings stay in it
+COMMENT = re.compile(r"<!--.*?-->", re.S)
 MARK = re.compile(r"<!-- brain:\w+ (?:start|end)[^\n]*?-->\n?")
 
 
@@ -136,12 +155,13 @@ def description(text: str) -> str:
         return ""
     rest = text[m.end():]
     body = rest[:notesEnd(rest)]
-    return re.sub(r"<!--.*?-->", "", body, flags=re.S).strip("\n").rstrip()
+    return COMMENT.sub("", body).strip("\n").rstrip()
 
 
 def setDescription(text: str, value: str) -> str:
     """text with the `## Notes` body replaced by value (the section is added if missing, before `## Done`). A
-    `## Done` or `## Notes` line in value becomes `### `: it would end the section."""
+    `## Done` or `## Notes` line in value becomes `### `: it would end the section. A comment in the old body, which
+    description() does not show, stays under it."""
     value = END.sub(lambda h: "#" + h.group(0), MARK.sub("", value.replace("\r\n", "\n"))).strip("\n").rstrip()
     m = NOTES.search(text)
     if not m:
@@ -152,6 +172,8 @@ def setDescription(text: str, value: str) -> str:
             return text[:done.start()].rstrip("\n") + f"\n\n## Notes\n{value}\n\n" + text[done.start():]
         return text.rstrip("\n") + f"\n\n## Notes\n{value}\n"
     rest = text[m.end():]
+    if hidden := [c for c in COMMENT.findall(rest[:notesEnd(rest)]) if c not in value]:
+        value = "\n\n".join(x for x in (value, "\n".join(hidden)) if x)
     tail = rest[notesEnd(rest):]
     return text[:m.end()] + "\n" + (value + "\n" if value else "") + ("\n" + tail if tail else "")
 
@@ -163,19 +185,25 @@ def all(brain: Path) -> list[dict]:  # noqa: A001 (module function, called as ta
 
 
 def find(brain: Path, name: str) -> dict:
-    """A task by path, file name or title (case ignored)."""
+    """A task by path, file name, title or a part of these (case and accents ignored), the first of these that finds one; an
+    open one before closed ones."""
     found = all(brain)
-    key = name.replace("\\", "/").strip().lower().removesuffix(".md")
-    exact = [t for t in found if t["path"].lower().removesuffix(".md") == key
-             or Path(t["path"]).stem.lower() == key or t["title"].lower() == key]
-    if len(exact) == 1:
-        return exact[0]
-    part = [t for t in found if key in t["title"].lower() or key in Path(t["path"]).stem.lower()]
-    if len(exact) > 1 or len(part) > 1:
-        raise TaskError(f"several tasks match '{name}': " + ", ".join(t["path"] for t in (exact or part)[:5]))
-    if not part:
-        raise TaskError(f"no task matches '{name}' (brain task list)")
-    return part[0]
+    if Path(name).is_absolute():
+        with contextlib.suppress(ValueError):
+            name = Path(name).resolve().relative_to(Path(brain).resolve()).as_posix()
+    key = fold(name.replace("\\", "/").strip().removeprefix("./")).removesuffix(".md")
+    if not key:
+        raise TaskError("give the task (name, path or part of the title)")
+    path, stem = (lambda t: fold(t["path"]).removesuffix(".md")), (lambda t: fold(Path(t["path"]).stem))
+    for fits in (lambda t: path(t) == key, lambda t: stem(t) == key, lambda t: fold(t["title"]) == key,
+                 lambda t: key in fold(t["title"]) or key in stem(t)):
+        match = [t for t in found if fits(t)]
+        match = [t for t in match if t["status"] in OPEN] or match
+        if len(match) == 1:
+            return match[0]
+        if match:
+            raise TaskError(f"several tasks match '{name}': " + ", ".join(t["path"] for t in match[:5]))
+    raise TaskError(f"no task matches '{name}' (brain task list)")
 
 
 def journaled(brain: Path, path: Path) -> None:
@@ -214,7 +242,10 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
     template = brain / "templates" / "task.md"
     body = fsUtil.readText(template) if template.is_file() else "---\ntype: task\n---\n# taskName\n\n## Notes\n"
     heading = f"# {text}" + (f"\n\nProject: [[{project}]]" if project else "")
-    body = re.sub(r"(?m)^#[ \t]+taskName[ \t]*$", lambda _: heading, body, count=1)
+    body, n = re.subn(r"(?m)^#[ \t]+(?:taskName|\{\{title\}\})[ \t]*$", lambda _: heading, body, count=1)
+    if not n:  # the user's own template
+        at = frontEnd(body)
+        body = body[:at] + heading + "\n\n" + body[at:].lstrip("\n")
     body = setFields(body, {"type": "task", "status": status, "owner": owner, "due": due, "doneWhen": doneWhen,
                             **({"project": project} if project else {}), "created": today()})
     if notes.strip():
@@ -263,7 +294,7 @@ def done(brain: Path, name: str, proof: str = "", expected: str | None = None) -
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     def change(text: str) -> str:
-        text = setFields(text, {"status": "done", "done": today()})
+        text = setFields(text, {"status": "done", "done": t["status"] == "done" and t["done"] or today()})
         if proof:
             line = f"- {stamp}: {proof}\n"
             m = re.search(r"(?m)^## Done[ \t]*$", text)
@@ -322,7 +353,8 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
             values["project"] = project
             text = re.sub(r"(?m)^Project: \[\[[^\]\n]*\]\][ \t]*\r?\n?", "", text)
             if project:
-                text = re.sub(r"(?m)^(#[ \t]+.+)$", lambda m: f"{m.group(1)}\n\nProject: [[{project}]]", text, count=1)
+                at = frontEnd(text)
+                text = text[:at] + TITLE.sub(lambda m: f"{m.group()}\n\nProject: [[{project}]]", text[at:], count=1)
         if closing:
             values["done"] = today()
         elif status and status != "done":
@@ -331,10 +363,9 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
         if notes is not None and notes.strip("\n").rstrip() != t["description"]:
             text = setDescription(text, notes)
         if title is not None and title != t["title"]:
-            text, n = re.subn(r"(?m)^#[ \t]+.+$", lambda _: f"# {title}", text, count=1)
-            if not n:
-                m = FRONT.match(text)
-                text = text[:m.end()] + f"# {title}\n" + text[m.end():] if m else f"# {title}\n" + text
+            at = frontEnd(text)
+            body, n = TITLE.subn(lambda _: f"# {title}", text[at:], count=1)
+            text = text[:at] + (body if n else f"# {title}\n" + body)
         if closing and proof:
             line = f"- {datetime.now():%Y-%m-%d %H:%M}: {proof}\n"
             m = re.search(r"(?m)^## Done[ \t]*$", text)

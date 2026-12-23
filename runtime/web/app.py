@@ -26,6 +26,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 from core import fsUtil, lock, settings
+from search import index
 from web import security
 from web.panels import PANELS, files
 from web.panels.base import PanelError
@@ -225,7 +226,7 @@ class Web:
         name = path[len("/api/"):]
         if name == "status":
             csrf = self.csrfFor(who) if server and who else self.gate.sessions.get(who or "", "")
-            return self.json(200, {"brain": self.store.brain.name, "title": self.title(), "version": self.version, "readOnly": self.readOnly,
+            return self.json(200, {"brain": self.store.brain.name, "brainId": index.brainKey(self.store.brain), "title": self.title(), "version": self.version, "readOnly": self.readOnly,
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
                                    "panels": list(PANELS), "csrf": csrf})

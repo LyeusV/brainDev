@@ -48,8 +48,12 @@ def embedded(store, name: str, note: str):
         except NotAllowed:
             pass
     end = "/" + posixpath.normpath(name.lstrip("/")).lower()
-    found = [p for p in fsUtil.walkFiles(store.brain, store.hidden) if ("/" + store.rel(p)).lower().endswith(end)]
-    return store.anyPath(store.rel(min(found, key=lambda p: (len(p.parts), str(p))))) if found else None
+    for top in ("attachments", "private/attachments", ""):  # where pasted pictures are; the whole brain only when it is not there
+        found = [p for p in fsUtil.walkFiles(store.brain / top, store.hidden) if ("/" + (rel := store.rel(p))).lower().endswith(end)
+                 and not any(part.startswith(".") for part in rel.split("/")[:-1])]
+        if found:
+            return store.anyPath(store.rel(min(found, key=lambda p: (len(p.parts), str(p)))))
+    return None
 
 
 def attach(store, body: dict) -> dict:

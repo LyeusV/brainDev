@@ -3,7 +3,7 @@ import { untrack } from "svelte";
 import { toHash, readHash } from "./hash";
 import { openLayer, leaveLayers, type Close } from "./layers";
 
-export type Status = { brain: string; title: string; version: string; readOnly: boolean; mode: "local" | "server"; user: string;
+export type Status = { brain: string; brainId: string; title: string; version: string; readOnly: boolean; mode: "local" | "server"; user: string;
   idleMinutes: number; panels: string[]; csrf: string };
 
 export const nav = $state({ panel: "overview", arg: "", status: null as Status | null });

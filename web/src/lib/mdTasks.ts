@@ -1,7 +1,7 @@
 // Task boxes of a note: which source line each drawn box belongs to. No DOM here (tested with node --test).
 import { marked } from "marked";
 
-const CODE = /(^(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
+const CODE = /(^(?:`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n[\s\S]*?^(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
 const PICTURE = /!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp|bmp|avif))\\?(?:\|([^\]]*))?\]\]/gi;  // ![[picture.png]], ![[picture.png|300]]: as in Obsidian
 const WIKI = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g;
 
@@ -10,48 +10,47 @@ function escapeHtml(s: string): string {
 }
 
 // The text marked sees: frontmatter as a yaml code block (same line count: line numbers stay the note's), [[links]] as anchors (no new lines).
-export function prepare(text: string): string {
-  const body = text.replace(/^---\n[\s\S]*?\n---\n/, (fm) => "```yaml\n" + fm.slice(4, -4) + "```\n");
+// front false: a note's page (pageOf), whose frontmatter is gone; a `---` at its top is a line.
+export function prepare(text: string, front = true): string {
+  const body = front ? text.replace(/^---\n[\s\S]*?\n---\n/, (fm) => "```yaml\n" + fm.slice(4, -4) + "```\n") : text;
   // links only outside code (fences and `inline`): there they stay as written
   return body.split(CODE).map((part, i) => (i % 2 ? part : part.replace(PICTURE, (_, target: string, size?: string) =>
     `![${target.trim().replace(/[\\[\]]/g, "")}${size ? "\\|" + size.trim() : ""}](${encodeURIComponent(target.trim()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})`).replace(WIKI, (_, target: string, label?: string) =>
     `<a href="#" data-wiki="${escapeHtml(target.trim())}">${escapeHtml((label ?? target).trim())}</a>`))).join("");
 }
 
-// Line numbers of the task items, in the order their boxes are drawn (n-th box = n-th entry).
-export function taskLines(text: string): number[] {
-  const source = prepare(text);
-  const out: number[] = [];
-  let at = 0;  // where the previous token ended: each item is searched from there, so equal lines cannot mix up
-  const walk = (tokens: any[], base: number) => {
-    let pos = base;
-    for (const tok of tokens) {
-      const start = source.indexOf(tok.raw, pos);
-      const here = start < 0 ? pos : start;
-      if (tok.type === "list") {
-        let itemPos = here;
-        for (const item of tok.items) {
-          const s = source.indexOf(item.raw, itemPos);
-          const itemAt = s < 0 ? itemPos : s;
-          if (item.task) out.push(source.slice(0, itemAt).split("\n").length - 1);
-          walk(item.tokens ?? [], itemAt);
-          itemPos = itemAt + item.raw.length;
-        }
-      } else if (tok.tokens && tok.type !== "paragraph" && tok.type !== "text") {
-        walk(tok.tokens, here);
-      }
-      pos = here + (tok.raw?.length ?? 0);
-    }
-    at = pos;
+const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
+
+// Line numbers of the task items, in the order their boxes are drawn (n-th box = n-th entry). Counted by line ends: marked
+// changes tabs and indentation in what it hands on, never the number of lines.
+export function taskLines(text: string, front = true): number[] {
+  const out: number[] = [], source = prepare(text, front), lines = source.split("\n");
+  const ends = (raw: string) => raw.split("\n").length - 1;
+  // Its own line, looked at: a list that goes on under a quote without its `>` is counted short by marked.
+  const lineOf = (item: any, at: number) => {
+    const first = item.text.split("\n")[0].trim(), fits = (n: number) => TASK.test(lines[n] ?? "") && lines[n].trimEnd().endsWith(first);
+    if (fits(at)) return at;
+    for (let n = Math.max(0, ...out.map((x) => x + 1)); n < lines.length; n++) if (fits(n)) return n;
+    return -1;  // not found: a click ticks nothing
   };
-  walk(marked.lexer(source) as any[], at);
+  const walk = (tokens: any[], line: number) => {
+    for (const tok of tokens) {
+      let at = line;
+      if (tok.type === "list") for (const item of tok.items) {
+        if (item.task) out.push(lineOf(item, at));
+        walk(item.tokens ?? [], at);
+        at += ends(item.raw);
+      } else if (tok.type === "blockquote") walk(tok.tokens ?? [], at);
+      line += ends(tok.raw);
+    }
+  };
+  walk(marked.lexer(source) as any[], 0);
   return out;
 }
 
 /** Only a box marked draws for a `- [ ]` line counts; one written as HTML in a note is no task. */
 marked.use({ renderer: { checkbox: ({ checked }) => `<input type="checkbox" data-task="1"${checked ? " checked" : ""}> ` } });
 
-const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
 export function flipTask(line: string): string {
   return line.replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);
 }

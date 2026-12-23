@@ -14,7 +14,9 @@ user removed), add once a hook event that brain link began writing after the fol
 remove brain's own temp files left by interrupted writes. Everything else is reported.
 """
 
+import contextlib
 import difflib
+import hashlib
 import json
 import os
 import posixpath
@@ -30,6 +32,7 @@ from core import fsUtil, hookSafe, names, paths, pythonCheck
 from install import manifest, update, userBlock
 from memory import cards
 from safety import secretScan
+from search import index
 from trash import trash
 
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
@@ -58,7 +61,7 @@ DUP_MIN_CHARS = 80      # a paragraph this long, the same in two notes, is copie
 DUP_PARAGRAPHS = 3
 WIKILINK = re.compile(r"!?\[\[([^\]]+)\]\]")
 MDLINK = re.compile(r"\[[^\]]*\]\((<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")  # [t](path), [t](<a b.md>), [t](p "title")
-CODE = re.compile(r"^(`{3,}|~{3,}).*?^\1[`~]*[ \t]*$|`[^`\n]*`", re.S | re.M)  # fences (3+ marks), inline code
+CODE = re.compile(r"^(`{3,}(?=[^`\n]*\n)|~{3,}).*?^\1[`~]*[ \t]*$|`[^`\n]*`", re.S | re.M)  # fences (3+ marks), inline code
 BAD_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TASK_STATUS = {"inbox", "active", "waiting", "blocked", "done", "cancelled"}
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -133,7 +136,7 @@ class Doctor:
                 n = Note(f, f.relative_to(self.brain).as_posix())
                 if f.suffix == ".md" and not n.private:
                     try:
-                        n.text = readBytes(f).decode("utf-8-sig", errors="replace")
+                        n.text = readBytes(f).decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
                     except OSError as e:
                         n.error = type(e).__name__
                 self._notes.append(n)
@@ -481,10 +484,35 @@ def checkNames(d: Doctor) -> None:
             d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
 
+def secretsKnown(brain: Path) -> tuple[Path, str]:
+    """Where what the secret check found is kept (losable), and the version of the check: scanning every note takes seconds
+    in a big brain, so an unchanged one is not looked at again."""
+    return (paths.DATA_DIR / "doctor" / index.brainKey(brain) / "secrets.json",
+            hashlib.sha256(Path(secretScan.__file__).read_bytes()).hexdigest()[:16])
+
+
 def checkSecrets(d: Doctor) -> None:
+    file, code = secretsKnown(d.brain)
+    try:
+        known = readJson(file)
+        known = known["notes"] if known.get("code") == code and isinstance(known.get("notes"), dict) else {}
+    except (OSError, ValueError, RecursionError, AttributeError):
+        known = {}
+    now = {}
     for n in d.readable():
-        if kinds := secretScan.scan(n.text):
+        try:
+            st = n.path.stat()
+            mark = [st.st_mtime_ns, st.st_size]
+        except OSError:
+            mark = []
+        old = known.get(n.rel)
+        kinds = old[2] if mark and isinstance(old, list) and len(old) == 3 and old[:2] == mark else secretScan.scan(n.text)
+        now[n.rel] = [*mark, kinds]
+        if kinds:
             d.add("warn", f"looks like a secret ({', '.join(kinds)}) in {n.rel}: move it to private/")
+    if now != known:
+        with contextlib.suppress(OSError):
+            fsUtil.atomicWrite(file, json.dumps({"code": code, "notes": now}))
 
 
 def checkNoteFields(d: Doctor) -> None:

@@ -474,7 +474,13 @@ class TestReadPanels(Brain):
     def testOverviewMemoryFilesUsage(self):
         d = overview.data(self.store, {})
         self.assertEqual(d["brain"], "brain")
-        self.assertIn("needYou", overview.data(self.store, {"health": "1"}))
+        self.write("inbox/key.md", "password: Xk29!vPq77\n")
+        with mock.patch.object(overview.doctor, "collect", side_effect=AssertionError("in a process of its own")):
+            health = overview.data(self.store, {"health": "1"})
+        self.assertTrue(any("inbox/key.md" in i["message"] for i in health["items"]), health)
+        cannot = mock.Mock(wraps=overview.subprocess, run=mock.Mock(side_effect=OSError), SubprocessError=overview.subprocess.SubprocessError)
+        with mock.patch.object(overview, "subprocess", cannot):  # it cannot be started: here then
+            self.assertEqual(overview.data(self.store, {"health": "now"})["needYou"], health["needYou"])
         m = memory.data(self.store, {})
         self.assertEqual([f["key"] for f in m["files"]], ["profile", "soul", "rules", "threads", "journal"])
         self.write("knowledge/a.md", "[[missingNote]]\n")
@@ -1139,6 +1145,35 @@ class TestPlanTrees(Brain):
         plans.editItem(self.store, {"day": self.DAY, "line": 4, "text": "child", "newDay": self.NEXT})
         self.assertEqual((self.items()[-1][0], [i[0] for i in self.items(self.NEXT)]), ("third", ["child", "deep"]))
 
+    def testRestoredOnlyIntoThePlan(self):
+        """The plan went on without it: its old line is somebody else's place now."""
+        self.plan("## Plan\n- [ ] one\n- [ ] two\n- [ ] four\n\n## Notes\nfirst\nsecond\nthird\n")
+        out = plans.deleteItem(self.store, {"day": self.DAY, "line": 3, "text": "four"})
+        self.moveRest()
+        trashPanel.restore(self.store, {"id": out["trashed"]})
+        self.assertEqual(self.text(), "## Plan\n- [ ] four\n\n## Notes\nfirst\nsecond\nthird\n")
+
+    def testRestoredUnderItsOwnItemOnly(self):
+        plan = "## Plan\n- [ ] shopping\n- [ ] trip\n  - [ ] ticket\n  - [ ] hotel\n    late check-in\n- [ ] bank\n"
+        self.plan(plan)
+        hotel = {"day": self.DAY, "line": 4, "text": "hotel"}
+        out = plans.deleteItem(self.store, hotel)
+        plans.setDone(self.store, {"day": self.DAY, "line": 2, "text": "trip", "done": True})
+        trashPanel.restore(self.store, {"id": out["trashed"]})
+        self.assertEqual(self.text(), plan.replace("- [ ] trip", "- [x] trip"))  # still the same item
+        out = plans.deleteItem(self.store, hotel)
+        plans.deleteItem(self.store, {"day": self.DAY, "line": 3, "text": "ticket"})
+        plans.editItem(self.store, {"day": self.DAY, "line": 2, "text": "trip", "newDay": self.NEXT})
+        trashPanel.restore(self.store, {"id": out["trashed"]})
+        self.assertEqual(self.text(), "## Plan\n- [ ] shopping\n- [ ] bank\n- [ ] hotel\n  late check-in\n")
+
+    def testBoxInCodeStaysAsTyped(self):
+        self.plan("## Plan\n- [ ] a\n")
+        shown = "```\n- [ ] in code\n```"
+        for _ in range(2):
+            plans.editItem(self.store, {"day": self.DAY, "line": 1, "text": "a", "notes": shown})
+        self.assertEqual((self.items(), self.text()), ([("a", False, shown)], "## Plan\n- [ ] a\n  ```\n  - [ ] in code\n  ```\n"))
+
     def testNotesKeepTheirShape(self):
         self.plan("## Plan\n- [ ] a\n")
         shown = "list:\n- one\n  - under one\n- [ ] typed box"
@@ -1262,6 +1297,9 @@ class TestPictures(Brain):
         self.assertEqual(self.raw("attachments/pic.png"), b"attachments/pic.png")
         self.assertEqual(self.raw("../attachments/pic.png"), b"attachments/pic.png")
         self.assertEqual(self.raw("far \u0131.png"), "attachments/deep/far \u0131.PNG".encode())
+        for rel in (".trash/shot.png", "attachments/2026/shot.png", "resources/a/b/c/plan.png"):
+            self.write(rel, rel)
+        self.assertEqual((self.raw("shot.png"), self.raw("plan.png")), (b"attachments/2026/shot.png", b"resources/a/b/c/plan.png"))
         (self.brain.parent / "outside.png").write_bytes(b"x")
         for name in ("gone.png", "raw.png", "../../outside.png", "nothing.png", "ic.png", "AGENTS.md", "..", "/"):
             with self.assertRaises(PanelError, msg=name):

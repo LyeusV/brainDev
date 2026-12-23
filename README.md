@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.1` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.2` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -83,7 +83,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way).
-- **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project.
+- **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
@@ -254,7 +254,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 |---|---|
 | `task add <title> [--project P] [--due YYYY-MM-DD] [--doneWhen W] [--owner O] [--status S]` | a new task note (status `inbox` by default; without a project in `tasks/`) |
 | `task list [--all] [--status S] [--project P] [--json]` | open tasks, marked `LATE` / `today`; `--all`: done ones too |
-| `task done <task> [--proof "..."]` | closes it; a task with `doneWhen` needs proof |
+| `task done <task> [--proof "..."]` | closes it (name, path or part of the title); a task with `doneWhen` needs proof |
 | `task move <task> <status>` / `task show <task>` | changes the status / shows it; `<task>`: path, file name or part of the title |
 </details>
 
@@ -350,6 +350,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `backups\`: before updates, the last 3 and the last one of another version
   - `search\`: the search index
   - `undo\`: one file per brain with copies of its notes (never `private/`) for `brain undo`, 14 days, at most about 400 MB
+  - `doctor\`: which unchanged notes hold a secret (their names, never the secret), so that they are not read again
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice)

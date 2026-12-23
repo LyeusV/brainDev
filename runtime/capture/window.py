@@ -212,6 +212,7 @@ class Popup:
         self.enterAt = None  # Enter was pressed at this time, before a chosen source was read
         self.awaited: dict = {}  # key -> label of the sources Enter waits for
         self.missed: list[str] = []  # labels of those that could not be read
+        self.notes: dict = {}  # mode -> what is typed in it, while the other one shows
         self.note.set("")
         self.results_q = queue.Queue()
         self.startReaders(context, browser)
@@ -606,14 +607,15 @@ class Popup:
             self.setStatus("Not saved: " + message)
             return
         self.setStatus(f"\u2713  Saved without {', '.join(self.missed)}: could not be read" if self.missed else "\u2713  Saved to your brain", "ok")
-        self.root.after(2000 if self.missed else 350, self.close)
+        self.root.after(2000 if self.missed else 350, lambda s=self.session: self.close() if s is self.session else None)  # not one opened since
 
     def switch(self, _event=None):
         if self.saving or not self.isOpen:
             return "break"
+        self.notes[self.mode] = self.note.get()
         self.mode = "capture" if self.mode == "recall" else "recall"
         self.status, self.results, self.picked = None, [], 0
-        self.note.set("")
+        self.note.set(self.notes.get(self.mode, ""))
         self.draw()
         self.entry.focus_set()
         return "break"

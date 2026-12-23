@@ -18,7 +18,7 @@ def run(brain: Path, action: str, values: list[str], opts: dict) -> int:
             return 0
         if action == "list":
             found = tasks.all(brain)
-            if not opts.get("everything"):
+            if not opts.get("everything") and not opts.get("status"):
                 found = [t for t in found if t["status"] in tasks.OPEN]
             if opts.get("status"):
                 found = [t for t in found if t["status"] == opts["status"]]
@@ -28,7 +28,7 @@ def run(brain: Path, action: str, values: list[str], opts: dict) -> int:
                 print(json.dumps(found, ensure_ascii=False))
                 return 0
             if not found:
-                print("no open tasks" if not opts.get("everything") else "no tasks")
+                print("no open tasks" if not opts.get("everything") and not opts.get("status") else "no tasks")
                 return 0
             current = None
             for t in found:
@@ -42,7 +42,7 @@ def run(brain: Path, action: str, values: list[str], opts: dict) -> int:
         if not values:
             print("error: give the task (name, path or part of the title)", file=sys.stderr)
             return 1
-        name = values[0]
+        name = " ".join(values)  # a title may come without quotes
         if action == "show":
             t = tasks.find(brain, name)
             print(json.dumps(t, ensure_ascii=False, indent=1))
@@ -53,7 +53,7 @@ def run(brain: Path, action: str, values: list[str], opts: dict) -> int:
             if len(values) < 2:
                 print(f"error: give the new status: {', '.join(tasks.STATUSES)}", file=sys.stderr)
                 return 1
-            t = tasks.move(brain, name, values[1], proof=opts.get("proof") or "")
+            t = tasks.move(brain, " ".join(values[:-1]), values[-1], proof=opts.get("proof") or "")
         else:
             print(f"error: unknown action {action}", file=sys.stderr)
             return 1

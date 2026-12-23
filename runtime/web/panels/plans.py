@@ -37,10 +37,11 @@ def noteLines(notes: str, lead: str) -> list[str]:
     """An item's notes as lines indented under it (blank lines dropped: other Markdown programs would end the item there)."""
     if not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "tooLong" if isinstance(notes, str) else "badInput")
-    out = []
-    for x in notes.replace("\r\n", "\n").split("\n"):
-        if x.strip():  # a note line that looks like a checkbox item is escaped: it would become an item
-            out.append(lead + "  " + (planItems.lead(x) + "\\" + x.lstrip() if planItems.ITEM.match(x) else x).rstrip())
+    notes = notes.replace("\r\n", "\n")
+    out, code = [], planItems.fenced(notes)
+    for n, x in enumerate(notes.split("\n")):
+        if x.strip():  # a note line that looks like a checkbox item is escaped: it would become an item (not in code)
+            out.append(lead + "  " + (planItems.lead(x) + "\\" + x.lstrip() if n not in code and planItems.ITEM.match(x) else x).rstrip())
     return out
 
 
@@ -207,7 +208,7 @@ def takeItem(store, body: dict, keep: bool) -> str:
         raw, left = planItems.takeOut(old.split("\n"), item)
         if keep and raw != out["raw"]:
             out["raw"] = raw
-            out["id"] = trash.keepText(store.brain, planItems.trashRel(f"{day(body['day']):%Y-%m-%d}", item.start), "\n".join(raw) + "\n")
+            out["id"] = trash.keepText(store.brain, planItems.trashRel(f"{day(body['day']):%Y-%m-%d}", item.start), planItems.deleted(old, item, raw))
         return "\n".join(left)
     store.update(rel, change, LOCK)
     return out["id"]

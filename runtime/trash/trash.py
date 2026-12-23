@@ -58,7 +58,7 @@ def putItemBack(brain: Path, rel: str, f: Path) -> str | None:
     raw = fsUtil.readNote(f)
     fsUtil.rewrite(names.dayPath(brain, "plans", m.group(1)), lambda old: planItems.putBack(old, int(m.group(2)), raw), brain,
                    f"# {m.group(1)}\n\n## Plan\n")
-    unlink(f)  # its text is in the plan again
+    fsUtil.unlink(f)  # its text is in the plan again
     return names.dayRel("plans", m.group(1))
 
 
@@ -85,7 +85,7 @@ def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
     rel = src.relative_to(brain)
     if refusedRel(rel):
         raise TrashError("cannotTrash", f"{rel.as_posix()} cannot go to the trash.")
-    if not src.exists():
+    if not os.path.exists(fsUtil.longPath(src)):
         raise TrashError("notFound", f"{rel.as_posix()} does not exist.")
     dst = freePlace(brain, rel.as_posix(), stamp)
     try:
@@ -101,15 +101,19 @@ def moveOne(brain: Path, src: Path, stamp: str | None = None) -> str:
 
 
 def move(brain: Path, paths: list[str]) -> None:
-    stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    stamp, bad = datetime.now().strftime("%Y-%m-%d-%H%M"), 0
     for raw in paths:
         here = Path.cwd() / raw  # relative paths: from the current folder, else from the brain
-        src = (here if here.exists() else brain / raw).resolve()
+        src = (here if os.path.exists(fsUtil.longPath(here)) else brain / raw).resolve()
         try:
             dst = moveOne(brain, src, stamp)
-        except TrashError as e:
-            sys.exit(f"error: {e}")
+        except TrashError as e:  # the others still go
+            print(f"error: {e}", file=sys.stderr)
+            bad = 1
+            continue
         print(f"trashed {src.relative_to(brain.resolve()).as_posix()} -> {dst}")
+    if bad:
+        sys.exit(1)
 
 
 def refused(brain: Path, dst: Path) -> None:
@@ -177,14 +181,6 @@ def restoreOne(brain: Path, ident: str) -> str:
     return rel
 
 
-def unlink(f: Path) -> None:
-    """Windows refuses to delete a read-only file."""
-    try:
-        os.unlink(fsUtil.longPath(f))
-    except PermissionError:
-        fsUtil.writableRetry(os.unlink, fsUtil.longPath(f), None)
-
-
 def tellSync(brain: Path, rels: list[str]) -> None:
     """These go for good because the user said so: no machine may take them for lost."""
     from sync import guard  # noqa: PLC0415
@@ -198,7 +194,7 @@ def deleteForGood(brain: Path, idents: list[str]) -> list[str]:
     tellSync(brain, [i.replace("\\", "/").strip("/").partition("/")[2] for i in idents])
     for ident in idents:
         try:
-            unlink(trashed(brain, ident)[2])
+            fsUtil.unlink(trashed(brain, ident)[2])
         except TrashError as e:
             if e.code != "notFound":
                 raise
@@ -232,7 +228,11 @@ def restore(brain: Path, path: str | None) -> None:
             print(f"skipped {rel}: a file is already there; not overwritten")
             continue
         refused(brain, dst)
-        carry(brain / TRASH / s / rel, dst)
+        try:
+            carry(brain / TRASH / s / rel, dst)
+        except TrashError as e:
+            print(f"skipped {rel}: {e}")
+            continue
         print(f"restored {rel}")
         moved += 1
     removeEmpty(brain / TRASH)
@@ -246,13 +246,30 @@ def empty(brain: Path, yes: bool) -> None:
         print("trash is empty")
         return
     if not yes:
-        answer = input(f"delete {len(found)} files in trash/ for good? type yes: ")
+        try:
+            answer = input(f"delete {len(found)} files in trash/ for good? type yes: ")
+        except EOFError:  # nobody there to answer
+            print()
+            answer = ""
         if answer.strip().lower() != "yes":
             print("nothing deleted")
             return
     tellSync(brain, [rel for _, rel in found])
-    shutil.rmtree(fsUtil.longPath(brain / TRASH), **fsUtil.RMTREE_READONLY)
-    print(f"deleted {len(found)} files")
+    left = []
+    for stamp, rel in found:
+        try:
+            fsUtil.unlink(brain / TRASH / stamp / rel)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            left.append(f"{stamp}/{rel}")
+    if left:
+        removeEmpty(brain / TRASH)
+    else:
+        shutil.rmtree(fsUtil.longPath(brain / TRASH), **fsUtil.RMTREE_READONLY)
+    print(f"deleted {len(found) - len(left)} files")
+    if left:
+        sys.exit(f"error: {len(left)} files are open in another program, close it and run again: {', '.join(left[:5])}")
 
 
 def removeEmpty(root: Path) -> None:

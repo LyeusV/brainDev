@@ -417,5 +417,19 @@ def main() -> None:
         deploy.deploy(target, check=args.check)
 
 
+def guarded() -> None:
+    """A file that is held, read-only or not UTF-8, and a question nobody can answer: one line, no traceback."""
+    try:
+        main()
+    except EOFError:
+        sys.exit("error: this asks a question and there is no terminal to answer in; nothing more was done.")
+    except UnicodeDecodeError:
+        sys.exit("error: a note is not UTF-8; `brain doctor` names it, `brain doctor --fix` repairs it.")
+    except trash.TrashError as e:
+        sys.exit(f"error: {e}")
+    except PermissionError as e:
+        sys.exit(f"error: {e.filename2 or e.filename}: {e.strerror}. Read-only, or open in another program: close that, then run it again.")
+
+
 if __name__ == "__main__":
-    main()
+    guarded()

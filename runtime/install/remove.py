@@ -24,7 +24,7 @@ from search import index
 from sync import service, sync
 from undo.store import gone
 
-KEYED = ("search", "undo", "web")  # DATA_DIR/<name>/<brain key>/
+KEYED = ("search", "undo", "web", "doctor")  # DATA_DIR/<name>/<brain key>/
 KEY = re.compile(r"^[0-9a-f]{12}$")
 
 

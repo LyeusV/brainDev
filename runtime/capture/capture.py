@@ -416,9 +416,8 @@ def fenced(text: str) -> str:
 def addWhy(brain: Path, path: Path, why: str) -> None:
     """Captured again: a dated line (with the new note, if any, one line) at the end of the card."""
     why, stamp = oneLine(why), datetime.now().strftime("%Y-%m-%d %H:%M")
-    text = fsUtil.readText(path).rstrip("\n")
-    journaled(brain, path)
-    fsUtil.atomicWrite(path, f"{text}\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n", root=brain)
+    line = f"\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n"
+    fsUtil.rewrite(path, lambda text: text.rstrip("\n") + line, brain, before=lambda: journaled(brain, path))
 
 
 def warnings(value: str) -> list[str]:

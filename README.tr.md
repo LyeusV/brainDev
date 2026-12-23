@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.1` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.2` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -85,7 +85,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da bulunur); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
-- **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir.
+- **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir (birden çok: `[scope: a, b]`).
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiklerini (düzenleme, taşıma, silme, betik) gösterir ve onayınla geri alır.
@@ -262,7 +262,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 |---|---|
 | `task add <başlık> [--project P] [--due YYYY-MM-DD] [--doneWhen W] [--owner O] [--status S]` | görev notu açar (varsayılan durum `inbox`; projesizse `tasks/`) |
 | `task list [--all] [--status S] [--project P] [--json]` | açık görevler, `LATE` / `today` işaretli; `--all`: bitenler de |
-| `task done <görev> [--proof "..."]` | kapatır; ölçütlü görev kanıt ister |
+| `task done <görev> [--proof "..."]` | kapatır (ad, yol ya da başlığın bir kısmı); ölçütlü görev kanıt ister |
 | `task move <görev> <durum>` / `task show <görev>` | durum değiştirir / gösterir; `<görev>`: yol, dosya adı ya da başlıktan parça |
 </details>
 
@@ -358,6 +358,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `backups\`: güncelleme öncesi yedekler, son 3 ve başka sürümün son yedeği
   - `search\`: arama indeksi
   - `undo\`: `brain undo` için beyin başına bir dosya, notların kopyaları (`private/` hiç), 14 gün, en çok ~400 MB
+  - `doctor\`: değişmemiş hangi notta gizli bilgi var (yalnız not adları, bilginin kendisi hiç), yeniden okunmasınlar diye
   - `recall\`, `recall.json`
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`

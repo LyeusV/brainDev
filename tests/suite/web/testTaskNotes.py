@@ -48,6 +48,25 @@ class TestTaskNotes(Brain):
         trashPanel.restore(self.store, {"id": out["trashed"]})
         self.assertEqual(self.item("one")["text"], "one")
 
+    def testHiddenCommentStays(self):
+        rel = taskNotes.add(self.brain, "ship")
+        path = self.brain / rel
+        path.write_text(path.read_text(encoding="utf-8").replace("## Notes\n", "## Notes\nfirst\n<!-- agent: tried the zip,\nit fails -->\nlast\n"), encoding="utf-8")
+        self.assertEqual(taskNotes.find(self.brain, rel)["description"], "first\n\nlast")
+        for value in ("changed", ""):
+            taskNotes.edit(self.brain, rel, taskNotes.find(self.brain, rel)["hash"], notes=value)
+            self.assertEqual(taskNotes.find(self.brain, rel)["description"], value)
+            self.assertEqual(path.read_text(encoding="utf-8").count("<!-- agent: tried the zip,\nit fails -->"), 1)
+
+    def testStatusAsSomebodyWroteIt(self):
+        rel = taskNotes.add(self.brain, "ship", status="active")
+        path = self.brain / rel
+        text = path.read_text(encoding="utf-8")
+        for written, means in (("Active", "active"), ("'waiting'", "waiting"), ("active  # now", "active"), ("in progress", "inbox"), ("", "inbox")):
+            path.write_text(text.replace("status: active", f"status: {written}\n# a comment, no title"), encoding="utf-8")
+            t = taskNotes.find(self.brain, rel)
+            self.assertEqual((t["status"], t["title"]), (means, "ship"), written)
+
     def testPromoteDoneNeedsProof(self):
         plans.add(self.store, {"text": "ship", "day": DAY})
         i = self.item("ship")

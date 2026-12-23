@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, lock, names
-from core.sections import appendTo, section
+from core.sections import appendTo, closed, headingsAt
 
 DIR = "lastSessions"
 CAP = 3000  # characters of all card files together
@@ -45,12 +45,11 @@ KEEP_MARK = re.compile(r"\s*\[keep\]\s*$", re.I)  # only at the end of the headi
 HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s*(?:·\s*)?(.*?)"
                      r"(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?\s*$")
 NAME = re.compile(r"^(?:session-)?(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([a-z]+)-([0-9A-Za-z_]{1,8})(?:-(\d+))?\.md$")
-FENCE = re.compile(r"^\s*(```|~~~)")
 FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
 TRIES = 5  # of an archive that meets a parallel edit
-OPEN = re.compile(r"^\s*(?:[-*]\s+)?\*\*Open:\*\*\s*(.*?)\s*$", re.M)
-DECISION = re.compile(r"^\s*(?:[-*]\s+)?\*\*Decision:\*\*\s*(.*?)\s*$", re.M)
-PROJECT = re.compile(r"^\s*(?:[-*]\s+)?\*\*Project:\*\*\s*\[*([^\]\n]*?)\]*\s*$", re.M)
+SAID = r"(\s*)([-*]\s+)?\*\*%s:\*\*\s*(.*?)\s*$"  # one line: `**Open:** ...`, `- **Open:** ...`
+UNDER = re.compile(r"(\s*)[-*]\s+(?!\*\*\w+:\*\*)(.+?)\s*$")
+PROJECT = re.compile(r"^\s*(?:[-*]\s+)?\*\*Project:\*\*[ \t]*\[*([^\]\n]*?)\]*[ \t]*$", re.M)
 LISTED = re.compile(r"(?m)^\s*-\s+(?:\d{4}-\d{2}-\d{2}:\s*)?(.+)$")  # a `- YYYY-MM-DD: decision` line
 EMPTY = {"", "-", "none", "n/a", "na", "no", "nothing"}  # `**Open:** none` carries nothing
 
@@ -68,15 +67,34 @@ def parse(heading: str) -> dict | None:
 
 def split(text: str) -> tuple[str, list[str]]:
     """(text before the first card, sections); a section starts with '## ' outside a code fence."""
-    head, parts, fence = [], [], False
-    for line in text.splitlines(keepends=True):
-        if FENCE.match(line):
-            fence = not fence
-        if line.startswith("## ") and not fence:
-            parts.append([line])
-        else:
-            (parts[-1] if parts else head).append(line)
-    return "".join(head), ["".join(p) for p in parts]
+    at = headingsAt(text)
+    return text[:at[0]] if at else text, [text[a:b] for a, b in zip(at, [*at[1:], len(text)])]
+
+
+def said(content: str, mark: str) -> list[str]:
+    """What the card says after `**<mark>:**`; nothing on that line: the list under it."""
+    out, lines = [], content.split("\n")
+    for n, line in enumerate(lines):
+        if not (m := re.match(SAID % mark, line)):
+            continue
+        found = [m.group(3)] if m.group(3) else []
+        for below in lines[n + 1:] if not found else ():
+            b = UNDER.match(below)
+            if not b or m.group(2) and len(b.group(1)) <= len(m.group(1)):
+                break
+            found.append(b.group(2))
+        out += [x for x in found if x.rstrip(".").lower() not in EMPTY]
+    return out
+
+
+def closedOn(text: str, topic: str) -> str | None:
+    """The newest day under `### topic` in this part of threads.md ("": none is given); None: the topic is not in it."""
+    found = [part for part in re.split(r"(?m)^(?=###?\s)", text)
+             if (m := re.match(r"###\s+(.+?)\s*$", part.split("\n", 1)[0])) and m.group(1).lower() == topic.lower()]
+    if not found:
+        return None
+    status = "\n".join(x for part in found for x in part.split("\n") if "status" in x.lower())
+    return max(re.findall(r"\d{4}-\d{2}-\d{2}", status or "\n".join(found)), default="")
 
 
 def same(decision: str) -> str:
@@ -215,7 +233,7 @@ def body(card: dict) -> str:
     go one level down, so they stay inside the diary's Sessions."""
     front, above, _, below = pieces(card)
     head, more = split(below)
-    return "\n".join(x for x in (front, above, (head + "".join("#" + part for part in more)).strip()) if x)
+    return closed("\n".join(x for x in (front, above, (head + "".join("#" + part for part in more)).strip()) if x))
 
 
 # ---- archive ----
@@ -258,27 +276,28 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
         diary = names.dayPath(brain, "diary", i["date"])
         current = text(diary, diaryStart(brain, i["date"]))
         entry = f"### {title}\n{content}\n" if content else f"### {title}\n"
-        span = section(current, "Sessions")
-        there = bool(span) and f"\n{entry.strip()}\n" in current[span[0]:span[1]] + "\n"
+        there = f"\n{entry.strip()}\n" in f"\n{current}\n"  # anywhere: what it quotes may look like the end of the section
         lines.append(f"move {rel(c['path'])} ({'over ' + str(CAP) + ' chars' if c['why'] == 'cap' else 'older day'})"
                      + (f": already in {rel(diary)}" if there else f" -> {rel(diary)} ## Sessions"))
         if not there:
             texts[diary] = appendTo(current, "Sessions", entry)
-        opens = [o for o in OPEN.findall(content) if o.strip().rstrip(".").lower() not in EMPTY]
+        opens = said(content, "Open")
         if opens:
             topic = i["topic"] or f"session {i['date']} {i['time']}"
             threads = brain / "memory" / "threads.md"
             current = text(threads, "# Open Threads\n\n## Closed\n")
-            known = {t.strip().lower() for t in re.findall(r"(?m)^###\s+(.+?)\s*$", current)}
-            if topic.lower() in known:
+            m = re.search(r"(?m)^## Closed[ \t]*$", current)
+            before = closedOn(current[m.start():], topic) if m else None
+            if closedOn(current[:m.start()] if m else current, topic) is not None:
                 lines.append(f"  open: memory/threads.md already has ### {topic}")
+            elif before is not None and before >= i["date"]:
+                lines.append(f"  open: ### {topic} was closed since ({before})")
             else:
                 entry = f"### {topic}\nStatus: open ({i['date']})\nNext step: {'; '.join(opens)}\n"
-                m = re.search(r"(?m)^## Closed[ \t]*$", current)
                 texts[threads] = (current[:m.start()].rstrip("\n") + "\n\n" + entry + "\n" + current[m.start():]
                                   if m else current.rstrip("\n") + "\n\n" + entry)
                 lines.append(f"  open -> memory/threads.md ### {topic}")
-        decisions = [d for d in DECISION.findall(content) if d.strip().rstrip(".").lower() not in EMPTY]
+        decisions = said(content, "Decision")
         if decisions:
             named = PROJECT.search(content)
             name = named.group(1) if named else i["topic"]
@@ -329,9 +348,9 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
                 try:
                     if not fsUtil.readText(c["path"]) == c["text"] == first[c["path"]]:
                         continue  # its session wrote meanwhile: stays, the next run moves the new text
-                    c["path"].unlink()  # its text is in the diary now (K17: nothing lost)
+                    fsUtil.unlink(c["path"])  # its text is in the diary now (K17: nothing lost)
                     moved += 1
-                except FileNotFoundError:
+                except OSError:  # gone, or another program holds it: the others still move
                     continue
             return moved
     except (lock.Busy, UnicodeDecodeError):  # a target that is not UTF-8 (brain doctor --fix): the cards wait
@@ -355,4 +374,4 @@ def run(brain: Path, preview: bool = False, now: datetime | None = None) -> None
     elif archive(brain, now) == len(result["moves"]):
         print("done")
     else:
-        print("some cards changed meanwhile (or another session was archiving): run again to finish")
+        print("some cards changed meanwhile, are open in another program (or another session was archiving): run again to finish")

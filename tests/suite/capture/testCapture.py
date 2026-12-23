@@ -172,6 +172,28 @@ class TestWindowLogic(unittest.TestCase):
                 f(*args)
         return saved, w.status[0]
 
+    def testTimerOfAClosedWindow(self):
+        """Saved, closed and opened again at once: the old window's timer does not close the new one. And what is typed waits
+        while the other mode shows."""
+        w, later, closed = window.Popup.__new__(window.Popup), [], []
+        w.root = mock.Mock(after=lambda ms, f, *a: later.append(f))
+        w.session, w.missed, w.isOpen, w.saving = object(), ["link"], True, False
+        w.setStatus, w.close, w.draw, w.entry = lambda *_: None, lambda: closed.append(1), lambda: None, mock.Mock()
+        w.saved((True, "x"))
+        w.session = object()
+        later.pop()()
+        self.assertEqual(closed, [])
+        w.saved((True, "x"))
+        later.pop()()
+        self.assertEqual(closed, [1])
+        text = ["typed long ago"]
+        w.note, w.mode, w.notes = mock.Mock(get=lambda: text[0], set=lambda x: text.__setitem__(0, x)), "capture", {}
+        w.switch()
+        self.assertEqual((w.mode, text), ("recall", [""]))
+        text[0] = "query"
+        w.switch()
+        self.assertEqual((w.mode, text), ("capture", ["typed long ago"]))
+
     def testEnterWaitsForTheTabLink(self):
         self.assertEqual(self.pressEnter("https://example.com/a"), ([[("https://example.com/a", "Page")]], "\u2713  Saved to your brain"))
         self.assertEqual(self.pressEnter(None), ([[]], "\u2713  Saved without Active tab: could not be read"))
@@ -681,6 +703,21 @@ class TestCapture(unittest.TestCase):
             self.assertIn(part, new)
         msg = capture.capture(self.brain, "https://youtu.be/abc123", "third")  # now the inbox card gets the line
         self.assertIn("already captured, added a dated line: inbox/video.md", msg)
+
+    def testCapturedAgainKeepsWhatAnotherProgramWroteMeanwhile(self):
+        capture.capture(self.brain, "https://e.org/x", "one")
+        card = next((self.brain / "inbox").glob("*.md"))
+        real = capture.journaled
+
+        def slow(brain, path, **how):
+            if "agent" not in path.read_text(encoding="utf-8"):
+                path.write_text(path.read_text(encoding="utf-8") + "\nfrom an agent\n", encoding="utf-8")
+            return real(brain, path, **how)
+        with mock.patch.object(capture, "journaled", slow):
+            capture.capture(self.brain, "https://e.org/x", "two")
+        text = card.read_text(encoding="utf-8")
+        self.assertIn("from an agent", text)
+        self.assertEqual(text.count("captured again"), 1)
 
     def testNameClash(self):
         capture.capture(self.brain, "https://example.com/a")

@@ -5,10 +5,12 @@
 //   form:<name>                   a form's fields (capture, a new plan item, an open task)
 // Two tabs may write on the same note: each keeps its own text and never touches the other's. The text of a closed tab
 // is free: the next screen that shows its note takes it over (adopt), or it is sent in the background (resend.ts).
+import { get, onlyHere, ours, remove as drop, set, keys } from "./browser";
+
 export type Draft = { text: string; hash?: string; folder?: string; id?: string; at: number };
 export type Kept = { name: string; draft: Draft; key: string; tab: string };
 
-const KEY = "brainWeb.draft.", TAB = "brainWeb.tab.";
+const TAB = "brainWeb.tab.";
 const HERE = newId();
 let watchers: (() => void)[] = [];
 
@@ -17,28 +19,29 @@ export function onDrafts(run: () => void): () => void {
   return () => { watchers = watchers.filter((w) => w !== run); };
 }
 const changed = () => watchers.forEach((w) => w());
-const own = (name: string) => `${KEY}${name}\n${HERE}`;
+const own = (name: string) => `${ours("draft.")}${name}\n${HERE}`;
 
 function read(key: string): Draft | null {
   try {
-    const d = JSON.parse(localStorage.getItem(key) ?? "null");
+    const d = JSON.parse(get(key) ?? "null");
     return d && typeof d.text === "string" ? d : null;
   } catch { return null; }
 }
 
-/** false: this browser cannot keep it (full, or storage is off). */
+/** false: this browser cannot keep it (full, or storage is off); only this tab has it, until it closes. */
 export function keep(name: string, d: Omit<Draft, "at">): boolean {
-  try { localStorage.setItem(own(name), JSON.stringify({ ...d, at: Date.now() })); } catch { return false; }
+  const here = set(own(name), JSON.stringify({ ...d, at: Date.now() }));
   changed();
-  return true;
+  return here;
 }
+/** This tab's text is also there after it closes. */
+export const stored = (name: string): boolean => !onlyHere(own(name));
 
 /** This tab's text. */
 export function kept(name: string): Draft | null { return read(own(name)); }
 
 function remove(key: string): void {
-  try { if (localStorage.getItem(key) === null) return; localStorage.removeItem(key); } catch { return; }
-  changed();
+  if (drop(key)) changed();
 }
 export function forget(name: string): void { remove(own(name)); }
 /** Forget an entry of allKept, if it is still the same text. */
@@ -46,15 +49,12 @@ export function forgetEntry(e: Kept): void { if (read(e.key)?.at === e.draft.at)
 
 /** Every tab's texts whose name begins with prefix, oldest first. */
 export function allKept(prefix: string): Kept[] {
-  const out: Kept[] = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)!;
-      if (!key.startsWith(KEY + prefix)) continue;
-      const [name, tab = ""] = key.slice(KEY.length).split("\n"), draft = read(key);  // no tab: kept by an older version
-      if (draft) out.push({ name, draft, key, tab });
-    }
-  } catch { /* storage is off */ }
+  const out: Kept[] = [], first = ours("draft.");
+  for (const key of keys()) {
+    if (!key.startsWith(first + prefix)) continue;
+    const [name, tab = ""] = key.slice(first.length).split("\n"), draft = read(key);  // no tab: kept by an older version
+    if (draft) out.push({ name, draft, key, tab });
+  }
   return out.sort((a, b) => a.draft.at - b.draft.at);
 }
 
@@ -84,10 +84,8 @@ export function adopt(name: string): Draft | null {
   if (mine) return mine;
   const left = allKept(name).filter((e) => e.name === name && free(e)).pop();
   if (!left) return null;
-  try {
-    localStorage.removeItem(left.key);  // first: there may be room for only one of them
-    try { localStorage.setItem(own(name), JSON.stringify(left.draft)); } catch { localStorage.setItem(left.key, JSON.stringify(left.draft)); }
-  } catch { /* storage is off */ }
+  drop(left.key);  // first: there may be room for only one of them
+  set(own(name), JSON.stringify(left.draft));
   changed();
   return left.draft;
 }

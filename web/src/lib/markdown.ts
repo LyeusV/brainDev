@@ -25,10 +25,10 @@ export function resolved(href: string, from: string): string {
 
 let source = "";  // the note being drawn: its pictures are looked for next to it first
 
-/** from: the note's path. */
-export function render(text: string, from = ""): string {
+/** from: the note's path. front false: see prepare. */
+export function render(text: string, from = "", front = true): string {
   source = from;
-  const html = marked.parser(keepGaps(marked.lexer(prepare(text))));
+  const html = marked.parser(keepGaps(marked.lexer(prepare(text, front))));
   // no style sheets and no popovers: they reach out of the note (inline styles stay inside it: .md in app.css)
   return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"], FORBID_TAGS: ["style"],
     FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus"] });

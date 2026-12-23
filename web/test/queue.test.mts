@@ -45,6 +45,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
     const p = made.get(body.id);
     return answer(200, { path: p, text: notes.get(p), hash: "h:" + notes.get(p) });
   }
+  if (path.startsWith("/api/files/")) return answer(404, { error: "notFound" });
   if (body.hash !== "h:" + notes.get(body.path)) return answer(409, { error: "changedMeanwhile" });
   notes.set(body.path, body.text);
   return answer(200, { path: body.path, text: body.text, hash: "h:" + body.text });
@@ -52,7 +53,12 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
 
 const { capture, flush, pending, again, take } = await import("../src/lib/queue.ts");
 const drafts = await import("../src/lib/drafts.ts");
+const browser = await import("../src/lib/browser.ts");
+let brains = 0;
+const nextBrain = () => { browser.setBrain(`brain${++brains}`); return brains; };  // another brain at the same address
+nextBrain();
 const { resend } = await import("../src/lib/resend.ts");
+const api = await import("../src/lib/api.ts");
 const { Writer } = await import("../src/lib/saver.ts");
 const { putIn, addLater, sendPicture } = await import("../src/lib/pictures.ts");
 const { onScreen } = drafts;
@@ -169,9 +175,42 @@ test("no room in the browser: the caller hears it", async () => {
 
 test("the waiting list of an older version is still sent", async () => {
   store.set("brainWeb.captureQueue", JSON.stringify([{ text: "old", note: "", target: "private", at: "2026-12-20T10:00:00.000Z" }]));
+  nextBrain();
   assert.equal(await flush(), 1);
   assert.equal(calls[0].body.text, "old");
   assert.match(calls[0].body.id, /^[0-9A-Za-z-]{8,64}$/);
+});
+
+test("two brains at one address: neither gets the other's texts", async () => {
+  const first = nextBrain();
+  notes.set("memory/soul.md", "same in both");
+  mode = "down";
+  await capture({ kind: "note", text: "private words of the first", note: "", target: "private" });
+  drafts.keep("notes:memory/soul.md", { text: "soul of the first", hash: "h:same in both" });
+  nextBrain(); mode = "ok";
+  assert.deepEqual([await flush(), await resend(), notes.get("memory/soul.md"), calls.length], [0, 0, "same in both", 0]);
+  browser.setBrain(`brain${first}`);
+  assert.deepEqual([await flush(), await resend(), notes.get("memory/soul.md")], [1, 1, "soul of the first"]);
+  // the page is open, the server at its address is another brain's now: a new CSRF token does not come from there
+  const real = globalThis.fetch; let told = 0;
+  api.onOther(() => told++);
+  (globalThis as any).fetch = async (path: string) => new Response(JSON.stringify(path === "/api/status" ? { csrf: "b", brainId: "another" } : { error: "badCsrf" }),
+    { status: path === "/api/status" ? 200 : 403 });
+  try { assert.deepEqual(await capture(item("mine")), { queued: true }); } finally { globalThis.fetch = real; }
+  assert.deepEqual([told, pending().length], [1, 1]);
+});
+
+test("no room in the browser: a draft lives in this tab, is sent, and the page knows it is only here", async () => {
+  notes.set("notes/full.md", "old");
+  full = true;
+  assert.equal(drafts.keep("notes:notes/full.md", { text: "typed", hash: "h:old" }), false);
+  assert.deepEqual([drafts.stored("notes:notes/full.md"), browser.onlyHere(), drafts.kept("notes:notes/full.md")?.text], [false, true, "typed"]);
+  assert.equal(await resend(), 1);
+  assert.deepEqual([notes.get("notes/full.md"), browser.onlyHere(), drafts.allKept("").length], ["typed", false, 0]);
+  drafts.keep("notes:notes/full.md", { text: "again", hash: "" });
+  full = false;
+  drafts.keep("notes:notes/full.md", { text: "again, with room", hash: "" });
+  assert.deepEqual([drafts.stored("notes:notes/full.md"), browser.onlyHere()], [true, false]);
 });
 
 test("a quick note made with less text gets the rest; one changed since is not written over", async () => {
@@ -205,8 +244,17 @@ test("kept edits are sent again, never over a newer text, and not while they are
   assert.deepEqual(drafts.allKept("notes:").map((d) => d.draft.text).sort(), ["mine b", "mine c"]);
 });
 
+test("the text of a file that is gone becomes a note", async () => {
+  drafts.keep("files:resources/gone.txt", { text: "typed into it", hash: "h:x" });
+  drafts.keep("files:projects/Private/gone.md", { text: "typed in private", hash: "h:x" });
+  assert.equal(await resend(), 2);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/notes/create").map((c) => [c.body.folder, c.body.text]).sort(),
+    [["notes", "typed into it"], ["private", "typed in private"]]);
+  assert.equal(drafts.allKept("files:").length, 0);
+});
+
 // Another tab's entry, as it writes it.
-const other = (name: string, tab: string, d: any) => store.set(`brainWeb.draft.${name}\n${tab}`, JSON.stringify({ at: 1, ...d }));
+const other = (name: string, tab: string, d: any) => store.set(`${browser.ours("draft.")}${name}\n${tab}`, JSON.stringify({ at: 1, ...d }));
 
 test("two tabs on one note: each keeps its own text; a closed tab's text is taken over or sent", async () => {
   onScreen("notes:notes/c.md", false);
@@ -235,6 +283,7 @@ test("two tabs on one note: each keeps its own text; a closed tab's text is take
     assert.equal(calls.length, before);  // not asked again every half minute
     store.clear();
     store.set("brainWeb.draft.form:task", JSON.stringify({ text: "from an older version", at: 1 }));
+    nextBrain();
     assert.equal(drafts.adopt("form:task")?.text, "from an older version");
     assert.deepEqual([...store.keys()].filter((k) => !k.includes("\n")), []);
   } finally { Object.defineProperty(globalThis, "navigator", was!); }

@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 
 from core import names
+from core.sections import section
 from memory import cards
 from web.panels.base import cut
 
@@ -34,7 +35,7 @@ def diary(store) -> list[dict]:
         if rel.count("/") != 1 or not when or when < since:
             continue
         text = store.text(path)
-        span = cards.section(text, "Sessions")
+        span = section(text, "Sessions")
         if not span:
             continue
         part = text[span[0]:span[1]]

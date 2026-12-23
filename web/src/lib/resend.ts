@@ -1,8 +1,10 @@
 // Edited notes and files whose save did not arrive (drafts.ts): sent again when the server is there. Never over a newer
-// text: a note that changed meanwhile keeps its draft, and the page asks when it is opened.
+// text: a note that changed meanwhile keeps its draft, and the page asks when it is opened. The text of a file that is gone
+// becomes a note (a note that is gone: the Notes screen asks).
 import { later } from "./api";
 import { allKept, forgetEntry, free, lookAround } from "./drafts";
 import { put, settled } from "./saver";
+import { capture } from "./queue";
 
 const refused = new Set<string>();  // not asked again until the text changes
 
@@ -21,6 +23,14 @@ export async function resend(): Promise<number> {
         sent++;
       } catch (e) {
         if (later(e)) return sent;
+        if (panel === "files" && (e as { code?: string }).code === "notFound") {
+          const secret = name.toLowerCase().slice(6).split("/").includes("private");
+          try { await capture({ kind: "note", text: draft.text, note: "", target: secret ? "private" : "notes" }); }
+          catch { return sent; }
+          forgetEntry(entry);
+          sent++;
+          continue;
+        }
         refused.add(mark);
       }
     }

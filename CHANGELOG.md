@@ -2,6 +2,33 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.2 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.2.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (loss of notes):
+- Web page: two brains opened in one browser no longer share drafts and unsent texts.
+- Web page: when the browser has no room or refuses to store, it says so instead of "kept on this device", and asks before the page is closed. Text typed into a file that is gone meanwhile becomes a note.
+- Session cards: a card with an open code fence, or one that quotes brain's own marks, was put into the diary again at every session start and never left `lastSessions/`. Each card is filed once; one that another program holds no longer stops the others.
+- The links pass leaves a `## Related` block that is an example in a code fence alone, and no longer adds a line per pass when a note's name has `[` or `]`.
+- A task's hidden comment (`<!-- ... -->`) stays when its notes are edited; `brain task add` keeps the title with any `templates/task.md`; a capture of the same link never writes over what another program wrote meanwhile.
+
+Fixed (session start):
+- A sentence or `[permanent]` line right under a file's title, a plan made of headings and a line like `#urgent call` are shown; before, they were taken for the template's help.
+- A note that another program holds leaves out only itself, with a warning; before, the whole context was empty.
+- `[scope: my shop]` works with spaces and with several projects (`[scope: a, b]`). One very long rule no longer pushes out plan, threads and cards.
+- `**Open:**` in a card opens a topic again that was closed before it; an empty `**Decision:**` or `**Open:**` takes the list under it, never the next field.
+
+Fixed (tasks and plans):
+- `brain task done Buy milk` closes that task (before: the first word only), an empty name is an error, `ışık` finds "Işık", an open task comes before a closed one with the same title.
+- Web page: a click on a checkbox ticks that task also in notes with quotes, code and tabs; a restored plan item goes back under its own item or to the end of the plan, never into another section.
+
+Fixed:
+- The Overview and `brain status` are fast in a big brain: unchanged notes are not checked for secrets again, and the check no longer holds up the page.
+- Capture window: a window opened right after a save is not closed by the old one, and text typed before Ctrl+F comes back.
+- `brain related --remove --preview` writes nothing; `brain moc Projects/Shop` finds `projects/shop`.
+- A file that is in use or not UTF-8 gives one line instead of a traceback; `brain trash a b c` goes on after one it cannot move.
+
 ## 0.26.1 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
