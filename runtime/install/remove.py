@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from capture import hotkey, listener
@@ -42,32 +43,67 @@ def hotkeyOurs(brain: Path) -> bool:
         return False
 
 
+def lives(name: str, key: str, known: dict[str, Path]) -> bool:
+    """The data folder <name>/<key>/ is of a brain that is still there. The folder does not say where its brain is: one whose path
+    is not known counts as living while something in it is newer than GONE_DAYS."""
+    if key in known:
+        return not update.gone(known[key])
+    folder = paths.DATA_DIR / name / key
+    if name == "undo" and gone(folder):  # this one says whose it is
+        return False
+    newest = max((p.stat().st_mtime for p in (folder, *folder.iterdir())), default=0)
+    return time.time() - newest < update.GONE_DAYS * 86400
+
+
 def otherBrains(brain: Path) -> bool:
-    """Another brain keeps something in the data folder."""
-    key, backups = index.brainKey(brain), update.backupDir(brain).name
-    names = {name: {p.name for p in (paths.DATA_DIR / name).glob("*") if KEY.match(p.name) and not (name == "undo" and gone(p))}
-             - {key} for name in KEYED}
-    names["backups"] = {p.name for p in update.BACKUPS.glob("*")} - {backups}
-    if any(names.values()) or len(links.loadLinks()) > len(links.linksOf(brain)):
+    """Another brain keeps something in the data folder: one that is still there, or backups (perhaps the last copy of its notes)."""
+    checked = update.loadState().get("checked")
+    places = [*(checked if isinstance(checked, dict) else ()), *(i["brain"] for i in links.loadLinks().values())]
+    known = {index.brainKey(Path(p)): Path(p) for p in places}
+    own = index.brainKey(brain)
+    if any(lives(name, p.name, known) for name in KEYED for p in (paths.DATA_DIR / name).glob("*") if KEY.match(p.name) and p.name != own):
+        return True
+    if {p.name for p in update.BACKUPS.glob("*")} - {update.backupDir(brain).name}:
+        return True
+    if any(not links.samePath(i["brain"], brain) and not update.gone(Path(i["brain"])) for i in links.loadLinks().values()):
         return True
     return (paths.DATA_DIR / hotkey.SETTINGS).is_file() and not hotkeyOurs(brain) if sys.platform == "win32" else False
 
 
-def dataPaths(brain: Path) -> list[Path]:
-    """What goes from the data folder: all of it, or this brain's part when another brain uses it."""
-    root = paths.DATA_DIR
-    if not root.is_dir():
-        return []
-    if not otherBrains(brain):
-        return [root]
-    key = index.brainKey(brain)
-    found = [*(root / name / key for name in KEYED), root / "links" / f"{key}.json", update.backupDir(brain),
-             *(root / "locks").glob(f"{key}-*")]
+def ownData(brain: Path) -> list[Path]:
+    root, key = paths.DATA_DIR, index.brainKey(brain)
+    found = [*(root / name / key for name in KEYED), root / "links" / f"{key}.json", *(root / "locks").glob(f"{key}-*")]
     return [p for p in found if p.exists()]
 
 
+def dropData(brain: Path) -> None:
+    """What the data folder holds of a brain that is gone; its backups stay."""
+    for path in ownData(brain):
+        with suppress(OSError):
+            drop(path, tries=1)
+
+
+def dataPaths(brain: Path) -> list[Path]:
+    """What goes from the data folder: all of it, or this brain's part when another brain uses it."""
+    if not paths.DATA_DIR.is_dir():
+        return []
+    if not otherBrains(brain):
+        return [paths.DATA_DIR]
+    return ownData(brain) + [p for p in [update.backupDir(brain)] if p.exists()]
+
+
+def refused(brain: Path) -> str | None:
+    """Why this folder must never be deleted as a whole."""
+    home = Path.home().resolve()
+    if brain == Path(brain.anchor) or brain in home.parents or links.samePath(str(brain), home):
+        return "is a drive, your home folder or a folder above it"
+    if not paths.DEPLOYED and (brain == paths.ROOT or brain in paths.ROOT.parents):
+        return "holds brainDev"
+    return None if paths.isBrain(brain) else "is not a brain"
+
+
 def plan(brain: Path) -> list[str]:
-    out = [f"unlink project {p}" for p in links.linksOf(brain)]
+    out = [f"unlink project {p}" for p in links.projectsOf(brain)]
     if hotkeyOurs(brain):
         out.append("switch Ctrl+Alt+B off (listener and start-up shortcut)")
     if (brain / ".git").is_dir():
@@ -77,9 +113,9 @@ def plan(brain: Path) -> list[str]:
     return out + [f"delete {brain} with all its notes"]
 
 
-def drop(path: Path) -> None:
+def drop(path: Path, tries: int = 5) -> None:
     """Delete a file or a folder tree; a program that still holds a file gets a few seconds to let go."""
-    for attempt in range(5):
+    for attempt in range(tries):
         try:
             if path.is_dir() and not fsUtil.isLink(path):
                 shutil.rmtree(fsUtil.longPath(path), **fsUtil.RMTREE_READONLY)
@@ -87,7 +123,7 @@ def drop(path: Path) -> None:
                 path.unlink()
             return
         except OSError:
-            if attempt == 4:
+            if attempt == tries - 1:
                 raise
             time.sleep(1)
 
@@ -95,6 +131,9 @@ def drop(path: Path) -> None:
 def delete(brain: Path) -> list[str]:
     """Do it; returns what could not be removed (empty: nothing is left). A project that cannot be unlinked: only that is
     returned and the brain is still whole."""
+    brain = brain.resolve()
+    if why := refused(brain):
+        sys.exit(f"error: nothing deleted: {brain} {why}.")
     left = []
 
     def step(what: str, fn) -> None:
@@ -105,7 +144,7 @@ def delete(brain: Path) -> list[str]:
 
     from web import control  # noqa: PLC0415
     data = dataPaths(brain)  # before anything goes: unlink and hotkey off change what it sees
-    for project in list(links.linksOf(brain)):
+    for project in links.projectsOf(brain):
         if not Path(project).is_dir():
             print(f"note: {project} is not there now; if it comes back, its hook files still name this brain")
             continue
@@ -124,6 +163,7 @@ def delete(brain: Path) -> list[str]:
     step("web page", lambda: control.stop(brain))
     step("PATH", lambda: pathSetup.run("off", brain / paths.RUNTIME_DIR))
     os.chdir(brain.parent)
+    update.forget(brain)
     for path in [*data, brain]:
         step(f"delete {path}", lambda p=path: drop(p))
     if brain.is_dir() and not any(brain.iterdir()):
@@ -133,8 +173,8 @@ def delete(brain: Path) -> list[str]:
 
 
 def run(brain: Path) -> None:
-    if brain == paths.ROOT and not paths.DEPLOYED or brain in Path.home().parents or brain in (Path.home(), Path(brain.anchor)):
-        sys.exit(f"error: {brain} is not a folder to delete.")
+    if why := refused(brain):
+        sys.exit(f"error: nothing deleted: {brain} {why}.")
     print(f"This deletes the brain {brain} for good. There is no undo; the trash and the backups go too.")
     print("\n".join(f"- {line}" for line in plan(brain)))
     if sync.enabled(brain):

@@ -9,6 +9,8 @@ from pathlib import Path
 from unittest import mock
 from tests.helpers import BRAIN, run
 
+from install import init  # noqa: E402
+
 class TestBrain(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -29,6 +31,24 @@ class TestBrain(unittest.TestCase):
                      ".claude/skills/brain-weekly-review/SKILL.md", ".agents/skills/brain-check-memory/SKILL.md",
                      ".codex/hooks.json", ".agents/hooks.json", ".brain/clients/agents.py", ".brain/README.md"]:
             self.assertTrue((self.target / path).exists(), path)
+
+    def testInitSaysWhatToDoNext(self):
+        for system, hotkey in (("win32", True), ("linux", False)):
+            with mock.patch.object(init.sys, "platform", system):
+                text = init.nextSteps(self.target)
+            self.assertIn(f"in the folder {self.target}\n", text)
+            self.assertIn("Say: get to know me", text)
+            self.assertLess(text.index("path on"), text.index("new terminal"))
+            self.assertLess(text.index("new terminal"), text.index("brain sync init"))
+            self.assertEqual("brain hotkey on" in text, hotkey)
+        self.assertTrue(run("init", str(self.target)).stdout.rstrip().endswith(init.nextSteps(self.target.resolve()).rstrip()))
+
+    def testInitThatFailsSaysHowToFinish(self):
+        with mock.patch.object(init, "deploy", side_effect=SystemExit("error: disk full")), self.assertRaises(SystemExit) as e:
+            init.init(self.target)
+        self.assertIn("error: disk full\n", e.exception.code)
+        self.assertIn(f'runtime/brain.py deploy "{self.target}"', e.exception.code)
+        self.assertEqual(run("deploy", str(self.target)).returncode, 0)
 
     def testInitRefusesNonEmpty(self):
         self.target.mkdir()
@@ -71,6 +91,21 @@ class TestBrain(unittest.TestCase):
                 mock.patch.object(deploy, "deployLocked", side_effect=AssertionError("two at once")), \
                 self.assertRaisesRegex(SystemExit, "another deploy"):
             deploy.deploy(self.target)
+
+    def testNoSyncTurnWhileFilesAreWritten(self):
+        from core import lock  # noqa: PLC0415
+        from install import deploy  # noqa: PLC0415
+        run("init", str(self.target))
+
+        def busy(*_):
+            with self.assertRaises(lock.Busy), deploy.sync.held(self.target, 0):
+                pass
+            raise deploy.swap.Blocked("seen")
+        with mock.patch.object(deploy.sync, "enabled", return_value=True), mock.patch.object(deploy, "sourceVersion", return_value="9.9.9"), \
+                mock.patch.object(deploy.swap, "write", busy), self.assertRaisesRegex(SystemExit, "seen"):
+            deploy.deploy(self.target, makeBackup=False)
+        with deploy.sync.held(self.target, 0):  # and it goes on
+            pass
 
     def testSkillFrontmatter(self):
         for skill in (BRAIN.parent.parent / "skills").iterdir():

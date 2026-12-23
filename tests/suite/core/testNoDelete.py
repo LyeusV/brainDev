@@ -16,10 +16,12 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 ALLOW = {
     "trash/trash.py": (4, "trash empty (user command), the shown files on the web Trash screen (user, confirmed), empty trash folders, a "
                            "trashed plan item once its lines are back in the plan"),
-    "install/deploy.py": (6, "deploy's own files, a template it wrote and nobody changed, __pycache__, empty runtime folders, trial copy"),
+    "install/deploy.py": (5, "__pycache__, empty runtime folders, trial copy, a rollback's own copy of the backup (.btRollback.tmp/)"),
+    "install/swap.py": (1, "files deploy wrote that a version no longer has (changed ones are in trash/ before), an unchanged template"),
     "install/remove.py": (2, "brain delete: the whole brain, only after the user typed its name in a terminal"),
-    "install/rollback.py": (1, "system files deploy wrote (never notes; --all moves notes to trash/)"),
-    "install/update.py": (3, "old backups in %LOCALAPPDATA%, its own unpacked release folder there"),
+    "install/rollback.py": (4, "its own copy of the backup and list in .btRollback.tmp/, an empty trash folder it made (--all moves notes "
+                               "to trash/)"),
+    "install/update.py": (5, "old backups in %LOCALAPPDATA%, its own unpacked release folders and update mark there"),
     "core/fsUtil.py": (2, "own temp file after a failed or interrupted atomic write"),
     "memory/cardReminder.py": (1, "old session state files in %LOCALAPPDATA%"),
     "memory/corrections.py": (1, "correction flags in %LOCALAPPDATA% once read (no note text in them)"),
@@ -35,7 +37,8 @@ ALLOW = {
     "host/windows.py": (1, "its own temp task XML in %LOCALAPPDATA%"),
     "host/linux.py": (1, "the systemd unit files of brain sync service off"),
     "sync/service.py": (3, "its own stop file in .git/brain/ (read once, left from an earlier stop, or withdrawn)"),
-    "install/pathSetup.py": (1, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS)"),
+    "install/pathSetup.py": (3, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS), its own brain.exe (Windows; also by a "
+                                "helper once it has ended)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),

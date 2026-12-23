@@ -4,8 +4,9 @@ Where a new version comes from: the newest published GitHub release of REPO and 
 archive GitHub makes of the release's tag.
 
 Data that can be lost without harm lives in DATA_DIR (K6):
-  backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain
-  update.json                            notice on/off, the last check date per brain, the newest version seen
+  backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain, and the last one of another version
+  backups/<brain key>/unfinished.json    while an update runs: its backup, and what version.txt said (unfinished)
+  update.json                            notice on/off, the last check date per brain (path), the newest version seen
   update/                                a downloaded release while it is being installed, then removed
 """
 
@@ -20,8 +21,8 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from contextlib import contextmanager
-from datetime import date, datetime
+from contextlib import contextmanager, suppress
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -30,11 +31,13 @@ DATA_DIR = paths.DATA_DIR
 BACKUPS = DATA_DIR / "backups"
 STATE_FILE = DATA_DIR / "update.json"
 KEEP_BACKUPS = 3
+UNFINISHED = "unfinished.json"
 PARTIAL = ".partial"  # a backup that is still being copied, or was interrupted
 VERSION_FILE = "version.txt"  # in <brain>/.brain/
 REPO = "LyeusV/brainDev"
 API = os.environ.get("BRAIN_RELEASE_API", f"https://api.github.com/repos/{REPO}/releases/latest")  # "": never ask
 MAX_ZIP, MAX_UNPACKED = 30 * 1024 * 1024, 150 * 1024 * 1024
+GONE_DAYS = 30  # what brain keeps on this computer for a brain that is gone goes after this
 FAIL_DAYS = 3  # doctor: the daily check has failed this long
 
 
@@ -47,11 +50,16 @@ def parse(version: str) -> tuple[int, ...]:
 
 def installed(brain: Path) -> dict:
     """Fields of <brain>/.brain/version.txt (version, deployed, commit; older deploys also wrote source)."""
-    file = brain / ".brain" / VERSION_FILE
-    if not file.is_file():
-        return {}
-    pairs = (line.split(":", 1) for line in fsUtil.readText(file).splitlines() if ":" in line)
+    pairs = (line.split(":", 1) for line in versionText(brain).splitlines() if ":" in line)
     return {k.strip(): v.strip() for k, v in pairs}
+
+
+def versionText(brain: Path) -> str:
+    """version.txt; "" when it is missing or damaged (then the version is unknown: any release is newer)."""
+    try:
+        return fsUtil.readText(brain / ".brain" / VERSION_FILE).replace("\0", "")
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 class UpdateError(Exception):
@@ -115,6 +123,9 @@ def opened(found: dict):
     """The files of the release, unpacked in DATA_DIR/update/ and removed at the end."""
     base = DATA_DIR / "update"
     base.mkdir(parents=True, exist_ok=True)
+    for old in base.iterdir():  # of an update that was killed
+        if time.time() - old.stat().st_mtime > 3600:
+            shutil.rmtree(old, ignore_errors=True)
     work = Path(tempfile.mkdtemp(dir=base))
     try:
         archive = work / "release"
@@ -132,13 +143,25 @@ def opened(found: dict):
 
 def loadState() -> dict:
     try:
-        return json.loads(fsUtil.readText(STATE_FILE))
+        data = json.loads(fsUtil.readText(STATE_FILE))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def saveState(state: dict) -> None:
     fsUtil.atomicWrite(STATE_FILE, json.dumps(state, indent=2))
+
+
+def gone(brain: Path) -> bool:
+    """The brain was deleted or moved: its folder is not there, though its drive is."""
+    return not brain.is_dir() and Path(brain.anchor or ".").exists()
+
+
+def forget(brain: Path) -> None:
+    state = loadState()
+    if isinstance(state.get("checked"), dict) and state["checked"].pop(str(brain), None) is not None:
+        saveState(state)
 
 
 def setNotice(on: bool) -> None:
@@ -159,14 +182,21 @@ def noteCheck(newest: str = "", error: str = "") -> None:
 
 
 def notice(brain: Path, now: datetime | None = None) -> str:
-    """One line if a newer version exists; checks at most once a day per brain. Never raises."""
+    """One line if the last update was cut short or a newer version exists; checks at most once a day per brain. Never raises."""
     try:
+        if unfinished(brain):
+            return "brain: its last update or rollback was cut short; tell the user to run `brain update --force`."
         state = loadState()
         today = f"{(now or datetime.now()):%Y-%m-%d}"
         checked = state.setdefault("checked", {})
         if not API or state.get("noticeOff") or checked.get(str(brain)) == today:
             return ""
         checked[str(brain)] = today
+        old = f"{(now or datetime.now()) - timedelta(days=GONE_DAYS):%Y-%m-%d}"
+        for path in [p for p, day in checked.items() if str(day) < old and gone(Path(p))]:
+            from install import remove  # noqa: PLC0415  (only now and then)
+            del checked[path]
+            remove.dropData(Path(path))
         saveState(state)
         try:
             new = release(timeout=2)["version"]
@@ -262,10 +292,42 @@ def backup(brain: Path, protect: Path | None = None) -> Path:
     fsUtil.replace(part, dst)
     if links:
         print(f"note: links are not in the backup: {', '.join(links[:5])}{' ...' if len(links) > 5 else ''}")
-    for old in backups(brain)[KEEP_BACKUPS:]:
-        if old != protect:
+    found, version = backups(brain), installed(brain).get("version")
+    keep = {*found[:KEEP_BACKUPS], protect, next((b for b in found if installed(b).get("version") != version), None)}
+    for old in found:  # the last one of another version: installing this one again and again never pushes it out
+        if old not in keep:
             drop(old)
     return dst
+
+
+def begun(brain: Path, back: Path | None = None) -> None:
+    """An update starts to write; its backup is there. back: a rollback to that backup starts."""
+    if back or not unfinished(brain):
+        mark = {"backup": (back or backups(brain)[0]).name, "version": None if back else versionText(brain)}
+        try:
+            fsUtil.atomicWrite(backupDir(brain) / UNFINISHED, json.dumps(mark))
+        except OSError as e:
+            sys.exit(f"error: nothing was changed: {backupDir(brain) / UNFINISHED} could not be written ({e.strerror})")
+
+
+def unfinished(brain: Path) -> Path | None:
+    """The backup of an update that was cut short (or runs right now), so some program files are new and some old. Trying again
+    keeps using it: a new backup would hold the mix. version.txt is written last: once it changed, the update was complete. All
+    files as in the backup: it was rolled back, by a version that does not know this mark."""
+    try:
+        mark = json.loads(fsUtil.readText(backupDir(brain) / UNFINISHED))
+        saved = backupDir(brain) / mark["backup"]
+        if mark["version"] not in (None, versionText(brain)):
+            return None
+        old = {f.relative_to(saved): f for f in fsUtil.walkFiles(saved / ".brain", {"__pycache__"})}
+        return saved if any(not (brain / rel).is_file() or (brain / rel).read_bytes() != f.read_bytes() for rel, f in old.items()) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def finished(brain: Path) -> None:
+    with suppress(OSError):
+        (backupDir(brain) / UNFINISHED).unlink(missing_ok=True)
 
 
 # ---- brain update ----

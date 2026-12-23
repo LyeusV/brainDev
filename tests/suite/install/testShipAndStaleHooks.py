@@ -77,6 +77,26 @@ class TestShipAndStaleHooks(unittest.TestCase):
         self.assertEqual(linkTool.rewriteHooks(project, self.brain, "proj", ["claude"]), ["claude"])
         self.assertEqual(linkTool.staleHooks(project, self.brain), [])
 
+    def testUpdateBringsOldLinksUpToDate(self):  # K24: hooks written before 0.26.0 block the agent once the brain is gone
+        project = self.root / "proj"
+        project.mkdir()
+        run("link", str(project), "--brain", str(self.brain), data=self.data)
+        settings, before = project / ".claude" / "settings.local.json", {}
+        for f in (settings, project / ".codex" / "hooks.json", project / ".agents" / "hooks.json"):
+            before[f] = f.read_bytes()
+            data = json.loads(before[f])
+            for groups in data.get("hooks", data.get("brain")).values():
+                for h in (h for g in groups for h in g.get("hooks", [g])):
+                    script = linkTool.hookFile.script(h["command"])
+                    for key in ("command", "commandWindows"):
+                        if key in h:
+                            h[key] = f'python -I "{script}" --agent x'
+            f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        (self.brain / "AGENTS.md").write_text("old")
+        r = run("deploy", str(self.brain), data=self.data)
+        self.assertIn("proj: brain's hooks brought up to date (claude, codex, antigravity)", r.stdout)
+        self.assertEqual({f: f.read_bytes().replace(b"\r\n", b"\n") for f in before}, before)
+
     def testRewriteSkipsTrackedFile(self):
         project = self.root / "proj"
         self.linkOld(project)

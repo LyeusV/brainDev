@@ -1,13 +1,39 @@
 """brain path on|off|status: make the `brain` command work everywhere.
-Windows: <brain>/.brain on the user PATH. Linux/macOS: symlink ~/.local/bin/brain (runPosix).
+Windows: <brain>/.brain on the user PATH, and a brain.exe in it (makeExe). Linux/macOS: symlink ~/.local/bin/brain (runPosix).
 
 Changes one entry in HKCU\\Environment\\Path; every other entry and the value type are kept.
 New terminals see the change; already open ones do not.
 """
 
+import importlib.util
+import io
 import os
+import platform
+import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
+
+import host
+from core import fsUtil
+
+EXE = "brain.exe"  # in .brain/, made on this computer: not in the manifest, not synced
+MAIN = """import os, runpy, sys
+f = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "brain.py")
+sys.argv[0] = f
+runpy.run_path(f, run_name="__main__")
+"""
+LATER = """import os, sys, time
+for _ in range(100):
+    time.sleep(0.3)
+    try:
+        os.unlink(sys.argv[1])
+    except FileNotFoundError:
+        break
+    except OSError:
+        pass
+"""
 
 
 def norm(entry: str) -> str:
@@ -31,6 +57,72 @@ def withoutEntry(value: str, entry: str) -> str:
 
 def hasEntry(value: str, entry: str) -> bool:
     return any(norm(p) == norm(entry) for p in value.split(";"))
+
+
+def starter() -> bytes | None:
+    """The small program pip puts in front of every command it installs (pip.exe is one): it starts Python with a script that
+    is packed behind it. From Python's own copy of pip, else from the installed one."""
+    name = f"pip/_vendor/distlib/{ {'arm64': 't64-arm', 'x86': 't32'}.get(platform.machine().lower(), 't64')}.exe"
+    for wheel in (Path(os.__file__).parent / "ensurepip" / "_bundled").glob("pip-*.whl"):
+        try:
+            return zipfile.ZipFile(wheel).read(name)
+        except (OSError, KeyError, zipfile.BadZipFile):
+            continue
+    pip = importlib.util.find_spec("pip")
+    file = Path(pip.origin).parent.parent / name if pip and pip.origin else None
+    return file.read_bytes() if file and file.is_file() else None
+
+
+def makeExe(runtime: Path) -> bool:
+    """brain.exe next to brain.cmd; Windows takes it first. A .cmd cannot pass every argument on: PowerShell hands `a&calc` to
+    cmd.exe without quotes, and cmd then runs calc (also | > ^ and %name%). A .ps1 is no way out: Windows PowerShell does not run any
+    by default. False: it cannot be made or may not run here (Smart App Control, a company's rule); then brain.cmd stays."""
+    exe = runtime / EXE
+    if exe.is_file():
+        return True
+    try:
+        if not (program := starter()):
+            return False
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w") as z:
+            z.writestr("__main__.py", MAIN)
+        fsUtil.atomicWrite(exe, program + b"#!/usr/bin/env python\r\n" + packed.getvalue(), root=runtime.parent)
+        if subprocess.run([str(exe), "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError, fsUtil.WriteRefused):
+        pass
+    removeExe(runtime)
+    return False
+
+
+def removeExe(runtime: Path) -> None:
+    """Windows does not delete a program that runs (`brain path off`, `brain delete` started by it), but lets it be moved: out of
+    the brain, and a helper deletes it when it has ended."""
+    exe = runtime / EXE
+    try:
+        exe.unlink(missing_ok=True)
+    except OSError:
+        for folder in (Path(tempfile.gettempdir()), runtime.parent.parent):  # only on the same drive; C:\ itself takes no files
+            aside = folder / f"{fsUtil.TEMP_PREFIX}Brain{os.getpid()}{fsUtil.TEMP_SUFFIX}"
+            try:
+                os.replace(exe, aside)
+                break
+            except OSError:
+                aside = exe
+        host.detach(["-I", "-c", LATER, str(aside)])
+
+
+def refresh(runtime: Path) -> str:
+    """After an update: a brain that is on the PATH has its brain.exe. Returns a line for the user, or ""."""
+    if sys.platform != "win32" or (runtime / EXE).is_file():
+        return ""
+    import winreg  # noqa: PLC0415
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            on = hasEntry(winreg.QueryValueEx(key, "Path")[0], str(runtime))
+    except OSError:
+        return ""
+    return "the brain command now passes every argument on as typed (brain.exe)" if on and makeExe(runtime) else ""
 
 
 def _registry():
@@ -79,6 +171,11 @@ def run(action: str, runtime: Path) -> None:
         except FileNotFoundError:
             value, kind = "", winreg.REG_EXPAND_SZ
         entry = str(runtime)
+        if action == "on" and not makeExe(runtime):
+            print("note: brain.exe could not be made here; in PowerShell put an argument with & | > ^ or % in double and single "
+                  "quotes: '\"a&b\"'")
+        if action == "off":
+            removeExe(runtime)
         if action == "status":
             print(f"{entry} is {'on' if hasEntry(value, entry) else 'not on'} the user PATH")
             return

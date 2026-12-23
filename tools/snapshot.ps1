@@ -2,10 +2,14 @@ param([string]$Out)
 # Snapshot of every place outside the vault that an agent tool could touch.
 $h = $env:USERPROFILE
 $lines = New-Object System.Collections.Generic.List[string]
+function Get-ShortHash($path) {
+  $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+  if ($hash) { $hash.Substring(0,12) } else { 'locked' }  # another program holds the file open
+}
 function Add-Dir($label, $path, $depth = 0) {
   if (-not (Test-Path -LiteralPath $path)) { $lines.Add("[$label] MISSING $path"); return }
   Get-ChildItem -LiteralPath $path -Force -Recurse -Depth $depth -ErrorAction SilentlyContinue | ForEach-Object {
-    $hash = if (-not $_.PSIsContainer -and $_.Length -lt 5MB) { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash)     ".Substring(0,12).Trim() } else { '-' }
+    $hash = if (-not $_.PSIsContainer -and $_.Length -lt 5MB) { Get-ShortHash $_.FullName } else { '-' }
     $lines.Add("[$label] $($_.FullName) | $hash")
   }
 }
@@ -23,14 +27,14 @@ foreach ($d in '.claude','.codex','.gemini','.agents','.kiro','.omp','.pi','.con
     Get-ChildItem -LiteralPath $p -Force -Recurse -Depth 1 -ErrorAction SilentlyContinue |
       Where-Object { $_.FullName -notmatch '\\(projects|todos|shell-snapshots|statsig|cache|file-history|session-env|plugins)\\' } |
       ForEach-Object {
-        $hash = if (-not $_.PSIsContainer -and $_.Length -lt 5MB) { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash)     ".Substring(0,12).Trim() } else { '-' }
+        $hash = if (-not $_.PSIsContainer -and $_.Length -lt 5MB) { Get-ShortHash $_.FullName } else { '-' }
         $lines.Add("[$d] $($_.FullName) | $hash")
       }
   } else { $lines.Add("[$d] MISSING") }
 }
 foreach ($f in '.claude.json','.gitconfig') {
   $p = Join-Path $h $f
-  if (Test-Path $p) { $lines.Add("[file] $p | $((Get-FileHash $p).Hash.Substring(0,12))") }
+  if (Test-Path $p) { $lines.Add("[file] $p | $(Get-ShortHash $p)") }
 }
 # Registry autoruns and user environment
 foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce') {

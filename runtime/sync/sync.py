@@ -36,7 +36,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import fsUtil, lock
+from core import fsUtil, lock, paths
 from sync import git, guard, oldRebase, tree
 from sync.git import GitError
 from undo import journal
@@ -56,7 +56,7 @@ CONFIG_BACKUP = "config.backup.json"
 FAILS = 3                  # failed turns in a row: a warning, without waiting for STALE
 MAX_FILE = 95 * 1024 * 1024  # GitHub refuses a push with a file over 100 MB, and then every later one
 IGNORE_LINES = [".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json",
-                ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp"]  # machine-local or temporary files
+                ".obsidian/workspace*.json", "__pycache__/", ".bt*.tmp", ".brain/brain.exe"]  # machine-local or temporary files
 WAITS = 600                # seconds: a file that cannot be put in place for longer is a warning
 
 
@@ -165,7 +165,7 @@ def updateState(brain: Path, **values) -> dict:
 
 
 def enabled(brain: Path) -> bool:
-    return (Path(brain) / ".git").is_dir() and bool(config(brain).get("enabled"))
+    return (Path(brain) / ".git").is_dir() and bool(config(brain).get("enabled")) and not paths.rollingBack(brain)
 
 
 def held(brain: Path, wait: float):

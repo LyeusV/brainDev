@@ -220,7 +220,7 @@ class TestHookSafeInProcess(unittest.TestCase):
 class TestIsolatedCommands(unittest.TestCase):
     def testEveryHookCommandUsesDashI(self):
         brain = Path("C:/b/brain")
-        commands = [h["command"] for groups in agents.claudeSettings()["hooks"].values()
+        commands = [h["command"] for groups in agents.claudeHooks().values()
                     for g in groups for h in g["hooks"]]
         commands += list(linkTool.hookCommands(brain, "proj").values())
         files = agents.brainFiles(brain)
