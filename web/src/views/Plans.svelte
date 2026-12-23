@@ -80,9 +80,9 @@
   }
 
   // --- the panel ---
-  // lost: a save got no answer, it may have arrived. Everything is then sent again under the same id (ids), and the server
-  // changes what the first one made (web/panels/plans.py asMade).
-  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean; lost?: boolean; ids: Record<string, string> };
+  // lost: what a save without an answer changed; it may have arrived. All that is then sent again under the same id (ids),
+  // and the server changes what the first one made (web/panels/plans.py asMade).
+  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean; lost?: string[]; ids: Record<string, string> };
   let sheet = $state<Open | null>(null);
   const startOf = (day: any, i: any): Draft => ({ kind: "item", title: i.text, notes: i.notes ?? "", date: day.day, status: i.done ? "done" : "open",
     project: "", doneWhen: "", proof: "" });
@@ -106,22 +106,23 @@
       return !!out;
     }
     const body: any = { id: ids.item, day: day.day, line: i.line, text: i.text };
-    if (lost || d.title !== start.title) body.newText = d.title;  // only what was changed here
-    if (lost || d.status !== start.status) body.done = d.status === "done";
-    if (lost || d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
-    if (d.date && (lost || d.date !== day.day)) body.newDay = d.date;
+    const sent = (key: string) => !!lost?.includes(key);
+    if (sent("newText") || d.title !== start.title) body.newText = d.title;  // only what was changed here
+    if (sent("done") || d.status !== start.status) body.done = d.status === "done";
+    if (sent("notes") || d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
+    if (d.date && (sent("newDay") || d.date !== day.day)) body.newDay = d.date;
     if (Object.keys(body).length === 4) return true;
     const out = await send("editItem", body);
-    if (!out) findAgain();
+    if (!out) findAgain(Object.keys(body));
     if (out && body.newDay && body.newDay !== day.day) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
     return !!out;
   }
-  function findAgain() {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
-    if (sheet && p.lost) sheet.lost = true;
+  function findAgain(sent: string[] = []) {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
+    if (sheet && p.lost) sheet.lost = [...(sheet.lost ?? []), ...sent];
     if (!sheet || p.lost || p.error) return;
     const { day, item } = sheet;
     const now = [...(p.data?.days ?? []), ...(p.data?.older ?? [])].find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
-    if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found), lost: false, ids: { ...sheet.ids, item: newId() } });
+    if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found), lost: undefined, ids: { ...sheet.ids, item: newId() } });
     else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
   }
   function deleteSheet() {

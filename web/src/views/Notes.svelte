@@ -18,6 +18,8 @@
   import { putIn, addLater } from "../lib/pictures";
   import { SHOWN } from "../lib/load.svelte";
   import QuickNote from "../components/QuickNote.svelte";
+  import Waiting from "../components/Waiting.svelte";
+  import { onQueue, pending, type Item } from "../lib/queue";
   import NoteEditor from "../components/NoteEditor.svelte";
 
   const AUTOSAVE_MS = 1200, AGAIN_MS = 15000;
@@ -311,8 +313,12 @@
 
   // After the key's own event is done: the "n" must not land in the popup's text.
   function startQuick() { if (!readOnly) { filterOpen = false; setTimeout(() => (quick = true), 0); } }
+  let takenBack = $state<Item | null>(null);  // a quick note that waited here, to write on
+  const inLine = () => pending().filter((x) => x.kind === "note").length;
+  let waited = inLine();
+  $effect(() => onQueue(() => { const now = inLine(); if (now < waited) loadTree(); waited = now; }));  // one was sent: it is a note now
   async function quickClosed(path: string) {
-    quick = false;
+    quick = false; takenBack = null;
     if (!path) return;
     await loadTree();
     if (!chosen.includes(top(path))) toggleTop(top(path));  // a note made elsewhere shows in the list
@@ -429,6 +435,7 @@
         </div>
       {/if}
     </div>
+    <Waiting kinds={["note"]} formFull={() => false} onEdit={(item) => { takenBack = item; quick = true; }} onSent={() => {}} />
     {#if error}<p class="muted">{error}</p>{/if}
     {#each orphans as path (path)}
       <div class="card orphan"><p class="small">{t("drafts.orphan", { name: path })}</p>
@@ -512,7 +519,7 @@
   </section>
 </div>
 
-{#if quick}<QuickNote {places} onClose={quickClosed} />{/if}
+{#if quick}<QuickNote {places} start={takenBack} onClose={quickClosed} />{/if}
 
 <style>
   .notes { display: grid; grid-template-columns: minmax(17rem, 21rem) minmax(0, 1fr); gap: clamp(1.2rem, 3vw, 3rem); align-items: start; }

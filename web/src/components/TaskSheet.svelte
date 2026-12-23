@@ -66,8 +66,9 @@
     if (sending || readOnly || !d.title.trim()) return;
     if (needsProof && !d.proof.trim()) { proofBox?.focus(); return; }
     sending = true;
+    const form = FORM();
     try {  // the panel closes when it is saved; refused or no answer: the text stays here
-      if (await onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() })) { forget(FORM()); onClose(); }
+      if (await onSave({ ...d, title: d.title.replace(/\s+/g, " ").trim() })) { forget(form); if (here) onClose(); }
     } finally { sending = false; }
   }
   function close() {
@@ -92,6 +93,7 @@
     if (e.key === "Enter" && !e.shiftKey) save(e);
   }
 
+  let here = true;  // closed while it was sending: another one may be open now
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
     document.body.classList.add("modalOpen");
@@ -99,7 +101,7 @@
       if (needsProof) proofBox?.focus();
       else { titleBox?.focus(); titleBox?.setSelectionRange(titleBox.value.length, titleBox.value.length); }
     });
-    return () => { document.body.classList.remove("modalOpen"); if (before?.isConnected) before.focus(); };
+    return () => { here = false; document.body.classList.remove("modalOpen"); if (before?.isConnected) before.focus(); };
   });
 </script>
 

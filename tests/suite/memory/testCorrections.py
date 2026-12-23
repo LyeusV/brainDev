@@ -183,6 +183,18 @@ class TestHookProcess(unittest.TestCase):
         folder = self.data / "brain" / "corrections"
         return list(folder.glob("*.json")) if folder.is_dir() else []
 
+    def testShowDoesNotWaitForInput(self):
+        """An agent's shell may keep stdin open for ever (Antigravity): the look by hand must still end."""
+        p = subprocess.Popen([sys.executable, "-I", str(self.brain / ".brain" / "hooks" / "sessionStart.py"), "--show"], cwd=self.brain,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "LOCALAPPDATA": str(self.data)})
+        try:
+            self.assertEqual(p.wait(timeout=40), 0)
+            self.assertIn(b"brain context", p.stdout.read())
+        finally:
+            p.kill()
+            p.stdin.close()
+            p.stdout.close()
+
     def testFlagThenLineThenCleared(self):
         r = self.hook("userPrompt.py", {"session_id": "aaaa1111", "prompt": "Hayır, yanlış anladın zzWord"},
                       BRAIN_HOOK_RAISE="1")

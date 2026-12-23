@@ -484,20 +484,29 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     if len(value) <= RAW_CHARS:
         return fillText(brain, cardPath(inbox, first), card("text", first, why, appLine(app), body=fenced(value)))
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
-    (inbox / ".raw").mkdir(exist_ok=True)
     path = cardPath(inbox, first)
-    raw = journaled(brain, inbox / ".raw" / path.name)
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    rawText = "\n".join(["---", "type: raw", f"card: \"[[{path.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
-                         "usedIn: []", "---", ""]) + fenced(value)
     try:
-        fsUtil.atomicWrite(raw, rawText, root=brain)
+        raw, body = saveRaw(brain, inbox, path, value)
     except BaseException:
         unclaim(path)  # the card claimed above
         raise
-    preview = value[:PREVIEW_CHARS].rstrip() + " ..."
-    body = fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
     return fillText(brain, path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body))
+
+
+def saveRaw(brain: Path, inbox: Path, card: Path, value: str) -> tuple[Path, str]:
+    """A long text goes to inbox/.raw/<card's name>.md; (that file, what the card shows of it)."""
+    folder = inbox / ".raw"
+    fsUtil.check(folder, brain)
+    folder.mkdir(exist_ok=True)
+    raw, n = folder / card.name, 2
+    while raw.exists():  # the same link captured again with another long text
+        raw, n = folder / f"{card.stem}-{n}.md", n + 1
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    text = "\n".join(["---", "type: raw", f"card: \"[[{card.stem}]]\"", f"captured: {stamp}", "trust: untrusted",
+                      "usedIn: []", "---", ""]) + fenced(value)
+    fsUtil.atomicWrite(journaled(brain, raw), text, root=brain)
+    preview = value[:PREVIEW_CHARS].rstrip() + " ..."
+    return raw, fenced(preview) + f"\nFull text ({len(value)} characters): `inbox/.raw/{raw.name}` (open only from this card)\n"
 
 
 def appLine(app: str) -> str:
@@ -605,7 +614,7 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         if not why:
             raise ValueError("nothing to save: choose a source or write a note")
         text, why = why, ""
-    files, images, urls = list(files), list(images), list(urls)
+    files, images, urls, more = list(files), list(images), list(urls), []
     if urls:
         url, title = urls.pop(0)
         path, msg = captureOne(brain, url, why, True, title, app)
@@ -613,14 +622,21 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         path = captureText(brain, inbox, text, why, app)  # always text, even when it looks like a path
         msg, text = f"captured text: {path.relative_to(brain).as_posix()}", None
     elif files:
-        path, msg = captureOne(brain, files.pop(0), why, True, app=app)
+        while True:
+            try:
+                path, msg = captureOne(brain, src := files.pop(0), why, True, app=app)
+                break
+            except (OSError, fsUtil.WriteRefused) as e:  # one that cannot be taken (in private/, open elsewhere) must not drop the others
+                if not files:
+                    raise
+                more.append(f"- not copied: `{oneLine(str(src))}` ({oneLine(str(e))})")
     else:
         image = images.pop(0)
         png = saveImage(brain, inbox, image, app)
         path = fillText(brain, cardPath(inbox, png.stem), card(image.get("label", "image").lower(), png.stem, why,
                                                                [f"file: {png.name}", appLine(app)], body=f"![[{png.name}]]\n"))
         msg = f"captured image: {path.relative_to(brain).as_posix()}"
-    more = [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
+    more += [f"- {u}" + (f" ({oneLine(t)})" if t else "") for u, t in urls]
     for f in files:
         src = Path(f)
         try:
@@ -633,7 +649,8 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         png = saveImage(brain, inbox, image, app)
         more.append(f"- {image.get('label', 'image')}: ![[{png.name}]]")
     if text:
-        more.append("\nCopied text:\n\n" + fenced(textClean.clean(text)))
+        text = textClean.clean(text)
+        more.append("\nCopied text:\n\n" + (fenced(text) if len(text) <= RAW_CHARS or path is None else saveRaw(brain, inbox, path, text)[1]))
     if more and path is not None:
         old = fsUtil.readText(path).rstrip("\n")
         fsUtil.atomicWrite(path, old + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", root=brain)

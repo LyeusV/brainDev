@@ -109,7 +109,7 @@ LINKED = """
 You are in a project folder linked to the brain at {brain}. Save there on your own, like in the brain:
 user facts and corrections to memory/, project notes, decisions and todos to projects/{name}/
 (project note {name}.md, from templates/project.md if missing). Before your first write there, read {brain}/AGENTS.md.
-Brain skills (check memory, import memory, process inbox, daily/weekly review, recap, doctor): when asked, read and follow
+Brain skills (check memory, import memory, process inbox, daily/weekly review, recap, dream, doctor, update): when asked, read and follow
 {brain}/.claude/skills/brain-<name>/SKILL.md."""
 
 
@@ -562,7 +562,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
 
 def shownNotes(brain: Path, text: str) -> list[str]:
     """Notes that are in a built context as a whole: recall does not point at them again."""
-    whole = set(re.findall(r"(?m)^## (\S+\.md)$", text)) - set(truncated(text))
+    whole = set(re.findall(r"(?m)^## (\S.*\.md)$", text)) - set(truncated(text))
     for c in cards.load(brain):
         heading = next((line for line in c["text"].splitlines() if line.startswith("## ")), c["path"].stem)
         if neutralize(heading) in text:
@@ -601,7 +601,7 @@ def main() -> None:
     parser.add_argument("--agent", default="claude", choices=["claude", "codex", "antigravity"])
     parser.add_argument("--show", action="store_true", help="only print the context: move no cards, record nothing")
     args = parser.parse_args()
-    data = readHookInput()
+    data = {} if args.show else readHookInput()  # by hand there is no hook JSON: an agent's shell may keep stdin open for ever
     syncLines: list[str] = []
     if not args.show:
         try:  # brain sync (optional): pull before the agent writes anything
@@ -644,7 +644,7 @@ def main() -> None:
     if not args.show:
         try:
             from context import recall  # noqa: PLC0415
-            recall.markShown(args.agent, data, shownNotes(BRAIN, out))
+            recall.markShown(args.agent, data, shownNotes(BRAIN, text))
         except Exception:  # never break session start
             pass
     sys.stdout.flush()

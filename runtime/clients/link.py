@@ -293,7 +293,7 @@ def tomlBlock(brain: Path) -> str:
 def withoutTomlBlock(text: str) -> str:
     out, skip = [], False
     for line in text.splitlines(keepends=True):
-        if line.strip() == TOML_START:
+        if line.strip("\ufeff \t\r\n") == TOML_START:
             skip = True
         elif skip and line.strip() == TOML_END:
             skip = False
@@ -318,7 +318,7 @@ def linkCodex(record: Record, brain: Path, name: str) -> str | None:
     old = readToml(record.project / CODEX_CONFIG)  # Skip here: nothing is written
     editJson(record, CODEX_HOOKS, change, lambda d: stripHooks(d, brainHook(brain)))  # Skip here: config.toml not touched
     text = withoutTomlBlock(old)
-    if SANDBOX_TABLE.search(text):
+    if SANDBOX_TABLE.search(text.lstrip("\ufeff")):
         return (f"note: {CODEX_CONFIG.as_posix()} already has [sandbox_workspace_write]; add "
                 f'"{brain.as_posix()}" to its writable_roots yourself so Codex can save to the brain')
     newline = "\r\n" if "\r\n" in old else "\n"
@@ -711,6 +711,8 @@ def link(project: Path, brain: Path, name: str | None, agentList: list[str] | No
             print("nothing linked")
             return
         info = {}
+    if agentList:  # one more agent: the ones linked before stay, all under the same name
+        agentList = [a for a in agents.AGENTS if a in agentList or a in info.get("agents", [])]
     record, done, others, relink = Record(project, info), [], [], bool(info)
     for agent in agentList or agents.AGENTS:
         tracked = [rel for rel in FILES[agent] if gitTracked(project, rel)]

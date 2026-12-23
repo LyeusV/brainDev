@@ -483,6 +483,23 @@ class TestContent(Brain):
             self.undo(sid, "--apply")
             self.assertFalse((self.brain / "knowledge/a.md").exists() or (self.brain / "knowledge/b.md").exists())
 
+    def testRewrittenAsAPrivateNoteUnderANewName(self):
+        """The agent writes private/private-<date>.md first and deletes the old note minutes later: name, size and time all differ."""
+        self.put("knowledge/a.md", "# diet\nzzSecret one\nzzSecret two\n\n<!-- brain:related start: written by brain, edits here are replaced -->\n"
+                                   "## Related\n- [[b]]\n<!-- brain:related end -->\n")
+
+        def work():
+            self.put("private/private-2026-12-23.md", "# health\nzzSecret one\nzzSecret two\n")
+            (self.brain / "knowledge/a.md").unlink()
+        self.turn("sessHIDE", work)
+        with store.Store(self.brain) as st:
+            st.con.execute("UPDATE change SET time=time+300 WHERE rel='knowledge/a.md' AND new=''")
+        out = self.undo("sessHIDE", "--diff").stdout
+        self.assertIn("not without --force: it went to private/", out)
+        self.assertNotIn("zzSecret", out)
+        self.undo("sessHIDE", "--apply")
+        self.assertFalse((self.brain / "knowledge/a.md").exists())
+
     def testAnotherPrivateNoteIsNoReason(self):
         """A note of the same length or name in private/, made at another time, kept a deleted note from coming back."""
         self.put("projects/old/index.md", "the index\n")

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, onOther, setCsrf, uploading } from "./lib/api";
+  import { api, onNoAnswer, onOther, setCsrf, uploading } from "./lib/api";
   import { isOther, onlyHere, setBrain } from "./lib/browser";
   import { t, errorText } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
@@ -94,8 +94,17 @@
     }
   }
 
+  let looking = false;
+  async function look() {  // is the server gone, or did only this request fail? The offline line offers Reload: also the way to the login page
+    if (looking || offline || nav.status?.mode !== "server") return;
+    looking = true;
+    await connect();
+    looking = false;
+  }
+
   onMount(() => {
     tabLives();
+    onNoAnswer(look);
     onOther(() => location.reload());  // what is typed here is kept for its own brain
     (async () => {
       await Promise.all([connect(), lookAround()]);

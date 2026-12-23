@@ -591,9 +591,12 @@ def checkInbox(d: Doctor) -> None:
         oldest = min((w for w in waiting if w[0]), default=("",))[0] or "unknown"
         level = "warn" if oldest != "unknown" and oldest < ago(d.today, INBOX_OLD_DAYS) else "remind"
         d.add(level, f"inbox: {len(waiting)} waiting, oldest from {oldest} (say 'process my inbox')")
+    def cardOf(raw: Note) -> dict | None:  # by its `card:`: a card may have more than one raw file
+        link = re.search(r"\[\[([^\[\]|#]+)", frontmatter(raw.text or "").get("card", ""))
+        return cardsByName.get(link[1].strip() + ".md" if link else raw.path.name) or cardsByName.get(raw.path.name)
     done = [n.rel for n in d.notes() if n.parts[:2] == ["inbox", ".raw"] and len(n.parts) == 3
             and n.path.name != ".gitkeep"
-            and (n.path.name not in cardsByName or cardsByName[n.path.name].get("status") == "processed")
+            and (cardOf(n) is None or cardOf(n).get("status") == "processed")
             and not rawInUse(d, n)]
     if done:
         d.add("remind", f"inbox/.raw: {len(done)} raw captures whose card was processed or filed and no usedIn note "

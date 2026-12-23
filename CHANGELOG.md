@@ -2,6 +2,29 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.26.9 (2026-12-23)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.9.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed (nothing gets lost):
+- The brake against lost notes: the raw text of a long capture counted as moved when only its card was; notes and pictures right in the brain's top folder (where Obsidian puts new ones) had no brake; emptying the trash, or an old version that `brain undo` had put there, switched it off for the living note.
+- `brain undo` does not show or bring back a note whose text an agent wrote into `private/` under another name (only `--force`).
+
+Fixed (agents):
+- In Codex's sandbox `brain task add` said "another program of brain is writing" for ever. `brain undo` there now says why it cannot work.
+- `python .brain/hooks/sessionStart.py --show` no longer waits for input that never comes (Antigravity).
+- `brain link --agents <one more>` keeps the agents linked before. A `config.toml` with a byte order mark gets no second table.
+- Recall no longer points at the note of a project with a space in its name that the session already has.
+
+Fixed (secret check): found now: "the password for the home router is ...", "user / password: a / b", a key on the line under its heading, `#define API_KEY`, `char pass[] = `, Turkish endings ("API anahtarım"). Left alone now: a note that names the private note (`Password: private-2026-12-23.md`), names in code (`hashedPassword2`).
+
+Fixed (capture): a long copied text beside a link goes to `inbox/.raw/` too; a file that cannot be taken no longer drops the others.
+
+Fixed (web):
+- Notes shows a quick note that waits to be sent, and lists it as soon as it is.
+- When the login has ended the page says so and offers Reload, as without a connection.
+- A plan item ticked by an agent while your change waited stays ticked; a task whose project changed is found again after a lost answer.
+
 ## 0.26.8 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.26.8.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

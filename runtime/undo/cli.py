@@ -12,6 +12,8 @@ from undo.store import Store
 SHOWN = 60  # files listed (an agent pays for every line)
 LINES = 5000  # a longer text is not compared (difflib would take minutes)
 WORDS = {"restore": "put back  ", "trash": "to trash/ ", "recreate": "bring back", "move": "move back ", "skip": "leave     "}
+SANDBOX = ("Nothing was changed. In a sandbox (Codex) it can never be written: run this command outside the sandbox, or let the user "
+           "run it in a terminal")
 HINT = {"restore": "changed", "trash": "new", "recreate": "it was deleted", "move": "", "skip": ""}
 
 
@@ -78,7 +80,10 @@ def run(brain: Path, ident: str | None, doIt: bool, force: bool, listAll: bool, 
     try:
         return undo(Path(brain).resolve(), ident, doIt, force, listAll, diff)
     except sqlite3.OperationalError as e:
-        print(f"error: the undo record is in use or cannot be written ({e}); try again in a moment. Nothing was changed.")
+        print(f"error: the undo record is in use or cannot be written ({e}); try again in a moment. {SANDBOX}")
+        return 1
+    except PermissionError as e:
+        print(f"error: the undo record cannot be written ({e.filename}). {SANDBOX}")
         return 1
 
 

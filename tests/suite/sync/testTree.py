@@ -474,6 +474,42 @@ class TestLossBrake(Two):
         self.meet()
         self.assertEqual(sorted(p.name for p in (self.b / "trash").rglob("*.md")), sorted(Path(rel).name for rel in made[:2]))
 
+    def testRawTextOfAMovedCard(self):
+        """A long capture is two files of one name: the moved card stood for its raw text, which was gone without a word."""
+        from capture import capture  # noqa: PLC0415
+        (self.a / "inbox").mkdir(exist_ok=True)
+        card = capture.captureText(self.a, self.a / "inbox", "a long text " * 300, "")
+        self.meet()
+        (self.a / "resources").mkdir(exist_ok=True)
+        os.rename(card, self.a / "resources" / card.name)
+        (self.a / "inbox/.raw" / card.name).unlink()
+        self.meet()
+        [copy] = [p for p in (self.b / "trash").rglob("*.md")]
+        self.assertEqual((copy.parent.name, copy.read_text(encoding="utf-8").count("a long text")), (".raw", 300))
+
+    def testNotesInTheTopFolder(self):
+        """Obsidian puts new notes and pictures there."""
+        for rel in ("Untitled.md", "Pasted image 1.png", "notes/x.md"):
+            write(self.a, rel, f"text of {rel}\n")
+        self.meet()
+        for rel in ("Untitled.md", "Pasted image 1.png", "notes/x.md"):
+            (self.a / rel).unlink()
+        self.meet()
+        self.assertEqual(sorted(p.name for p in (self.b / "trash").rglob("*.*")), ["Pasted image 1.png", "Untitled.md", "x.md"])
+
+    def testAnOldVersionInTheTrashIsNotTheNote(self):
+        """brain undo puts the undone version of a living note into the trash; emptying it let the note itself go in silence."""
+        from trash import trash  # noqa: PLC0415
+        for emptied in (True, False):
+            write(self.a, "notes/z.md", f"the note {emptied}\n")
+            self.meet()
+            write(self.a, "trash/2026-12-23-1000-undo/notes/z.md", "another version\n")
+            if emptied:
+                trash.empty(self.a, True)
+            (self.a / "notes/z.md").unlink()
+            self.meet()
+            self.assertIn(f"the note {emptied}\n", [p.read_text(encoding="utf-8") for p in (self.b / "trash").rglob("z.md")])
+
     def testANewNoteTakesNoNameThatSyncStillKnows(self):
         from core import names  # noqa: PLC0415
         (self.a / "notes").mkdir(exist_ok=True)

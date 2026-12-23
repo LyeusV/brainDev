@@ -16,13 +16,15 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, names
-from core.sections import cutBlocks
+from core.sections import ownLines
 from sync import git, tree
 
 FEW = 10
 EMPTIED = "emptied.json"     # in .git/brain/
 MARK = "trash emptied: "     # a line of a commit message
 FREE = ("trash", "lastSessions")  # emptied by the user; archived into diary/ by brain (memory/cards.py)
+OWN = ("agents.md", "claude.md", "settings.json")  # brain's files in its top folder; anything else there is a note (Obsidian's Untitled.md)
+UNDO = re.compile(r"trash/[^/]*-undo(?:-\d+)?/")  # versions brain undo put away: the note itself lives on
 
 
 class Vanished(tree.GitError):
@@ -31,40 +33,43 @@ class Vanished(tree.GitError):
 
 def guarded(path: str) -> bool:
     top = path.split("/", 1)
-    return len(top) == 2 and not top[0].startswith(".") and top[0] not in FREE and not path.endswith("/.gitkeep")
+    return not top[0].startswith(".") and not path.endswith("/.gitkeep") and (top[0] not in FREE if len(top) == 2 else path.lower() not in OWN)
+
+
+def madeName(path: str) -> str:
+    """The name brain gave this note, or "". A long capture's raw text has its card's name: they are two files."""
+    name = path.rpartition("/")[2]
+    return ".raw/" * ("/.raw/" in path) + name if names.MADE_NAME.match(name) else ""
+
+
+def went(path: str) -> str:
+    """The place in the brain of a file in trash/, or ""."""
+    return path.split("/", 2)[2] if path.startswith("trash/") and path.count("/") > 1 and not UNDO.match(path) else ""
 
 
 def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = frozenset()) -> list[str]:
     """Guarded files of before that are nowhere in after. trashed: paths that went through trash/ and are gone from there too.
-    A file is somewhere else when a new one has its content or its name, if brain made that name (no two notes ever have the
-    same: core/names.py), or at least half of the lines that only this note had (own, onlyHere)."""
+    A file is somewhere else when a new one has its content or its name, if brain made that name (no two notes have the same:
+    core/names.py; one new file stands for one), or at least half of the lines that only this note had (ownLines, onlyHere)."""
     new = [p for p in after if p not in before]
-    inTrash = {p.split("/", 2)[2] for p in new if p.startswith("trash/") and p.count("/") > 1}
+    inTrash = {went(p) for p in new}
     contents = {sha for _, sha in after.values()}
-    moved = {x for x in (p.rpartition("/")[2] for p in new) if names.MADE_NAME.match(x)}
     gone = [p for p in before if p not in after and guarded(p) and p not in trashed and p not in inTrash
-            and before[p][1] not in contents and p.rpartition("/")[2] not in moved]
+            and before[p][1] not in contents]
+    moved, left = Counter(madeName(p) for p in new), Counter(madeName(p) for p in gone)
+    gone = [p for p in gone if not (madeName(p) and left[madeName(p)] <= moved[madeName(p)])]
     new = [p for p in new if p.lower().endswith(".md")]
     if not gone or not new:
         return gone
     notes = [p for p in before if p.lower().endswith(".md")]
     texts = tree.blobs(brain, [before[p][1] for p in {*gone, *notes}] + [after[p][1] for p in new])
-    there = [own(texts[after[p][1]]) for p in new]
-    count = Counter(line for p in notes for line in own(texts[before[p][1]]))
+    there = [ownLines(texts[after[p][1]]) for p in new]
+    count = Counter(line for p in notes for line in ownLines(texts[before[p][1]]))
 
     def kept(p: str) -> bool:
-        onlyHere = {line for line in own(texts[before[p][1]]) if count[line] < 2}
+        onlyHere = {line for line in ownLines(texts[before[p][1]]) if count[line] < 2}
         return bool(onlyHere) and any(2 * len(onlyHere & lines) >= len(onlyHere) for lines in there)
     return [p for p in gone if not kept(p)]
-
-
-FRAME = re.compile(r"\A\ufeff?---\n.*?\n---\n|<!--.*?-->|^#{2,6} [^\n]*$|^Project: \[\[[^\n]*\]\][ \t]*$", re.S | re.M)
-
-
-def own(text: bytes) -> set[str]:
-    """The lines somebody wrote: without the frontmatter, brain's blocks, the template's comments and headings, a task's project."""
-    body = cutBlocks(text.decode("utf-8", "replace").replace("\r\n", "\n"))[0]
-    return {x.strip() for x in FRAME.sub("", body).split("\n") if x.strip()}
 
 
 # ---------- emptied from the trash ----------
@@ -79,7 +84,8 @@ def record(brain: Path) -> dict[str, float]:
 
 def noteEmptied(brain: Path, rels: list[str]) -> None:
     """The user deleted these from trash/ for good. Sync may not have seen them in the trash at all; it sends the list with its
-    next commit (note), so that no machine takes them for lost."""
+    next commit (note), so that no machine takes them for lost. A note that lives (only an old version of it went) is not one."""
+    rels = [r for r in rels if not (Path(brain) / r).exists()]
     if rels and tree.home(brain).is_dir():
         fsUtil.atomicWrite(tree.home(brain) / EMPTIED, json.dumps({**record(brain), **dict.fromkeys(rels, time.time())}))
 
@@ -94,7 +100,7 @@ def sent(brain: Path, commit: str) -> None:
     """This commit is on the remote: what it said is not needed any more. A path it still has went a moment later."""
     if old := record(brain):
         there = tree.ls(brain, commit)
-        now = {p: t for p, t in old.items() if p in there and time.time() - t < 86400}
+        now = {p: t for p, t in old.items() if p in there and time.time() - t < 86400 and not (Path(brain) / p).exists()}
         if now:
             fsUtil.atomicWrite(tree.home(brain) / EMPTIED, json.dumps(now))
         else:
@@ -104,8 +110,8 @@ def sent(brain: Path, commit: str) -> None:
 def trashedBetween(brain: Path, base: str | None, end: str) -> set[str]:
     """Paths that were in trash/ in one of these commits, or that their messages name (note)."""
     span = f"{base}..{end}" if base else end
-    names = git.names(git.run(brain, "log", "--no-renames", "--name-only", "-z", "--format=", span, "--", "trash/").stdout)
-    out = {x.strip("\n").split("/", 2)[2] for x in names if x.count("/") > 1}
+    paths = git.names(git.run(brain, "log", "--no-renames", "--name-only", "-z", "--format=", span, "--", "trash/").stdout)
+    out = {went(x.strip("\n")) for x in paths} - {""}
     for line in git.text(brain, "log", "--format=%B", f"--grep=^{MARK}", span).splitlines():
         if line.startswith(MARK):
             try:

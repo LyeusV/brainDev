@@ -140,3 +140,12 @@ def appendTo(text: str, name: str, entry: str) -> str:
         start, end = section(text, name)
     body = text[start:end].rstrip("\n") + "\n" + entry
     return text[:start] + body + ("\n" + text[end:] if end < len(text) else "")
+
+
+FRAME = re.compile(r"\A\ufeff?---\n.*?\n---\n|<!--.*?-->|^#{2,6} [^\n]*$|^Project: \[\[[^\n]*\]\][ \t]*$", re.S | re.M)
+
+
+def ownLines(text: bytes) -> set[str]:
+    """The lines somebody wrote: without the frontmatter, brain's blocks, the template's comments and headings, a task's project."""
+    body = cutBlocks(text.decode("utf-8", "replace").replace("\r\n", "\n"))[0]
+    return {x.strip() for x in FRAME.sub("", body).split("\n") if x.strip()}

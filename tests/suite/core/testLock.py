@@ -1,5 +1,6 @@
 """core/lock.py: one owner at a time, also with many waiters; free at once when the owner is killed."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import RUNTIME
 from core import lock
@@ -62,6 +64,20 @@ class TestLock(unittest.TestCase):
         start = time.monotonic()
         with lock.heldPath(self.path, 5):
             self.assertLess(time.monotonic() - start, 3)
+
+    def testAProgramThatMayNotMakeTheFile(self):
+        """Codex's sandbox: `brain task add` said "another program is writing" for ever. A file that is not there is held by nobody."""
+        real, path = os.open, Path(self.tmp.name) / "none" / "tasks.lock"
+
+        def refuse(p, *args, **kw):
+            if Path(p) == path:
+                raise PermissionError(13, "Access is denied") if args[0] & os.O_CREAT else FileNotFoundError(p)
+            return real(p, *args, **kw)
+        start = time.monotonic()
+        with mock.patch.object(lock.os, "open", refuse), lock.heldPath(path):
+            self.assertLess(time.monotonic() - start, 1.5)
+        with mock.patch.object(Path, "mkdir", side_effect=PermissionError(13, "Access is denied")), lock.heldPath(path.parent / "no" / "x.lock"):
+            pass
 
     def testALeftoverFileOfAnOldVersionIsNoLock(self):
         self.path.write_text("1234 1 someHost\n")

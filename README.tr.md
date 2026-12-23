@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.8` · Windows, Linux · Python 3.10+, ek paket yok
+`0.26.9` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -116,7 +116,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
 - AI sen "hard delete" demedikçe kalıcı silmez; çöpü yalnız sen boşaltırsın. Eski oturum kartları arşivlenirken metinleri günlüğe taşınır.
-- Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da).
+- Codex ve Antigravity'de yazma öncesi gizli bilgi engeli yok (yalnız Claude'da). Claude'da da bir programın panoya kopyaladığı ya da commit mesajındaki gizli bilgi görülmez.
 - Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#eşitleme-ve-sunucu) olarak verilir.
 </details>
 
@@ -228,7 +228,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 `init` ve `deploy` brainDev'den çalışır (`python runtime/brain.py ...`), diğerleri kısa `brain` komutuyla. Hangi beyin: komut beynin `.brain/` klasöründen çalışıyorsa o beyin; değilse `--brain <klasör>` (her komutta var). Ayrıntılı yardım: `brain <komut> --help`.
 
 <details>
-<summary><b>Kurulum ve güncelleme</b>: init, deploy, update, rollback, setup, path</summary>
+<summary><b>Kurulum ve güncelleme</b>: init, deploy, update, rollback, setup, path, title</summary>
 
 | Komut | Ne yapar |
 |---|---|
@@ -297,7 +297,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `status` | birkaç satır: sürüm, sağlık, bugünün planı, görevler, inbox, eşitleme |
 | `doctor [--fix] [--all] [--json]` | beynin sağlığı; ilk satır `All fine` ya da `N items need you`; `--all`: hepsi; onarım yalnız `--fix` ile |
 | `doctor --tokenReport [--days N] [--json]` | brain'in oturumlara kattığı token'lar, özellik özellik |
-| `link [klasör] [--name ad] [--agents claude,codex,antigravity]` | proje klasörünü beyne bağlar (varsayılan bulunduğun klasör, üç ajan) |
+| `link [klasör] [--name ad] [--agents claude,codex,antigravity]` | proje klasörünü beyne bağlar (varsayılan bulunduğun klasör, üç ajan; önceden bağlanan ajanlar kalır) |
 | `unlink [klasör ya da proje adı] [--trash\|--archive]` | bağlantıyı kaldırır; `--trash` / `--archive`: beyindeki proje klasörünü de taşır |
 | `links` | bağlı klasörler |
 | `python .brain/hooks/sessionStart.py --show` | (beyin klasöründe) ajana oturum başında verilen bağlamı gösterir |

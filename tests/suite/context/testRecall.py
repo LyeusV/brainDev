@@ -101,6 +101,10 @@ class TestRecall(unittest.TestCase):
         self.assertEqual({h["path"]: h["outside"] for h in json.loads(asJson)["results"]}, {"inbox/page.md": True, "knowledge/own.md": False})
         self.assertIn("inbox/page.md [text from outside", self.ask("zebracorn quokka question"))
 
+    def testProjectNoteWithASpaceIsNotRepeated(self):
+        write(self.brain, "projects/my shop/my shop.md", "# my shop\n- quokka zebracorn numbers\n")
+        self.assertIn("projects/my shop/my shop.md", context.shownNotes(self.brain, context.build(self.brain, project="my shop")))
+
     def testCardsInTheContextAreNotRepeated(self):
         """The session's own card, and what the session start already printed: no hint. A card the start had to cut: a hint."""
         card = "## 2026-12-01 1{0}:00 \u00b7 zebracorn {0} \u00b7 {1}\n- quokka zebracorn {0} " + "x" * 1400 + "\n"

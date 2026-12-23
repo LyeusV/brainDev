@@ -21,7 +21,7 @@ DAY_KINDS = {"plans": "plan", "diary": "diary"}  # folder -> kind of its day not
 SESSION = "session"
 DAY_FILE = re.compile(r"^(plan|diary)-(\d{4}-\d{2}-\d{2})\.md$")
 CONFLICT_COPY = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(\.\w+)?$")  # as sync/tree.py copy() names it
-MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,2}\.md$")  # says only when
+MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,3}\.md$")  # says only when
 
 
 CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- \[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")

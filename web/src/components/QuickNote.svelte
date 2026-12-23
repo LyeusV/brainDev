@@ -13,13 +13,16 @@
   import { Writer, type Version } from "../lib/saver";
   import { addLater, putIn } from "../lib/pictures";
 
-  let { places, onClose }: { places: { value: string; label: string }[]; onClose: (path: string) => void } = $props();
+  let { places, start = null, onClose }: { places: { value: string; label: string }[]; onClose: (path: string) => void;
+    start?: { text: string; target: string } | null } = $props();  // start: a text that waited to be sent, taken back
 
   const SAVE_MS = 700;
-  const saved = recall("quickPlace") ?? "notes";
+  // svelte-ignore state_referenced_locally
+  const saved = start?.target ?? recall("quickPlace") ?? "notes";
   const known = () => places.some((p) => p.value === saved);  // the remembered place, if it still exists
   let place = $state(known() ? saved : "notes");
-  let text = $state("");
+  // svelte-ignore state_referenced_locally
+  let text = $state(start?.text ?? "");
   let path = $state("");
   let writer: Writer<Version> | null = null;
   let sent = "";  // the text the server has

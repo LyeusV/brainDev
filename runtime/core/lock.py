@@ -55,8 +55,8 @@ def tryLock(fd: int) -> bool:
 
 
 def openFile(path: Path) -> int | None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
     except PermissionError:  # made by another user (a container's root): flock needs no write access
         try:
@@ -65,9 +65,10 @@ def openFile(path: Path) -> int | None:
             return None
 
 
-def acquire(path: Path, wait: float = WAIT) -> int:
-    """The locked file's descriptor, for release()."""
-    end = time.monotonic() + wait
+def acquire(path: Path, wait: float = WAIT) -> int | None:
+    """The locked file's descriptor, for release(). None: no lock, because the file is not there and this program may not make it
+    (Codex's sandbox writes only in the project). A lock file stays once made, so nobody holds this one: go on without."""
+    end, refused = time.monotonic() + wait, 0
     while True:
         fd = openFile(path)
         if fd is not None:
@@ -75,6 +76,10 @@ def acquire(path: Path, wait: float = WAIT) -> int:
                 say(fd)
                 return fd
             os.close(fd)
+        elif not os.path.lexists(path):
+            refused += 1
+            if refused > 4:  # not only a file that is just being deleted
+                return None
         if time.monotonic() >= end:
             raise Busy(path.name)
         time.sleep(STEP)
@@ -97,7 +102,9 @@ def say(fd: int) -> None:
         pass
 
 
-def release(fd: int) -> None:
+def release(fd: int | None) -> None:
+    if fd is None:
+        return
     if sys.platform == "win32":  # closing frees it too, but Windows does not promise when
         import msvcrt  # noqa: PLC0415
         try:

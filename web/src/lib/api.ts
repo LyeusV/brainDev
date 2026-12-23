@@ -23,6 +23,9 @@ export function setCsrf(token: string): void { csrf = token; }
 let toOther = (): void => {};
 /** run: another brain answers at this address now. Nothing is sent to it. */
 export function onOther(run: () => void): void { toOther = run; }
+let noAnswer = (): void => {};
+/** run: a request got no answer (no connection, or the login ran out: its page is on another address). */
+export function onNoAnswer(run: () => void): void { noAnswer = run; }
 let files = 0;
 export const uploading = (): boolean => files > 0;
 
@@ -40,6 +43,7 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, lim
     });
     try { data = await response.json(); } catch { data = null; }
   } catch {
+    if (path !== "/api/status") noAnswer();
     throw new ApiError("network");
   } finally {
     clearTimeout(timer);

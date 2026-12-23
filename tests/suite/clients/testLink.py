@@ -36,6 +36,21 @@ class TestLink(unittest.TestCase):
         data = json.loads(self.settings.read_text(encoding="utf-8"))
         return [h["command"] for groups in data["hooks"].values() for g in groups for h in g["hooks"]]
 
+    def testOneMoreAgentKeepsTheOthers(self):
+        link.link(self.project, self.brain, "shop", ["claude"])
+        link.link(self.project, self.brain, None, ["antigravity"])
+        self.assertEqual(link.loadLinks()[str(self.project)]["agents"], ["claude", "antigravity"])
+        name = link.loadLinks()[str(self.project)]["name"]
+        self.assertTrue(any(f"'--project','{name}'" in c for c in self.commands()), (name, self.commands()))  # one name in all hook files
+
+    def testCodexConfigWithBom(self):
+        config = self.project / ".codex" / "config.toml"
+        config.parent.mkdir()
+        config.write_bytes(b"\xef\xbb\xbf[sandbox_workspace_write]\nnetwork_access = true\n")
+        before = config.read_bytes()
+        link.link(self.project, self.brain, None, ["codex"])
+        self.assertEqual(config.read_bytes(), before)  # a second table of the same name would break the file
+
     def testLinkWritesHooksDirAndList(self):
         link.link(self.project, self.brain, None)
         data = json.loads(self.settings.read_text(encoding="utf-8"))

@@ -43,12 +43,13 @@ RAND = r"(?=[A-Za-z0-9_-]{0,200}\d)"  # a real key mixes in digits: "sk-learn-is
 # The name of a group says how the value in it is judged: p password, k key, w word after "password" in a sentence,
 # t the same after a short name (no number), b base64 of a Basic login, g a bare "token <value>", v only the placeholder check (none: the whole match).
 START = r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*?"  # the name may have a prefix: DB_PASSWORD, app.client_secret
-PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|(?:(?:şifre|sifre)(?!le(?:me|n|y|d|t))|parola)[a-zıi]{0,4}|psk|wpa[_ -]?key|_pass)"
+PASS_NAME = r"(?:password|passwd|pwd|passphrase|passcode|(?:(?:şifre|sifre)(?!le(?:me|n|y|d|t))|parola)[a-zıi]{0,4}|psk|(?:wpa|wi-?fi|network)[_ -]?key|(?:wi-?fi|ağ)[ _-]anahtar[a-zıi]{0,4}|_pass)"
 SHORT_NAME = r"(?<![A-Za-z])(?:pass|pw)"  # also "pass: 1523" of a test run: a number is no password here
-KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_-]?key)?|token|api[_ -]?key|access[_-]?key|account[_-]?key|private[_-]?key|"
+MINE = r"(?:s|['’]?(?:[ıi]m(?:[ıi]z)?|[ıi]n(?:[ıi]z)?|[ıi]))?"  # keys, key'im, token'ımız
+KEY_NAME = (r"(?:secret(?:[_-]?access)?(?:[_ -]?key)?|token" + MINE + r"|api[_ -]?key" + MINE + r"|access[_ -]?key|account[_-]?key|private[_-]?key|"
             r"preshared[_-]?key|app[_-]?key|auth[_-]?key|_pat(?![A-Za-z])|encryption[_-]?key|signing[_-]?key|credentials?|"
-            r"(?:api|gizli|özel|erişim|şifreleme)[ _-]?anahtar[ıi]?)")
-ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?\]?[ \t]{0,10}(?::=|=>|=(?!=)|:(?!:))[ \t]{0,10}"  # also os.environ["X"] = "..."
+            r"(?:api|gizli|özel|erişim|şifreleme)[ _-]?anahtar[a-zıi]{0,6})")
+ASSIGN = r"(?:[_-][A-Za-z0-9]+){0,4}[\"']?(?:\[\w{0,10}\]|\])?[ \t]{0,10}(?::=|=>|→|=(?!=)|:(?!:))[ \t]{0,10}"  # also os.environ["X"] = "...", char pass[] = "..."
 
 
 def assigned(name: str, g: str) -> str:
@@ -64,13 +65,23 @@ WORD = (r"(?<![\w.-])(?:passwords?|passcode|passphrase|pw|parola|şifre|sifre|(?
 SENTENCE = (r"(?i)" + WORD +
             r"(?:[ \t]{1,3}(?:for|of)(?:[ \t]{1,3}(?:the|my|our))?[ \t]{1,3}[\w.-]{1,30})?"
             r"(?P<sep>(?:[ \t]{0,3}:|(?:[ \t]{1,3}(?:is|are|was|şu|su|şudur|olarak|değişti|(?:changed|set|reset)[ \t]{1,3}to))+:?|"
-            r"[ \t]{0,3}->|[ \t]{1,3}[-–—])?)"
-            r"[ \t]{1,5}(?:şu[ \t]{0,3}:[ \t]{0,3})?[\"']?(?P<w>[^\s\"'`<>]{4,100})")
+            r"[ \t]{0,3}(?:->|→)|[ \t]{1,3}[-–—])?)"
+            r"[ \t]{1,5}(?:[şb]u(?:dur)?[ \t]{0,3}:[ \t]{0,3})?[\"']?(?P<w>[^\s\"'`<>]{4,100})")
+# "the password for the home router is X", "password of my NAS: X": more words between, so : or "is" must follow them
+FAR = (r"(?i)" + WORD + r"[ \t]{1,3}(?:for|of|on|to|at|in)(?:[ \t]{1,3}[\"']?[\w.@&/()'’-]{1,40}[\"']?){1,6}?"
+       r"(?P<sep>[ \t]{0,3}(?::|->|→)|[ \t]{1,3}(?:is|are|was)\b:?)[ \t]{1,5}[\"']?(?P<w>[^\s\"'`<>]{4,100})")
+# "user / password: lye / X", "kullanıcı adı ve şifre: lye, X"
+PAIR = (r"(?i)(?<![\w.-])(?:user(?:[ _-]?name)?|login|e-?mail|e-?posta|kullanıcı(?:[ _-]?adı)?|hesap)[ \t]{0,3}(?:[/&,+|-]|and|ve|ile)[ \t]{0,3}"
+        + r"(?:" + WORD + r"|pass)[ \t]{0,3}(?P<sep>[:=]|->|→)[ \t]{0,3}[^\s/,|]{1,100}[ \t]{0,3}[/,|:+-][ \t]{0,3}(?P<w>[^\s\"'`<>]{4,100})")
 # "## Wi-Fi şifresi" or "Şifre:", and the value alone on the next line
 BELOW = (r"(?i)" + WORD + r"(?:[ \t]{0,3}\([^()\n]{1,40}\))?[*_`]{0,3}[ \t]{0,3}(?P<sep>:?)[*_`]{0,3}[ \t]{0,3}\n(?:[ \t]{0,8}\n){0,2}"
          r"(?:[ \t]{0,8}```\w{0,10}\n)?[ \t]{0,8}(?:[-*+>][ \t]{1,3})?[*_`\"']{0,3}(?P<w>[^\s\"'`<>|]{4,100})[*_`\"']{0,3}[ \t]{0,3}(?=\n|$)")
+# "## API key" or "Token:", and the value alone on the next line
+KEY_BELOW = (r"(?i)" + START + KEY_NAME + r"(?:[ \t]{0,3}\([^()\n]{1,40}\))?[*_`]{0,3}[ \t]{0,3}:?[*_`]{0,3}[ \t]{0,3}\n(?:[ \t]{0,8}\n){0,2}"
+             r"(?:[ \t]{0,8}```\w{0,10}\n)?[ \t]{0,8}(?:[-*+>][ \t]{1,3})?[*_`\"']{0,3}(?P<k>[^\s\"'`<>|]{10,200})[*_`\"']{0,3}[ \t]{0,3}(?=\n|$)")
 # WIFI_PASSWORD, STA_PSK ... as a name inside other text
 NAMED_PASS = r"\w{0,40}?(?:password|passwd|passphrase|pass|pwd|psk|şifre|sifre|parola)\w{0,20}"
+NAMED_KEY = r"\w{0,40}?(?:api_?key|token|secret|access_?key|auth_?key)\w{0,20}"
 PATTERNS = [  # (kind, regex)
     ("private key", r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,60})"),
     ("private key", r"\bPuTTY-User-Key-File-\d:|\bAGE-SECRET-KEY-1[A-Z0-9]{50,}"),
@@ -126,9 +137,14 @@ PATTERNS = [  # (kind, regex)
                         r"\bkey=[\"'][A-Za-z]{0,30}(?:password|secret|token|apikey)[\"'][ \t]{1,5}value=[\"'](?P<kq>[^\"'\n]{10,200})"),
     ("password or key", r"(?i)#[ \t]{0,3}define[ \t]{1,10}" + NAMED_PASS + r"[ \t]{1,20}\"(?P<pq>[^\"\n]{1,200})\"|"
                         r"\bdefine\([ \t]{0,3}[\"']" + NAMED_PASS + r"[\"'][ \t]{0,3},[ \t]{0,3}[\"'](?P<ps>[^\"'\n]{1,200})[\"']"),
+    ("password or key", r"(?i)#[ \t]{0,3}define[ \t]{1,10}" + NAMED_KEY + r"[ \t]{1,20}\"(?P<kq>[^\"\n]{1,200})\"|"
+                        r"\bdefine\([ \t]{0,3}[\"']" + NAMED_KEY + r"[\"'][ \t]{0,3},[ \t]{0,3}[\"'](?P<ks>[^\"'\n]{1,200})[\"']"),
     ("Wi-Fi password", r"(?i)\bwifi\w{0,10}\.(?:begin|softAP|addAP)\([^,\n]{1,100},[ \t]{0,5}\"(?P<pq>[^\"\n]{1,200})\""),
     ("password or key", SENTENCE),
+    ("password or key", FAR),
+    ("password or key", PAIR),
     ("password or key", BELOW),
+    ("password or key", KEY_BELOW),
     ("password or key", r"(?i)\b(?:set|chang|reset|updat)(?:e|ed|ing|ting)?[ \t]{1,3}(?:[\w'-]{1,20}[ \t]{1,3}){0,3}?pass(?:word|code|phrase)"
                         r"(?P<sep>[ \t]{1,3}to)[ \t]{1,3}[\"']?(?P<w>[^\s\"'`<>]{4,100})"),
     ("password or key", r"(?i)(?<![\w.-])(?:pin|puk)(?:['’]?(?:i|im|imiz|iniz|in))?(?: code| kodu)?[ \t]{0,3}(?P<sep>[:=])[ \t]{0,3}"
@@ -146,11 +162,12 @@ PLACEHOLDER = re.compile(r"(?i)\.\.\.|…|[<>{}]|\$\(|x{4,}|\*{3,}|0{6,}|example
 NOT_PASSWORD = re.compile(r"(?i)^(?:(?:1|one|last)password|keepass(?:xc)?\d*|(?:sha|md|aes|rsa|ed|argon|bcrypt|scrypt|"
                           r"pbkdf|utf|base|oauth|x|h|ipv)[-_]?\d{1,5}[a-z]{0,3}(?:-(?:gcm|cbc|ctr|ccm|xts|siv|rsa|ecdsa|poly1305|sha\d{1,3})){0,3}|[2m]fa|"
                           r"\d{4}-\d{2}-\d{2}(?:.{0,8}|[T ][\d:.]{4,15}(?:Z|[+-][\d:]{2,5})?)|(?:required|nullable|sometimes|string|confirmed)[|:].{0,150}|v?\d{1,4}(?:\.\d{1,4})+|\d{1,4}-\d{1,4}|\d{2,5}x\d{2,5}|"
-                          r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|[*&@][A-Za-z_.-]+)$")  # the last: a YAML alias, @property
-CALL = re.compile(r"^[\w.$:]{1,100}\(|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"]
+                          r"(?:at-least|min|max|minimum|maximum)[a-z]{0,6}[-_=:]?\d.{0,20}|(?:bytes|u?int|float|n?varchar|char)\d{1,4}|[*&@][A-Za-z_.-]+)$")  # the last: a YAML alias, @property
+CALL = re.compile(r"^[\w.$:]{1,100}\(|^[A-Za-z_][\w.]{0,100}\[[\w.:\[\]\"'-]{0,100}(?:$|\][*+/-])|\[[\"'$]?\w{0,100}[\"']?\]?$")  # getToken(x), os.environ[, row["pw"], tokens[1:-1]
 # unquoted and built like a name in code: args.password1, user_password, userPassword2
 NAME_IN_CODE = re.compile(r"^(?:[A-Za-z_]\w{0,60}(?:\??\.[A-Za-z_]\w{0,60}){1,8}\??|[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}|"
                           r"[A-Z]{1,30}(?:_[A-Z0-9]{1,30}){1,8}|[a-z]{2,30}(?:[A-Z][a-z]{1,30}){1,8}\d?)$")
+OWN_NAME = re.compile(r"(?i)pass|pwd|secret|token|hash|şifre|sifre")  # a name in code after "password:" (hashedPassword2)
 FIELD = re.compile(r"^[a-z]{1,30}(?:_[a-z]{1,30}\d?){1,8}$")  # birth_date2 on the line after "password": a list of fields
 COUNTED = re.compile(r"[ \t]{1,3}(?:adet|tane|pcs|pieces)\b", re.I)  # PIN: 12345 adet
 UUID = re.compile(r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
@@ -198,7 +215,7 @@ def placeholder(value: str, kind: str = "") -> bool:
 
 def reference(value: str) -> bool:
     """A path, a link (also to the note in private/ that holds it) or a variable instead of the value itself."""
-    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!(?:vault|secret|env_var|GetAtt|Ref|Sub|ImportValue)$|!?\[\[|(?:[\w.-]{1,60}[\\/]){0,8}private[\\/])", value))
+    return "://" in value or bool(re.match(r"^(?:[A-Za-z]:[\\/]|[\\/~.$%]|!(?:vault|secret|env_var|GetAtt|Ref|Sub|ImportValue)$|!?\[\[|(?:[\w.-]{1,60}[\\/]){0,8}private(?:[\\/]|-\d{4}-\d\d-\d\d))", value))
 
 
 def isPassword(value: str, sep: bool = True) -> bool:
@@ -245,7 +262,7 @@ def secretMatch(m: re.Match, kind: str) -> bool:
         return bool(colon and len(password) >= 4 and password.isprintable() and not placeholder(password))
     quoted = group[1:] in ("q", "s")
     value = value.rstrip(".,;:)]}")
-    if not quoted and (CALL.search(value) or group != "w" and NAME_IN_CODE.match(value)):
+    if not quoted and (CALL.search(value) or NAME_IN_CODE.match(value) and (group != "w" or OWN_NAME.search(value))):
         return False
     if group[0] == "w":  # "kart pini 4821", "şifresi 4821": a number may follow at once, a year not
         own = re.search(r"(?i)(?:[ıi]|m|kodu|code)$", m.group(0)[:m.start("w") - m.start()].rstrip(" \t\"'")) and not re.match(r"(?:19|20)\d\d$", value)

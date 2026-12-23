@@ -329,6 +329,7 @@ class TestDoctorRedesign(Base):
         for name in ("kept.md", "done.md", "filed.md"):
             self.write(f"inbox/.raw/{name}", "raw")
         # review 5/16 (9.4): a raw file stays while a usedIn note is open; done or archived notes free it
+        self.write("inbox/.raw/again-2.md", '---\ntype: raw\ncard: "[[kept]]"\nusedIn: []\n---\nraw')  # a second raw file of a waiting card
         self.write("inbox/.raw/used.md", '---\ntype: raw\nusedIn: ["[[thesis]]"]\n---\nraw')
         self.write("projects/thesis/thesis.md", "---\nstatus: active\n---\n# thesis\n")
         self.write("inbox/.raw/used2.md", "---\ntype: raw\nusedIn: [[[thesis]]]\n---\nraw")

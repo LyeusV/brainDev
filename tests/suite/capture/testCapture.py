@@ -367,6 +367,30 @@ class TestSelection(unittest.TestCase):
         self.assertRegex(text, r"<!-- untrusted \w+ start -->\ncopied words")
         self.assertEqual(winApi.pngInfo((self.brain / "inbox" / "windowImageMsedge.png").read_bytes())[:2], (3, 2))
 
+    def testLongTextWithALink(self):
+        """Beside a link too a long text goes to inbox/.raw/ (round 8); the same link again: a file of its own."""
+        for n in (1, 2):
+            capture.captureSelection(self.brain, [("http://localhost/page", "Page")], f"long{n} " * 900, [], [], "both", "chrome")
+        [card] = (self.brain / "inbox").glob("*.md")
+        text = card.read_text(encoding="utf-8")
+        self.assertLess(len(text), 2200)
+        for n, raw in ((1, card.name), (2, f"{card.stem}-2.md")):
+            self.assertIn(f"`inbox/.raw/{raw}`", text)
+            whole = (self.brain / "inbox" / ".raw" / raw).read_text(encoding="utf-8")
+            self.assertEqual((whole.count(f"long{n}"), f'card: "[[{card.stem}]]"' in whole), (900, True))
+
+    def testAFileThatCannotBeTakenDoesNotDropTheOthers(self):
+        (self.brain / "private").mkdir()
+        files = [self.brain / "private" / "a.txt", self.brain.parent / "b.txt", self.brain.parent / "c.txt"]
+        for f in files:
+            f.write_text(f.name)
+        msg = capture.captureSelection(self.brain, [], None, [str(f) for f in files], [], "three")
+        self.assertIn("captured", msg)
+        self.assertTrue(all((self.brain / "inbox" / x).is_file() for x in ("b.txt", "c.txt")))
+        self.assertIn("not copied", next((self.brain / "inbox").glob("*.md")).read_text(encoding="utf-8"))
+        with self.assertRaises(capture.fsUtil.WriteRefused):
+            capture.captureSelection(self.brain, [], None, [str(files[0])], [], "one")
+
     def testNoteOnlyIsText(self):
         msg = capture.captureSelection(self.brain, [], None, [], [], "remember to call Ali")
         self.assertIn("inbox/rememberToCallAli.md", msg)

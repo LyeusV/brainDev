@@ -62,6 +62,7 @@
   const startOf = (task: any, status = ""): Draft => ({ kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
     status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status });
   function openTask(task: any, status = "") { sheet = { task, start: startOf(task, status) }; }
+  const fileOf = (x: any) => x.path.slice(x.path.lastIndexOf("/") + 1);
   async function saveSheet(d: Draft): Promise<boolean> {
     const { task, start, gone } = sheet!;
     const ids = sheet!.ids ??= {}, id = ids[JSON.stringify(d)] ??= newId();  // the same text sent again is added once
@@ -76,7 +77,8 @@
     const out = await send("editTask", body);
     if (out) show(t("board.saved"), "ok");
     else if (sheet && !p.lost && !p.error) {  // refused, the data is new: the task as it is now; the next Save goes to that version
-      const now = p.data?.tasks.find((x: any) => x.path === task.path);
+      const now = p.data?.tasks.find((x: any) => x.path === task.path)
+        ?? p.data?.tasks.find((x: any) => fileOf(x) === fileOf(task));  // a save whose answer was lost gave it another project
       if (now) Object.assign(sheet, { task: now, start: startOf(now) });
       else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
     }

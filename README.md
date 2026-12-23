@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.26.8` · Windows, Linux · Python 3.10+, no extra packages
+`0.26.9` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -289,7 +289,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `status` | a few lines: version, health, today's plan, tasks, inbox, sync |
 | `doctor [--fix] [--all] [--json]` | the brain's health; first line `All fine` or `N items need you`; `--all`: everything; repairs only with `--fix` |
 | `doctor --tokenReport [--days N] [--json]` | tokens brain adds to sessions, feature by feature |
-| `link [folder] [--name name] [--agents claude,codex,antigravity]` | uses the brain in a project folder (default: this folder, all three agents) |
+| `link [folder] [--name name] [--agents claude,codex,antigravity]` | uses the brain in a project folder (default: this folder, all three agents; agents linked before stay) |
 | `unlink [folder or project name] [--trash\|--archive]` | takes the link away; `--trash` / `--archive`: also moves the project's folder in the brain |
 | `links` | linked folders |
 | `python .brain/hooks/sessionStart.py --show` | (in the brain folder) the context an agent gets at session start |

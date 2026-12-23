@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil
+from core.sections import ownLines
 from undo import store
 from undo.store import Store, noCopy
 
@@ -360,6 +361,14 @@ def label(who: str) -> str:
     return " or ".join(out) or "you or another program"
 
 
+def readPrivate(path: Path) -> bytes:
+    """Only to compare: nothing of it is printed or kept."""
+    try:
+        return path.read_bytes() if path.suffix.lower() == ".md" and path.stat().st_size <= store.MAX_COPY else b""
+    except OSError:
+        return b""
+
+
 def plan(brain: Path, s: dict) -> list[dict]:
     """What undo would do, per file: rel, action (restore | trash | recreate | move | skip), old and now (states), to (move:
     the old place), why, conflict (somebody else's work would go too), exact (only announced writes), secret (a file in
@@ -367,19 +376,32 @@ def plan(brain: Path, s: dict) -> list[dict]:
     with Store(brain, wait=10) as st:
         now = {rel: (state, sig) for rel, sig, state in st.rows("SELECT rel, sig, state FROM file")}
         rows: dict[str, list] = {}
-        hidden = []  # (time, name, size) of the files that appeared in private/
+        hidden = []  # (time, path, size) of the files that appeared in private/
         for rel, old, new, who, exact, when in st.rows("SELECT rel, old, new, who, exact, time FROM change ORDER BY id"):
             if rel in s["files"]:
                 rows.setdefault(rel, []).append((old, new, who, exact, when))
             if new and not old and fsUtil.isPrivate(rel):
-                hidden.append((when, rel.rpartition("/")[2].lower(), new[1:].partition(":")[0]))
+                hidden.append((when, rel, new[1:].partition(":")[0]))
+        begun = min((c[4] for chain in rows.values() for c in chain if s["id"] in c[2].split()), default=0)
+        texts = {}
 
         def madePrivate(rel: str, chain: list) -> bool:
-            """When it went, a file of its name or size came into private/: its text is not to be shown to an agent."""
+            """It went to private/, so its text is not to be shown to an agent: a file there has its name or size and came as it
+            went, or came in this session and holds at least half of its lines."""
             last, new, *_, went = chain[-1]
-            size = last[1:].partition(":")[0] if noCopy(last) else str(len(st.content(last) or b""))
-            return not new and any(abs(when - went) < SETTLE and (name == rel.rpartition("/")[2].lower() or of == size)
-                                   for when, name, of in hidden)
+            if new or not hidden:
+                return False
+            old = b"" if noCopy(last) else st.content(last) or b""
+            size, mine = last[1:].partition(":")[0] if noCopy(last) else str(len(old)), ownLines(old)
+            for when, path, of in hidden:
+                if abs(when - went) < SETTLE and (path.rpartition("/")[2].lower() == rel.rpartition("/")[2].lower() or of == size):
+                    return True
+                if when >= begun - SETTLE and mine:
+                    if path not in texts:
+                        texts[path] = ownLines(readPrivate(Path(brain) / path))
+                    if 2 * len(mine & texts[path]) >= len(mine):
+                        return True
+            return False
         private = {rel for rel, chain in rows.items() if not fsUtil.isPrivate(rel) and madePrivate(rel, chain)}
     items, first = [], {}
     for rel, chain in sorted(rows.items()):
