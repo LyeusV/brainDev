@@ -6,7 +6,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from tests.helpers import BRAIN, run
+
+from install import init  # noqa: E402
 
 class TestBrain(unittest.TestCase):
     def setUp(self):
@@ -28,6 +31,17 @@ class TestBrain(unittest.TestCase):
                      ".claude/skills/brain-weekly-review/SKILL.md", ".agents/skills/brain-check-memory/SKILL.md",
                      ".codex/hooks.json", ".agents/hooks.json", ".brain/clients/agents.py", ".brain/README.md"]:
             self.assertTrue((self.target / path).exists(), path)
+
+    def testInitSaysWhatToDoNext(self):
+        for system, hotkey in (("win32", True), ("linux", False)):
+            with mock.patch.object(init.sys, "platform", system):
+                text = init.nextSteps(self.target)
+            self.assertIn(f"in the folder {self.target}\n", text)
+            self.assertIn("Say: get to know me", text)
+            self.assertLess(text.index("path on"), text.index("new terminal"))
+            self.assertLess(text.index("new terminal"), text.index("brain sync init"))
+            self.assertEqual("brain hotkey on" in text, hotkey)
+        self.assertTrue(run("init", str(self.target)).stdout.rstrip().endswith(init.nextSteps(self.target.resolve()).rstrip()))
 
     def testInitRefusesNonEmpty(self):
         self.target.mkdir()

@@ -9,7 +9,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   unlink [<project>] [--trash|--archive]  undo link; the brain's projects/<p>/ stays, or goes to trash/ or archive/
                                      (<project>: the folder, or the project name when it is unlinked already)
   links                              list linked folders
-  path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere
+  path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere (in new terminals)
   capture [<url|file|text>] [--note N] [--ask]  put it into inbox/ (no value: clipboard; --ask: the window)
   hotkey on|off|status [--key K]     Ctrl+Alt+B opens the capture window (Windows, background listener)
   update [--check]                   install the newest GitHub release
