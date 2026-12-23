@@ -26,6 +26,7 @@ STORE_MAX = 300_000_000    # bytes: over it only files up to SMALL are still cop
 HISTORY_MAX = 100_000_000  # bytes of old versions: over it the oldest changes are forgotten
 SMALL = 250_000
 CLAIM_MAX = 12 * 3600      # seconds: an announced write that never came
+PARTS = frozenset({"sync", "links", "update", "cards"})  # brain itself, as `who` of a change (journal.others)
 BUSY_MAX = 900             # seconds: brain itself was writing (others()) and got killed
 WALK_MAX = 2.0             # seconds a hook may take to list the brain's files (about 100,000)
 RACY = 2                   # seconds: a file this young may change again without a new time
@@ -190,14 +191,15 @@ class Store:
 
     def scan(self, running: list[str], by: str = "", rels: list[str] | None = None, limit: float | None = None,
              patient: bool = False) -> None:
-        """Note what changed since the last look, in the whole brain or in rels. Whose change it is: the session that
-        announced a write of this file (claim), else `by` (brain itself is writing, see journal.others), else the
-        running sessions (several: any of them may have made it), else nobody ("").
+        """Note what changed since the last look, in the whole brain or in rels. Whose change it is: the part of brain that
+        writes this file now (journal.others), else the session that announced a write of it (claim), else `by` (brain itself
+        is writing), else the running sessions (several: any of them may have made it), else nobody ("").
         limit: seconds for reading; what is left has no copy until the next look. Listing the files may take WALK_MAX,
         else TooSlow (patient, or without a limit: as long as it takes)."""
         start = time.monotonic()
         full = bool(self.meta("full"))
         self.con.execute("DELETE FROM claim WHERE time<?", (self.now - CLAIM_MAX,))
+        self.con.execute(f"DELETE FROM claim WHERE time<? AND who IN ({','.join('?' * len(PARTS))})", (self.now - BUSY_MAX, *PARTS))
         if rels is None:
             found, unknown = walk(self.brain, start + (WALK_MAX if limit and not patient else 1e9))
             known = {rel: (sig, state) for rel, sig, state in self.con.execute("SELECT rel, sig, state FROM file")}
@@ -248,12 +250,13 @@ class Store:
             else:
                 gone.append((rel,))
         for rel, old, new in changes:
-            sure = [who for who, edit in claims.get(rel, ()) if new or not edit]  # an edit never removes a file
+            sure = [who for who, _ in claims.get(rel, ()) if who in PARTS] or \
+                [who for who, edit in claims.get(rel, ()) if new or not edit]  # an edit never removes a file
             self.con.execute("INSERT INTO change(time, rel, old, new, who, exact) VALUES(?,?,?,?,?,?)",
                              (self.now, rel, old, new, " ".join(sure) or by or " ".join(running), len(sure) == 1))
         self.con.executemany("INSERT OR REPLACE INTO file VALUES(?,?,?)", files)
         self.con.executemany("DELETE FROM file WHERE rel=?", gone)
-        self.con.executemany("DELETE FROM claim WHERE rel=?", [(rel,) for rel, _, _ in changes if rel in claims])
+        self.con.executemany("DELETE FROM claim WHERE rel=?", [(rel,) for rel, _, _ in changes if rel in claims and not any(who in PARTS for who, _ in claims[rel])])
         if rels is None and not full:
             self.setMeta("full", "1")
 

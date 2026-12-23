@@ -84,6 +84,20 @@ def fresh(folder: Path, kind: str, brain: Path, made: datetime | None = None, ta
         n += 1
 
 
+def writeNew(folder: Path, kind: str, brain: Path, text: str, before, made: datetime | None = None) -> Path:
+    """text as a new note with a fresh() name; never over a note that sync put there in the meantime. before(path): called
+    right before it is written (the undo record)."""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    while True:
+        path = fresh(folder, kind, brain, made)
+        before(path)
+        try:
+            fsUtil.atomicWrite(path, text, root=brain, expect=None)
+            return path
+        except fsUtil.Changed:
+            continue
+
+
 def claim(folder: Path, kind: str, brain: Path) -> Path:
     """fresh(), with the empty file made at once: two writers at the same moment never get the same name."""
     while True:

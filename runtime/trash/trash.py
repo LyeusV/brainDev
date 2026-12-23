@@ -185,10 +185,17 @@ def unlink(f: Path) -> None:
         fsUtil.writableRetry(os.unlink, fsUtil.longPath(f), None)
 
 
+def tellSync(brain: Path, rels: list[str]) -> None:
+    """These go for good because the user said so: no machine may take them for lost."""
+    from sync import guard  # noqa: PLC0415
+    guard.noteEmptied(brain, rels)
+
+
 def deleteForGood(brain: Path, idents: list[str]) -> list[str]:
     """Delete these trashed files for good (the user's own act on the Trash screen); the ids that could not be deleted
     (another program holds them). One that is gone already counts as deleted."""
     left = []
+    tellSync(brain, [i.replace("\\", "/").strip("/").partition("/")[2] for i in idents])
     for ident in idents:
         try:
             unlink(trashed(brain, ident)[2])
@@ -243,6 +250,7 @@ def empty(brain: Path, yes: bool) -> None:
         if answer.strip().lower() != "yes":
             print("nothing deleted")
             return
+    tellSync(brain, [rel for _, rel in found])
     shutil.rmtree(fsUtil.longPath(brain / TRASH), **fsUtil.RMTREE_READONLY)
     print(f"deleted {len(found)} files")
 

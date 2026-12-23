@@ -7,8 +7,8 @@ plans/ and diary/ are merged by item, not by line: a checkbox item is known by i
 side's new item and a deletion all hold (the git union merge used until 0.21.0 kept both versions of a changed line:
 a ticked item came back unticked, a deleted one came back). Every other note: git's own three-way merge.
 Nothing written on one side is ever dropped: an item both sides changed keeps both notes, an item one side deleted and
-the other changed stays. Brain's own blocks (## Related, ## Contents) are no reason for a conflict: each machine works them
-out anew, so one side's block counts for both (oneBlock).
+the other changed stays. Brain's own blocks (## Related, ## Contents) are taken out first and put back at the end: each machine
+works them out anew, they are no reason for a conflict, and nothing lands between their marks.
 """
 
 import re
@@ -17,11 +17,12 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.sections import blockSpan, foreign, BLOCKS
+from core.sections import BLOCKS, cutBlocks
 
 DAYS = ("plans/", "diary/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 MARKERS = (b"<<<<<<< ", b"=======", b">>>>>>> ", b"||||||| ")
@@ -105,7 +106,7 @@ def parse(text: str) -> list[Section]:
         kind = "item" if m else "block" if whole else "table" if line.lstrip().startswith("|") else "bullet" if BULLET.match(line) else "line"
         name = m.group(4) if m else "\n".join([line, *whole]) if whole else line.strip()
         above = [u for u in above if indent(u.head) < indent(line)]
-        chain = tuple(u.key[1] for u in above)
+        chain = tuple(MARK.sub("", u.key[1]) if u.key[0] == "bullet" else u.key[1] for u in above)  # under `- a` and `- [ ] a`: under a
         unit = Unit((kind, name, chain, nth(kind, now.key, chain, name)), line, whole, blanks, above[-1].key if above else None)
         now.units.append(unit)
         if kind in ("item", "bullet"):
@@ -211,20 +212,23 @@ def byLine(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes, bool]:
     return out.stdout, out.returncode == 0
 
 
-def oneBlock(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes | None, bytes, bytes]:
-    """Every side with the same block (ours, or theirs when only they changed it); one with text of others in it stays."""
+def apart(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[list, dict[str, str]] | None:
+    """The three texts without brain's own blocks, and the blocks that go back: the side's that changed it. None: no blocks."""
     try:
         texts = [None if x is None else x.decode("utf-8") for x in (base, ours, theirs)]
     except UnicodeDecodeError:
-        return base, ours, theirs
+        return None
+    cut = [(None, {}) if x is None else cutBlocks(x) for x in texts]
+    if not any(blocks for _, blocks in cut):
+        return None
+    was, mine, other = (blocks for _, blocks in cut)
+    back = {}
     for kind in BLOCKS:
-        spans = [x and blockSpan(x, kind) for x in texts]
-        blocks = [x[s[0]:s[1]] if s else None for x, s in zip(texts, spans)]
-        if not blocks[1] or not blocks[2] or any(b and foreign(b, kind) for b in blocks):
-            continue
-        block = blocks[2] if blocks[1] == blocks[0] else blocks[1]
-        texts = [x[:s[0]] + block + x[s[1]:] if s else x for x, s in zip(texts, spans)]
-    return tuple(None if x is None else x.encode("utf-8") for x in texts)
+        b, o, t = was.get(kind), mine.get(kind), other.get(kind)
+        if block := (t if o == b else o if t == b else o or t):
+            back[kind] = block
+    ends = [None if x is None else x.rstrip("\r\n") + "\n" for x, _ in cut]  # where a block stood is no change of the text
+    return [None if x is None else x.encode("utf-8") for x in ends], back
 
 
 def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:
@@ -232,8 +236,18 @@ def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[b
         return ours, None
     if ours == base:
         return theirs, None
-    if rel.endswith(".md"):
-        base, ours, theirs = oneBlock(base, ours, theirs)
+    if not rel.endswith(".md") or not (parts := apart(base, ours, theirs)):
+        return together(rel, base, ours, theirs)
+    text, left = together(rel, *parts[0])
+    text = text.rstrip(b"\r\n") + b"\n" + "".join(f"\n{block}\n" for block in parts[1].values()).encode("utf-8")
+    return (text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") if b"\r\n" in ours else text), left
+
+
+def together(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:
+    if ours == theirs or theirs == base:
+        return ours, None
+    if ours == base:
+        return theirs, None
     if rel.startswith(DAYS) and rel.endswith(".md"):
         try:
             return byItem(*(x.decode("utf-8-sig") for x in (base or b"", ours, theirs))).encode("utf-8"), None

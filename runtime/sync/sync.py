@@ -209,8 +209,11 @@ def behind(brain: Path) -> int:
     return count(brain, head, remote)
 
 
-def message(cfg: dict) -> str:
-    return f"{cfg['machine']} {datetime.now():%Y-%m-%d %H:%M}"
+def commitTree(brain: Path, cfg: dict, new: str, parent: str | None) -> str:
+    said = f"{cfg['machine']} {datetime.now():%Y-%m-%d %H:%M}"
+    if parent and guard.record(brain):
+        said += guard.note(brain, tree.ls(brain, parent), tree.ls(brain, new))
+    return git.text(brain, "commit-tree", new, *(["-p", parent] if parent else []), "-F", "-", author=cfg["machine"], data=said.encode())
 
 
 def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
@@ -219,9 +222,9 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     if own := tree.ownWork(brain):
         raise SyncError(f"a git merge or rebase of yours is not finished in the brain ({own}); finish or abort it, then sync goes on")
     waiting = []
-    if tree.readWaiting(brain):
-        with journal.others(brain, "sync"):
-            waiting = tree.finish(brain)
+    if there := tree.readWaiting(brain):
+        with journal.others(brain, "sync", there.get("paths", {})) as touched:
+            waiting = tree.finish(brain, touched)
     look = tree.stage(brain, MAX_FILE)
     if state(brain).get("repos") is None or look.repos != state(brain)["repos"]:
         look.changed |= tree.dropRepos(brain)
@@ -236,7 +239,7 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     if parent and new == git.text(brain, "rev-parse", parent + "^{tree}"):
         commit = parent
     else:
-        commit = git.text(brain, "commit-tree", new, *(["-p", parent] if parent else []), "-m", message(cfg), author=cfg["machine"])
+        commit = commitTree(brain, cfg, new, parent)
     git.run(brain, "update-ref", "-m", "brain sync", "HEAD", commit)
     return commit != head
 
@@ -244,12 +247,12 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
 def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
     """The loss brake for this machine's own changes (sync/guard.py). Returns the tree to commit."""
     after = tree.ls(brain, new)
-    gone, empty = guard.lost(brain, before, after), guard.emptied(brain, before, after)
+    gone, empty = guard.lost(brain, before, after, set(guard.record(brain))), guard.emptied(brain, before, after)
     if len(gone) > guard.FEW and not deleted:
         git.run(brain, "read-tree", "--reset", "HEAD")
         raise guard.stop(gone, "from this machine")
     if deleted == "restore":
-        with journal.others(brain, "sync"):
+        with journal.others(brain, "sync", gone + empty):
             guard.putBack(brain, before, gone + empty)
         tree.put(brain, gone + empty)
     elif gone or empty:
@@ -295,17 +298,22 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
     if head and not base:
         raise SyncError("the remote holds another history than this brain (was it made anew?); nothing was changed")
     was, ours, theirs = (tree.ls(brain, x) for x in (base, head, remote))
-    if deleted != "deleted" and len(gone := guard.lost(brain, was, theirs)) > guard.FEW:
-        if deleted != "restore":
-            raise guard.stop(gone, f"on another machine ({remoteMachine(brain)})")
+    if gone := guard.lost(brain, was, theirs):
+        trashed = guard.trashedBetween(brain, base, remote)
+        gone = [p for p in gone if p not in trashed]
+    if len(gone) > guard.FEW and not deleted:
+        raise guard.stop(gone, f"on another machine ({remoteMachine(brain)})")
+    if deleted == "restore":
         theirs.update({p: was[p] for p in gone})
+    elif gone := [p for p in gone if ours.get(p) == was[p]]:  # that machine made no copies (an older brain): this one does
+        updateState(brain, lost=[*(state(brain).get("lost") or [])[-20:], *guard.keepCopies(brain, was, gone)])
     out = tree.merge(brain, was, ours, theirs, cfg["machine"], remoteMachine(brain))
     real = tree.ls(brain, remote)
     made = tree.write(brain, remote, real, out.tree)
-    commit = remote if made == remoteTree else \
-        git.text(brain, "commit-tree", made, "-p", remote, "-m", message(cfg), author=cfg["machine"])
-    with journal.others(brain, "sync"):  # brain undo: the other machine's changes are no session's work here
-        tree.switch(brain, commit, ours, out.tree)
+    commit = remote if made == remoteTree else commitTree(brain, cfg, made, remote)
+    comes = {p for p in {**ours, **out.tree} if ours.get(p) != out.tree.get(p)} | tree.readWaiting(brain).get("paths", {}).keys()
+    with journal.others(brain, "sync", comes) as touched:  # brain undo: the other machine's changes are no session's work here
+        tree.switch(brain, commit, ours, out.tree, touched)
     if out.copies:
         updateState(brain, conflicts=sorted({*(state(brain).get("conflicts") or []), *out.copies}))
     return new, out.copies
@@ -320,6 +328,7 @@ def pushNow(brain: Path, cfg: dict) -> bool:
         out = git.net(brain, "push", "-q", REMOTE, f"{commit}:refs/heads/{BRANCH}", check=False, author=cfg["machine"])
         if out.returncode == 0:
             git.run(brain, "update-ref", remoteRef(), commit)
+            guard.sent(brain, commit)
             updateState(brain, lastPush=time.time())
             return True
         err = out.stderr.decode("utf-8", "replace")

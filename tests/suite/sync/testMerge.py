@@ -140,6 +140,22 @@ class TestBrainsBlocks(Two):
             self.assertEqual(read(self.b, rel).count("## Related"), 1)
             self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
 
+    def testABlockOnOneSideOnly(self):
+        from links import auto  # noqa: PLC0415
+        block = lambda *n: auto.withBlock("x\n", "related", "Related", [f"- [[{i}]]" for i in n])[2:]  # noqa: E731
+        text = "# Git\n\none\n"
+        for rel in ("knowledge/git.md", "diary/diary-2026-12-23.md"):
+            links = text + "\n## Read later\n- [[knowledge/x]]\n- [[book]]\n"
+            for ours, theirs in ((text + block("app"), links), (links, text + block("app"))):  # its first block; the other writes on
+                got, other = merge.combine(rel, text.encode(), ours.encode(), theirs.encode())
+                self.assertEqual((got.decode(), other), (links + block("app"), None))
+            got, other = merge.combine(rel, (text + block("a")).encode(), text.encode(), (links + block("a", "b")).encode())
+            self.assertEqual((got.decode(), other), (links + block("a", "b"), None))
+            got, other = merge.combine(rel, (text + block("a")).encode(), text.encode(), (links + block("a")).encode())
+            self.assertEqual((got.decode(), other), (links, None))  # it went on one side: it goes
+        win = lambda x: x.replace("\n", "\r\n").encode()  # noqa: E731
+        self.assertEqual(merge.combine("knowledge/git.md", win(text), win(text + block("app")), win(links)), (win(links + block("app")), None))
+
     def testTextOfOthersInABlockStays(self):
         self.share("projects/p/p.md", self.note("1\n2\n3\n", "one"))
         write(self.a, "projects/p/p.md", self.note("1\n2\n3\n", "two"))
@@ -160,6 +176,13 @@ class TestByItem(unittest.TestCase):
 
     def testUntickWins(self):
         self.check(plan("- [x] a"), plan("- [ ] a"), plan("- [x] a", "- [ ] b"), plan("- [ ] a", "- [ ] b"))
+
+    def testOneSideMadeThePointABullet(self):
+        """The rest of a ticked item moves to tomorrow under `- report`; the other machine moved `- [ ] report`."""
+        one, two = "# d\n\n## Plan\n- report\n  - [ ] intro\n", "# d\n\n## Plan\n- [ ] report\n  - [ ] intro\n"
+        for a, b in ((one, two), (two, one)):
+            got = merge.combine("plans/plan-2026-12-24.md", None, a.encode(), b.encode())[0].decode()
+            self.assertEqual(got.count("intro"), 1, got)
 
     def testSameTextTwice(self):
         self.check(plan("- [ ] a", "- [ ] a"), plan("- [x] a", "- [ ] a"), plan("- [ ] a", "- [ ] a", "- [ ] b"),

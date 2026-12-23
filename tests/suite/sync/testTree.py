@@ -89,6 +89,29 @@ class TestDisturbed(Two):
         self.meet()
         self.assertEqual(read(self.b, "notes/shared.md"), "pc\n2\n3 while it waited\n4\n5\n6\nserver\n")
 
+    def testEditedWhileItWaitsAndTheServerGoesOn(self):
+        """What was saved while the file waited was only in the list; the server's next edit replaced it there."""
+        for last in ("5 server again", None):  # another edit, or the note goes
+            self.share("notes/open.md", "1\n\n2\n\n3\n\n4\n\n5\n")
+            write(self.b, "notes/open.md", "1 server\n\n2\n\n3\n\n4\n\n5\n")
+            sync.tick(self.b)
+            real = tree.replace
+            with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want:
+                                   (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "open.md" else real(b, new, target, want)):
+                sync.tick(self.a)
+                write(self.a, "notes/open.md", "1\n\n2\n\n3 saved here\n\n4\n\n5\n")
+                sync.tick(self.a)
+                if last:
+                    write(self.b, "notes/open.md", read(self.b, "notes/open.md").replace("5", last))
+                else:
+                    (self.b / "notes/open.md").unlink()
+                sync.tick(self.b)
+                sync.tick(self.a)
+            self.meet()
+            for brain in (self.a, self.b):
+                self.assertEqual(read(brain, "notes/open.md"), f"1 server\n\n2\n\n3 saved here\n\n4\n\n{last or 5}\n")
+            self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
     def testKilledAnywhere(self):
         """The process ends at each step of a turn that writes something; the next turn goes on."""
         self.both()
@@ -268,7 +291,81 @@ class TestNames(Two):
                          {"version.txt": "version: 0.25.1", "a.py": "a 0.25.1", "d.py": "d 0.25.1"})
 
 
+class TestSameNames(Two):
+    """Two machines give the same name on the same day; what belongs together stays together."""
+
+    def testCaptureItsTextAndItsPicture(self):
+        for brain, who in ((self.a, "pc"), (self.b, "laptop")):
+            write(brain, "inbox/capture-2026-12-23.md", f"# {who}\nraw: inbox/.raw/capture-2026-12-23.md\n![[shot.png|300]] ![[inbox/shot.png]]\n")
+            write(brain, "inbox/capture-2026-12-23-0900.md", f"# later {who}\n")
+            write(brain, "inbox/.raw/capture-2026-12-23.md", f'card: "[[capture-2026-12-23]]"\nlong text of {who}\n')
+            write(brain, "inbox/shot.png", f"\0picture of {who}")
+            write(brain, f"diary/of-{who}.md", "- [[capture-2026-12-23]], [[inbox/capture-2026-12-23|it]], [[capture-2026-12-23-0900]]\n")
+        self.meet()
+        for brain in (self.a, self.b):
+            for who in ("pc", "laptop"):
+                end = "" if who == "pc" else "-2"  # the pc sent first
+                card = read(brain, f"inbox/capture-2026-12-23{end}.md")
+                self.assertEqual(card, f"# {who}\nraw: inbox/.raw/capture-2026-12-23{end}.md\n![[shot{end}.png|300]] ![[inbox/shot{end}.png]]\n")
+                self.assertEqual(read(brain, f"inbox/.raw/capture-2026-12-23{end}.md"), f'card: "[[capture-2026-12-23{end}]]"\nlong text of {who}\n')
+                self.assertEqual(read(brain, f"inbox/shot{end}.png"), f"\0picture of {who}")
+                self.assertEqual(read(brain, f"diary/of-{who}.md"),
+                                 f"- [[capture-2026-12-23{end}]], [[inbox/capture-2026-12-23{end}|it]], [[capture-2026-12-23-0900{end}]]\n")
+        self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+
+    def testBothMoveATaskToTheSameProject(self):
+        text = "---\nstatus: active\nproject: {}\n---\n# Paint the wall\n\nred\n\nblue\n"
+        self.share("projects/app/task-2026-12-23.md", text.format("app"))
+        for brain, old, new in ((self.a, "red", "dark red"), (self.b, "blue", "light blue")):
+            (brain / "projects/app/task-2026-12-23.md").unlink()
+            write(brain, "projects/shop/task-2026-12-23.md", text.format("shop").replace(old, new))
+        self.meet()
+        self.assertEqual([p.relative_to(self.a).as_posix() for p in self.a.rglob("task-*")], ["projects/shop/task-2026-12-23.md"])
+        self.assertEqual(read(self.a, "projects/shop/task-2026-12-23.md"), text.format("shop").replace("red", "dark red").replace("blue", "light blue"))
+
+
 class TestLossBrake(Two):
+    def testMovedAndEditedNotesAreNotGone(self):
+        """A pair of git processes for every note and every new note: 60 notes took a minute, over 200 stopped the sync."""
+        rels = [f"n{i}.md" for i in range(230)]
+        for n, rel in enumerate(rels):
+            write(self.a, f"notes/{rel}", f"# note {n}\n" + "".join(f"line {n} {k}\n" for k in range(5)))
+        self.meet()
+        for rel in rels:
+            write(self.a, f"areas/work/{rel}", "---\nstatus: active\n---\n" + read(self.a, f"notes/{rel}"))
+            (self.a / "notes" / rel).unlink()
+        real, calls = tree.git.run, []
+        with mock.patch.object(tree.git, "run", side_effect=lambda *a, **k: calls.append(a) or real(*a, **k)):
+            self.assertEqual(sync.tick(self.a), "pushed")
+            self.assertEqual(sync.tick(self.b), "ok")
+        self.assertLess(len(calls), 100)
+        self.assertEqual(len(list((self.b / "areas/work").iterdir())), 230)
+        self.assertFalse((self.b / "trash").exists())
+
+    def testManyTrashedAndEmptied(self):
+        """The other machine was off, or both happened between two turns: nobody asks."""
+        import contextlib, io  # noqa: E401, PLC0415
+        from trash import trash  # noqa: PLC0415
+        for between in (True, False):
+            rels = [f"notes/m{i}.md" for i in range(guard.FEW + 5)]
+            for rel in rels:
+                write(self.a, rel, f"text of {rel}\n")
+            self.meet()
+            with contextlib.redirect_stdout(io.StringIO()):
+                trash.move(self.a, rels)
+                if between:
+                    self.assertEqual(sync.tick(self.a), "pushed")
+                trash.empty(self.a, yes=True)
+            self.assertEqual(sync.tick(self.a), "pushed")
+            self.assertEqual(sync.tick(self.b), "ok")
+            self.assertEqual([p for p in (self.b / "notes").glob("m*")] if (self.b / "notes").exists() else [], [])
+            self.assertEqual(guard.record(self.a), {})
+        write(self.a, "notes/m1.md", "again\n")  # made anew: guarded like before
+        self.meet()
+        (self.a / "notes/m1.md").unlink()
+        self.meet()
+        self.assertEqual([p.read_text() for p in (self.b / "trash").rglob("m1.md")], ["again\n"])
+
     def testAFewGoToTheTrash(self):
         self.share("notes/x.md", "text\n")
         write(self.a, "notes/moved.md", "one\ntwo\nthree\n")
@@ -339,6 +436,7 @@ class TestLossBrake(Two):
             sync.syncNow(self.b, answer)
             self.meet()
             self.assertEqual([(self.a / rel).exists() for rel in rels], [answer == "restore"] * len(rels))
+            self.assertEqual(len(list((self.a / "trash").rglob("n*.md"))) if answer == "deleted" else 0, len(rels) if answer == "deleted" else 0)
             self.assertEqual(read(self.a, "notes/b.md"), f"b {answer}\n")
 
 

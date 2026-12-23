@@ -5,6 +5,7 @@
   blockSpan(text, kind)        (start, end) of a marked block (BLOCKS: ## Related, ## Contents; links/auto.py writes them)
   blockStart(text)             where the first marked block starts, or None
   foreign(block, kind)         text inside a block that brain did not write
+  cutBlocks(text)              the text without its marked blocks, and the blocks
 
 A section ends at the next `## ` heading, or where a marked block starts: the block's start mark stands above its own
 heading, so text put "at the end of the section" by headings alone would land inside the block and be wiped with it at the
@@ -46,6 +47,19 @@ def foreign(block: str, kind: str) -> str:
     above the block (links/auto.py)."""
     lines = block[len(BLOCKS[kind][0]):-len(BLOCKS[kind][1])].split("\n")
     return "\n".join(x for x in lines if x.rstrip() not in ("## Related", "## Contents") and not OURS.match(x)).strip("\r\n")
+
+
+def cutBlocks(text: str) -> tuple[str, dict[str, str]]:
+    """(text without brain's marked blocks, kind -> block). What others wrote inside one stays in the text, where the block was."""
+    found: dict[str, str] = {}
+    for kind, (start, end) in BLOCKS.items():
+        while span := blockSpan(text, kind):
+            block = text[span[0]:span[1]]
+            lines = [x.rstrip() for x in block[len(start):-len(end)].split("\n")]
+            found.setdefault(kind, "\n".join([start, *(x for x in lines if x in ("## Related", "## Contents") or OURS.match(x)), end]))
+            parts = [text[:span[0]].rstrip("\r\n"), foreign(block, kind), text[span[1]:].strip("\r\n")]
+            text = "\n\n".join(x for x in parts if x) + "\n"
+    return text, found
 
 
 def nextHeading(text: str, at: int) -> int | None:

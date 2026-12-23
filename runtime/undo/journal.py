@@ -248,26 +248,34 @@ def fromEnvironment(brain: Path, rels: list[str], new: bool = False) -> None:
 
 
 @contextmanager
-def others(brain: Path, name: str):
-    """brain itself changes notes in here (name: sync, links, update ...): that is no session's work."""
-    marked = []
+def others(brain: Path, name: str, rels=None):
+    """brain itself changes notes in here (name: one of store.PARTS): that is no session's work.
+    rels: the only notes it changes, so what an agent does in the meantime stays its own; the block may add some to the set
+    it gets. Without them everything that changes in here counts as brain's (short steps only)."""
+    marked, touched = [], set(rels or ())
 
     @quiet
     def before() -> None:
         if store.exists(brain):  # no agent was ever recorded here: nothing to tell apart
             with Store(brain, wait=10) as st:
-                look(st)
-                st.setMeta("writing", f"{name} {os.getpid()} {st.now:.0f}")
+                if rels is None:
+                    look(st)
+                    st.setMeta("writing", f"{name} {os.getpid()} {st.now:.0f}")
+                else:
+                    announce(st, name, sorted(touched), new=False)
             marked.append(True)
 
     @quiet
     def after() -> None:
         with Store(brain, wait=10) as st:
-            st.scan([], by=name)
-            st.setMeta("writing", "")
+            st.scan([], by=name, rels=None if rels is None else sorted(touched))
+            if rels is None:
+                st.setMeta("writing", "")
+            else:
+                st.con.execute("DELETE FROM claim WHERE who=?", (name,))
     before()
     try:
-        yield
+        yield touched
     finally:
         if marked:
             after()
@@ -512,9 +520,14 @@ def apply(brain: Path, s: dict, items: list[dict], force: bool = False) -> list[
                 if not it["now"] and path.exists():  # Windows: M0.md of somebody else stands where m0.md was
                     report.append(f"skipped {rel}: there is a new file at its place")
                     continue
-                kept = toTrash(brain, rel, stamp, False) if path.exists() else None
-                fsUtil.atomicWrite(path, olds[it["old"]])
+                there = path.read_bytes() if path.exists() else None  # a long undo: a sync turn may have come in between
+                if there is not None and not store.noCopy(it["now"]) and store.digest(there) != it["now"]:
+                    raise fsUtil.Changed(rel)
+                kept = toTrash(brain, rel, stamp, False) if there is not None else None
+                fsUtil.atomicWrite(path, olds[it["old"]], expect=there)
                 report.append(f"restored {rel}" + (f" (the session's version: {kept})" if kept else ""))
+        except fsUtil.Changed:
+            report.append(f"skipped {rel}: it was changed just now; run brain undo again")
         except (OSError, fsUtil.WriteRefused) as e:
             report.append(f"failed {rel}: {e}")
     try:

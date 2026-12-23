@@ -189,17 +189,18 @@ def run(brain: Path, notes: list[str] | None = None, preview: bool = False, cont
         return rels, name, edits(ix, notes, rels, name)
     rels, name, found = index.using(brain, work)
     report, ours = [], []
-    with hold():
+    from undo import journal  # noqa: PLC0415
+    folders = sorted({"/".join(r.split("/")[:2]) for r in rels
+                      if r.split("/")[0] in ("projects", "areas") and r.count("/") >= 2}) if contents else []
+    hubs = [hub for folder in folders if (hub := hubOf(brain, folder))]
+    with hold(), nullcontext() if preview else journal.others(brain, "links", [e[0] for e in found] + hubs):  # no session's work
         wrote = fsUtil.sideBySide(lambda e: preview or write(brain, e[0], e[2], e[3], e[1]), found)
         for (rel, _, _, _, links), ok in zip(found, wrote):
             report.append((f"related: {rel} ({links} links)" if links else f"related: {rel} (block removed)")
                           + ("" if ok else " skipped: changed meanwhile, read-only or in use"))
             ours += [rel] if ok else []
-        if contents:
-            folders = sorted({"/".join(r.split("/")[:2]) for r in rels
-                              if r.split("/")[0] in ("projects", "areas") and r.count("/") >= 2})
-            for folder in folders:
-                report += moc(brain, folder, preview, rels=rels, create=False, name=name, ours=ours)
+        for folder in folders:
+            report += moc(brain, folder, preview, rels=rels, create=False, name=name, ours=ours)
         if not preview:
             remember(brain, ours)
     return report
@@ -271,9 +272,7 @@ def afterSession(brain: Path, hold=nullcontext) -> list[str]:
     now = time.time()  # before the pass: a note changed while it runs is looked at next time
     wrote = st.get("wrote")
     notes = None if full else changedNotes(brain, float(st.get("lastPass") or 0), wrote if isinstance(wrote, dict) else {})
-    from undo import journal  # noqa: PLC0415
-    with journal.others(brain, "links"):  # no session's work
-        report = run(brain, notes, hold=hold)
+    report = run(brain, notes, hold=hold)
     saveState(brain, lastPass=now, lastFull=now if full else st.get("lastFull", 0))
     return report
 

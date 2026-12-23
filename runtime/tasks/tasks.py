@@ -220,10 +220,7 @@ def add(brain: Path, text: str, project: str = "", due: str = "", doneWhen: str 
     if notes.strip():
         body = setDescription(body, notes)
     with lock.held(brain, LOCK):
-        path = names.fresh(folder, "task", brain)  # tasks/task-<date>.md (core/names.py); the title is in the note
-        folder.mkdir(parents=True, exist_ok=True)
-        journaled(brain, path)
-        fsUtil.atomicWrite(path, body, root=brain)
+        path = names.writeNew(folder, "task", brain, body, lambda p: journaled(brain, p))  # tasks/task-<date>.md; the title is in it
     return path.relative_to(brain).as_posix()
 
 

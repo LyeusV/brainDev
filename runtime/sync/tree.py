@@ -70,6 +70,21 @@ def blob(brain: Path, sha: str) -> bytes:
     return git.run(brain, "cat-file", "blob", sha).stdout
 
 
+def blobs(brain: Path, shas) -> dict[str, bytes]:
+    """Many contents with one git process."""
+    shas, out, at = list(dict.fromkeys(shas)), {}, 0
+    raw = git.run(brain, "cat-file", "--batch", data="".join(f"{x}\n" for x in shas).encode(), timeout=600).stdout if shas else b""
+    for sha_ in shas:
+        head, _, _ = raw[at:at + 200].partition(b"\n")  # <sha> blob <size>, or <sha> missing
+        at += len(head) + 1
+        if head.endswith(b" missing"):
+            raise GitError(f"git has no content {sha_[:12]}")
+        size = int(head.rsplit(b" ", 1)[1])
+        out[sha_] = raw[at:at + size]
+        at += size + 1
+    return out
+
+
 def keep(brain: Path, data: bytes) -> str:
     return git.run(brain, "hash-object", "-w", "--stdin", data=data).stdout.decode().strip()
 
@@ -134,7 +149,9 @@ def merge(brain: Path, base: Tree, ours: Tree, theirs: Tree, mine: str, other: s
     """Three trees -> one. Each file: the side that changed it wins; both changed it: sync/merge.py puts the two together;
     what cannot be put together keeps ours in place and theirs next to it. A delete never wins over an edit; an edit follows
     a note the other side moved. mine, other: the machines' names (for conflict copies)."""
-    out = Merged({})
+    base = sameMoves(brain, base, ours, theirs)
+    ours, renamed = sameNames(brain, base, ours, theirs)
+    out = Merged({}, renamed=renamed)
     both = []
     for path in {**base, **ours, **theirs}:
         b, o, t = base.get(path), ours.get(path), theirs.get(path)
@@ -161,6 +178,56 @@ def merge(brain: Path, base: Tree, ours: Tree, theirs: Tree, mine: str, other: s
     return out
 
 
+def sameMoves(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> Tree:
+    """base, where a note both sides moved to the same place (and at least one changed) is known at that place already."""
+    new = [p for p in ours if p not in base and p in theirs and ours[p][1] != theirs[p][1] and p.lower().endswith(".md")]
+    if not new:
+        return base
+    left = {}
+    for p in base:
+        if p not in ours and p not in theirs:
+            left.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    out = dict(base)
+    for path in new:
+        old = left.get(path.rsplit("/", 1)[-1], [])
+        if len(old) == 1:
+            was, one_, two = ({x.strip() for x in blob(brain, e[1]).splitlines() if x.strip()} for e in (base[old[0]], ours[path], theirs[path]))
+            if was and 2 * min(len(was & one_), len(was & two)) >= len(was):
+                out[path] = base[old[0]]
+    return out
+
+
+def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, dict[str, str]]:
+    """Two notes or pictures that only got the same name (made on two machines since they last met) both stay: ours takes
+    another name, also where our new texts name it. Returns (ours, old path -> new path)."""
+    renamed: dict[str, str] = {}
+    for path in sorted(p for p in ours if p not in base and p in theirs and ours[p][1] != theirs[p][1]):
+        note = path.lower().endswith(".md")
+        if SYSTEM.match(path) or {ours[path][0], theirs[path][0]} & {LINK, REPO} or note and not names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
+            continue
+        if not note or not notes.longer(blob(brain, ours[path][1]), blob(brain, theirs[path][1])):
+            renamed[path] = free(path, [ours, theirs, dict.fromkeys(renamed.values())])
+    if not renamed:
+        return ours, {}
+    out = {renamed.get(p, p): e for p, e in ours.items()}
+    for path, (mode, sha_) in ours.items():
+        if base.get(path) != (mode, sha_) and path.lower().endswith(".md") and mode in (FILE, PROGRAM):
+            text = blob(brain, sha_)
+            if (new := newNames(text, renamed)) != text:
+                out[renamed.get(path, path)] = (mode, keep(brain, new))
+    return out, renamed
+
+
+def newNames(text: bytes, renamed: dict[str, str]) -> bytes:
+    """The text with the new names in its paths (inbox/a.md) and wiki links ([[a]], [[inbox/a]], ![[a.png|300]])."""
+    for old, new in sorted(renamed.items(), key=lambda x: "/." in x[0]):  # inbox/a.md before inbox/.raw/a.md: [[a]] means the first
+        text = re.sub(rb"(?<![\w./-])" + re.escape(old.encode()) + rb"(?![\w-])", lambda m, new=new: new.encode(), text)
+        a, b = (x.removesuffix(".md").encode() for x in (old, new))
+        text = re.sub(rb"(\[\[(?:" + re.escape(a.rpartition(b"/")[0]) + rb"/)?)" + re.escape(a.rpartition(b"/")[2]) + rb"(?=(?:\.md)?[\]|#])",
+                      lambda m, b=b: m.group(1) + b.rpartition(b"/")[2], text)
+    return text
+
+
 def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str, other: str, out: Merged) -> None:
     """A file both sides changed."""
     b, o, t = base.get(path), ours.get(path), theirs.get(path)
@@ -185,12 +252,7 @@ def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str,
         out.tree[path] = o
         return
     mineText, otherText = blob(brain, o[1]), blob(brain, t[1])
-    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]) and not (whole := notes.longer(mineText, otherText)):
-        out.tree[path] = t  # two notes that only got the same name (made on two machines at the same time): both stay
-        new = free(path, [ours, theirs, out.tree])
-        out.tree[new], out.renamed[path] = o, new
-        return
-    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
+    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]) and (whole := notes.longer(mineText, otherText)):
         out.tree[path] = (mode, keep(brain, whole))
         return
     text, left = notes.combine(path, was, mineText, otherText)
@@ -315,14 +377,17 @@ def writeWaiting(brain: Path, data: dict) -> None:
         file.unlink(missing_ok=True)
 
 
-def switch(brain: Path, commit: str, was: Tree, now: Tree) -> None:
-    """HEAD and the index go to commit; the files that differ between was (ours) and now are put in place."""
+def switch(brain: Path, commit: str, was: Tree, now: Tree, touched: set | None = None) -> None:
+    """HEAD and the index go to commit; the files that differ between was (ours) and now are put in place.
+    touched: gets the paths of files made or changed here."""
     before = readWaiting(brain).get("paths", {})
     waiting = dict(before)
     for path in {**was, **now}:
         have, want = was.get(path), now.get(path)
         if have != want:
-            waiting[path] = [before[path][0] if path in before else have, want]
+            waiting[path] = [have, want]
+            if path in before:
+                waiting |= onTop(brain, path, have, before[path], want, now)
     cased = sameFileRenames(was, now) if os.name == "nt" or sys.platform == "darwin" else {}
     for old, new in cased.items():  # one file on this system: deleting the old name would delete the new one
         waiting[new][0] = waiting.pop(old)[0]
@@ -333,7 +398,30 @@ def switch(brain: Path, commit: str, was: Tree, now: Tree) -> None:
             os.rename(fsUtil.longPath(Path(brain) / old), fsUtil.longPath(Path(brain) / new))
         except OSError:
             pass  # open in a program: only the letters of its name stay old
-    finish(brain)
+    finish(brain, touched)
+
+
+def onTop(brain: Path, path: str, head, before: list, new, now: Tree) -> dict:
+    """What comes for a file that still waits (before: what is there, what was to come) when `new` comes. What was to come may
+    hold text of this machine that HEAD does not have yet (saved while the file waited): it is merged with new, and a delete
+    does not win over it."""
+    there, pending = before
+    if not pending or head and pending[1] == head[1]:
+        return {path: [there, new]}
+    if not new:
+        return {path: [there, pending]}
+    text, other = notes.combine(path, blob(brain, head[1]) if head else None, blob(brain, pending[1]), blob(brain, new[1]))
+    out = {path: [there, [new[0], keep(brain, text)]]}
+    if other is not None:
+        out |= late(brain, path, other, now)
+    return out
+
+
+def late(brain: Path, path: str, other: bytes, now: Tree) -> dict:
+    """A conflict copy that is only on this machine until the next turn sends it."""
+    side = Merged(dict(now))
+    new = copy(brain, path, "late", other, side)
+    return {new: [None, list(side.tree[new])]}
 
 
 def sameFileRenames(was: Tree, now: Tree) -> dict[str, str]:
@@ -342,8 +430,9 @@ def sameFileRenames(was: Tree, now: Tree) -> dict[str, str]:
     return {p: new[p.lower()] for p in was if p not in now and p.lower() in new}
 
 
-def finish(brain: Path) -> list[str]:
-    """Go on with what waits (after a kill, or a file that was open). Returns the paths that still wait."""
+def finish(brain: Path, touched: set | None = None) -> list[str]:
+    """Go on with what waits (after a kill, or a file that was open). Returns the paths that still wait. touched: see switch."""
+    touched = set() if touched is None else touched
     data = readWaiting(brain)
     if not data:
         return []
@@ -353,6 +442,7 @@ def finish(brain: Path) -> list[str]:
             waiting = data.get("before", {})  # killed before HEAD moved: nothing was put in place, the turn starts over
         git.run(brain, "read-tree", "--reset", "HEAD")
     for _ in range(3):
+        touched |= waiting.keys()
         waiting, again = apply(brain, waiting)
         if not again:
             break
@@ -385,9 +475,7 @@ def apply(brain: Path, waiting: dict) -> tuple[dict, dict]:
                 text, other = notes.combine(path, blob(brain, have[1]) if have else None, blob(brain, now), blob(brain, want[1]))
                 again[path] = [[FILE, now], [want[0], keep(brain, text)]]
                 if other is not None:
-                    side = Merged({path: want})
-                    new = copy(brain, path, "late", other, side)
-                    again[new] = [None, list(side.tree[new])]
+                    again |= late(brain, path, other, {path: want})
         except OSError:
             left[path] = [have, want]
     return left, again

@@ -738,6 +738,65 @@ class TestWithSync(SyncCase):
                          ["remote\n", "one, agent\ntwo\nthree, remote\n"])
         self.assertFalse((self.a / "knowledge/agent.md").exists())
 
+    def testAnEditThatNeverCameDoesNotOwnWhatSyncBrings(self):
+        write(self.a, "knowledge/x.md", "one\ntwo\n")
+        sync.syncNow(self.a)
+        sync.syncNow(self.b)
+        data = {"session_id": "claudeSID", "cwd": str(self.a)}
+        journal.prompted(self.a, "claude", data)
+        journal.preToolUse({**data, "tool_name": "Edit", "tool_input": {"file_path": str(self.a / "knowledge/x.md")}}, self.a)
+        write(self.b, "knowledge/x.md", "one\ntwo\nfrom the server\n")
+        sync.syncNow(self.b)
+        sync.syncNow(self.a)
+        self.assertEqual(self.owners("knowledge/x.md"), ["sync"])
+        write(self.a, "knowledge/x.md", "ONE\ntwo\nfrom the server\n")  # the user said yes later
+        journal.stopped(self.a, "claude", data)
+        self.assertEqual([w.split("-")[-1] for w in self.owners("knowledge/x.md")], ["sync", "claudeSI"])
+
+    def owners(self, rel):
+        with store.Store(self.a) as st:
+            return [who for (who,) in st.rows("SELECT who FROM change WHERE rel=? ORDER BY id", rel)]
+
+    def testWhatAnAgentDoesWhileBrainWritesIsItsOwn(self):
+        for rel in ("a", "b", "c"):
+            write(self.a, f"knowledge/{rel}.md", f"{rel}\n")
+        data = {"session_id": "codexTWO", "cwd": str(self.a)}
+        journal.started(self.a, "codex", data)
+        journal.prompted(self.a, "codex", data)
+        with journal.others(self.a, "links", ["knowledge/a.md"]) as touched:
+            write(self.a, "knowledge/a.md", "a\nrelated\n")
+            (self.a / "knowledge/b.md").unlink()
+            journal.stopped(self.a, "codex", data)  # its look at the brain, in the middle
+            write(self.a, "knowledge/new.md", "a conflict copy\n")
+            touched.add("knowledge/new.md")
+        self.assertEqual(self.owners("knowledge/a.md"), ["links"])
+        self.assertEqual([w.split("-")[-1] for w in self.owners("knowledge/b.md")], ["codexTWO"])
+        self.assertEqual(self.owners("knowledge/new.md"), ["links"])
+        with store.Store(self.a) as st:
+            self.assertEqual(st.rows("SELECT * FROM claim"), [])
+
+    def testASyncTurnInTheMiddleOfAnUndo(self):
+        data = {"session_id": "codexTRE", "cwd": str(self.a)}
+        for n in range(4):
+            write(self.a, f"knowledge/n{n}.md", "one\n")
+        journal.started(self.a, "codex", data)
+        journal.prompted(self.a, "codex", data)
+        for n in range(4):
+            write(self.a, f"knowledge/n{n}.md", "one, agent\n")
+        journal.stopped(self.a, "codex", data)
+        s, real, calls = journal.find(self.a, "codexTRE"), journal.toTrash, []
+
+        def slow(*args):
+            calls.append(args[1])
+            if len(calls) == 1:
+                write(self.a, "knowledge/n3.md", "one, agent\nfrom the server\n")
+            return real(*args)
+        with mock.patch.object(journal, "toTrash", slow):
+            out = "\n".join(journal.apply(self.a, s, journal.plan(self.a, s)))
+        self.assertIn("skipped knowledge/n3.md: it was changed just now", out)
+        self.assertEqual(read(self.a, "knowledge/n3.md"), "one, agent\nfrom the server\n")
+        self.assertEqual(read(self.a, "knowledge/n2.md"), "one\n")
+
 
 if __name__ == "__main__":
     unittest.main()

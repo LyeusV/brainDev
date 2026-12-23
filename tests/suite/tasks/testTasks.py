@@ -76,6 +76,19 @@ class TestTasks(unittest.TestCase):
         with self.assertRaises(tasks.Changed):
             tasks.move(self.brain, rel, "blocked", old)
 
+    def testNeverOverATaskThatSyncJustBrought(self):
+        real = tasks.journaled
+
+        def turn(brain, path):
+            with mock.patch.object(tasks, "journaled", real):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("---\ntype: task\n---\n# from the other machine\n") if not path.exists() and "-" not in path.stem[15:] else None
+            real(brain, path)
+        with mock.patch.object(tasks, "journaled", turn):
+            rel = tasks.add(self.brain, "mine")
+        self.assertEqual(sorted(t["title"] for t in tasks.all(self.brain)), ["from the other machine", "mine"])
+        self.assertIn("# mine", (self.brain / rel).read_text())
+
     def testCli(self):
         r = run("task", "add", "Call the bank", "--due", f"{date.today():%Y-%m-%d}", "--brain", str(self.brain))
         self.assertRegex(r.stdout.strip(), r"^saved: tasks/task-\d{4}-\d\d-\d\d(-\d+)*\.md$")

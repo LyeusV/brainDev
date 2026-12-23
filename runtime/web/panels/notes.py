@@ -112,8 +112,8 @@ def fresh(store, folder: str, text: str) -> str:
         kind = names.kindFor(folder)
         with lock.held(store.brain, "tasks" if kind == "task" else "newNote"):  # a task's name: also taken by `brain task add`
             made = store.now()
-            rel = store.rel(names.fresh(store.brain / folder if folder else store.brain, kind, store.brain, made))
-            store.write(rel, text, LOCK)
+            rel = store.rel(names.writeNew(store.brain / folder if folder else store.brain, kind, store.brain, text,
+                                           lambda p: store.journal([store.rel(p)]), made))
     except NotAllowed:
         raise PanelError(403, "notAllowed")
     return rel
