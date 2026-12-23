@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import os
 import unittest
 from pathlib import Path
@@ -193,6 +194,19 @@ class TestSecretScan(unittest.TestCase):
         self.assertIsNone(shell(f"python - <<'EOF'\nopen(p, 'w').write('{FAKE_GH}')  # {brain}/private/k.md\nEOF",
                                 cwd=other))
 
+    def testMoreWaysToWriteAndChangedFolder(self):
+        s, brain = "'password: Hunter2024!'", self.brain.resolve()
+        for command in (f"echo {s} &> notes/x.md", f"echo {s} &>> notes/x.md", f"echo {s} >| notes/x.md", f"tee notes/x.md <<< {s}",
+                        f"PYTHONUTF8=1 python .brain/brain.py capture {s}", f"env A=1 brain capture {s}", f"brain.exe capture {s}",
+                        f"ac notes/x.md {s}", f"cd notes && echo {s} > x.md", f"cd private && cd .. && echo {s} > x.md",
+                        f"(cd private && ls); echo {s} > notes/x.md", f"cd $X; echo {s} > notes/x.md",
+                        f"cd private && python -c \"open(p, 'w').write({s})\" && cd ../notes && echo {s} > x.md"):
+            self.assertTrue(secretScan.writesIntoBrain(command, str(brain), brain), command)
+        for command in (f"cd private && echo {s} > nas.md", f"cd private\necho {s} >> nas.md", f"cd '{brain.parent}'; echo {s} > nas.md",
+                        f"cd private && python -c \"open(p, 'w').write({s})\""):
+            self.assertFalse(secretScan.writesIntoBrain(command, str(brain), brain), command)
+        self.assertTrue(secretScan.writesIntoBrain(f"cd '{brain}' && echo {s} > notes/x.md", str(brain.parent), brain))
+
     def testWaysAroundTheCheck(self):
         """brain's own write commands, in-place edits, node, notebooks and odd spellings of a path are checked too."""
         brain, other = self.brain.resolve().as_posix(), Path(self.tmp.name).resolve() / "app"
@@ -224,6 +238,7 @@ class TestSecretScan(unittest.TestCase):
                  "x://a:" * 70_000, "token_a" * 60_000, "bearer " * 60_000,
                  "password " * 40_000, "şifre: " * 50_000, "password for " * 30_000, "password is " * 30_000,
                  "curl -u " * 40_000, "mysql -p" * 40_000, "api_key" * 50_000, "a_pass" * 60_000, "sig=?" * 70_000,
+                 "| password " * 40_000, "**password" * 40_000, "|-" * 200_000, "password (" * 40_000, "password|\n|-|\n|x|\n" * 20_000,
                  "data:image/png;base64," + base64.urlsafe_b64encode(bytes(range(256)) * 1200).decode()]
         for text in cases:
             best = 9.0
@@ -237,6 +252,13 @@ class TestSecretScan(unittest.TestCase):
         self.assertEqual(secretScan.scan("x" * 5000 + f" {FAKE_GH} " + "y" * 5000), ["GitHub token"])
         cut = secretScan.CHUNK - 10  # a token across the first piece's end is still found whole in the next one
         self.assertEqual(secretScan.scan(" " * cut + FAKE_GH + " " * secretScan.CHUNK), ["GitHub token"])
+
+    def testLongCommandsAreQuick(self):
+        brain = self.brain.resolve()
+        for command in ("cd a;echo x >b;" * 5000, "(cd a;>b;" * 5000, "(" * 100_000 + "cd a", "cd " * 60_000, "A=1 " * 50_000, "tee " * 50_000):
+            start = time.process_time()
+            secretScan.writesIntoBrain(command, str(brain.parent), brain)
+            self.assertLess(time.process_time() - start, 3, command[:12])
 
     def testDoctor(self):
         (self.brain / "resources" / "aws.md").write_text("password: Hunter2xyz", encoding="utf-8")
