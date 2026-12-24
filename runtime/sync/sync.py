@@ -11,7 +11,8 @@ How it stays safe with two machines (PC and server) writing at the same time (br
 4. notes that are gone without the trash are kept, many at once stop the sync (sync/guard.py).
 5. one sync at a time per clone: file lock in .git/brain/.
 Local work is one pending commit, amended after each answer and pushed as one commit (small history). A commit whose push got
-no answer is not amended any more (TRIED): the remote may have it, and the next turn would take it for another machine's work.
+no answer is not amended until the remote was asked again (TRIED, askAgain): it may have it, and the next turn would take it for
+another machine's work.
 
 Modes (decision 2026-12-21): a turn = commit local work, pull, push; sending and taking happen in the same turn.
   live      a turn every minute (sync/service.py, a background service)   (default)
@@ -619,6 +620,7 @@ def turnLocked(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, bool, li
     """One turn, the lock already held: commit local work, pull, push; refresh the status ref when due.
     Returns (change sets pulled, pushed, conflict copies)."""
     recoverLeftovers(brain)
+    askAgain(brain, cfg)
     commitLocal(brain, cfg, deleted)
     fetch(brain, cfg)
     new, copies = takeRemote(brain, cfg, deleted)
@@ -631,6 +633,15 @@ def turnLocked(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, bool, li
         except (GitError, SyncError) as e:  # the sync itself went fine
             recordError(brain, e)
     return new, pushed, copies
+
+
+def askAgain(brain: Path, cfg: dict) -> None:
+    """After a push without an answer: did the remote take it? Then our work goes on top of it, else that commit is made anew (one
+    that never gets through, a big file on a slow line, must be able to leave the history)."""
+    if git.text(brain, "rev-parse", "-q", "--verify", TRIED, check=False):
+        with contextlib.suppress(GitError):  # no line: still not known
+            fetch(brain, cfg)
+            git.run(brain, "update-ref", "-d", TRIED)
 
 
 def recoverLeftovers(brain: Path) -> None:

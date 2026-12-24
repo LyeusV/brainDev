@@ -32,12 +32,14 @@ RETRY = 3600  # a failed daily backup is tried again after an hour
 RUNNING = 3600  # seconds a driveRunning mark is trusted (a killed backup must not block forever)
 REMOTE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .-]*:[^\s].*$")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,60}:")  # the remote alone
+ABOUT = re.compile(r"^.*?\b(?:ERROR|NOTICE|CRITICAL) *: .*?: ")  # rclone: <time> <level> : <file>: <what>
 SAID = 300  # characters of rclone's words that are kept
 REASONS = {  # a word for it: (how rclone or brain says it, what it means and what to do; {there}: " there" on another machine)
     "login": (r"invalid_grant|no refresh token|empty token found", "Google login expired, run `rclone config reconnect {remote}`{there}"),
     "full": (r"storageQuotaExceeded|storage quota|insufficient storage|no space left", "the Drive is full, make room in it"),
     "limit": (r"LimitExceeded|quotaExceeded", "Google takes no more for now, the next try comes by itself"),
-    "offline": (r"no such host|dial tcp|network is unreachable|connection re(?:set|fused)|[Tt]imeout", "no connection to Drive, the next try comes by itself"),
+    "offline": (r"no such host|dial tcp|network is unreachable|connection re(?:set|fused)|(?:i/o|handshake) timeout|"
+                r"timeout awaiting|Client\.Timeout|deadline exceeded", "no connection to Drive, the next try comes by itself"),
     "remote": (r"didn't find section in config file", "rclone does not know {remote}{there}, run `rclone config`{there}"),
     "rclone": (r"rclone is not installed", "rclone is not installed{there} (https://rclone.org/install/)"),
     "folder": (r"holds other files", "the folder in Drive holds other files, run `brain sync drive set gdrive:<new folder>`{there}"),
@@ -45,8 +47,8 @@ REASONS = {  # a word for it: (how rclone or brain says it, what it means and wh
 
 
 def reason(text: str) -> str:
-    """The word in REASONS for what rclone said, or ""."""
-    said = "\n".join(line for line in text.splitlines() if " INFO " not in line)  # those name the files that went well
+    """The word in REASONS for what rclone said, or "". The name of the file a line is about does not count (loginTimeout.md)."""
+    said = "\n".join(ABOUT.sub("", line) for line in text.splitlines() if " INFO " not in line)  # those name the files that went well
     return next((why for why, (how, _) in REASONS.items() if re.search(how, said)), "")
 
 

@@ -286,6 +286,17 @@ class TestLostAnswer(SyncCase):
         self.assertEqual(sync.ahead(self.b), 0)
         self.assertEqual(git(self.b, "for-each-ref", "refs/brainTried"), "")
 
+    def testWhatNeverGetsThroughCanLeave(self):
+        """A file too big for the line: once it is gone, the push no longer carries it."""
+        write(self.b, "resources/video.bin", "big\n")
+        self.push(False)
+        trash.moveOne(self.b, self.b / "resources/video.bin")
+        trash.empty(self.b, True)
+        write(self.b, "diary/n.md", "work goes on\n")
+        self.push(False)  # one more turn that fails: the big file is not in it any more
+        self.assertEqual(git(self.b, "log", "--format=", "--name-only", "refs/remotes/origin/main..HEAD", "--", "resources"), "")
+        self.assertEqual((sync.tick(self.b), git(self.b, "for-each-ref", "refs/brainTried")), ("pushed", ""))
+
     def testRefusedCommitIsMadeAnew(self):
         """What the remote refuses for its content must leave the history, or every later push is refused too."""
         hook = self.remote / "hooks" / "pre-receive"
@@ -943,7 +954,11 @@ class TestDriveReason(SyncCase):
                           ("googleapi: Error 403: The user's Drive storage quota has been exceeded., storageQuotaExceeded", "full"),
                           ("googleapi: Error 403: User Rate Limit Exceeded, userRateLimitExceeded", "limit"),
                           ('didn\'t find section in config file ("nope")', "remote"), ("odd", ""),
-                          ("2026/12/24 13:05:02 INFO  : invalid_grant.md: Copied (new)\nodd", "")):
+                          ("2026/12/24 13:05:02 INFO  : invalid_grant.md: Copied (new)\nodd", ""),
+                          ("2026/12/24 13:05:02 ERROR : notes/invalid_grant.md: Failed to copy: open notes/loginTimeout.md: odd", ""),
+                          ("2026/12/24 13:05:02 ERROR : notes/a.md: Failed to copy: googleapi: Error 403: storageQuotaExceeded", "full"),
+                          ('2026/12/24 13:05:02 CRITICAL: Failed to create file system for "x:brain": didn\'t find section in config file ("x")', "remote"),
+                          ("2026/12/24 13:05:02 ERROR : error listing: dial tcp: lookup www.googleapis.com: no such host", "offline")):
             self.assertEqual(drive.reason(said), why, said)
         self.assertIn('reconnect "my drive:"`', drive.explain("login", "my drive:brain"))
         for remote in ("x`; rm -rf /:", 5, None, "$(x):"):  # another machine's status is not trusted
@@ -978,7 +993,7 @@ class DriveCheck:
         """The backup is said to be later than the day these files were made (Windows keeps that day)."""
         good = sync.state(self.a)["driveGood"]
         sync.updateState(self.a, driveGood={**good, "started": time.time() + 60})
-        for rel in ("notes/a.md", "notes/new.md"):  # written after it
+        for rel in ("notes/a.md", "notes/new.md", "notes/loginTimeout invalid_grant.md"):  # written after it
             os.utime(self.a / rel, (time.time() + 120,) * 2)
 
     def wholeAndNotWhole(self):
@@ -993,6 +1008,7 @@ class DriveCheck:
         self.assertEqual((code, "is whole" in said, said.count("\n")), (0, True, 1), said)
         write(self.a, "notes/a.md", "a changed\n")  # work after the backup is no error
         write(self.a, "notes/new.md", "n\n")
+        write(self.a, "notes/loginTimeout invalid_grant.md", "its name is no reason\n")
         (self.a / "notes/ç d.md").unlink()
         code, said = self.look()
         self.assertEqual((code, " changed here since" in said), (0, True), said)
