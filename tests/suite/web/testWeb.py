@@ -280,6 +280,18 @@ class TestTasks(Brain):
         self.assertEqual([p.name for p in (self.brain / "plans").glob("*item*")], [])
         self.assertEqual((self.brain / "plans/plan-2026-12-16.md").read_text(encoding="utf-8").count("- [ ] a"), 2)
 
+    def testOnlyTheCheckedPathIsUsed(self):
+        """`/tasks/x.md` is checked as the brain's tasks/x.md; joined as it came it would be a file at the root of the disk."""
+        tasks.addTask(self.store, {"title": "Ship it"})
+        with mock.patch.object(tasks.taskNotes, "move", wraps=tasks.taskNotes.move) as move, \
+                mock.patch.object(tasks.taskNotes, "edit", wraps=tasks.taskNotes.edit) as edit:
+            for call in (lambda t: tasks.moveTask(self.store, {**t, "status": "waiting"}), lambda t: tasks.editTask(self.store, {**t, "title": "Now"}),
+                         lambda t: tasks.trashTask(self.store, t)):
+                t = tasks.data(self.store, {})["tasks"][0]
+                call({"path": f"/{t['path']}/", "hash": t["hash"]})
+        self.assertEqual([m.call_args.args[1] for m in (move, edit)], [t["path"]] * 2)
+        self.assertEqual(tasks.data(self.store, {})["tasks"], [])
+
     def testBoardEditAndTrash(self):
         (self.brain / "projects" / "web").mkdir(parents=True)
         tasks.addTask(self.store, {"title": "Ship it", "due": "2026-12-20"})
@@ -721,7 +733,15 @@ class TestServer(Brain):
         conn.endheaders(b"2\r\n{}\r\n0\r\n\r\n")
         self.assertEqual(conn.getresponse().status, 411)
         conn.close()
-        sock = __import__("socket").create_connection(("127.0.0.1", self.port), timeout=10)
+        for more in ("Content-Length: 30", "Transfer-Encoding: chunked"):  # a body nobody reads is not the next request
+            sock = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            sock.sendall(f"GET / HTTP/1.1\r\nHost: x\r\n{more}\r\n\r\nGET /hidden HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            said = b""
+            while piece := sock.recv(65536):
+                said += piece
+            sock.close()
+            self.assertEqual((said.count(b"HTTP/1.1 "), said.count(b"Connection: close")), (1, 1), more)
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         sock.sendall(b"NONSENSE\r\n\r\n")
         sock.recv(1000)
         sock.close()

@@ -1,7 +1,10 @@
 """brain sync: two machines (two clones) and a bare repo as the remote; real git, real concurrent writers."""
 
+import contextlib
+import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -14,9 +17,10 @@ from unittest import mock
 from tests import helpers  # noqa: F401
 
 from clients import agents  # noqa: E402
-from sync import drive, hooks, oldRebase, service, sync  # noqa: E402
+from sync import drive, git as git_, hooks, oldRebase, service, sync  # noqa: E402
 from sync import cli as syncCli  # noqa: E402
 from doctor import doctor  # noqa: E402
+from trash import trash  # noqa: E402
 
 
 def git(cwd, *args):
@@ -214,6 +218,86 @@ class TestMerges(SyncCase):
             self.assertTrue(all((brain / rel).is_file() for rel in want), brain)
 
 
+class TestLostAnswer(SyncCase):
+    """The remote takes a push, but its answer never comes (line dropped, computer off): what is done next must not be merged with
+    our own earlier push as if another machine had written it."""
+    NOTE = "# x\n\n- alpha\n- beta\n- gamma\n"
+
+    def push(self, arrives: bool) -> None:
+        net = git_.net
+
+        def silent(brain, *args, **kw):
+            if not args[-1].endswith(":refs/heads/main"):
+                return net(brain, *args, **kw)
+            if arrives:
+                before = sync.heads(brain)[2]
+                self.assertEqual(net(brain, *args, **kw).returncode, 0)
+                git(brain, "update-ref", sync.remoteRef(), before)  # git notes the push only when the answer comes
+            raise git_.GitError("git push timed out")
+        with mock.patch.object(git_, "net", side_effect=silent):
+            self.assertTrue(sync.tick(self.b).startswith("error"))
+
+    def setUp(self):
+        super().setUp()
+        write(self.a, "projects/x/x.md", self.NOTE)
+        sync.syncNow(self.a)
+        sync.syncNow(self.b)
+
+    def testDeletedLineDoesNotComeBack(self):
+        for arrives in (True, False):
+            with self.subTest(arrives=arrives):
+                write(self.b, "projects/x/x.md", self.NOTE + "- wrong\n")
+                self.push(arrives)
+                write(self.b, "projects/x/x.md", self.NOTE)
+                self.assertEqual(sync.syncNow(self.b)["conflicts"], [])
+                sync.syncNow(self.a)
+                self.assertEqual([read(m, "projects/x/x.md") for m in (self.a, self.b)], [self.NOTE] * 2)
+
+    def testTrashedNoteDoesNotComeBack(self):
+        write(self.b, "projects/x/idea.md", "# idea\nthrow me away\n")
+        self.push(True)
+        trash.moveOne(self.b, self.b / "projects/x/idea.md")
+        sync.syncNow(self.b)
+        sync.syncNow(self.a)
+        self.assertFalse((self.b / "projects/x/idea.md").exists() or (self.a / "projects/x/idea.md").exists())
+
+    def testFurtherWritingMakesNoConflictCopy(self):
+        write(self.b, "projects/x/x.md", self.NOTE + "- one\n")
+        self.push(True)
+        write(self.a, "diary/a.md", "from a\n")  # the other machine is ahead of it by then
+        sync.syncNow(self.a)
+        write(self.b, "projects/x/x.md", self.NOTE + "- one more\n- two\n")
+        self.push(True)
+        write(self.b, "projects/x/x.md", self.NOTE + "- two\n")
+        self.assertEqual(sync.syncNow(self.b)["conflicts"], [])
+        self.assertEqual(read(self.b, "projects/x/x.md"), self.NOTE + "- two\n")
+        self.assertEqual(read(self.b, "diary/a.md"), "from a\n")
+
+    def testWithoutAnswersStaysTwoCommits(self):
+        """Work after a push without an answer is again one commit; a turn with nothing new makes none."""
+        write(self.b, "diary/n.md", "0\n")
+        self.push(False)
+        for i in range(3):
+            write(self.b, "diary/n.md", f"{i + 1}\n")
+            hooks.turnEnd(self.b)
+            hooks.turnEnd(self.b)
+        self.assertEqual(sync.ahead(self.b), 2)
+        self.assertEqual(sync.tick(self.b), "pushed")
+        self.assertEqual(sync.ahead(self.b), 0)
+        self.assertEqual(git(self.b, "for-each-ref", "refs/brainTried"), "")
+
+    def testRefusedCommitIsMadeAnew(self):
+        """What the remote refuses for its content must leave the history, or every later push is refused too."""
+        hook = self.remote / "hooks" / "pre-receive"
+        hook.write_bytes(b"#!/bin/sh\nread old new ref\ncase $ref in refs/heads/main) ;; *) exit 0;; esac\n"
+                         b"git log --format= -p $old..$new | grep -q SECRETWORD && exit 1\nexit 0\n")
+        hook.chmod(0o755)
+        write(self.b, "diary/n.md", "SECRETWORD\n")
+        self.assertTrue(sync.tick(self.b).startswith("error"))
+        write(self.b, "diary/n.md", "fine\n")
+        self.assertEqual(sync.tick(self.b), "pushed")
+
+
 class TestTurnAndStatus(SyncCase):
     def testOneTurnSendsAndTakes(self):
         write(self.a, "plans/fromPc.md", "pc\n")
@@ -389,6 +473,26 @@ class TestWarningsAndRecovery(SyncCase):
         sync.tick(self.b)
         self.assertTrue((self.b / ".git/rebase-merge").is_dir() or (self.b / ".git/rebase-apply").is_dir())
         git(self.b, "rebase", "--abort")
+
+    def testEveryOldLockOfGitIsRemoved(self):
+        """A git killed midway leaves its lock; each of these stopped the sync until somebody deleted the file."""
+        write(self.a, "projects/x/x.md", "one\n")
+        sync.syncNow(self.a)
+        old = time.time() - 3600
+        for i, name in enumerate(("brain/merge.index.lock", "brain/incoming.index.lock", "refs/heads/main.lock",
+                                  "refs/remotes/origin/main.lock", "refs/brainTried/main.lock", "packed-refs.lock", "HEAD.lock")):
+            with self.subTest(name):
+                write(self.a, "projects/x/x.md", f"one\n{i}\n")
+                self.assertEqual(sync.tick(self.a), "pushed")
+                write(self.b, f"diary/n{i}.md", "x\n")
+                lockFile = self.b / ".git" / name
+                lockFile.parent.mkdir(parents=True, exist_ok=True)
+                lockFile.write_bytes(b"")
+                os.utime(lockFile, (old, old))
+                self.assertEqual(sync.tick(self.b), "pushed")
+                self.assertFalse(lockFile.exists())
+                self.assertEqual(read(self.b, "projects/x/x.md"), f"one\n{i}\n")
+        self.assertTrue((sync.home(self.b) / "sync.lock").exists())  # brain's own lock files stay (core/lock.py)
 
     def testFreshIndexLockIsLeftAlone(self):
         lockFile = self.a / ".git/index.lock"
@@ -742,7 +846,7 @@ class TestDriveSchedule(unittest.TestCase):
 
 class TestDriveFailures(unittest.TestCase):
     def testFailureBeforeTheBackupIsRecorded(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.shutil, "which", return_value=None):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.programs, "which", return_value=None):
             brain = Path(tmp)
             (brain / ".git").mkdir()
             drive.setRemote(brain, "gdrive:brain")
@@ -760,7 +864,7 @@ class TestDriveFailures(unittest.TestCase):
 class TestDriveFolder(unittest.TestCase):
     def testFirstBackupNeverGoesOverOtherFiles(self):
         """rclone sync makes the folder match the brain: a wrong one had its files moved away (0.24)."""
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.shutil, "which", return_value="rclone"):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.programs, "which", return_value="rclone"):
             brain, calls = Path(tmp), []
             (brain / ".git").mkdir()
             there = {"gdrive:photos": '[{"Name": "a.jpg"}]', "gdrive:odd": "?", "gdrive:brain": '[{"Name": ".brain"}, {"Name": "notes"}]',
@@ -786,6 +890,193 @@ class TestDriveFolder(unittest.TestCase):
                 result = drive.now(brain)
                 self.assertEqual((result["copied"], result["deleted"]), (1, 1))
                 self.assertEqual(calls, ["sync"])  # looked at once
+
+
+EXPIRED = ("2026/12/24 13:05:02 INFO  : notes/no such host.md: Copied (new)\n"
+           "2026/12/24 13:05:03 CRITICAL: Failed to create file system for \"gdrive:brain\": couldn't find root directory ID: Get "
+           "\"https://www.googleapis.com/drive/v3/files/root?alt=json&fields=id&prettyPrint=false&supportsAllDrives=true\": couldn't fetch token: "
+           "invalid_grant: maybe token expired? - try refreshing with \"rclone config reconnect gdrive:\"\n")
+FIX = "Google login expired, run `rclone config reconnect gdrive:`"
+
+
+class TestDriveReason(SyncCase):
+    """Why the backup failed is told on every machine, with the fix, and without names of notes."""
+
+    def fail(self, stderr: str, remote: str = "gdrive:brain") -> str:
+        drive.setRemote(self.b, remote)
+        sync.updateState(self.b, driveFolder=remote)
+        out = subprocess.CompletedProcess([], 1, "", stderr)
+        with mock.patch.object(drive, "rclone", return_value=out), mock.patch.object(drive.programs, "which", return_value="rclone"), \
+                self.assertRaises(drive.DriveError) as e:
+            drive.now(self.b)
+        return str(e.exception)
+
+    def told(self, brain: Path) -> list[str]:
+        return [w["text"].split(": ", 2)[2] for w in sync.warnings(brain) if w["kind"] == "drive"]
+
+    def testExpiredLoginIsToldEverywhere(self):
+        self.assertIn(FIX, self.fail(EXPIRED))
+        when = sync.state(self.b)["lastDrive"]["time"]
+        self.assertEqual([w["text"] for w in sync.warnings(self.b) if w["kind"] == "drive"], [f"brain sync: Drive backup on server failed {when}: {FIX}"])
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.b)
+            sync.tick(self.a)
+        self.assertEqual(self.told(self.a), [f"{FIX} there"])
+        self.assertTrue(any(FIX in line for line in hooks.start(self.a)))  # session start
+        self.assertIn(f"{FIX} there", [t.split(": ", 2)[2] for lv, t in doctor.check(self.a) if "Drive backup" in t])
+        self.assertIn("invalid_grant", sync.state(self.b)["lastDrive"]["message"])  # the end of a long message is kept
+        self.assertLessEqual(len(sync.state(self.b)["lastDrive"]["message"]), 310)
+        web = next(w for w in sync.warnings(self.a) if w["kind"] == "drive")
+        self.assertEqual((web["why"], web["remote"]), ("login", "gdrive:"))
+
+    def testNoNameOfANoteInTheSharedStatus(self):
+        self.fail("ERROR : private/Big client/offer.md: Failed to copy: googleapi: Error 418: odd, teapot\n")
+        self.assertNotIn("client", str(sync.state(self.b)["lastDrive"]))
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.b)
+            sync.tick(self.a)
+        self.assertNotIn("offer", git(self.remote, "log", "--all", "--format=%B", "refs/brain/status/server"))
+        self.assertEqual(self.told(self.a), ["see `brain sync drive status` there"])
+
+    def testReasons(self):
+        for said, why in (("dial tcp: lookup oauth2.googleapis.com: no such host", "offline"), ("couldn't fetch token: Post: net/http: TLS handshake timeout", "offline"),
+                          ("googleapi: Error 403: The user's Drive storage quota has been exceeded., storageQuotaExceeded", "full"),
+                          ("googleapi: Error 403: User Rate Limit Exceeded, userRateLimitExceeded", "limit"),
+                          ('didn\'t find section in config file ("nope")', "remote"), ("odd", ""),
+                          ("2026/12/24 13:05:02 INFO  : invalid_grant.md: Copied (new)\nodd", "")):
+            self.assertEqual(drive.reason(said), why, said)
+        self.assertIn('reconnect "my drive:"`', drive.explain("login", "my drive:brain"))
+        for remote in ("x`; rm -rf /:", 5, None, "$(x):"):  # another machine's status is not trusted
+            self.assertIn("reconnect gdrive:`", drive.explain("login", remote))
+        self.assertEqual([drive.explain(x) for x in ("newWord", "", None, ["login"])], [""] * 4)
+
+    def testStatusOfAnOlderBrain(self):
+        """Up to 0.27 a machine did not say why."""
+        sync.updateState(self.b, lastDrive={"time": "2026-12-24 13:05", "stamp": time.time(), "ok": False, "message": "odd"})
+        drive.setRemote(self.b, "gdrive:brain")
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.b)
+            sync.tick(self.a)
+        self.assertEqual(self.told(self.a), ["see `brain sync drive status` there"])
+
+
+class DriveCheck:
+    """brain sync drive check; the copy is made by hand in self.copy()."""
+
+    def look(self) -> tuple[int, str]:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = syncCli.run(self.a, "drive", ["check"])
+        return code, out.getvalue() + err.getvalue()
+
+    def age(self) -> None:
+        """Everything in the brain is an hour old; the backup was made after that."""
+        old = time.time() - 3600
+        for f in self.a.rglob("*"):
+            os.utime(f, (old, old)) if f.is_file() else None
+
+    def old(self):
+        """The backup is said to be later than the day these files were made (Windows keeps that day)."""
+        good = sync.state(self.a)["driveGood"]
+        sync.updateState(self.a, driveGood={**good, "started": time.time() + 60})
+        for rel in ("notes/a.md", "notes/new.md"):  # written after it
+            os.utime(self.a / rel, (time.time() + 120,) * 2)
+
+    def wholeAndNotWhole(self):
+        write(self.a, "notes/a.md", "a\n")
+        write(self.a, "private/big client.md", "b\n")
+        write(self.a, "notes/ç d.md", "c\n")
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.a)
+        self.assertEqual(self.look()[0], 1)  # no backup yet
+        self.backup()
+        code, said = self.look()
+        self.assertEqual((code, "is whole" in said, said.count("\n")), (0, True, 1), said)
+        write(self.a, "notes/a.md", "a changed\n")  # work after the backup is no error
+        write(self.a, "notes/new.md", "n\n")
+        (self.a / "notes/ç d.md").unlink()
+        code, said = self.look()
+        self.assertEqual((code, " changed here since" in said), (0, True), said)
+        (self.there / "private/big client.md").write_bytes(b"bad\n")
+        (self.there / "memory/profile.md").unlink()
+        self.old()
+        code, said = self.look()
+        self.assertEqual((code, "NOT whole: 2 files" in said, "a file in private/" in said, "client" in said), (1, True, True, False), said)
+        self.assertEqual((self.there / "private/big client.md").read_bytes(), b"bad\n")  # only looked
+
+
+class TestDriveCheckParse(DriveCheck, SyncCase):
+    """Without rclone: what it would print."""
+
+    def setUp(self):
+        super().setUp()
+        self.there = Path(self.tmp.name) / "copy"
+        drive.setRemote(self.a, "gdrive:brain")
+        self.times = mock.patch.object(drive, "changedSince", side_effect=lambda p, start: not p.exists() or p.stat().st_mtime >= start)
+        self.times.start()  # the real one also looks at the day a file was made: all files here are new
+        self.addCleanup(self.times.stop)
+        patch = mock.patch.object(drive, "rclone", side_effect=self.rclone)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rclone(self, what, *args, timeout):
+        self.assertEqual(what, "check")
+        files = lambda root: {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")  # noqa: E731
+                              if p.is_file() and ".git/brain/" not in p.as_posix()}
+        a, b = files(self.a), files(self.there)
+        lines = [("=" if a.get(p) == b.get(p) else "+" if p not in b else "-" if p not in a else "*") + f" {p}" for p in sorted({*a, *b})]
+        bad = sum(x[0] != "=" for x in lines)
+        return subprocess.CompletedProcess([], bool(bad), "\n".join(lines), f"NOTICE: {bad} differences found\n")
+
+    def backup(self):
+        self.age()
+        shutil.copytree(self.a, self.there)
+        now = time.time() - 60
+        sync.updateState(self.a, driveGood={"started": now, "time": "2026-12-24 04:00", "remote": "gdrive:brain"})
+
+    def testWholeAndNotWhole(self):
+        self.wholeAndNotWhole()
+
+    def testMovedNoteKeepsItsDate(self):
+        write(self.a, "notes/a.md", "a\n")
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.a)
+        self.backup()
+        sync.updateState(self.a, driveGood={"started": time.time(), "time": "2026-12-24 04:00", "remote": "gdrive:brain"})
+        (self.a / "notes/a.md").rename(self.a / "notes/b.md")
+        self.assertEqual(self.look()[0], 0)  # not committed yet
+        time.sleep(1.1)  # git's times are whole seconds
+        with mock.patch.object(drive, "daily"):
+            sync.tick(self.a)
+        self.assertEqual(self.look()[0], 0)
+
+    def testFailedCheckSaysWhy(self):
+        self.there.mkdir()
+        sync.updateState(self.a, driveGood={"started": time.time(), "time": "x", "remote": "gdrive:brain"})
+        with mock.patch.object(drive, "rclone", return_value=subprocess.CompletedProcess([], 1, "", EXPIRED)):
+            code, said = self.look()
+        self.assertEqual((code, FIX in said), (1, True), said)
+
+
+@unittest.skipUnless(shutil.which("rclone"), "no rclone")
+class TestDriveCheckRclone(DriveCheck, SyncCase):
+    """The real rclone with a folder of this computer as the remote."""
+
+    def setUp(self):
+        super().setUp()
+        disk = Path(self.tmp.name) / "disk"
+        disk.mkdir()
+        self.there = disk / "brain"
+        env = mock.patch.dict(os.environ, {"RCLONE_CONFIG": str(disk / "none.conf"), "RCLONE_CONFIG_DISK_TYPE": "alias", "RCLONE_CONFIG_DISK_REMOTE": str(disk)})
+        env.start()
+        self.addCleanup(env.stop)
+        drive.setRemote(self.a, "disk:brain")
+
+    def backup(self):
+        self.age()
+        drive.now(self.a)
+
+    def testWholeAndNotWhole(self):
+        self.wholeAndNotWhole()
 
 
 class TestLinuxHost(unittest.TestCase):
@@ -820,7 +1111,7 @@ class TestDriveAndCli(unittest.TestCase):
         self.assertRegex(drive.oldDir("gdrive:brain"), r"^gdrive:brainOld/\d{4}-\d{2}-\d{2}-\d{4}$")
 
     def testNoRcloneIsAClearError(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.shutil, "which", return_value=None):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive.programs, "which", return_value=None):
             brain = Path(tmp)
             (brain / ".git").mkdir()
             drive.setRemote(brain, "gdrive:brain")

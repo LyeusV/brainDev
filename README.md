@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.27.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.28.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -83,7 +83,7 @@ On Linux: `python3`, and a path like `~/brain`. The same command must also work 
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way, a name also with an ending behind an apostrophe: "Ahmet'in").
-- **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is due today or late. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
+- **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is late or due within 3 days. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
 - **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed. A project you archive or trash on one computer is told on the others: the AI asks whether to end the link there or go on.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
@@ -313,6 +313,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `sync interval <min>` | the time of `interval` (default 15) |
 | `sync service on\|off\|status` | the background sync service (`sync on` and `sync mode` install and remove it) |
 | `sync drive set <remote:folder>` / `test` / `now` / `status` / `off` | Drive backup (rclone) |
+| `sync drive check [--json]` | is the copy in Drive whole? compares every file, changes nothing, says it in one line |
 
 For internal use (the service, its safety task and the hooks run them): `hotkey run`, `sync service run`, `sync service ensure`, `sync tick` (one turn; for cron on a Linux without systemd), `sync bg`.
 </details>
@@ -358,7 +359,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `web\`: run record, ids of what was sent (so nothing is saved twice)
   - `capture.json` and `captureListener.*`
 - In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.
-- User PATH: one line `<brain>\.brain` (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced.
+- User PATH: one line `<brain>\.brain` (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced. It starts your Python by its full path; after a new Python in another folder the next session makes it anew.
 - Task Scheduler `brainSync-<hash>` (checks the service at sign-in and every 4 hours); on Linux `~/.config/systemd/user/brainSync-<hash>.service` and `.timer` (`brain sync service off`).
 - Start-up folder: `brainCapture.lnk` and the background listener (`brain hotkey off`; it also removes the "disabled" mark Windows keeps for the shortcut).
 - `.git\brain\` in the brain: this machine's sync settings (not in git).
@@ -391,7 +392,7 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
 - **A turn** commits local changes, pulls the others' and pushes yours. With nothing new it is one small request to GitHub.
 - **Modes:** `live` (default): a turn a minute. `interval`: every N minutes. `manual`: only `brain sync now`. In the first two a session also pulls at its start and pushes at its end (Claude, Codex).
 - **Service:** turns run in a background service of its own. Windows: a `pythonw` process without a window; Linux: a systemd user service that finishes its turn when stopped. A safety task checks it at sign-in and every 4 hours, and so does each session start. When sync brings a new version of brain, it restarts itself and brings this computer's hook files (also those in linked projects) up to date.
-- **Warnings** (session start, web, `brain doctor`): the service does not run here; 3 turns in a row failed (with the reason and the notes it is stuck on); the sync settings cannot be read; a file over 95 MB (GitHub refuses it, it stays on that machine); a file that waits for more than 10 minutes because a program holds it open; a git repository inside the brain (its files are not synced); notes that disappeared; notes that a `.gitignore` in a folder of the brain (a downloaded project) keeps on this machine (`brain doctor` only); no good turn here for 4 hours; another machine has not synced for 4 hours (once a day); the Drive backup failed or is older than 28 hours. For this each machine writes a small status record to the repo, outside the main history (`refs/brain/status/<machine>`).
+- **Warnings** (session start, web, `brain doctor`): the service does not run here; 3 turns in a row failed (with the reason and the notes it is stuck on); the sync settings cannot be read; a file over 95 MB (GitHub refuses it, it stays on that machine); a file that waits for more than 10 minutes because a program holds it open; a git repository inside the brain (its files are not synced); notes that disappeared; notes that a `.gitignore` in a folder of the brain (a downloaded project) keeps on this machine (`brain doctor` only); no good turn here for 4 hours; another machine has not synced for 4 hours (once a day); the Drive backup failed (with the reason and what to do, on every machine) or is older than 28 hours. For this each machine writes a small status record to the repo, outside the main history (`refs/brain/status/<machine>`).
 - **Lock:** one sync at a time (`.git/brain/sync.lock`). The system holds it: it is free as soon as its owner ends, also after a crash.
 - **Your files are safe:** the merge is worked out inside git first, only then are the changed files put in place, one by one. A file open in a program waits and comes with a later turn; everything else goes on. If the computer goes off midway, the next turn goes on from there.
 - **Loss guard:** a note that is simply gone or empty, without having been trashed (a program's mistake, a power cut, a half-copied folder), is kept: up to 10 at once get a copy in `trash/<time>-deleted/` and you are told; if more are gone, sync stops and asks (`brain sync now restore` or `brain sync now deleted`). The same when another machine sends such a deletion, and for a note that suddenly became empty. What you trashed or emptied from the trash yourself asks nobody on the other machines.
@@ -401,7 +402,7 @@ Hook files belong to one machine and are not in the repo (`brain setup` writes t
   - A delete never wins over an edit: a note trashed on one machine and edited on the other stays.
   - Two different notes that got the same name on two machines (`note-2026-12-22`) both stay, the second as `note-2026-12-22-2`; the same for two pasted pictures, and links written with them follow.
   - A file name Windows cannot hold (from Linux) gets a similar name that works everywhere.
-- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup starts right after you set the folder and looks into it: one that holds other files is refused, because a backup would move them away.
+- **Drive:** a plain copy with rclone, not encrypted, `.git` included, daily at 04:00 of that machine; after a failure again every hour. Deleted and changed files stay in Drive under `<folder>Old/YYYY-MM-DD-HHmm/`. Suggested: let the server do it. The first backup starts right after you set the folder and looks into it: one that holds other files is refused, because a backup would move them away. `brain sync drive check` compares the whole copy with the brain; what you changed since the last backup is no error.
 - **`private/`** is plain text in the repo and in Drive (a private repo); agents do not read it unless you ask.
 </details>
 
@@ -429,6 +430,9 @@ brain sync service on
 # 4. Google Drive with your own Google app (Drive API + OAuth desktop client, "Publish app")
 rclone config            # name gdrive, type drive, your client id/secret, scope 3 (drive.file), auto config: n
                          # run the "rclone authorize ..." line it gives on your PC, paste the token here
+                         # leave the Google app in "Testing" and its login ends after 7 days (`invalid_grant`): publish it.
+                         # "Publish app" first wants a home page and a privacy policy link on the Branding page
+                         # login ended: rclone config reconnect gdrive:
 brain sync drive set gdrive:brain && brain sync drive test && brain sync drive now
 
 # 5. web (first a Cloudflare Access application: domain, allowed e-mail; note its AUD tag and your team name)
@@ -492,7 +496,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
 <details>
 <summary><b>Docs and rules</b></summary>
 
-- **Docs:** [docs/design.md](docs/design.md): decisions K1-K25, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
+- **Docs:** [docs/design.md](docs/design.md): decisions K1-K26, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
 - **Rules ([AGENTS.md](AGENTS.md)):** English camelCase names, no emoji; dates `YYYY-MM-DD`, times `HH:mm`; simplicity first; everything written outside the brain is documented and can be undone; both READMEs change in the same commit as the behaviour.
 - **License:** MIT ([LICENSE](LICENSE)).
 - **Versions:** from 1.0.0 on `MAJOR.MINOR.PATCH`: a fix is PATCH, a new feature MINOR, a break MAJOR.

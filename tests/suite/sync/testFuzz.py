@@ -1,5 +1,5 @@
 """Random days of two or three machines: edits, moves, deletes, turns, and turns that are disturbed (a file open in a program,
-a process that ends midway, a note saved while the merge runs). At the end every machine holds the same notes and every line
+a process that ends midway, a note saved while the merge runs, a push whose answer never comes). At the end every machine holds the same notes and every line
 somebody added and nobody removed. Longer runs: BRAIN_FUZZ=<first seed>:<last seed> python tools/test.py testFuzz"""
 
 import os
@@ -26,7 +26,7 @@ START = {
     "notes/crlf.md": "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n", "notes/noEnd.md": "first\nsecond\nlast line has no end",
     "notes/free.md": "".join(f"line {i}\n" for i in range(12)), "notes/çalışma notu.md": "ş\nğ\nı\n"}
 WEIGHTS = {"add": 5, "item": 6, "tick": 4, "drop": 2, "change": 3, "new": 3, "same": 1, "trash": 2, "move": 1, "rename": 1, "again": 1,
-           "turn": 7, "all": 2, "open": 3, "kill": 3, "late": 2}
+           "turn": 7, "all": 2, "open": 3, "kill": 3, "late": 2, "noAnswer": 3}
 
 
 class Killed(BaseException):
@@ -78,7 +78,7 @@ class Days:
         if what == "open":
             self.open = {x for x in self.open if self.rnd.random() < 0.7} | {(m.name, rel) for rel in self.rnd.sample(self.notes(m), 3)}
             return
-        if what in ("turn", "all", "kill", "late"):
+        if what in ("turn", "all", "kill", "late", "noAnswer"):
             for x in self.machines if what == "all" else [m]:
                 self.turn(x, what)
             return
@@ -106,7 +106,8 @@ class Days:
             if not (m / to).exists():
                 (m / to).parent.mkdir(parents=True, exist_ok=True)
                 file.rename(m / to)
-                if rel in self.quiet and what == "trash":
+                onlyHere = rel.startswith("notes/new ") and not any((x / rel).exists() for x in self.machines)
+                if what == "trash" and (rel in self.quiet or onlyHere):
                     self.gone.add(rel)
                 self.quiet.discard(rel)
             return
@@ -133,7 +134,7 @@ class Days:
         file.write_bytes(end.join(lines).encode("utf-8"))
 
     def turn(self, m: Path, how: str = "") -> str:
-        run, replace, merge = git.run, tree.replace, tree.merge
+        run, replace, merge, net = git.run, tree.replace, tree.merge, git.net
         left = [self.rnd.randrange(40)]
 
         def cut(*a, **k):
@@ -151,8 +152,17 @@ class Days:
             for rel in self.rnd.sample(self.notes(m), 1):
                 self.edit(m, "change", rel)
             return merge(*a)
+
+        def silent(brain, *a, **k):
+            before = sync.heads(brain)[2]
+            out = net(brain, *a, **k)
+            if a[-1].endswith(":refs/heads/main"):
+                git.run(brain, "update-ref", sync.remoteRef(), before)  # git notes the push only when the answer comes
+                raise git.GitError("git push timed out")
+            return out
         with mock.patch.object(tree, "replace", side_effect=held), \
                 mock.patch.object(git, "run", side_effect=cut if how == "kill" else run), \
+                mock.patch.object(git, "net", side_effect=silent if how == "noAnswer" else net), \
                 mock.patch.object(tree, "merge", side_effect=late if how == "late" else merge):
             try:
                 result = sync.tick(m)

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.27.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.28.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -85,7 +85,7 @@ Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da, bir ad kesme işaretli ekiyle de bulunur: "Ahmet'in"); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
-- **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında bugün / geciken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir (birden çok: `[scope: a, b]`).
+- **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında geciken ve 3 gün içinde bitmesi gereken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir (birden çok: `[scope: a, b]`).
 - **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz. Bir bilgisayarda arşivlediğin ya da çöpe attığın proje öbürlerinde haber verilir: AI bağlantı bitsin mi, devam mı diye sorar.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiklerini (düzenleme, taşıma, silme, betik) gösterir ve onayınla geri alır.
@@ -321,6 +321,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `sync interval <dk>` | `interval` modunun süresi (varsayılan 15) |
 | `sync service on\|off\|status` | arka plan eşitleme servisi (`sync on` ve `sync mode` kendisi kurar/kaldırır) |
 | `sync drive set <remote:klasör>` / `test` / `now` / `status` / `off` | Drive yedeği (rclone) |
+| `sync drive check [--json]` | Drive'daki kopya tam mı? Her dosyayı karşılaştırır, bir şey değiştirmez, tek satırda söyler |
 
 Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `hotkey run`, `sync service run`, `sync service ensure`, `sync tick` (tek tur; systemd olmayan Linux'ta cron için), `sync bg`.
 </details>
@@ -369,7 +370,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` bunları çıkarır, dosyaların eski hâline döner; `.bak` dosyalarını elle silersin. Bir proje tek beyne bağlıdır: başka beyne bağlamak ilkini çıkarır. Beyin yerinde değilse (taşındı, disk takılı değil) hook'ları hiçbir şey yapmaz ve kimseyi engellemez.
-- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`). Yanındaki `brain.exe` bilgisayarında, Python'un pip'iyle gelen küçük başlatıcıdan yapılır; PowerShell böylece her argümanı yazıldığı gibi geçirir. Eşitlenmez.
+- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`). Yanındaki `brain.exe` bilgisayarında, Python'un pip'iyle gelen küçük başlatıcıdan yapılır; PowerShell böylece her argümanı yazıldığı gibi geçirir. Eşitlenmez. Python'u tam yoluyla başlatır; Python başka bir klasöre yeniden kurulursa sonraki oturum onu yeniden yapar.
 - Görev Zamanlayıcı `brainSync-<hash>` (oturum açılışında ve 4 saatte bir servisi denetler); Linux'ta `~/.config/systemd/user/brainSync-<hash>.service` ve `.timer` (`brain sync service off`).
 - Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`; Windows'un bu kısayol için tuttuğu "kapalı" işaretini de siler).
 - Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
@@ -406,7 +407,7 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
   - `manual`: kendiliğinden bir şey olmaz, yalnız `brain sync now`.
   - `manual` dışında her modda: oturum başında önce çeker, oturum kapanınca (Claude, Codex) gönderir; her yanıt sonunda değişiklikler tek bir bekleyen commit'e eklenir.
 - **Servis:** turları ayrı bir arka plan servisi atar (Ctrl+Alt+B'den bağımsız). Windows'ta penceresiz bir `pythonw` süreci; Linux'ta systemd kullanıcı servisi (`Restart=on-failure`; durdurulunca o anki turu bitirir). Güvenlik görevi oturum açılışında ve 4 saatte bir servisi denetler, durmuşsa başlatır; oturum başı da denetler. Eşitleme yeni bir brain sürümü getirince servis kendini yeniden başlatır ve bu bilgisayarın hook dosyalarını (bağlı projelerdekiler dahil) günceller.
-- **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; üst üste 3 tur başarısızsa (nedeni ve takılan notlarla birlikte); eşitleme ayarı okunamıyorsa; 95 MB'tan büyük bir dosya varsa (GitHub almaz, yalnız o makinede kalır); bir dosya bir programda açık olduğu için 10 dakikadan uzun bekliyorsa; beynin içinde ayrı bir git reposu varsa (dosyaları eşitlenmez); kaybolan notlar varsa; beynin bir klasöründeki `.gitignore` (indirilmiş bir proje) bazı notları bu makinede tutuyorsa (yalnız `brain doctor`); bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
+- **Uyarılar** (oturum başı, web, `brain doctor`): servis bu makinede çalışmıyorsa; üst üste 3 tur başarısızsa (nedeni ve takılan notlarla birlikte); eşitleme ayarı okunamıyorsa; 95 MB'tan büyük bir dosya varsa (GitHub almaz, yalnız o makinede kalır); bir dosya bir programda açık olduğu için 10 dakikadan uzun bekliyorsa; beynin içinde ayrı bir git reposu varsa (dosyaları eşitlenmez); kaybolan notlar varsa; beynin bir klasöründeki `.gitignore` (indirilmiş bir proje) bazı notları bu makinede tutuyorsa (yalnız `brain doctor`); bu makinede 4 saattir (uzun `interval`'de 2 tur) başarılı tur yoksa; başka bir makine (ör. sunucu) 4 saattir eşitlemediyse (oturum başında günde bir kez); Drive yedeği başarısızsa (nedeni ve ne yapılacağı ile, her makinede) ya da 28 saatten eskiyse. Her makine son başarılı turunu ve Drive yedeğini repoda ana geçmişin dışında küçük bir durum kaydına (`refs/brain/status/<makine>`) yazar.
 - **Kilit:** aynı anda tek eşitleme (`.git/brain/sync.lock`). Kilidi işletim sistemi tutar: sahibi nasıl biterse bitsin (çökme dahil) hemen açılır.
 - **Dosyaların güvende:** birleştirme önce git'in içinde yapılır, değişen dosyalar sonra tek tek yerine konur. Bir programda açık olan dosya bekler, sonraki turda gelir; geri kalan her şey devam eder. Bilgisayar tam ortada kapanırsa sonraki tur kaldığı yerden sürer.
 - **Kayıp freni:** çöpe atılmadan ortadan kaybolan ya da boşalan not (bir programın hatası, elektrik kesintisi, yarım kopyalanmış klasör) saklanır: bir seferde 10'a kadar notun kopyası `trash/<zaman>-deleted/` içine konur ve sana söylenir; daha çoksa eşitleme durur ve sorar (`brain sync now restore` ya da `brain sync now deleted`). Başka makineden böyle bir silme gelirse ve bir not birden boşalırsa da aynısı geçerli. Kendi çöpe attığın ya da çöpten boşalttığın notlar için diğer makineler soru sormaz.
@@ -417,7 +418,7 @@ Hook dosyaları makineye özeldir, repoya girmez (`brain setup` yazar).
   - Silme, düzenlemeye karşı kazanmaz: bir makinede çöpe giden, diğerinde düzenlenen not yerinde kalır.
   - İki makinede aynı adı almış iki ayrı not (`note-2026-12-22`) ikisi de kalır, ikincisi `note-2026-12-22-2` olur; yapıştırılan iki resim için de böyle, onlarla yazılan bağlantılar da yeni ada döner.
   - Windows'un kabul etmediği dosya adı (Linux'tan gelen) her yerde çalışan benzer bir ad alır.
-- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın. İlk yedek, klasörü ayarladıktan hemen sonra başlar ve klasöre bakar: içinde başka dosyalar varsa reddeder, çünkü yedek onları taşırdı.
+- **Drive:** rclone ile şifresiz düz kopya, `.git` dahil; her gün 04:00'te (o makinenin saati), başarısızsa saatte bir yeniden denenir, ertesi gün yine 04:00. Silinen ya da değişen dosyalar Drive'da `<klasör>Old/YYYY-MM-DD-HHmm/` altında kalır. Önerilen: yedeği sunucu alsın. İlk yedek, klasörü ayarladıktan hemen sonra başlar ve klasöre bakar: içinde başka dosyalar varsa reddeder, çünkü yedek onları taşırdı. `brain sync drive check` bütün kopyayı beyinle karşılaştırır; son yedekten sonra değiştirdiklerin hata sayılmaz.
 - **`private/`:** repoda ve Drive'da düz durur (özel repo); ajanlar sen istemedikçe okumaz.
 </details>
 
@@ -445,6 +446,9 @@ brain sync service on
 # 4. Google Drive: kendi Google uygulamanla (Drive API + OAuth Desktop client, "Publish app")
 rclone config            # ad gdrive, tür drive, kendi client id/secret, scope 3 (drive.file), auto config: n
                          # verdiği "rclone authorize ..." satırını PC'de çalıştır, token'ı buraya yapıştır
+                         # Google uygulaması "Testing"de kalırsa giriş 7 günde biter (`invalid_grant`): yayımla.
+                         # "Publish app" önce Branding sayfasında ana sayfa ve gizlilik politikası linki ister
+                         # giriş bittiyse: rclone config reconnect gdrive:
 brain sync drive set gdrive:brain && brain sync drive test && brain sync drive now
 
 # 5. web (önce Cloudflare Access uygulaması: domain, izinli e-posta; AUD tag ve team adını al)
@@ -509,7 +513,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 <summary><b>Belgeler ve kurallar</b></summary>
 
 - **Belgeler:**
-  - [docs/design.md](docs/design.md): kararlar K1-K25, adlandırma, veri biçimi, yapı
+  - [docs/design.md](docs/design.md): kararlar K1-K26, adlandırma, veri biçimi, yapı
   - [CHANGELOG.md](CHANGELOG.md): sürüm sürüm ne değişti
   - Oturum özetleri, yol haritası ve aday özellikler git'te değil, beyinde: `projects/brainDev/` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; iki README de davranış değişince aynı commit'te güncellenir.

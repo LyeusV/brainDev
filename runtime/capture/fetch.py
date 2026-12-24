@@ -7,7 +7,6 @@ a server that drips bytes cannot keep a capture waiting.
 
 import http.client
 import ipaddress
-import shutil
 import socket
 import ssl
 import subprocess
@@ -16,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 from urllib.parse import urljoin, urlsplit
+
+from core import programs
 
 USER_AGENT = "Mozilla/5.0 (brain capture)"
 TIMEOUT = 5  # seconds for one step (connect, one read)
@@ -152,7 +153,7 @@ def download(url: str, limit: int) -> tuple[bytes, str, str]:
 def curl(url: str, limit: int) -> tuple[bytes, str, str] | None:
     """The same through curl, certificate still checked; None when curl is missing or fails. Redirects are followed
     here, one hop at a time, and curl is told the checked address."""
-    exe = shutil.which("curl")
+    exe = programs.which("curl")
     if not exe:
         return None
     end = time.monotonic() + TOTAL

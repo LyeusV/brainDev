@@ -1,5 +1,5 @@
 """Random days on two synced machines: agent sessions and undo, the web page, tasks, session cards, the links pass, trash, files held
-open by a program, sync turns that are killed midway or meet other work. At the end both machines must hold the same, and
+open by a program, sync turns that are killed midway, get no answer to their push or meet other work. At the end both machines must hold the same, and
 every word anybody wrote must still be somewhere (in its note or in trash/)."""
 
 import contextlib
@@ -27,7 +27,7 @@ from web.store import Store
 STEPS = 60
 TOPICS = ["kernel compiler linker assembler register scheduler", "tomato garden soil compost seeds watering",
           "invoice tax payroll ledger budget audit"]
-WEIGHTS = {"turn": 14, "late": 4, "kill": 4, "session": 8, "undo": 6, "undoForce": 3, "webSave": 6, "planAdd": 5, "planTick": 5, "planMove": 3,
+WEIGHTS = {"turn": 14, "late": 4, "kill": 4, "noAnswer": 4, "session": 8, "undo": 6, "undoForce": 3, "webSave": 6, "planAdd": 5, "planTick": 5, "planMove": 3,
            "planNote": 3, "planDelete": 2, "planEdit": 3, "taskAdd": 2, "taskProject": 3, "taskStatus": 3, "taskNotes": 2, "taskTrash": 1,
            "trash": 2, "restore": 3, "empty": 1, "links": 4, "card": 3, "archive": 4, "folder": 1, "held": 4}
 MEANWHILE = ["webSave", "planTick", "planAdd", "planMove", "taskStatus", "undo", "archive"]  # while a sync turn merges
@@ -85,13 +85,21 @@ class Days:
 
     # sync
     def turn(self, m: Path, how: str = "") -> str:
-        run, replace, merge, left = git.run, tree.replace, tree.merge, [self.r.randrange(45)]
+        run, net, replace, merge, left = git.run, git.net, tree.replace, tree.merge, [self.r.randrange(45)]
 
         def cut(*args, **kw):
             left[0] -= 1
             if left[0] < 0:
                 raise Killed
             return run(*args, **kw)
+
+        def silent(brain, *args, **kw):
+            before = sync.heads(brain)[2]
+            out = net(brain, *args, **kw)
+            if args[-1].endswith(":refs/heads/main"):
+                git.run(brain, "update-ref", sync.remoteRef(), before)  # git notes the push only when the answer comes
+                raise git.GitError("git push timed out")
+            return out
 
         def held(brain, new, target, want, *same):
             if (m.name, target.as_posix().split(f"/{m.name}/", 1)[1]) in self.held_:
@@ -105,6 +113,7 @@ class Days:
             return merge(*args)
         with mock.patch.object(tree, "replace", side_effect=held), \
                 mock.patch.object(git, "run", side_effect=cut if how == "kill" else run), \
+                mock.patch.object(git, "net", side_effect=silent if how == "noAnswer" else net), \
                 mock.patch.object(tree, "merge", side_effect=busy if how == "late" else merge):
             try:
                 return sync.tick(m)
@@ -114,6 +123,8 @@ class Days:
     def late(self, m): return self.turn(m, "late")
 
     def kill(self, m): return self.turn(m, "kill")
+
+    def noAnswer(self, m): return self.turn(m, "noAnswer")
 
     def held(self, m):
         """A program holds some files open from now on, others not any more."""

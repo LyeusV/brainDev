@@ -9,6 +9,7 @@ import importlib.util
 import io
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import host
 from core import fsUtil
 
 EXE = "brain.exe"  # in .brain/, made on this computer: not in the manifest, not synced
+PYTHON = re.compile(rb'#!"([^"\r\n]+)"\r\nPK')  # the Python it starts, between the starter and the script (makeExe)
 MAIN = """import os, runpy, sys
 f = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "brain.py")
 sys.argv[0] = f
@@ -73,20 +75,39 @@ def starter() -> bytes | None:
     return file.read_bytes() if file and file.is_file() else None
 
 
+def python() -> str:
+    """The full path of the Python that runs now (not a venv's, not the one without a window)."""
+    exe = Path(getattr(sys, "_base_executable", None) or sys.executable)
+    window = exe.with_name("python.exe")
+    return str(window if exe.name.lower() == "pythonw.exe" and window.is_file() else exe)
+
+
+def startsPython(exe: Path) -> bool:
+    """This brain.exe names its Python by the full path, and that is there. One that only says `python` (until 0.27.0) would also
+    run a python.exe lying in the current folder; after a new Python in another folder the old path is gone."""
+    try:
+        found = PYTHON.search(exe.read_bytes())
+        return bool(found) and Path(found[1].decode("utf-8")).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def makeExe(runtime: Path) -> bool:
     """brain.exe next to brain.cmd; Windows takes it first. A .cmd cannot pass every argument on: PowerShell hands `a&calc` to
     cmd.exe without quotes, and cmd then runs calc (also | > ^ and %name%). A .ps1 is no way out: Windows PowerShell does not run any
     by default. False: it cannot be made or may not run here (Smart App Control, a company's rule); then brain.cmd stays."""
     exe = runtime / EXE
     if exe.is_file():
-        return True
+        if startsPython(exe):
+            return True
+        removeExe(runtime)  # moves it aside when it runs right now (`brain update`)
     try:
         if not (program := starter()):
             return False
         packed = io.BytesIO()
         with zipfile.ZipFile(packed, "w") as z:
             z.writestr("__main__.py", MAIN)
-        fsUtil.atomicWrite(exe, program + b"#!/usr/bin/env python\r\n" + packed.getvalue(), root=runtime.parent)
+        fsUtil.atomicWrite(exe, program + f'#!"{python()}"\r\n'.encode() + packed.getvalue(), root=runtime.parent)
         if subprocess.run([str(exe), "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode == 0:
             return True
     except (OSError, subprocess.SubprocessError, fsUtil.WriteRefused):
@@ -113,8 +134,9 @@ def removeExe(runtime: Path) -> None:
 
 
 def refresh(runtime: Path) -> str:
-    """After an update: a brain that is on the PATH has its brain.exe. Returns a line for the user, or ""."""
+    """After an update: a brain that is on the PATH has its brain.exe, as this version makes it. Returns a line for the user, or ""."""
     if sys.platform != "win32" or (runtime / EXE).is_file():
+        heal(runtime)
         return ""
     import winreg  # noqa: PLC0415
     try:
@@ -123,6 +145,14 @@ def refresh(runtime: Path) -> str:
     except OSError:
         return ""
     return "the brain command now passes every argument on as typed (brain.exe)" if on and makeExe(runtime) else ""
+
+
+def heal(runtime: Path) -> None:
+    """A brain.exe whose Python is gone, or of an older version, is made anew. Also at session start: that hook finds the new
+    Python by itself."""
+    exe = runtime / EXE
+    if sys.platform == "win32" and exe.is_file() and not startsPython(exe):
+        makeExe(runtime)
 
 
 def _registry():

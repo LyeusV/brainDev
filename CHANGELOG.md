@@ -2,6 +2,24 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.28.0 (2026-12-24)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.28.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Everybody should take this version: it closes a security gap on Windows and mends two faults of sync.
+
+New:
+- **Why the Drive backup failed** is told on every computer, at session start, on the web page and in `brain doctor`, with what to do. An ended Google login reads: `Google login expired, run rclone config reconnect gdrive: there`. The README says how to keep that login from ending after 7 days.
+- **`brain sync drive check`** compares the copy in Drive with the brain and says in one line whether it is whole. It changes nothing.
+- **Tasks due soon:** the line at session start also names open tasks due within 3 days, not only today's and late ones.
+- **One thread for one piece of work:** the AI looks for an open thread of the same work and updates it, in place of opening a second one.
+
+Fixed:
+- Security (Windows): brain is stricter about which programs it starts from a project folder. `brain.exe` is made anew for this by the update.
+- Sync: when the line dropped right after a push had arrived, a line you deleted next, or a note you put in the trash, came back, sometimes with a conflict copy.
+- Sync: some lock files that git leaves behind when the computer goes off stopped sync until they were deleted by hand. They are cleared after 10 minutes.
+- Web: two small checks more in the local web server.
+
 ## 0.27.0 (2026-12-23)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.27.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

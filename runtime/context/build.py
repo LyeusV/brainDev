@@ -359,7 +359,7 @@ def openPlanItems(brain: Path, today: date) -> tuple[list[str], int]:
 
 
 def taskLine(brain: Path, project: str | None) -> str:
-    """Open task notes due today or late (tasks/tasks.py); '' when none."""
+    """Open task notes that are late or due within 3 days (tasks/tasks.py); '' when none."""
     try:
         from tasks import tasks  # noqa: PLC0415
         return neutralize(tasks.contextLine(brain, project))
@@ -633,6 +633,11 @@ def main() -> None:
         try:  # every agent: Claude's Stop hook falls back to it after writes by Bash or scripts
             cardReminder.markStart(args.agent, data)
         except OSError:
+            pass
+        try:  # the `brain` command after a new Python (install/pathSetup.py)
+            from install import pathSetup  # noqa: PLC0415
+            pathSetup.heal(BRAIN / paths.RUNTIME_DIR)
+        except Exception:
             pass
         try:  # recall needs the search index from the first message
             from search import index  # noqa: PLC0415

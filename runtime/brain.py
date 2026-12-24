@@ -36,7 +36,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
                                      --server: behind Cloudflare Access, brainDev README, server section)
   setup                              write this machine's agent hook files (after copying or cloning a brain)
   sync [now] | init <remote> | on | off | status [--json] | mode live|interval|manual | interval <min>
-       | service on|off|status | drive set <remote:folder>|off|test|now|status
+       | service on|off|status | drive set <remote:folder>|off|test|now|check|status
                                      optional git sync with a private repo (+ Drive copy); off by default
 
 Notes and memory are never touched by deploy.
@@ -263,7 +263,7 @@ def main() -> None:
     p = sub.add_parser("sync", help="optional git sync with a private repo, and a Drive copy (off by default)")
     p.add_argument("action", nargs="?", default="now", choices=syncCli.ACTIONS)
     p.add_argument("values", nargs="*", help="remote url, mode, minutes, on|off|status, drive action ...")
-    p.add_argument("--json", dest="asJson", action="store_true", help="with status / drive test: JSON")
+    p.add_argument("--json", dest="asJson", action="store_true", help="with status / drive test / drive check: JSON")
     p.add_argument("--brain", type=Path, help="brain folder")
     args = parser.parse_args()
 

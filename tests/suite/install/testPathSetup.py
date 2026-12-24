@@ -95,6 +95,24 @@ class TestExe(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(left, [])
 
+    def testMadeAnewWhenItsPythonIsGoneOrItIsOld(self):
+        exe = self.runtime / pathSetup.EXE
+        with mock.patch.object(pathSetup, "python", return_value=str(self.runtime / "gone/python.exe")):
+            self.assertFalse(pathSetup.makeExe(self.runtime))  # it does not start: brain.cmd stays
+        self.assertFalse(exe.exists())
+        self.assertTrue(pathSetup.makeExe(self.runtime))
+        good = exe.read_bytes()
+        shebang = f'#!"{pathSetup.python()}"'.encode()
+        self.assertEqual(good.count(shebang), 1)
+        for old in (b"#!/usr/bin/env python", b'#!"C:\\no such\\python.exe"'):  # 0.26 to 0.27.0; a Python that was removed
+            for made in (pathSetup.heal, pathSetup.refresh):  # at session start; after an update
+                exe.write_bytes(good.replace(shebang, old))
+                made(self.runtime)
+                self.assertEqual((exe.read_bytes().count(shebang), exe.read_bytes().count(old)), (1, 0))  # the zip in it holds the time
+        before = exe.stat().st_mtime_ns
+        pathSetup.heal(self.runtime)
+        self.assertEqual(exe.stat().st_mtime_ns, before)  # a good one is left alone
+
     def testOnOffAndUpdate(self):
         store = {"Path": (r"C:\a", 2)}
         key = contextlib.nullcontext()

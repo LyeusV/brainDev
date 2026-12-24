@@ -67,7 +67,7 @@ def moveTask(store, body: dict) -> dict:
     proof = optional(body.get("proof"))
     if not isinstance(rel, str) or status not in taskNotes.STATUSES or not isinstance(version, str):
         raise PanelError(400, "badInput")
-    store.path(rel)  # visible note, else NotAllowed
+    rel = store.rel(store.path(rel))  # visible note, else NotAllowed; the checked path from here on
     return boardCall(store, lambda: taskNotes.move(store.brain, rel, status, version, proof))
 
 
@@ -76,7 +76,7 @@ def editTask(store, body: dict) -> dict:
     rel, version = body.get("path"), body.get("hash")
     if not isinstance(rel, str) or not isinstance(version, str):
         raise PanelError(400, "badInput")
-    store.path(rel)
+    rel = store.rel(store.path(rel))
     values = {}
     for key in ("title", "due", "doneWhen", "status", "project"):
         if body.get(key) is not None:
@@ -99,6 +99,7 @@ def trashTask(store, body: dict) -> dict:
     if not isinstance(rel, str) or not isinstance(version, str):
         raise PanelError(400, "badInput")
     path = store.path(rel)
+    rel = store.rel(path)
     t = taskNotes.load(store.brain, path) if path.is_file() else None
     if t is None:
         raise PanelError(404, "notFound")

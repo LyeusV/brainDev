@@ -183,6 +183,23 @@ class TestTasks(unittest.TestCase):
         self.assertIn("Tasks: 2 open", build.build(self.brain))
         self.assertEqual(tasks.contextLine(self.brain, project="shop"), "")
 
+    def testContextLineNamesWhatIsDueSoon(self):
+        day = lambda n: f"{date.today() + timedelta(days=n):%Y-%m-%d}"  # noqa: E731
+        tasks.add(self.brain, "Four days", due=day(4))
+        self.assertEqual(tasks.contextLine(self.brain), "")  # nothing near: no line
+        tasks.add(self.brain, "Three days", due=day(3))
+        tasks.add(self.brain, "Bad day", due=day(1))
+        bad = next(t for t in tasks.all(self.brain) if t["title"] == "Bad day")
+        file = self.brain / bad["path"]
+        file.write_bytes(file.read_bytes().replace(day(1).encode(), b"2026-13-45"))  # typed by hand: never breaks the start
+        self.assertEqual(tasks.contextLine(self.brain), f"Tasks: 3 open; due: Three days ({day(3)}). List: brain task list.")
+        for n in (-9, -8, -1, 0, 2):
+            tasks.add(self.brain, f"Day {n}", due=day(n))
+        line = tasks.contextLine(self.brain)
+        self.assertEqual(line, f"Tasks: 8 open; due: Day 0 (today), Day -1 (late {day(-1)}), Day 2 ({day(2)}), Three days ({day(3)}) +2. "
+                               "List: brain task list.")
+        self.assertIn(line, build.build(self.brain))
+
     def testBoard(self):
         store = Store(self.brain)
         data = panel.addTask(store, {"title": "Board task", "due": "", "doneWhen": "it works"})

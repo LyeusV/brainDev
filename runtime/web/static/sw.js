@@ -1,8 +1,8 @@
 // Service worker (server mode only): the page itself opens without a connection. It keeps only the built page (html,
 // scripts, styles, fonts), never a note or anything under /api/. The network goes first, so a new version and the
 // login page are always seen; the kept page is used when there is no answer.
-const CACHE = "brainPage-1047e3d97492";
-const FILES = ["/assets/Editor-BzhupO8E.js","/assets/force-graph-E3H9Tsii.js","/assets/index-DkAQSPIh.js","/assets/poppins-latin-400-normal-cpxAROuN.woff2","/assets/poppins-latin-500-normal-C8OXljZJ.woff2","/assets/poppins-latin-600-normal-zEkxB9Mr.woff2","/assets/poppins-latin-ext-400-normal-by3JarPu.woff2","/assets/poppins-latin-ext-500-normal-CK-6C4Hw.woff2","/assets/poppins-latin-ext-600-normal-CAhIAdZj.woff2","/icon.svg"];
+const CACHE = "brainPage-70a408c46f0b";
+const FILES = ["/assets/Editor-BNNqx5b2.js","/assets/force-graph-DzuFemtM.js","/assets/index-BAtrBzLC.js","/assets/poppins-latin-400-normal-cpxAROuN.woff2","/assets/poppins-latin-500-normal-C8OXljZJ.woff2","/assets/poppins-latin-600-normal-zEkxB9Mr.woff2","/assets/poppins-latin-ext-400-normal-by3JarPu.woff2","/assets/poppins-latin-ext-500-normal-CK-6C4Hw.woff2","/assets/poppins-latin-ext-600-normal-CAhIAdZj.woff2","/icon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {

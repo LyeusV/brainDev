@@ -10,7 +10,8 @@ How it stays safe with two machines (PC and server) writing at the same time (br
    the change.
 4. notes that are gone without the trash are kept, many at once stop the sync (sync/guard.py).
 5. one sync at a time per clone: file lock in .git/brain/.
-Local work is one pending commit, amended after each answer and pushed as one commit (small history).
+Local work is one pending commit, amended after each answer and pushed as one commit (small history). A commit whose push got
+no answer is not amended any more (TRIED): the remote may have it, and the next turn would take it for another machine's work.
 
 Modes (decision 2026-12-21): a turn = commit local work, pull, push; sending and taking happen in the same turn.
   live      a turn every minute (sync/service.py, a background service)   (default)
@@ -53,6 +54,7 @@ DRIVE_STALE = 28 * 3600    # seconds: an older last Drive backup is a warning (d
 STATUS_REF = "refs/brain/status/"
 STATUS_BRANCH = "brainStatus-"  # fallback when a remote refuses refs outside heads/tags
 SEEN = "refs/brainSeen/"
+TRIED = "refs/brainTried/main"  # the commit a push was tried with, until the remote's answer is known
 CONFIG_BACKUP = "config.backup.json"
 FAILS = 3                  # failed turns in a row: a warning, without waiting for STALE
 MAX_FILE = 95 * 1024 * 1024  # GitHub refuses a push with a file over 100 MB, and then every later one
@@ -238,17 +240,28 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     noteLook(brain, look, waiting)
     head, old, remote, _ = heads(brain)
     new = git.text(brain, "write-tree") if look.changed or not head else old
-    if head and new == old and count(brain, remote, head) < 2:
+    tried, ours = pending(brain, head, remote)
+    if head and new == old and ours < 2:
         return False
     if head and new != old:
         new = keepLost(brain, tree.ls(brain, head), new, deleted)
-    parent = git.text(brain, "merge-base", head, remote, check=False) if head and remote else head
+    parent = tried or (git.text(brain, "merge-base", head, remote, check=False) if head and remote else head)
     if parent and new == git.text(brain, "rev-parse", parent + "^{tree}"):
         commit = parent
     else:
         commit = commitTree(brain, cfg, new, parent)
     git.run(brain, "update-ref", "-m", "brain sync", "HEAD", commit)
     return commit != head
+
+
+def pending(brain: Path, head: str | None, remote: str | None) -> tuple[str, int]:
+    """(the newest local commit that the remote may have although it did not say so, or ""; how many commits after it, or after
+    the remote's: those may be made one)."""
+    if not head or not remote or head == remote:
+        return "", 0
+    commits = git.text(brain, "rev-list", "--topo-order", f"{remote}..{head}").split()
+    tried = git.text(brain, "rev-parse", "-q", "--verify", TRIED, check=False)
+    return (tried, commits.index(tried)) if tried in commits else ("", len(commits))
 
 
 def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
@@ -336,15 +349,17 @@ def pushNow(brain: Path, cfg: dict) -> bool:
         commit, _, remote, _ = heads(brain)
         if count(brain, remote, commit) == 0:
             return False
+        git.run(brain, "update-ref", TRIED, commit)  # before the push: the answer may never come
         out = git.net(brain, "push", "-q", REMOTE, f"{commit}:refs/heads/{BRANCH}", check=False, author=cfg["machine"])
         if out.returncode == 0:
-            git.run(brain, "update-ref", remoteRef(), commit)
+            git.run(brain, "update-ref", "--stdin", data=f"update {remoteRef()} {commit}\ndelete {TRIED}\n".encode())
             guard.sent(brain, commit)
             updateState(brain, lastPush=time.time())
             return True
         err = out.stderr.decode("utf-8", "replace")
         if "rejected" not in err and "fetch first" not in err and "non-fast-forward" not in err:
             raise SyncError("push failed: " + (err.strip().splitlines() or ["?"])[-1])
+        git.run(brain, "update-ref", "-d", TRIED)  # a clear no: the remote does not have it, and what it refused must not stay in the history
         if "GH0" in err or "hook declined" in err or "exceeds" in err:  # refused for its content: trying again is no use
             said = [x.removeprefix("remote:").strip() for x in err.splitlines() if x.startswith("remote:")]
             raise SyncError("the remote refused the push: " + " ".join(x for x in said if x)[:240])
@@ -381,6 +396,8 @@ def publishStatus(brain: Path, cfg: dict) -> None:
     last = st.get("lastDrive") or {}
     if cfg.get("drive") and last:  # the other machines show (and warn about) this machine's Drive backup
         info["drive"] = {"time": last.get("time"), "stamp": last.get("stamp"), "ok": bool(last.get("ok"))}
+        if last.get("why"):  # one word (drive.REASONS), never rclone's text: it may name notes
+            info["drive"].update(why=last["why"], remote=cfg["drive"].split(":")[0] + ":")
     sha = git.text(brain, "commit-tree", git.EMPTY_TREE, "-m", json.dumps(info), author=cfg["machine"])
     branch = f"refs/heads/{STATUS_BRANCH}{cfg['machine']}"
     ok = pushRef(brain, "+" + sha, branch if st.get("statusBranch") else f"{STATUS_REF}{cfg['machine']}")
@@ -424,7 +441,8 @@ def machines(brain: Path, cfg: dict, now: float | None = None) -> list[dict]:
         drive = info.get("drive")
         if isinstance(drive, dict) and isinstance(drive.get("time"), str):
             entry["drive"] = {"time": drive["time"][:16], "ok": bool(drive.get("ok")),
-                              "stamp": float(drive["stamp"]) if isinstance(drive.get("stamp"), (int, float)) else 0.0}
+                              "stamp": float(drive["stamp"]) if isinstance(drive.get("stamp"), (int, float)) else 0.0,
+                              "why": drive.get("why"), "remote": drive.get("remote")}
         if entry["machine"] not in found or last > found[entry["machine"]]["lastSync"]:
             found[entry["machine"]] = entry
     return sorted(found.values(), key=lambda e: e["machine"])
@@ -503,12 +521,19 @@ def warnings(brain: Path, now: float | None = None, others: list[dict] | None = 
             found.append({"kind": "other", "machine": o["machine"], "hours": o["hoursAgo"],
                           "text": f"brain sync: {o['machine']} last synced "
                           f"{ago} (turned off, or its sync has stopped: brain sync status there)"})
-    drives = [(cfg["machine"], cfg["mode"], st.get("lastDrive") or {})] if cfg.get("drive") else []
+    from sync import drive  # noqa: PLC0415
+    drives = [(cfg["machine"], cfg["mode"], {**(st.get("lastDrive") or {}), "remote": cfg["drive"]})] if cfg.get("drive") else []
     drives += [(o["machine"], o["mode"], o["drive"]) for o in others if o.get("drive")]
     for machine, mode, last in drives:
+        if not last.get("time"):
+            last = {}
         if last and not last.get("ok", True):
+            there = machine != cfg["machine"]
+            why = drive.explain(last.get("why"), last.get("remote"), there)
             found.append({"kind": "drive", "machine": machine, "failed": True, "time": last.get("time"),
-                          "text": f"brain sync: Drive backup on {machine} failed {last.get('time')}"})
+                          "why": last["why"] if why else "", "remote": drive.nameOf(last.get("remote")),
+                          "text": f"brain sync: Drive backup on {machine} failed {last.get('time')}: "
+                          + (why or f"see `brain sync drive status`{' there' if there else ''}")})
         elif mode != "manual" and (not last or now - float(last.get("stamp") or 0) > DRIVE_STALE):
             when = last.get("time") if last else "never"
             found.append({"kind": "drive", "machine": machine, "failed": False, "time": last.get("time") if last else None,
@@ -611,7 +636,8 @@ def turnLocked(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, bool, li
 def recoverLeftovers(brain: Path) -> None:
     """With the sync lock held: what a git step killed midway (machine off, systemctl stop) leaves behind."""
     g = Path(brain) / ".git"
-    for f, age in [(g / "index.lock", 600), (g / "HEAD.lock", 600), *((f, 3600) for f in (g / "objects" / "pack").glob("tmp_*"))]:
+    locks = [*g.glob("*.lock"), *(g / "brain").glob("*.index.lock"), *(g / "refs").rglob("*.lock")]  # git's own; never brain's *.lock
+    for f, age in [*((f, 600) for f in locks), *((f, 3600) for f in (g / "objects" / "pack").glob("tmp_*"))]:
         try:
             if time.time() - f.stat().st_mtime > age:
                 f.unlink()

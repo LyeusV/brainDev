@@ -129,7 +129,7 @@ def run(brain: Path, action: str, values: list[str], asJson: bool = False) -> in
                     drive.test(brain)
                     sync.updateState(brain, driveTestError=None)
                 except (drive.DriveError, OSError) as e:
-                    sync.updateState(brain, driveTestError=str(e)[:300])
+                    sync.updateState(brain, driveTestError=str(e) if isinstance(e, drive.DriveError) else drive.short(str(e)))
                 finally:
                     sync.updateState(brain, driveTestRunning=None)
             elif values and values[0] == "code":
@@ -174,6 +174,17 @@ def driveCommand(brain: Path, values: list[str], asJson: bool) -> int:
         print(json.dumps(r, indent=1) if asJson else
               f"{r['remote']} reachable; a backup now would copy {r['wouldChange']['copy']} and remove "
               f"{r['wouldChange']['delete']} file(s) there (removed ones are kept in the Old folder)")
+    elif what == "check":
+        r = drive.check(brain)
+        if asJson:
+            print(json.dumps({**r, "wrong": [fsUtil.inWords(p) for p in r["wrong"]]}, indent=1))
+        else:
+            since = f"{r['changed']} changed here since the backup of {r['time']}" if r["changed"] else f"backup of {r['time']}"
+            names = list(dict.fromkeys(map(fsUtil.inWords, r["wrong"])))
+            print(f"the copy in {r['remote']} is " + (f"whole: {r['same']} files are the same, {since}" if not r["wrong"] else
+                  f"NOT whole: {len(r['wrong'])} files are missing or different there ({', '.join(names[:3])}{' ...' if len(names) > 3 else ''}); "
+                  "brain sync drive now copies them again"))
+        return 1 if r["wrong"] else 0
     elif what == "now":
         start = time.time()
         r = drive.now(brain)
@@ -182,7 +193,8 @@ def driveCommand(brain: Path, values: list[str], asJson: bool) -> int:
     elif what == "status":
         last = sync.state(brain).get("lastDrive") or {}
         print(f"drive: {sync.config(brain).get('drive') or 'off'}; last backup {last.get('time', 'never')}"
-              + ("" if last.get("ok", True) else f" FAILED: {last.get('message')}"))
+              + ("" if last.get("ok", True) else " FAILED: " + " / ".join(filter(None, dict.fromkeys([
+                  drive.explain(last.get("why"), sync.config(brain).get("drive")), fsUtil.hidePrivate(str(last.get("message") or ""))])))))
     else:
-        sys.exit("usage: brain sync drive set <remote:folder>|off|test|now|status")
+        sys.exit("usage: brain sync drive set <remote:folder>|off|test|now|check|status")
     return 0

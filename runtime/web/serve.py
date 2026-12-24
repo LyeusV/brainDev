@@ -73,7 +73,8 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in r.headers.items():
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(r.body)))
-        if method == "POST" and r.status >= 400:
+        unread = method != "POST" and (self.headers.get("content-length", "0") != "0" or self.headers.get("transfer-encoding"))
+        if unread or method == "POST" and r.status >= 400:
             self.close_connection = True  # an unread body must not be taken for the next request
             self.send_header("Connection", "close")
         self.end_headers()

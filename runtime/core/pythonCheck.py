@@ -3,9 +3,10 @@
 Finding it on the PATH is not enough: on Windows without Python, `python` is a Microsoft Store placeholder that runs nothing.
 """
 
-import shutil
 import subprocess
 from functools import lru_cache
+
+from core import programs
 
 OLDEST = (3, 10)  # README; brain.py checks the Python that runs it
 
@@ -14,7 +15,7 @@ OLDEST = (3, 10)  # README; brain.py checks the Python that runs it
 def problem(exe: str) -> str:
     """"" when exe runs Python OLDEST or newer, else what is wrong with it. Only the plain names are run: a hook file of a
     linked project may name any program, that one is only looked for."""
-    path = shutil.which(exe)
+    path = programs.which(exe)
     if not path:
         return "which is not found"
     if exe not in ("python", "python3"):

@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 import host
-from core import fsUtil, lock
+from core import fsUtil, lock, paths
 from sync import guard, sync
 from sync.git import GitError
 
@@ -131,8 +131,10 @@ def endMain() -> None:
 def newCode(brain: Path) -> None:
     """The hook files of the new version that sync brought; the new code itself writes them (a process of its own)."""
     from clients import link  # noqa: PLC0415
+    from install import pathSetup  # noqa: PLC0415
     try:
         link.afterNewCode(brain)
+        pathSetup.refresh(brain / paths.RUNTIME_DIR)
     except (OSError, lock.Busy, fsUtil.WriteRefused) as e:  # brain doctor --fix does it too
         sync.recordError(brain, e)
 

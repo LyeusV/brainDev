@@ -27,7 +27,7 @@
     if (w.kind === "waiting") return t("sync.warnWaiting", { path: w.path });
     if (w.kind === "lost") return t("sync.warnLost", { n: w.paths.length, paths: w.paths.slice(0, 3).join(", ") + (w.paths.length > 3 ? " ..." : "") });
     if (w.kind !== "drive") return w.text;
-    return w.failed ? t("sync.warnDriveFailed", { m: w.machine, time: w.time })
+    return w.failed ? t("sync.warnDriveFailed", { m: w.machine, time: w.time }) + (w.why ? " " + t(`sync.why.${w.why}`, { remote: w.remote }) : "")
                     : t("sync.warnDriveOld", { m: w.machine, time: w.time ?? t("never") });
   }
 

@@ -427,7 +427,7 @@ class TestTitleFetch(unittest.TestCase):
     def testCertErrorUsesCurl(self):
         done = mock.Mock(returncode=0, stdout=b"<title>Evren</title>\n200\ntext/html\n")
         with mock.patch("capture.fetch.download", self.certError), \
-                mock.patch("shutil.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
+                mock.patch("core.programs.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
                 mock.patch("subprocess.run", return_value=done) as run:
             self.assertEqual(REAL_FETCH("https://example.org/"), "Evren")
         args = run.call_args[0][0]
@@ -436,10 +436,10 @@ class TestTitleFetch(unittest.TestCase):
         self.assertEqual(args[-2:], ["--url", "https://example.org/"])
 
     def testCurlMissingOrFailing(self):
-        with mock.patch("capture.fetch.download", self.certError), mock.patch("shutil.which", return_value=None):
+        with mock.patch("capture.fetch.download", self.certError), mock.patch("core.programs.which", return_value=None):
             self.assertIsNone(REAL_FETCH("https://example.org/"))
         with mock.patch("capture.fetch.download", self.certError), \
-                mock.patch("shutil.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
+                mock.patch("core.programs.which", return_value="curl"), mock.patch("capture.fetch.addresses", return_value=["93.184.215.14"]), \
                 mock.patch("subprocess.run", return_value=mock.Mock(returncode=60, stdout=b"")):
             self.assertIsNone(REAL_FETCH("https://example.org/"))
 

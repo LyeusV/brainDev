@@ -16,7 +16,7 @@ import contextlib
 import hashlib
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import fsUtil, lock, names
@@ -26,6 +26,7 @@ from safety.textClean import fold
 STATUSES = ("inbox", "active", "waiting", "blocked", "done", "cancelled")
 OPEN = ("inbox", "active", "waiting", "blocked")
 LABEL = 40  # characters of a title in the session start line
+SOON = 3    # days: a task due by then is in that line too
 SKIP = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian", "trash", ".raw", "private",
                   "archive", "templates", "node_modules"})
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*\r?\n", re.S)
@@ -242,11 +243,7 @@ def today() -> str:
 
 
 def checkDue(due: str | None) -> None:
-    try:
-        ok = not due or re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) and date.fromisoformat(due)
-    except ValueError:  # 2026-13-45
-        ok = False
-    if not ok:
+    if due and not isDay(due):
         raise TaskError("due must be a real day, YYYY-MM-DD")
 
 
@@ -412,20 +409,30 @@ def edit(brain: Path, rel: str, expected: str, title: str | None = None, due: st
     return load(brain, target)
 
 
+def isDay(text: str) -> bool:
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text or "") and date.fromisoformat(text))
+    except ValueError:  # 2026-13-45, typed by hand
+        return False
+
+
 def due(t: dict) -> str:
     """'late', 'today' or ''."""
-    if t["status"] not in OPEN or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", t["due"] or ""):
+    if t["status"] not in OPEN or not isDay(t["due"]):
         return ""
     return "late" if t["due"] < today() else "today" if t["due"] == today() else ""
 
 
 def contextLine(brain: Path, project: str | None = None, limit: int = 4) -> str:
-    """One session start line: open task count, due today, late (names cut). '' when nothing is due."""
+    """One session start line: open task count, the late ones and those due today or within SOON days (names cut), the nearest day
+    first. '' when nothing is due."""
     found = [t for t in all(brain) if t["status"] in OPEN and (not project or ofProject(t, project))]
-    hot = [t for t in found if due(t)]
+    until = f"{date.today() + timedelta(days=SOON):%Y-%m-%d}"
+    near = lambda t: abs((date.fromisoformat(t["due"]) - date.today()).days)  # noqa: E731
+    hot = sorted((t for t in found if due(t) or isDay(t["due"]) and t["due"] <= until), key=near)
     if not hot:
         return ""
-    shown = ", ".join(f"{label(t)} ({'late ' + t['due'] if due(t) == 'late' else 'today'})"
+    shown = ", ".join(f"{label(t)} ({ {'late': 'late ' + t['due'], 'today': 'today'}.get(due(t), t['due'])})"
                       for t in hot[:limit]) + (f" +{len(hot) - limit}" if len(hot) > limit else "")
     return f"Tasks: {len(found)} open; due: {shown}. List: brain task list."
 
