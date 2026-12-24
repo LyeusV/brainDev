@@ -231,12 +231,12 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     deleted: what to do with many notes that are gone: "" stop, "restore", "deleted" (let them go)."""
     if own := tree.ownWork(brain):
         raise SyncError(f"a git merge or rebase of yours is not finished in the brain ({own}); finish or abort it, then sync goes on")
-    changed, waiting = tree.keepBytes(brain, cfg["machine"]), []
+    waiting = []
     if there := tree.readWaiting(brain):
         with journal.others(brain, "sync", there.get("paths", {})) as touched:
             waiting = tree.finish(brain, touched)
+    waiting += tree.keepBytes(brain, cfg["machine"])
     look = tree.stage(brain, MAX_FILE)
-    look.changed |= changed
     if state(brain).get("repos") is None or look.repos != state(brain)["repos"]:
         look.changed |= tree.dropRepos(brain)
     noteLook(brain, look, waiting)

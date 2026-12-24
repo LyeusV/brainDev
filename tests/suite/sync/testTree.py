@@ -616,6 +616,11 @@ class TestLossBrake(Two):
 
     LOGO = b"\x89PNG\r\n\x1a\n\0\r\n\n"
 
+    def asBefore(self) -> None:
+        """Both machines as 0.28.0 left them."""
+        for x in (self.a, self.b):
+            (x / ".git" / tree.ATTRIBUTES).unlink(missing_ok=True)
+
     def testPicturesInAProjectWithLineEndRules(self):
         """`* text` in a downloaded project: git changed the line ends in its pictures too."""
         for n, rule in enumerate(("text eol=lf", "text eol=crlf", "eol=lf", "eol=crlf")):
@@ -639,7 +644,7 @@ class TestLossBrake(Two):
                 for f in rules:
                     f.write_bytes(b"# mine")
                 logo = f"resources/{n}/logo.png"
-                with mock.patch.object(tree, "keepBytes", return_value=False):
+                with mock.patch.object(tree, "keepBytes", return_value=[]):
                     write(self.a, f"resources/{n}/.gitattributes", f"* {rule}\n")
                     (self.a / logo).write_bytes(self.LOGO)
                     self.meet(clean=False)
@@ -653,8 +658,9 @@ class TestLossBrake(Two):
 
     def testAFileThatLooksLikeGitsWorkIsKeptWhereItStarted(self):
         """Every line end of the original is CRLF, as if git had written it."""
+        self.asBefore()
         data = b"solid x\r\nfacet\r\n"
-        with mock.patch.object(tree, "keepBytes", return_value=False):
+        with mock.patch.object(tree, "keepBytes", return_value=[]):
             write(self.a, "resources/p/.gitattributes", "* text eol=crlf\n")
             (self.a / "resources/p/part.stl").write_bytes(data)
             self.meet(clean=False)
@@ -664,18 +670,40 @@ class TestLossBrake(Two):
 
     @unittest.skipUnless(os.name == "nt", "Windows only: a file nobody else may read")
     def testAPictureHeldOpenIsMendedLater(self):
-        with mock.patch.object(tree, "keepBytes", return_value=False):
+        """Whoever holds it, and on whichever machine: the other pictures travel whole meanwhile, and this one after it."""
+        cases = [(rule, 0, here) for rule in ("text eol=lf", "text eol=crlf", "eol=crlf") for here in (self.a, self.b)] + [("text eol=crlf", 1, self.b)]
+        for n, (rule, share, here) in enumerate(cases):
+            with self.subTest(rule=rule, share=share, here=here.name):
+                self.asBefore()
+                logo, open_ = f"resources/{n}/logo.png", f"resources/{n}/open.png"
+                with mock.patch.object(tree, "keepBytes", return_value=[]):
+                    write(self.a, f"resources/{n}/.gitattributes", f"* {rule}\n")
+                    for name in (logo, open_):
+                        (self.a / name).write_bytes(self.LOGO)
+                    self.meet(clean=False)
+                p = hold(self, here / open_, share)
+                for x in (self.a, self.b, self.a):
+                    sync.syncNow(x)
+                self.assertEqual([(x / logo).read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
+                p.kill()
+                p.wait()
+                self.meet(clean=False)
+                self.meet(clean=False)
+                for x in (self.a, self.b):
+                    self.assertEqual((x / open_).read_bytes(), self.LOGO)
+                    self.assertEqual(tree.readWaiting(x).get("paths", {}), {})
+
+    def testAStopBeforeTheRulesStartsOver(self):
+        self.asBefore()
+        with mock.patch.object(tree, "keepBytes", return_value=[]):
             write(self.a, "resources/p/.gitattributes", "* text eol=crlf\n")
             (self.a / "resources/p/logo.png").write_bytes(self.LOGO)
             self.meet(clean=False)
-        p = hold(self, self.b / "resources/p/logo.png", 0)
-        sync.syncNow(self.b)
-        self.assertFalse((self.b / ".git" / tree.ATTRIBUTES).exists())
-        p.kill()
-        p.wait()
-        for _ in range(2):
-            write(self.a, "notes/more.md", f"{_}\n")
-            self.meet(clean=False)
+        for x in (self.a, self.b):
+            with mock.patch.object(tree, "lookAgain", side_effect=tree.GitError("stopped")), self.assertRaises(tree.GitError):
+                sync.commitLocal(x, sync.config(x))
+        self.meet(clean=False)
+        self.meet(clean=False)
         self.assertEqual([(x / "resources/p/logo.png").read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
 
     def testPicturesInAFreshClone(self):

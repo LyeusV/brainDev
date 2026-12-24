@@ -144,37 +144,41 @@ def put(brain: Path, paths: list[str]) -> None:
         git.run(brain, "update-index", "-z", "--add", "--remove", "--replace", "--stdin", data=git.lines(paths))
 
 
-def keepBytes(brain: Path, machine: str) -> bool:
+def keepBytes(brain: Path, machine: str) -> list[str]:
     """Once per machine: git leaves the line ends of BINARY files alone, whatever a folder in the brain says. Until 0.28.0 a
     downloaded project with `* text` had its pictures changed on their way: the other machines got broken ones. The one here is
-    whole and goes out again, unless git wrote it (byGit). True if anything is to be committed."""
+    whole and goes out again, unless git wrote it: then git's own is put in place. Returns the files that wait, held by a program."""
     letters = lambda end: "".join(f"[{c}{c.upper()}]" if c.isalpha() else c for c in end)  # noqa: E731
     lines = "".join(f"*.{letters(end)} -text\n" for end in BINARY).encode()
     file = brain / ".git" / ATTRIBUTES
     old = file.read_bytes() if file.is_file() else b""
     if lines in old:
-        return False
-    waiting, held = readWaiting(brain).get("paths", {}), {}
+        return []
+    data, files, late_ = readWaiting(brain), {}, {}
     for line in git.names(git.run(brain, "ls-files", "-s", "-z").stdout):
         meta, _, path = line.partition("\t")
-        if meta.startswith((FILE, PROGRAM)) and path.rpartition(".")[2].lower() in BINARY and path not in waiting:
-            held[path] = tuple(meta.split(" ")[:2])
-    found = git.names(git.run(brain, "check-attr", "-z", "--stdin", "text", "eol", data=git.lines(held)).stdout)
+        if meta.startswith((FILE, PROGRAM)) and path.rpartition(".")[2].lower() in BINARY and path not in data.get("paths", {}):
+            files[path] = meta.split(" ")[:2]
+    found = git.names(git.run(brain, "check-attr", "-z", "--stdin", "text", "eol", data=git.lines(files)).stdout)
     asText = {("set", eol) for eol in ("unspecified", "lf", "crlf")} | {("unspecified", "lf"), ("unspecified", "crlf")}
-    held = {p: held[p] for p, text, eol in zip(found[::6], found[2::6], found[5::6]) if (text, eol) in asText and (brain / p).is_file()}
-    was = export(brain, held)
-    try:
-        for path, (_, sha_) in held.items():
+    files = {p: files[p] for p, text, eol in zip(found[::6], found[2::6], found[5::6]) if (text, eol) in asText and (brain / p).is_file()}
+    was = export(brain, files)
+    for path, (mode, sha_) in files.items():
+        made, kept, here = (was / path).read_bytes(), blob(brain, sha_), None
+        try:
             here = Path(fsUtil.longPath(brain / path)).read_bytes()
-            if here == (was / path).read_bytes() != (kept := blob(brain, sha_)) and byGit(brain, path, here, machine):
+            if here == made != kept and byGit(brain, path, here, machine):
                 fsUtil.atomicWrite(brain / path, kept, root=brain)
-    except OSError:  # held by a program: all as before, tried again with the next turn
-        return False
+        except OSError:  # held by a program: finish() goes on with it, and nothing of it is sent until then
+            known = here is not None or byGit(brain, path, b"", machine)
+            late_[path] = [[mode, keep(brain, made)] if known else None, [mode, sha_]]
     export(brain, {})  # clears its folder
+    if late_:
+        writeWaiting(brain, {**data, "paths": {**data.get("paths", {}), **late_}})
+    lookAgain(brain, files)
     file.parent.mkdir(exist_ok=True)
-    file.write_bytes(old + (b"" if not old or old.endswith(b"\n") else b"\n") + lines)
-    putAnew(brain, list(held))
-    return bool(held)
+    file.write_bytes(old + (b"" if not old or old.endswith(b"\n") else b"\n") + lines)  # last: a kill before it starts all over
+    return sorted(late_)
 
 
 def byGit(brain: Path, path: str, here: bytes, machine: str) -> bool:
@@ -184,10 +188,10 @@ def byGit(brain: Path, path: str, here: bytes, machine: str) -> bool:
         or git.text(brain, "log", "-1", "--diff-filter=A", "--format=%an", "HEAD", "--", f":(literal){path}", check=False) != machine
 
 
-def putAnew(brain: Path, paths: list[str]) -> None:
-    """Into the index also when git takes them for unchanged."""
-    if paths:
-        git.run(brain, "--literal-pathspecs", "add", "--renormalize", "--pathspec-from-file=-", "--pathspec-file-nul", data=git.lines(paths))
+def lookAgain(brain: Path, entries: Tree) -> None:
+    """Git reads these files the next time, also when it takes them for unchanged."""
+    if entries:
+        git.run(brain, "update-index", "-z", "--index-info", data=git.lines(f"{mode} {sha_}\t{p}" for p, (mode, sha_) in entries.items()))
 
 
 def dropRepos(brain: Path) -> bool:
@@ -199,7 +203,9 @@ def dropRepos(brain: Path) -> bool:
     rules = git.run(brain, "check-attr", "-z", "--stdin", "filter", data=git.lines([x.partition("\t")[2] for x in lines])).stdout
     found = git.names(rules)
     if big := [p for p, value in zip(found[::3], found[2::3]) if value == "lfs" and (brain / p).is_file()]:
-        putAnew(brain, big)
+        entries = {path: meta.split(" ")[:2] for meta, _, path in (x.partition("\t") for x in lines)}
+        lookAgain(brain, {p: entries[p] for p in big})
+        put(brain, big)
     return bool(inner or big)
 
 
