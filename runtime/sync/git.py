@@ -12,6 +12,7 @@ LOCAL_TIMEOUT = 120
 NET_TIMEOUT = 1800  # a big file on a slow line takes long; a dead line is noticed by SLOW after 20 s
 SLOW = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+EMAIL = "brain@local"  # of every commit brain makes
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree (sha1 repositories)
 # the user's own git settings must not change or stop the sync: line ends, hooks, commit signing, what git ignores or filters everywhere
 FIXED = ("-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.longpaths=true",
@@ -33,7 +34,7 @@ def env(author: str, extra: dict | None = None) -> dict:
     e.update({"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_EDITOR": "true",
               "GIT_SEQUENCE_EDITOR": "true", "GIT_MERGE_AUTOEDIT": "no", "LC_ALL": "C", "LANG": "C",
               "GIT_AUTHOR_NAME": author, "GIT_COMMITTER_NAME": author,
-              "GIT_AUTHOR_EMAIL": "brain@local", "GIT_COMMITTER_EMAIL": "brain@local"})
+              "GIT_AUTHOR_EMAIL": EMAIL, "GIT_COMMITTER_EMAIL": EMAIL})
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # set when git itself started us (a hook of another repo)
         e.pop(name, None)
     e.update(extra or {})

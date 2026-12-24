@@ -309,6 +309,63 @@ class TestLostAnswer(SyncCase):
         self.assertEqual(sync.tick(self.b), "pushed")
 
 
+class TestFirstPush(unittest.TestCase):
+    """What the remote refuses in the very first push can leave the history too."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.remote, self.brain = Path(tmp.name) / "remote.git", Path(tmp.name) / "pc"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
+        hook = self.remote / "hooks" / "pre-receive"
+        hook.write_bytes(b"#!/bin/sh\nread old new ref\ncase $ref in refs/heads/main) ;; *) exit 0;; esac\n"
+                         b"git log --format= -p --root $new | grep -q SECRETWORD && exit 1\nexit 0\n")
+        hook.chmod(0o755)
+        write(self.brain, "AGENTS.md", "# brain\n")
+        write(self.brain, "n.md", "SECRETWORD\n")
+
+    def testRefusedFirstCommitIsMadeAnew(self):
+        with self.assertRaisesRegex(sync.SyncError, "refused"):
+            sync.init(self.brain, str(self.remote))
+        write(self.brain, "more.md", "work goes on\n")
+        self.assertTrue(sync.tick(self.brain).startswith("error"))
+        write(self.brain, "n.md", "fine\n")
+        self.assertEqual(sync.tick(self.brain), "pushed")
+        self.assertEqual(git(self.remote, "rev-list", "--count", "main"), "1")
+
+    def testHistoryOfTheUserIsKept(self):
+        git(self.brain, "init", "-q", "-b", "main")
+        git(self.brain, "add", "AGENTS.md")
+        git(self.brain, "-c", "user.name=me", "-c", "user.email=me@example.com", "commit", "-q", "-m", "mine")
+        with self.assertRaises(sync.SyncError):
+            sync.init(self.brain, str(self.remote))
+        write(self.brain, "n.md", "fine\n")
+        sync.tick(self.brain)
+        self.assertIn("mine", git(self.brain, "log", "--format=%s"))
+
+    def testHistoryOfACloneIsKept(self):
+        """A new computer: cloned, then given another address before its first turn."""
+        write(self.brain, "n.md", "fine\n")
+        sync.init(self.brain, str(self.remote))
+        write(self.brain, "n.md", "fine again\n")
+        sync.tick(self.brain)
+        clone, other = self.brain.with_name("clone"), self.brain.with_name("other.git")
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(clone)], check=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(other)], check=True)
+        sync.init(clone, str(other))
+        self.assertGreater(int(git(other, "rev-list", "--count", "main")), 1)
+
+    def testHistoryIsKeptWhenTheRemoteIsMadeAnew(self):
+        write(self.brain, "n.md", "fine\n")
+        sync.init(self.brain, str(self.remote))
+        write(self.brain, "n.md", "fine again\n")
+        self.assertEqual(sync.tick(self.brain), "pushed")
+        git(self.remote, "update-ref", "-d", "refs/heads/main")
+        write(self.brain, "n.md", "and again\n")
+        self.assertEqual(sync.tick(self.brain), "pushed")
+        self.assertEqual(git(self.remote, "rev-list", "--count", "main"), "3")
+
+
 class TestTurnAndStatus(SyncCase):
     def testOneTurnSendsAndTakes(self):
         write(self.a, "plans/fromPc.md", "pc\n")

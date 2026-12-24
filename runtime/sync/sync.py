@@ -231,22 +231,22 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     deleted: what to do with many notes that are gone: "" stop, "restore", "deleted" (let them go)."""
     if own := tree.ownWork(brain):
         raise SyncError(f"a git merge or rebase of yours is not finished in the brain ({own}); finish or abort it, then sync goes on")
-    waiting = []
+    changed, waiting = tree.keepBytes(brain, cfg["machine"]), []
     if there := tree.readWaiting(brain):
         with journal.others(brain, "sync", there.get("paths", {})) as touched:
             waiting = tree.finish(brain, touched)
     look = tree.stage(brain, MAX_FILE)
+    look.changed |= changed
     if state(brain).get("repos") is None or look.repos != state(brain)["repos"]:
         look.changed |= tree.dropRepos(brain)
     noteLook(brain, look, waiting)
     head, old, remote, _ = heads(brain)
     new = git.text(brain, "write-tree") if look.changed or not head else old
-    tried, ours = pending(brain, head, remote)
+    parent, ours = pending(brain, head, remote)
     if head and new == old and ours < 2:
         return False
     if head and new != old:
         new = keepLost(brain, tree.ls(brain, head), new, deleted)
-    parent = tried or (git.text(brain, "merge-base", head, remote, check=False) if head and remote else head)
     if parent and new == git.text(brain, "rev-parse", parent + "^{tree}"):
         commit = parent
     else:
@@ -255,14 +255,26 @@ def commitLocal(brain: Path, cfg: dict, deleted: str = "") -> bool:
     return commit != head
 
 
-def pending(brain: Path, head: str | None, remote: str | None) -> tuple[str, int]:
-    """(the newest local commit that the remote may have although it did not say so, or ""; how many commits after it, or after
-    the remote's: those may be made one)."""
-    if not head or not remote or head == remote:
-        return "", 0
-    commits = git.text(brain, "rev-list", "--topo-order", f"{remote}..{head}").split()
+def pending(brain: Path, head: str | None, remote: str | None) -> tuple[str | None, int]:
+    """(the commit our work goes on top of, how many commits after it: those are made one). It is the last common one, or the newest
+    that the remote may have although it did not say so."""
+    if not head or head == remote:
+        return head, 0
+    commits = git.text(brain, "rev-list", "--topo-order", f"{remote}..{head}" if remote else head).split()
     tried = git.text(brain, "rev-parse", "-q", "--verify", TRIED, check=False)
-    return (tried, commits.index(tried)) if tried in commits else ("", len(commits))
+    if tried in commits:
+        return tried, commits.index(tried)
+    if remote:
+        return git.text(brain, "merge-base", head, remote, check=False), len(commits)
+    return (None, len(commits)) if neverSent(brain) else (head, 0)
+
+
+def neverSent(brain: Path) -> bool:
+    """The history began with `brain sync init` here and no push went through yet: brain's commits are made anew, so that a file the
+    remote refused can leave them. Any other history (the user's own, a clone's, one whose remote is gone) is kept."""
+    st = state(brain)
+    return bool(st.get("firstPush") and not st.get("lastPush")) \
+        and set(git.text(brain, "log", "--format=%ae", "HEAD").splitlines()) == {git.EMAIL}
 
 
 def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
@@ -579,7 +591,7 @@ def init(brain: Path, remote: str) -> str:
                         "(git clone <remote> <folder>, then brain setup and brain sync on there)")
     cfg["enabled"] = True
     saveConfig(brain, cfg)
-    updateState(brain, enabledAt=time.time())
+    updateState(brain, enabledAt=time.time(), **({} if head else {"firstPush": True}))
     command = brain / ".brain" / "brain"
     if command.is_file():  # the Linux/macOS command must stay runnable (Windows keeps no mode: the index does)
         command.chmod(command.stat().st_mode | 0o111)

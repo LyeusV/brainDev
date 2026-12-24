@@ -35,6 +35,12 @@ from sync.git import GitError
 WAITING = "applying.json"  # in .git/brain/
 INCOMING = "incoming"      # .git/brain/: new contents, written there by git before they are moved into place
 OWN_WORK = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+ATTRIBUTES = "info/attributes"  # in .git/: rules of this machine, above every .gitattributes
+# files that are no text, by the end of their name
+BINARY = """7z 3mf aac accdb ai apk avi avif bin blend bmp bz2 cab class cr2 dat db der dll doc docx dwg dylib eot epub exe fbx flac
+gif glb gz h5 heic heif icns ico iso jar jpeg jpg m4a m4v mdb mkv mobi mov mp3 mp4 nef npy npz odp ods odt ogg onnx opus otf p12
+parquet pdf pfx pkl png ppt pptx psd pt pyc pyd rar slddrw sldasm sldprt so sqlite sqlite3 stl tar tgz tif tiff ttf vsdx wasm
+wav webm webp wma wmv woff woff2 xls xlsx xz zip zst""".split()
 FILE, PROGRAM, LINK, REPO = "100644", "100755", "120000", "160000"
 Tree = dict  # path -> (mode, sha)
 
@@ -138,6 +144,52 @@ def put(brain: Path, paths: list[str]) -> None:
         git.run(brain, "update-index", "-z", "--add", "--remove", "--replace", "--stdin", data=git.lines(paths))
 
 
+def keepBytes(brain: Path, machine: str) -> bool:
+    """Once per machine: git leaves the line ends of BINARY files alone, whatever a folder in the brain says. Until 0.28.0 a
+    downloaded project with `* text` had its pictures changed on their way: the other machines got broken ones. The one here is
+    whole and goes out again, unless git wrote it (byGit). True if anything is to be committed."""
+    letters = lambda end: "".join(f"[{c}{c.upper()}]" if c.isalpha() else c for c in end)  # noqa: E731
+    lines = "".join(f"*.{letters(end)} -text\n" for end in BINARY).encode()
+    file = brain / ".git" / ATTRIBUTES
+    old = file.read_bytes() if file.is_file() else b""
+    if lines in old:
+        return False
+    waiting, held = readWaiting(brain).get("paths", {}), {}
+    for line in git.names(git.run(brain, "ls-files", "-s", "-z").stdout):
+        meta, _, path = line.partition("\t")
+        if meta.startswith((FILE, PROGRAM)) and path.rpartition(".")[2].lower() in BINARY and path not in waiting:
+            held[path] = tuple(meta.split(" ")[:2])
+    found = git.names(git.run(brain, "check-attr", "-z", "--stdin", "text", "eol", data=git.lines(held)).stdout)
+    asText = {("set", eol) for eol in ("unspecified", "lf", "crlf")} | {("unspecified", "lf"), ("unspecified", "crlf")}
+    held = {p: held[p] for p, text, eol in zip(found[::6], found[2::6], found[5::6]) if (text, eol) in asText and (brain / p).is_file()}
+    was = export(brain, held)
+    try:
+        for path, (_, sha_) in held.items():
+            here = Path(fsUtil.longPath(brain / path)).read_bytes()
+            if here == (was / path).read_bytes() != (kept := blob(brain, sha_)) and byGit(brain, path, here, machine):
+                fsUtil.atomicWrite(brain / path, kept, root=brain)
+    except OSError:  # held by a program: all as before, tried again with the next turn
+        return False
+    export(brain, {})  # clears its folder
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(old + (b"" if not old or old.endswith(b"\n") else b"\n") + lines)
+    putAnew(brain, list(held))
+    return bool(held)
+
+
+def byGit(brain: Path, path: str, here: bytes, machine: str) -> bool:
+    """Every line end of the file is CRLF. In a picture that is git's work; a file like a text may have come so: then it is git's
+    where it did not start (a new computer may bear the name of the old one, so the name alone is not enough)."""
+    return b"\0" in here and here.count(b"\n") > 2 \
+        or git.text(brain, "log", "-1", "--diff-filter=A", "--format=%an", "HEAD", "--", f":(literal){path}", check=False) != machine
+
+
+def putAnew(brain: Path, paths: list[str]) -> None:
+    """Into the index also when git takes them for unchanged."""
+    if paths:
+        git.run(brain, "--literal-pathspecs", "add", "--renormalize", "--pathspec-from-file=-", "--pathspec-file-nul", data=git.lines(paths))
+
+
 def dropRepos(brain: Path) -> bool:
     """Until 0.24 a git repository inside the brain went to the other machines as an empty folder, and a file with a Git LFS
     rule as a pointer."""
@@ -147,8 +199,7 @@ def dropRepos(brain: Path) -> bool:
     rules = git.run(brain, "check-attr", "-z", "--stdin", "filter", data=git.lines([x.partition("\t")[2] for x in lines])).stdout
     found = git.names(rules)
     if big := [p for p, value in zip(found[::3], found[2::3]) if value == "lfs" and (brain / p).is_file()]:
-        git.run(brain, "update-index", "-z", "--force-remove", "--stdin", data=git.lines(big))  # else git takes them for unchanged
-        put(brain, big)
+        putAnew(brain, big)
     return bool(inner or big)
 
 

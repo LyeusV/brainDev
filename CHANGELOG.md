@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.28.1 (2026-12-24)
+
+Update with `brain update`. New here? Download `LyeusV-brainDev-0.28.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed:
+- Sync: pictures, PDFs and other files that are no text could arrive broken on the other computer when they lie in a downloaded project whose `.gitattributes` says that all files are text. They now arrive byte for byte, and the first turn after the update sends the whole file again where an older version had broken it.
+- Sync: when GitHub refused the very first push of `brain sync init` (a password in a note, too much data), taking that file out did not help, every later push was refused too. Now it does.
+
 ## 0.28.0 (2026-12-24)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.28.0.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).

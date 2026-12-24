@@ -614,6 +614,87 @@ class TestLossBrake(Two):
         self.assertIn("resources/arm/docs/how.md", said[0])
         self.assertNotIn("mine.md", said[0])
 
+    LOGO = b"\x89PNG\r\n\x1a\n\0\r\n\n"
+
+    def testPicturesInAProjectWithLineEndRules(self):
+        """`* text` in a downloaded project: git changed the line ends in its pictures too."""
+        for n, rule in enumerate(("text eol=lf", "text eol=crlf", "eol=lf", "eol=crlf")):
+            with self.subTest(rule=rule):
+                logo, note = f"resources/[{n}] app/img/logo.PNG", f"resources/[{n}] app/how.md"
+                write(self.a, f"resources/[{n}] app/.gitattributes", f"* {rule}\n")
+                (self.a / logo).parent.mkdir()
+                (self.a / logo).write_bytes(self.LOGO)
+                write(self.a, note, "how\n")
+                self.meet(clean=False)
+                self.assertEqual((self.b / logo).read_bytes(), self.LOGO)
+                os.utime(self.b / logo, (1e9, 1e9))  # git looks into it again
+                self.meet(clean=False)
+                self.assertEqual([(x / logo).read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
+
+    def testPicturesBrokenByAnOlderVersionAreMended(self):
+        rules = [m / ".git" / tree.ATTRIBUTES for m in (self.a, self.b)]
+        cases = [(rule, first) for rule in ("text eol=lf", "text eol=crlf", "eol=crlf") for first in (self.a, self.b)]
+        for n, (rule, first) in enumerate(cases):  # first: the machine updated first
+            with self.subTest(rule=rule, first=first.name):
+                for f in rules:
+                    f.write_bytes(b"# mine")
+                logo = f"resources/{n}/logo.png"
+                with mock.patch.object(tree, "keepBytes", return_value=False):
+                    write(self.a, f"resources/{n}/.gitattributes", f"* {rule}\n")
+                    (self.a / logo).write_bytes(self.LOGO)
+                    self.meet(clean=False)
+                    self.assertNotEqual((self.b / logo).read_bytes(), self.LOGO)
+                sync.syncNow(first)
+                self.meet(clean=False)
+                self.meet(clean=False)
+                self.assertEqual([(x / logo).read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
+                self.assertEqual(list(self.a.rglob("*.conflict-*")), [])
+                self.assertTrue(rules[0].read_bytes().startswith(b"# mine\n*."))
+
+    def testAFileThatLooksLikeGitsWorkIsKeptWhereItStarted(self):
+        """Every line end of the original is CRLF, as if git had written it."""
+        data = b"solid x\r\nfacet\r\n"
+        with mock.patch.object(tree, "keepBytes", return_value=False):
+            write(self.a, "resources/p/.gitattributes", "* text eol=crlf\n")
+            (self.a / "resources/p/part.stl").write_bytes(data)
+            self.meet(clean=False)
+        self.meet(clean=False)
+        self.meet(clean=False)
+        self.assertEqual([(x / "resources/p/part.stl").read_bytes() for x in (self.a, self.b)], [data] * 2)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only: a file nobody else may read")
+    def testAPictureHeldOpenIsMendedLater(self):
+        with mock.patch.object(tree, "keepBytes", return_value=False):
+            write(self.a, "resources/p/.gitattributes", "* text eol=crlf\n")
+            (self.a / "resources/p/logo.png").write_bytes(self.LOGO)
+            self.meet(clean=False)
+        p = hold(self, self.b / "resources/p/logo.png", 0)
+        sync.syncNow(self.b)
+        self.assertFalse((self.b / ".git" / tree.ATTRIBUTES).exists())
+        p.kill()
+        p.wait()
+        for _ in range(2):
+            write(self.a, "notes/more.md", f"{_}\n")
+            self.meet(clean=False)
+        self.assertEqual([(x / "resources/p/logo.png").read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
+
+    def testPicturesInAFreshClone(self):
+        """git itself made the clone, by the rules of the folder; the new computer bears the name of the old one."""
+        for n, rule in enumerate(("text eol=crlf", "eol=crlf")):
+            with self.subTest(rule=rule):
+                logo = f"resources/{n}/logo.png"
+                write(self.a, f"resources/{n}/.gitattributes", f"* {rule}\n")
+                (self.a / logo).write_bytes(self.LOGO)
+                sync.syncNow(self.a)
+                new = Path(self.tmp.name) / f"new{n}"
+                git(self.tmp.name, "-c", "core.autocrlf=false", "clone", "-q", str(self.remote), str(new))
+                self.assertNotEqual((new / logo).read_bytes(), self.LOGO)
+                self.setMachine(new, "pc")
+                sync.turnOn(new)
+                sync.syncNow(new)
+                sync.syncNow(self.a)
+                self.assertEqual([(x / logo).read_bytes() for x in (self.a, new)], [self.LOGO] * 2)
+
     def testAPointerFromAnOlderVersionBecomesTheFile(self):
         git(self.a, "config", "core.trustctime", "false")  # Linux: else git sees the change by it
         write(self.a, "resources/arm/.gitattributes", "*.pdf filter=lfs -text\n")
