@@ -16,7 +16,7 @@ Claude Code · Codex · Antigravity
 
 ---
 
-Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar. Bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir. Tek kullanım belgesi bu README'dir (İngilizcesi [README.md](README.md), beyne o kurulur). Kararlar: [docs/design.md](docs/design.md). Aday özellikler: [docs/candidates.md](docs/candidates.md).
+Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan doğru yere yazar. Bu depo (brainDev) kaynak kodu, şablonu ve belgeleri içerir. Tek kullanım belgesi bu README'dir (İngilizcesi [README.md](README.md), beyne o kurulur). Kararlar: [docs/design.md](docs/design.md).
 
 ## Kurulum
 
@@ -509,9 +509,9 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 <summary><b>Belgeler ve kurallar</b></summary>
 
 - **Belgeler:**
-  - [docs/design.md](docs/design.md): kararlar K1-K24, veri biçimi, yol haritası
-  - [docs/candidates.md](docs/candidates.md): aday ve reddedilen özellikler, açık konular
-  - Oturum özetleri git'te değil, beyinde: `projects/brainDev/sessionLog.md` (brainDev beyne `brain link` ile bağlı)
+  - [docs/design.md](docs/design.md): kararlar K1-K25, adlandırma, veri biçimi, yapı
+  - [CHANGELOG.md](CHANGELOG.md): sürüm sürüm ne değişti
+  - Oturum özetleri, yol haritası ve aday özellikler git'te değil, beyinde: `projects/brainDev/` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; iki README de davranış değişince aynı commit'te güncellenir.
 - **Lisans:** MIT ([LICENSE](LICENSE)).
 - **Sürümler:** 1.0.0'dan sonra `MAJOR.MINOR.PATCH` (K23): düzeltme PATCH, yeni özellik MINOR, uyumu bozan değişiklik MAJOR.
