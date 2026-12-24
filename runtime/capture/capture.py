@@ -658,7 +658,8 @@ def captureSelection(brain: Path, urls: list[tuple[str, str]], text: str | None,
         text = textClean.clean(text)
         more.append("\nCopied text:\n\n" + (fenced(text) if len(text) <= RAW_CHARS or path is None else saveRaw(brain, inbox, path, text)[1]))
     if more and path is not None:
-        fsUtil.rewrite(path, lambda old: old.rstrip("\n") + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", brain)
+        with lock.held(brain, "captureLink", wait=LINK_WAIT):  # another capture of the same link may write its line now
+            fsUtil.rewrite(path, lambda old: old.rstrip("\n") + "\n\n## Also captured\n\n" + "\n".join(more).rstrip() + "\n", brain)
     return msg + (f" (+{len(more)} more)" if more else "")
 
 
