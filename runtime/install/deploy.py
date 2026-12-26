@@ -23,6 +23,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from clients import agents, link as links
 from core import fsUtil, lock, paths
@@ -314,41 +315,93 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         sys.exit(f"error: this brain is from before the first release (data format {fmt}, now {manifest.FORMAT}); it cannot be "
                  "updated. Copy your notes out if you need them, then: brain delete, and a new brain with init.")
     try:
-        plan = changes(target)
-        files, others = wanted(target), shared(target)
-        loose = strays(target, files)
-        if noManifest := not manifestFiles(target):
-            files |= dict.fromkeys(loose)
-        keep = toKeep(target, files) + (loose if noManifest else [])
+        work = planned(target, new, fmt)
     except OSError as e:
         raise swap.Blocked(f"{e.filename} could not be read ({e.strerror})") from None
     if check:
-        print("\n".join(plan) if plan else "no file changes")
+        print("\n".join(work.plan) if work.plan else "no file changes")
         return []
-    if not any(not line.startswith(("leave ", "skip ")) for line in plan) and have == new and manifest.read(target).get("version") == new and manifestFiles(target) and not update.unfinished(target):
+    if not any(not line.startswith(("leave ", "skip ")) for line in work.plan) and have == new and manifest.read(target).get("version") == new and manifestFiles(target) and not update.unfinished(target):
         print("already up to date")
         update.finished(target)
         return []
+    swap.check(target, work.everything)
+    if makeBackup:
+        saved = update.unfinished(target)
+        print(f"backup: {saved or update.backup(target)}" + (" (made before the update that was cut short)" if saved else ""))
+        update.begun(target)
+    try:
+        with noSync(target):
+            for tries in range(5, 0, -1):  # the backup took a while, sync, an agent or the user may have written: worked out anew from what is there now
+                try:
+                    kept = replaceFiles(target, new, fmt)
+                    break
+                except swap.Changed as e:
+                    if tries == 1:
+                        raise swap.Blocked(f"{e} is being changed by another program all the time") from None
+    except swap.Blocked as e:
+        if not e.mixed:
+            update.finished(target)  # everything is as it was
+        raise
+    tidy(target)
+    update.finished(target)
+    print(f"{len(work.plan)} files changed; deployed {new} to {target}")
+    tell(lambda: "\n".join(links.refresh(target)))
+    restartPrograms(target)
+    return kept
+
+
+class Work(NamedTuple):
+    plan: list[str]
+    everything: dict[str, bytes | None]  # path -> new content, None: remove
+    keep: list[str]  # a copy goes to trash/ first
+    loose: list[str]  # not shipped by deploy
+    files: dict[str, bytes | None]  # those of everything that deploy owns
+    noManifest: bool
+
+
+def planned(target: Path, new: str, fmt: int) -> Work:
+    """What a deploy of version new does to the files as they are now."""
+    plan = changes(target)
+    files, others = wanted(target), shared(target)
+    loose = strays(target, files)
+    if noManifest := not manifestFiles(target):
+        files |= dict.fromkeys(loose)
+    keep = toKeep(target, files) + (loose if noManifest else [])
     stamp = f"version: {new}\ndeployed: {datetime.now():%Y-%m-%d %H:%M}\ncommit: {gitCommit()}\n"
     everything = {**files, **others,
                   f"{RUNTIME_DIR}/{manifest.FILE}": manifest.content(new, {n: c for n, c in files.items() if c is not None},
                                                                      max(fmt, manifest.FORMAT), templateHashes(target, others)),
                   f"{RUNTIME_DIR}/{update.VERSION_FILE}": stamp.encode()}
-    swap.check(target, everything)
-    if makeBackup:
-        saved = update.unfinished(target)
-        print(f"backup: {saved or update.backup(target)}" + (" (made before the update that was cut short)" if saved else ""))
-        update.begun(target)
-    broken = brokenBlock(target)
+    return Work(plan, everything, keep, loose, files, noManifest)
+
+
+def replaceFiles(target: Path, new: str, fmt: int) -> list[str]:
+    """Works everything out from the files as they are now and writes it; the trash/ copies made before. swap.Changed: a file was
+    written by another program meanwhile, nothing was changed (a copy in trash/ may stay)."""
     try:
-        kept = manifest.keep(target, keep)
+        names = planned(target, new, fmt).everything
+        seen = {rel: swap.current(target / rel) for rel in names}
+        work = planned(target, new, fmt)  # after seen: made from that, or from something newer (then write finds the difference)
+        if work.everything.keys() - seen.keys():
+            raise swap.Changed("the brain")
+        broken = brokenBlock(target)
+    except OSError as e:
+        raise swap.Blocked(f"{e.filename} could not be read ({e.strerror})") from None
+    swap.check(target, work.everything)
+    try:
+        kept = manifest.keep(target, work.keep)
     except OSError as e:
         raise swap.Blocked(f"trash/ could not be written ({e})") from None
+    conflicts = attrConflicts(target)
+    # the manifest before version.txt: a kill between them leaves "not up to date"
+    swap.write(target, work.everything, {f"{RUNTIME_DIR}/brain.py": -1, f"{RUNTIME_DIR}/{manifest.FILE}": 1,
+                                         f"{RUNTIME_DIR}/{update.VERSION_FILE}": 2}, seen)
     for copy in kept:
         rel = copy.split('/', 2)[2]
-        if rel in loose:
+        if rel in work.loose:
             print(f"warning: {rel} was not shipped by deploy (old file or your own); moved to {copy}")
-        elif rel not in files:
+        elif rel not in work.files:
             print(f"warning: {rel} could not be read and was written anew; the old one is in {copy}")
         elif rel == userBlock.FILE and broken:
             print(f"warning: {rel}: the user rules markers were broken (missing, doubled or out of order); "
@@ -357,24 +410,10 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
             move = " Move your own lines into its user rules block." if rel == userBlock.FILE else ""
             print(f"warning: {rel} was changed in the brain; your version is in {copy}.{move} "
                   f"Personal rules belong in the user rules block of {userBlock.FILE} or in memory/rules.md.")
-    for rel in loose if not noManifest else ():
+    for rel in work.loose if not work.noManifest else ():
         print(f"note: {rel} was not shipped by deploy; left as it is (own skills: a name without `{SKILL_PREFIX}`)")
-    for ours, user in attrConflicts(target):
+    for ours, user in conflicts:
         print(f"note: {ATTR_FILE}: '{ours}' not added, your line '{user}' sets the same pattern (yours is kept)")
-    # the manifest before version.txt: a kill between them leaves "not up to date"
-    try:
-        with noSync(target):
-            swap.write(target, everything, {f"{RUNTIME_DIR}/brain.py": -1, f"{RUNTIME_DIR}/{manifest.FILE}": 1,
-                                            f"{RUNTIME_DIR}/{update.VERSION_FILE}": 2})
-    except swap.Blocked as e:
-        if not e.mixed:
-            update.finished(target)  # everything is as it was
-        raise
-    tidy(target)
-    update.finished(target)
-    print(f"{len(plan)} files changed; deployed {new} to {target}")
-    tell(lambda: "\n".join(links.refresh(target)))
-    restartPrograms(target)
     return kept
 
 

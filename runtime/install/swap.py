@@ -50,8 +50,17 @@ def busyPart(path: Path) -> Path:
     return path
 
 
+class Changed(Exception):
+    """A file is not what its new content was made from any more (the user, an agent or sync wrote it meanwhile); the ones
+    written before it are as they were."""
+
+
+def current(path: Path) -> bytes | None:
+    return path.read_bytes() if path.is_file() else None
+
+
 def differs(path: Path, new: bytes | None) -> bool:
-    return (path.read_bytes() if path.is_file() else None) != new
+    return current(path) != new
 
 
 def check(brain: Path, files: dict[str, bytes | None]) -> None:
@@ -85,23 +94,27 @@ def put(brain: Path, rel: str, content: bytes | None) -> None:
         fsUtil.atomicWrite(brain / rel, content, root=brain)
 
 
-def write(brain: Path, files: dict[str, bytes | None], turn: dict[str, int]) -> None:
+def write(brain: Path, files: dict[str, bytes | None], turn: dict[str, int], seen: dict[str, bytes | None] | None = None) -> None:
     """Write them all; one that fails: the others get their old text back, then Blocked. turn: files that do not go in
-    between, path -> when (below 0: first, above: last)."""
+    between, path -> when (below 0: first, above: last). seen: what the new contents were made from; a file that is
+    another by now: the same, then Changed."""
     done, rel = [], ""
     try:
         for rel in sorted(files, key=lambda r: (turn.get(r, 0), r)):
-            if differs(brain / rel, files[rel]):
-                done.append((rel, (brain / rel).read_bytes() if (brain / rel).is_file() else None))
+            old = current(brain / rel)
+            if old != files[rel]:
+                if seen is not None and old != seen[rel]:
+                    raise Changed(rel)
+                done.append((rel, old))
                 put(brain, rel, files[rel])
-    except (OSError, fsUtil.WriteRefused, KeyboardInterrupt) as e:
+    except (OSError, fsUtil.WriteRefused, KeyboardInterrupt, Changed) as e:
         left = []
         for name, old in reversed(done):
             try:
-                if differs(brain / name, old):
+                if differs(brain / name, old) and (seen is None or not differs(brain / name, files[name])):  # else: written by another one since
                     put(brain, name, old)
             except OSError:
                 left.append(name)
-        if isinstance(e, KeyboardInterrupt) and not left:
+        if isinstance(e, (KeyboardInterrupt, Changed)) and not left:
             raise
         raise Blocked(f"{rel} could not be written ({e})" + (f"; not put back: {', '.join(left)}" if left else ""), bool(left)) from None

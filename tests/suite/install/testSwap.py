@@ -123,6 +123,35 @@ class TestEveryStep(unittest.TestCase):
             settings.write_text(json.dumps({"model": "x", **json.loads(settings.read_text())}))
         return tree(self.brain)
 
+    def testChangedDuringTheUpdate(self):
+        """The backup of a big brain takes a while; sync, an agent or the user writes meanwhile: nothing of that is lost."""
+        rules, skill = self.brain / "AGENTS.md", self.brain / ".claude/skills/brain-x/SKILL.md"
+
+        def type_(rule):
+            rules.write_text(rules.read_text().replace("<!-- user rules end -->", f"- {rule}\n<!-- user rules end -->"))
+        for when, name in ((update, "backup"), (deploy.swap, "write"), (deploy.manifest, "keep")):
+            with self.subTest(name):
+                self.make("1.0.0")
+                real, once = getattr(when, name), []
+
+                def late(*a, real=real, once=once, **k):
+                    if not once:
+                        once.append(1)
+                        type_("my new rule")
+                        skill.write_text("my skill\n")
+                        settings = self.brain / ".claude" / "settings.json"
+                        settings.write_text(json.dumps({**json.loads(settings.read_text()), "model": "new"}))
+                    return real(*a, **k)
+                with mock.patch.object(when, name, late):
+                    self.deploy("2.0.0")
+                self.assertTrue(once)
+                self.assertIn("rules 1\n", rules.read_text())
+                self.assertIn("- my new rule\n", rules.read_text())
+                self.assertEqual(json.loads((self.brain / ".claude" / "settings.json").read_text())["model"], "new")
+                self.assertEqual(skill.read_text(), "skill 1\n")
+                self.assertIn("my skill\n", [f.read_text() for f in (self.brain / "trash").rglob("SKILL.md")])
+                self.assertFalse(update.unfinished(self.brain))
+
     def saved(self, *versions):
         """Like make, but copied from the first time: (state, a function that brings it back)."""
         state, copies = self.make(*versions), self.root / ("copy" + versions[-1])
