@@ -121,6 +121,7 @@ The downloaded folder is not needed afterwards.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
   - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
+  - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
 - **Opens in Obsidian.** → [Use](#use)

@@ -835,7 +835,9 @@ class TestServerMode(Brain):
 
     def testLoginRedirectLoadsPage(self):
         nav = {"Cf_Access_Jwt_Assertion": "good", "Sec_Fetch_Site": "cross-site", "Sec_Fetch_Mode": "navigate"}
-        self.assertEqual(self.call("GET", "/", **nav)[0], 200)  # back from the Access login page
+        status, page = self.call("GET", "/", **nav)
+        self.assertEqual(status, 200)  # back from the Access login page
+        self.assertRegex(page.decode(), r'<link rel="manifest"[^>]* crossorigin="use-credentials"')  # else the login answers it: no "Install app"
         fetch = {**nav, "Sec_Fetch_Mode": "cors"}
         self.assertEqual(self.call("GET", "/api/tasks", **fetch)[0], 403)  # another site's script
         self.assertEqual(self.call("POST", "/api/plans/add", {"text": "x"}, **nav)[0], 403)  # cross-site form post

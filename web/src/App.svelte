@@ -45,6 +45,7 @@
   let error = $state("");
   let stopped = $state(false);
   let offline = $state(false);  // the page came from this device (sw.js) and the server does not answer
+  let started = $state(false);  // the screen to begin with is chosen: from now on the open one is remembered
   let moreOpen = $state(false);
   // The real height of the header (it grows with large fonts) and of the signature at the end of the content: every sticky
   // bar uses --headH, what fills the screen leaves room for both (--signH), so a page scrolls only when its content is longer.
@@ -116,6 +117,7 @@
         if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
       fromHash();
+      started = true;
       if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
       sendWaiting();
     })();
@@ -156,7 +158,7 @@
       document.removeEventListener("visibilitychange", onShow); };
   });
 
-  $effect(() => { if (nav.status) remember("panel", nav.panel); });
+  $effect(() => { if (started) remember("panel", nav.panel); });  // not before: opened without an address (an installed app) it goes on where it was
   backCloses(() => moreOpen, () => { moreOpen = false; });
 
   async function stop() {
