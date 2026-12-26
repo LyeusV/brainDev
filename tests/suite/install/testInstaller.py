@@ -94,10 +94,12 @@ class TestInstaller(unittest.TestCase):
                 if shell == "sh":
                     out = self.inTerminal([str(full), str(target)])
                 else:  # a function wins over the command of the same name
-                    answers = f"$global:answers = [Collections.Queue]@('{full}', '\"{target}\"'); function Read-Host {{ $answers.Dequeue() }}; "
+                    answers = f"$global:answers = [Collections.Queue]@('{full}', '\"{target}\"'); function Read-Host($text) {{ Write-Output $answers.Dequeue(); [Console]::WriteLine($text) }}; "
                     r = self.install(shell, "", answers)
                     out = r.stdout + r.stderr
                 self.assertIn("is not empty, choose", out)
+                home = Path.home()
+                self.assertIn(f"[{home / 'brain' if shell == 'sh' else Path(home.drive + os.sep) / home.name / 'brain'}]", out)
                 self.assertTrue((target / ".brain" / "brain.py").is_file(), out)
                 self.assertEqual([p.name for p in full.iterdir()], ["mine.txt"])
 

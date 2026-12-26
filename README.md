@@ -20,7 +20,7 @@ Your notes are plain Markdown in one folder. The AI remembers you in every sessi
 
 ## Install
 
-You need Python 3.10 or newer. One command in a terminal; it asks where the brain goes (Enter: the folder `brain` in your home folder):
+You need Python 3.10 or newer. One command in a terminal; it asks where the brain goes (Enter: `C:\<user>\brain`, on Linux `~/brain`):
 
 ```
 irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)

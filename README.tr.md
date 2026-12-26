@@ -20,7 +20,7 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 
 ## Kurulum
 
-Python 3.10 ya da yenisi gerekir. Terminalde tek komut; beynin nereye kurulacağını sorar (Enter: ev klasöründeki `brain`):
+Python 3.10 ya da yenisi gerekir. Terminalde tek komut; beynin nereye kurulacağını sorar (Enter: `C:\<kullanıcı>\brain`, Linux'ta `~/brain`):
 
 ```
 irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)

@@ -1,6 +1,6 @@
 # Installs brain from its newest release (Windows):
 #   irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex
-# It asks for the folder (Enter: ~\brain). Without the question: $env:BRAIN_DIR = 'D:\brain' before it.
+# It asks for the folder (Enter: C:\<user>\brain). Without the question: $env:BRAIN_DIR = 'D:\brain' before it.
 # $env:BRAIN_NO_PATH = '1': leaves out the short `brain` command. Downloads go to a temporary folder that is removed at the end.
 # Runs inside the user's own terminal (iex): no `exit`, it would close the window; `& { }` keeps every setting in here.
 & {
@@ -13,7 +13,7 @@
     try { python -c 'import sys; sys.exit(sys.version_info < (3, 10))'; $ok = $LASTEXITCODE -eq 0 } catch { }
     if (-not $ok) { throw 'brain needs Python 3.10 or newer: winget install Python.Python.3.12, then a new terminal' }
 
-    $default = Join-Path $HOME 'brain'
+    $default = "$env:SystemDrive\$(Split-Path $HOME -Leaf)\brain"
     foreach ($try in 1..3) {  # after that init itself refuses a full folder
         $answer = $env:BRAIN_DIR
         if (-not $answer) {
