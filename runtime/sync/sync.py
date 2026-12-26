@@ -371,7 +371,7 @@ def pushNow(brain: Path, cfg: dict) -> bool:
             return True
         err = out.stderr.decode("utf-8", "replace")
         if "rejected" not in err and "fetch first" not in err and "non-fast-forward" not in err:
-            raise SyncError("push failed: " + (err.strip().splitlines() or ["?"])[-1])
+            raise SyncError("push failed: " + (git.reason(err) or "?"))
         git.run(brain, "update-ref", "-d", TRIED)  # a clear no: the remote does not have it, and what it refused must not stay in the history
         if "GH0" in err or "hook declined" in err or "exceeds" in err:  # refused for its content: trying again is no use
             said = [x.removeprefix("remote:").strip() for x in err.splitlines() if x.startswith("remote:")]

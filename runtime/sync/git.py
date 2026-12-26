@@ -12,6 +12,9 @@ LOCAL_TIMEOUT = 120
 NET_TIMEOUT = 1800  # a big file on a slow line takes long; a dead line is noticed by SLOW after 20 s
 SLOW = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+ADVICE = ("hint:", "To ", "Warning: Permanently added", "Please make sure you have the correct access rights", "and the repository exists.")
+UNREAD = "fatal: Could not read from remote repository."
+REASON_LINES = 3
 EMAIL = "brain@local"  # of every commit brain makes
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree (sha1 repositories)
 # the user's own git settings must not change or stop the sync: line ends, hooks, commit signing, what git ignores or filters everywhere
@@ -83,9 +86,17 @@ def run(brain: Path, *args: str, timeout: float = LOCAL_TIMEOUT, check: bool = T
         kill(p)
         raise
     if check and p.returncode != 0:
-        msg = (err or out).decode("utf-8", "replace").strip().splitlines()
-        raise GitError(f"git {name(args)}: {msg[-1] if msg else 'exit ' + str(p.returncode)}")
+        raise GitError(f"git {name(args)}: {reason((err or out).decode('utf-8', 'replace')) or 'exit ' + str(p.returncode)}")
     return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+
+def reason(err: str) -> str:
+    """Why git failed, on one line: its last lines, without the advice after them ("and the repository exists." alone says
+    nothing; ssh says why before it). Without names of private files: hidden line by line, where a name ends."""
+    said = [x.strip() for x in err.splitlines() if x.strip()]
+    for noise in (ADVICE, UNREAD):  # from the least telling on, as long as something is left
+        said = [x for x in said if not x.startswith(noise)] or said
+    return "; ".join(fsUtil.hidePrivate(x) for x in said[-REASON_LINES:])
 
 
 def name(args) -> str:

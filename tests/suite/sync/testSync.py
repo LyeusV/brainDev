@@ -129,6 +129,44 @@ class TestBasics(SyncCase):
         self.assertNotIn("client", str(sync.status(self.b)["lastError"]))
 
 
+class TestReasons(unittest.TestCase):
+    """git's last line is often only advice ("and the repository exists."): the message says why."""
+    ADVICE = ("fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\n"
+              "and the repository exists.\n")
+
+    def testTheCauseIsNamed(self):
+        added = "Warning: Permanently added 'github.com' (ED25519) to the list of known hosts.\n"
+        for err, want in (
+                (added + "git@github.com: Permission denied (publickey).\n" + self.ADVICE, "git@github.com: Permission denied (publickey)."),
+                ("ssh: Could not resolve hostname x.invalid: Name or service not known\n" + self.ADVICE,
+                 "ssh: Could not resolve hostname x.invalid: Name or service not known"),
+                ("No ED25519 host key is known for github.com and you have requested strict checking.\nHost key verification failed.\n"
+                 + self.ADVICE, "No ED25519 host key is known for github.com and you have requested strict checking.; Host key verification failed."),
+                ("remote: Repository not found.\nfatal: repository 'https://x/y.git/' not found\n",
+                 "remote: Repository not found.; fatal: repository 'https://x/y.git/' not found"),
+                ("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                 "fatal: could not read Username for 'https://github.com': terminal prompts disabled"),
+                ("To x\n ! [rejected] main\nerror: failed to push some refs to 'x'\nhint: Updates were rejected\nhint: See the note\n",
+                 "! [rejected] main; error: failed to push some refs to 'x'"),
+                (self.ADVICE, "fatal: Could not read from remote repository."), ("", ""), ("hint: only this\n", "hint: only this")):
+            self.assertEqual(git_.reason(err), want)
+
+    def testNoPrivateNamesInAnyLine(self):
+        said = str(git_.GitError(git_.reason("error: open(\"private/Big client.md\"): Permission denied\nerror: unable to index file "
+                                             "'private/Big client.md'\nfatal: private/Big client.md failed\nfatal: adding files failed\n")))
+        self.assertNotIn("client", said)
+        self.assertIn("adding files failed", said)
+
+    def testInitSaysWhy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp) / "brain"
+            write(brain, "AGENTS.md", "# brain\n")
+            with self.assertRaises(git_.GitError) as e:
+                sync.init(brain, str(Path(tmp) / "nowhere"))
+            self.assertIn("does not appear to be a git repository", str(e.exception))
+            self.assertNotIn("and the repository exists", str(e.exception))
+
+
 class TestMerges(SyncCase):
     def testAppendsOnBothSidesKeepBothLines(self):
         hooks.start(self.b)
