@@ -571,6 +571,8 @@ class TestLink(unittest.TestCase):
         self.assertIn("uses Flutter", out)
         self.assertIn(".claude/skills/brain-", out)
         self.assertIn("project note myApp.md", out)
+        self.assertEqual(out.count("/.brain/README.md"), 1)  # "what can you do": the brain's AGENTS.md says it only there
+        self.assertIn(f"{self.brain.as_posix()}/.brain/README.md", out)
         self.assertNotIn("Linked project", context.build(self.brain, datetime(2026, 12, 6, 12, 0)))
 
     def testProjectPutAwayOnAnotherComputer(self):
@@ -594,6 +596,7 @@ class TestLink(unittest.TestCase):
             self.assertIn("## Linked project: myApp (put away)\n", out)
             self.assertIn(f"its notes are in {folder}/ there", out)
             self.assertNotIn("Save there on your own", out)
+            self.assertIn("/.brain/README.md", out)
             d = doctor.Doctor(self.brain, True, date(2026, 12, 6))
             d.current = "links"
             doctor.checkLinks(d)

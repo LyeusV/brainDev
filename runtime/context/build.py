@@ -120,6 +120,10 @@ going on (then move {folder}/ back to projects/{name}/ in the brain)? Until the 
 User facts and corrections still go to memory/. Before your first write there, read {brain}/AGENTS.md."""
 
 
+ABOUT = """What brain can do ("neler yapabiliyorsun", "what can you do"), its commands and settings: {brain}/.brain/README.md
+(long: find the heading, read that part only)."""
+
+
 neutralize = textClean.neutralize
 
 
@@ -474,6 +478,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
             from clients import link  # noqa: PLC0415
             folder = link.putAway(brain, project)
         head.append((PUT_AWAY if folder else LINKED).format(name=project, brain=brain.as_posix(), folder=folder))
+        head.append(ABOUT.format(brain=brain.as_posix()))  # in the brain its AGENTS.md says it
     head += warnings  # sync: here, where nothing is cut
     if needsOnboarding(brain):
         head.append(ONBOARDING)
