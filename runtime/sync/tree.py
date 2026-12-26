@@ -234,10 +234,10 @@ def merge(brain: Path, base: Tree, ours: Tree, theirs: Tree, mine: str, other: s
             out.tree[path] = now
     for path in sorted(both, key=lambda p: (not (ours.get(p) and theirs.get(p)), p)):  # moved notes last: their place is known
         one(brain, path, base, ours, theirs, mine, other, out)
-    newest(brain, base, ours, theirs, out)
+    system = newest(brain, base, ours, theirs, out)
     portable(ours, out)
     for path in {**ours, **theirs}:  # must never happen; if it does, nothing is written or sent
-        if path not in out.tree and path not in out.renamed and path not in out.moved and not SYSTEM.match(path) \
+        if path not in out.tree and path not in out.renamed and path not in out.moved and path not in system \
                 and (path not in base or base[path] not in (ours.get(path), theirs.get(path))) \
                 and REPO not in ((ours.get(path) or " ")[0], (theirs.get(path) or " ")[0]):
             raise GitError(f"the merge would lose {path}; nothing was changed")
@@ -384,18 +384,31 @@ def free(path: str, trees: list[Tree]) -> str:
 
 
 SYSTEM = re.compile(r"\.brain/|\.(?:claude|agents)/skills/brain-")
-VERSION = ".brain/version.txt"
+VERSION, MANIFEST = ".brain/version.txt", ".brain/manifest.json"
 
 
-def newest(brain: Path, base: Tree, ours: Tree, theirs: Tree, out: Merged) -> None:
-    """Both machines updated brain itself: the files of the newer version, all of them, and no conflict copies."""
+def shipped(brain: Path, side: Tree) -> set[str]:
+    """The system files a brain's own manifest names, with the two that deploy writes beside them."""
+    try:
+        files = json.loads(blob(brain, side[MANIFEST][1]))["files"]
+        return {p for p in files if SYSTEM.match(p)} | {MANIFEST, VERSION}
+    except (KeyError, TypeError, ValueError):  # none, or unreadable: all of them
+        return {p for p in side if SYSTEM.match(p)}
+
+
+def newest(brain: Path, base: Tree, ours: Tree, theirs: Tree, out: Merged) -> set[str]:
+    """Both machines updated brain itself: the files of the newer version, all of them, and no conflict copies. A file there
+    that brain did not ship (a skill or note of the user) is none of them. Returns the files that were chosen this way."""
     b, o, t = (x.get(VERSION) for x in (base, ours, theirs))
     if not o or not t or o == t or b in (o, t):
-        return
+        return set()
     number = lambda entry: [int(x) for x in re.findall(r"\d+", blob(brain, entry[1]).decode("utf-8", "replace").split("\n")[0])]  # noqa: E731
     side = ours if number(o) > number(t) else theirs
-    out.tree = {p: e for p, e in out.tree.items() if not SYSTEM.match(p)} | {p: e for p, e in side.items() if SYSTEM.match(p)}
-    out.copies = [c for c in out.copies if not SYSTEM.match(c)]
+    system = shipped(brain, ours) | shipped(brain, theirs)
+    copies = {c for c in out.copies if names.CONFLICT_COPY.sub(lambda m: m[1] or "", c) in system}
+    out.tree = {p: e for p, e in out.tree.items() if p not in system and p not in copies} | {p: e for p, e in side.items() if p in system}
+    out.copies = [c for c in out.copies if c not in copies]
+    return system
 
 
 def portable(ours: Tree, out: Merged) -> None:
@@ -552,9 +565,9 @@ def apply(brain: Path, waiting: dict) -> tuple[dict, dict]:
                 if want:
                     setMode(target, want[0])
             elif now == (have and have[1]):
-                replace(brain, incoming / path, target, want, lambda: sha(brain, path, target, [now]) == now)
+                replace(brain, incoming / path, target, want, lambda: sha(brain, path, target, [now] if now else []) == now)
             elif now is None:  # deleted or moved here meanwhile, changed there: a delete never wins over an edit
-                replace(brain, incoming / path, target, want)
+                replace(brain, incoming / path, target, want, lambda: not os.path.lexists(target))
             elif want:
                 text, other = notes.combine(path, blob(brain, have[1]) if have else None, blob(brain, now), blob(brain, want[1]))
                 again[path] = [[FILE, now], [want[0], keep(brain, text)]]
@@ -621,6 +634,8 @@ def replace(brain: Path, new: Path, target: Path, want, same=lambda: True) -> No
     if not os.path.islink(new):
         with open(new, "r+b") as f:  # on the disk before it replaces the old one: a power cut leaves no empty note
             os.fsync(f.fileno())
+    if not same():  # saved while that took its time: it waits, and the next look merges it
+        raise PermissionError(str(target))
     attempt(lambda: os.replace(new, target), target, same)
 
 

@@ -1,6 +1,7 @@
 """sync/tree.py and sync/guard.py: a turn that is disturbed (a file open in a program, a kill, a note saved right then, odd
 names, many notes gone) loses nothing on any machine and never sends a half state."""
 
+import json
 import os
 import subprocess
 import sys
@@ -114,6 +115,30 @@ class TestDisturbed(Two):
         for brain in (self.a, self.b):
             self.assertEqual(read(brain, "notes/shared.md"), "pc\n2\n3 saved right then\n4\n5\n6\nserver\n")
             self.assertEqual(read(brain, "notes/gone.md"), "1\nsaved right then\n")
+
+    def testSavedJustBeforeItIsReplaced(self):
+        """The user saves the note while the new one is made safe on the disk: that text is merged, not replaced."""
+        self.both()
+        real, replace, now, texts = os.fsync, tree.replace, [""], {"shared.md": "pc\n2\n3 saved right then\n4\n5\n6\n7\n", "fromServer.md": "made here right then\n"}
+
+        def slow(fd):
+            real(fd)
+            if now[0] in texts:
+                write(self.a, f"notes/{now[0]}", texts.pop(now[0]))
+
+        def one(brain, new, target, *a):
+            now[0] = Path(target).name
+            replace(brain, new, target, *a)
+            now[0] = ""
+        with mock.patch.object(tree.os, "fsync", slow), mock.patch.object(tree, "replace", one):
+            sync.tick(self.a)
+        self.assertEqual(texts, {})
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual(read(brain, "notes/shared.md"), "pc\n2\n3 saved right then\n4\n5\n6\nserver\n")
+            found = "".join(p.read_text() for p in (brain / "notes").glob("fromServer*"))
+            self.assertIn("made here right then\n", found)
+            self.assertIn("s\n", found)
 
     def testEditedWhileItWaitsAndTheServerGoesOn(self):
         """What was saved while the file waited was only in the list; the server's next edit replaced it there."""
@@ -335,6 +360,29 @@ class TestNames(Two):
         self.meet()
         self.assertEqual({p.name: p.read_text().split("\n")[0] for p in (self.a / ".brain").iterdir()},
                          {"version.txt": "version: 0.25.1", "a.py": "a 0.25.1", "d.py": "d 0.25.1"})
+
+    def testBothUpdatedBrainAndOwnFilesStay(self):
+        """Only what brain itself ships (manifest.json) is taken from one side."""
+        skill, own = ".claude/skills/brain-{}/SKILL.md", ".brain/myNotes.md"
+
+        def version(brain, number, *files):
+            write(brain, ".brain/version.txt", f"version: {number}\ndeployed: {brain.name}\n")
+            write(brain, ".brain/manifest.json", json.dumps({"files": dict.fromkeys(files, "x")}))
+            for f in files:
+                write(brain, f, f"{f} {number}\n")
+        version(self.a, "0.24.0", ".brain/a.py", ".brain/b.py", skill.format("old"))
+        self.meet()
+        for brain, number in ((self.a, "0.25.1"), (self.b, "0.25.0")):
+            (brain / ".brain/b.py").unlink()
+            version(brain, number, ".brain/a.py", skill.format("old"), *([".brain/c.py"] if number == "0.25.0" else []))
+        write(self.b, own, "mine\n")
+        write(self.b, skill.format("mine"), "my skill\n")
+        write(self.a, skill.format("here"), "my other skill\n")
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual([read(brain, f) for f in (own, skill.format("mine"), skill.format("here"), ".brain/a.py", skill.format("old"))],
+                             ["mine\n", "my skill\n", "my other skill\n", ".brain/a.py 0.25.1\n", skill.format("old") + " 0.25.1\n"], brain.name)
+            self.assertFalse([f for f in ("b.py", "c.py") if (brain / ".brain" / f).exists()])
 
 
 class TestSameNames(Two):
