@@ -426,6 +426,30 @@ class TestUpdate(unittest.TestCase):
         self.assertFalse((Path(self.data) / "brain" / "update").exists())
         self.assertEqual(len(self.backups()), 1)
 
+    def testUpdateToAChosenVersion(self):
+        answers = {}
+        go = lambda *a: self.cli("update", *a, "--brain", str(self.brain))  # noqa: E731
+        version = lambda: update.installed(self.brain)["version"]  # noqa: E731
+        have = version()
+        with updateCheck.github(answers) as base, mock.patch.dict(os.environ, {"BRAIN_RELEASE_API": f"{base}/latest"}):
+            answers["/latest"] = updateCheck.latest("99.0.0", base)
+            for v in ("98.0.0", "99.0.0"):
+                answers[f"/tags/v{v}"] = updateCheck.latest(v, base)
+                answers[f"/zipball/v{v}"] = updateCheck.packed(DEV, v)
+            for bad, text in (("0.0.1", "never goes back"), ("97.0.0", "not published"), ("new", "not a version"), ("", "not a version")):
+                r = go("--to", bad)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(text, r.stderr)
+            self.assertIn("chosen release 98.0.0: new version available", go("--to", "98.0.0", "--check").stdout)
+            self.assertEqual(version(), have)
+            r = go("--to", "v98.0.0")
+            self.assertEqual((r.returncode, version()), (0, "98.0.0"), r.stdout + r.stderr)
+            self.assertIn("already installed", go("--to", "98.0.0").stdout)
+            state = Path(self.data) / "brain" / "update.json"  # a chosen version is not taken for the newest
+            self.assertNotIn("98.0.0", state.read_text() if state.exists() else "")
+            r = go()  # and from there to the newest
+            self.assertEqual((r.returncode, version()), (0, "99.0.0"), r.stdout + r.stderr)
+
     def testAStepAfterTheUpdateThatFailsIsOnlyTold(self):
         from capture import hotkey  # noqa: PLC0415
         from sync import service  # noqa: PLC0415

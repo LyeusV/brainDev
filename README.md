@@ -223,6 +223,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 <summary><b>Updates</b>: the system is renewed, your notes stay</summary>
 
 - `brain update` installs the **newest published release** from GitHub: downloads the files GitHub packs for that version, backs up the brain, installs, removes the download. It is the only way to update; unpublished code never reaches a brain. Saying "update my brain" works too.
+- `brain update --to 0.28.0` installs that release instead of the newest, for example to go up step by step; later `brain update` takes you to the newest. It only goes forward: back to the version before is `brain rollback`.
 - The version of a brain is in `.brain/version.txt`. The whole brain is copied to `%LOCALAPPDATA%\brain\backups\` before each update (the last 3 are kept, and the last one of another version).
 - An update is all or nothing: a file open in another program or read-only stops it before anything is changed, and the message names the file. One that was cut short (the computer went off): run `brain update --force`.
 - In the agents' hook files (`.claude/settings.json` ...) only brain's own entries are changed; your permissions and hooks stay as you wrote them. Codex asks you to trust changed hooks once more (`/hooks`).
@@ -243,7 +244,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | Command | What it does |
 |---|---|
 | `init <folder>` | makes a new brain in an empty (or new) folder; does nothing if the folder is not empty |
-| `update [--check] [--force]` | backs up and installs the newest release; `--check`: only shows it; `--force`: also when the version is the same (never an older one). On synced machines once is enough, the code travels with `brain sync` |
+| `update [--check] [--force] [--to <version>]` | backs up and installs the newest release; `--to`: that release instead, not older than the installed one; `--check`: only shows it; `--force`: also when the version is the same (never an older one). On synced machines once is enough, the code travels with `brain sync` |
 | `update --notice on\|off` | one "new version" line a day at session start (default on; one anonymous request to GitHub a day) |
 | `rollback [--list] [--from <name>] [--all]` | puts back the system files of the last (or a chosen) backup; `--all`: the whole brain; `--list`: the backups |
 | `setup` | this machine's hook files, in a cloned or copied brain; also the brain's Obsidian settings if you use it |
@@ -451,7 +452,8 @@ rclone config            # name gdrive, type drive, your client id/secret, scope
                          # login ended: rclone config reconnect gdrive:
 brain sync drive set gdrive:brain && brain sync drive test && brain sync drive now
 
-# 5. web (first a Cloudflare Access application: domain, allowed e-mail; note its AUD tag and your team name)
+# 5. web (first a Cloudflare Access application: domain, allowed e-mail; note its AUD tag and your team name;
+#    Session Duration: how often you log in again, 24 hours by default, 1 month at most)
 mkdir -p ~/brainWeb && cd ~/brainWeb
 cp ~/brain/.brain/web/docker/compose.yaml . && cp ~/brain/.brain/web/docker/env.brainWeb.example env.brainWeb
 nano env.brainWeb        # BRAIN_WEB_TEAM, BRAIN_WEB_AUD, BRAIN_WEB_EMAILS, BRAIN_WEB_HOST

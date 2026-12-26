@@ -1,7 +1,7 @@
 """brain update; versions, backups and the update notice (used by install/, context/ and doctor/).
 
-Where a new version comes from: the newest published GitHub release of REPO and nothing else; its files are the source
-archive GitHub makes of the release's tag.
+Where a new version comes from: a published GitHub release of REPO and nothing else, the newest one or (--to) one between
+the installed and the newest; its files are the source archive GitHub makes of the release's tag.
 
 Data that can be lost without harm lives in DATA_DIR (K6):
   backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain, and the last one of another version
@@ -88,12 +88,14 @@ def fetch(url: str, timeout: float, limit: int) -> bytes:
     return body
 
 
-def release(timeout: float = 10) -> dict:
-    """The newest published release: {version, url}; UpdateError when there is none or it cannot be read."""
+def release(timeout: float = 10, version: str = "") -> dict:
+    """The newest published release, or the one of that version: {version, url}; UpdateError when there is none or it cannot
+    be read."""
     if not API:
         raise UpdateError("the release check is off (BRAIN_RELEASE_API is empty)")
     try:
-        data = json.loads(fetch(API, timeout, 2_000_000))
+        url = f"{API.removesuffix('/latest')}/tags/v{version}" if version else API
+        data = json.loads(fetch(url, timeout, 2_000_000))
         version = data["tag_name"].removeprefix("v")
         if not parse(version):
             raise UpdateError(f"the release tag {version[:20]!r} is not a version")
@@ -333,22 +335,40 @@ def finished(brain: Path) -> None:
 
 # ---- brain update ----
 
-def run(brain: Path, check: bool, force: bool, notice: str | None) -> None:
-    """brain update: install the newest release with that version's own brain.py."""
+def chosen(brain: Path, to: str) -> dict:
+    """The release of --to. Only forward: an older version does not know the newer one's files and data (that way back is
+    `brain rollback`). Exits with the reason when it cannot be installed."""
+    to, have = to.strip().removeprefix("v"), installed(brain).get("version", "0")
+    if not parse(to):
+        sys.exit(f"error: {to[:20]!r} is not a version (like 0.28.1)")
+    if parse(to) < parse(have):
+        sys.exit(f"error: installed {have} is newer than {to}; update never goes back (brain rollback returns to the version before)")
+    if unfinished(brain):
+        sys.exit("error: the last update or rollback was cut short; first brain update --force or brain rollback")
+    try:
+        return release(version=to)
+    except UpdateError as e:
+        sys.exit(f"error: version {to} was not installed: " + (
+            f"it is not published (versions: github.com/{REPO}/releases)" if str(e) == NO_RELEASE else str(e)))
+
+
+def run(brain: Path, check: bool, force: bool, notice: str | None, to: str | None = None) -> None:
+    """brain update: install the newest release (to: that one) with that version's own brain.py."""
     if notice:
         setNotice(notice == "on")
         print(f"update notice {notice}")
         return
     have = installed(brain).get("version", "0")
     try:
-        found = release()
+        found = chosen(brain, to) if to is not None else release()
         new = found["version"]
-        noteCheck(new)
+        if to is None:
+            noteCheck(new)
         isNew = parse(new) > parse(have)
         if parse(new) < parse(have):  # installed from the source, ahead of the last release: never back, also not with --force
             print(f"installed {have} is newer than the newest release {new}: nothing to install")
             return
-        print(f"installed {have}, newest release {new}: " + ("new version available" if isNew else "up to date"), flush=True)
+        print(f"installed {have}, {'newest' if to is None else 'chosen'} release {new}: " + ("new version available" if isNew else "up to date" if to is None else "already installed"), flush=True)
         if not isNew and not force:  # nothing to download
             return
         with opened(found) as root:
@@ -358,6 +378,8 @@ def run(brain: Path, check: bool, force: bool, notice: str | None) -> None:
             cmd = [sys.executable, str(root / "runtime" / "brain.py"), "deploy", str(brain)] + (["--check"] if check else [])
             code = subprocess.run(cmd).returncode
     except UpdateError as e:
+        if to is not None:
+            sys.exit(f"error: version {new} was not installed: {e}")
         noteCheck(error=str(e))
         sys.exit(f"could not check for updates: {e}. This does not mean you are up to date.")
     sys.exit(code)

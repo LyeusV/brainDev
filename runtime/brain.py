@@ -12,7 +12,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   path on|off|status                 put <brain>/.brain on the user PATH, so `brain ...` works anywhere (in new terminals)
   capture [<url|file|text>] [--note N] [--ask]  put it into inbox/ (no value: clipboard; --ask: the window)
   hotkey on|off|status [--key K]     Ctrl+Alt+B opens the capture window (Windows, background listener)
-  update [--check]                   install the newest GitHub release
+  update [--check] [--to <version>]  install the newest GitHub release, or that one
   rollback [--list] [--from NAME] [--all]  put back system files from a backup (notes stay; --all: whole brain)
   search <words> [--limit N] [--folder F] [--private] [--json]
                                      ranked search of the notes (BM25, English stemming; private/ only with --private)
@@ -212,6 +212,7 @@ def main() -> None:
     p = sub.add_parser("update", help="check for a new version and deploy it")
     p.add_argument("--check", action="store_true", help="only check and show what would change")
     p.add_argument("--force", action="store_true", help="deploy even if the version is the same")
+    p.add_argument("--to", metavar="VERSION", help="this release instead of the newest (never older than the installed one)")
     p.add_argument("--notice", choices=["on", "off"], help="daily new-version line at session start")
     p.add_argument("--brain", type=Path, help="brain folder")
     for name, helpText in [("link", "use the brain in a project folder"), ("unlink", "undo link")]:
@@ -360,7 +361,7 @@ def main() -> None:
         rollback.rollback(resolveBrain(args.brain), args.name, args.list, args.whole)
         return
     if args.command == "update":
-        update.run(resolveBrain(args.brain), args.check, args.force, args.notice)
+        update.run(resolveBrain(args.brain), args.check, args.force, args.notice, args.to)
         return
     if args.command == "capture":
         capture.run(resolveBrain(args.brain), args.value, args.note, args.ask, args.yes)

@@ -229,6 +229,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 <summary><b>Güncelleme</b>: sistem yenilenir, notların kalır</summary>
 
 - `brain update` GitHub'da **yayınlanan son sürümü** (release) kurar: GitHub'ın o sürüm için paketlediği dosyaları indirir, beyni yedekler, kurar, indirdiğini siler. Güncellemenin tek yolu budur; yayınlanmamış kod beyne hiç gelmez. Ajana "beynimi güncelle" demek de olur.
+- `brain update --to 0.28.0` son sürüm yerine o sürümü kurar, örneğin adım adım yükselmek için; sonra `brain update` en son sürüme çıkarır. Yalnız ileri gider: bir önceki sürüme dönmek `brain rollback` ile olur.
 - Beyindeki sürüm `.brain/version.txt`'de yazar. Her güncellemeden önce beynin tamamı `%LOCALAPPDATA%\brain\backups\`'a kopyalanır (son 3 yedek ve başka sürümün son yedeği durur).
 - Güncelleme ya tamamen olur ya hiç: başka programda açık ya da salt okunur bir dosya onu hiçbir şey değişmeden durdurur, mesaj dosyanın adını söyler. Yarıda kesildiyse (bilgisayar kapandı): `brain update --force`.
 - Ajanların hook dosyalarında (`.claude/settings.json` ...) yalnız brain'in kendi satırları değişir; senin izinlerin ve hook'ların yazdığın gibi kalır. Codex, değişen hook'lara bir kez daha güvenmeni ister (`/hooks`).
@@ -252,7 +253,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `deploy <klasör>` | sistem dosyalarını (`AGENTS.md`, `CLAUDE.md`, hook ayarları, `brain-*` beceriler, `.brain/` ve içindeki README) günceller; önce tam yedek, notlara dokunmaz |
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; kopyada git yoktur, hiç eşitlenmez; `--keep`: kopya kalır |
-| `update [--check] [--force]` | GitHub'daki son release'i yedekleyip kurar; `--check`: yalnız gösterir; `--force`: sürüm aynı olsa da (eskisine hiç dönmez). Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
+| `update [--check] [--force] [--to <sürüm>]` | GitHub'daki son release'i yedekleyip kurar; `--to`: onun yerine o sürümü, kurulu olandan eski olamaz; `--check`: yalnız gösterir; `--force`: sürüm aynı olsa da (eskisine hiç dönmez). Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
 | `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık; GitHub'a günde bir isimsiz istek) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları; Obsidian kullanıyorsan onun ayarları da |
@@ -465,7 +466,8 @@ rclone config            # ad gdrive, tür drive, kendi client id/secret, scope 
                          # giriş bittiyse: rclone config reconnect gdrive:
 brain sync drive set gdrive:brain && brain sync drive test && brain sync drive now
 
-# 5. web (önce Cloudflare Access uygulaması: domain, izinli e-posta; AUD tag ve team adını al)
+# 5. web (önce Cloudflare Access uygulaması: domain, izinli e-posta; AUD tag ve team adını al;
+#    Session Duration: ne sıklıkla yeniden giriş yapılacağı, varsayılan 24 saat, en çok 1 ay)
 mkdir -p ~/brainWeb && cd ~/brainWeb
 cp ~/brain/.brain/web/docker/compose.yaml . && cp ~/brain/.brain/web/docker/env.brainWeb.example env.brainWeb
 nano env.brainWeb        # BRAIN_WEB_TEAM, BRAIN_WEB_AUD, BRAIN_WEB_EMAILS, BRAIN_WEB_HOST
