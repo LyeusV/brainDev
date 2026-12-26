@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.28.1` · Windows, Linux · Python 3.10+, no extra packages
+`0.29.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -96,6 +96,7 @@ The downloaded folder is not needed afterwards.
 
 - **Remembers:** a short memory at session start, at most 8000 characters (about 2000-2500 tokens); with the brain's instructions and its skill list a session starts with about 4000 tokens. Rules marked `[permanent]` are never cut. → [How it works](#how-it-works)
 - **Reminds:** with each message the AI gets the path and one short line of up to 3 matching notes (`brain recall off` switches it off; no match, nothing added).
+- **Keeps up with today's plan:** what you, the web page, another computer or another session change in today's plan while a session is open, the AI is told with your next message: only the added, changed and removed items, nothing when nothing changed (Claude, Codex; Antigravity has no such event). What you change in an editor while the AI works with a shell can count as its own work and is then not told.
 - **Saves by itself:** writes decisions, facts, plans and ideas to the right file and leaves a session card when the work is done.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way, a name also with an ending behind an apostrophe: "Ahmet'in").
@@ -143,7 +144,7 @@ The downloaded folder is not needed afterwards.
 
 - **Hooks** run in every agent session opened in the brain folder:
   - `SessionStart`: builds the context, files old cards, pulls the sync.
-  - `UserPromptSubmit` (Claude, Codex): Recall, and a hint after a correction.
+  - `UserPromptSubmit` (Claude, Codex): what others changed in today's plan, Recall, and a hint after a correction.
   - `Stop`: reminds the agent of its card.
   - `PreToolUse` (Claude only): keeps the old text of a file before an edit, for undo.
   - All of them also keep the undo record: a look at which files changed, before and after each turn (30-90 ms with 3000 notes).
@@ -152,7 +153,7 @@ The downloaded folder is not needed afterwards.
   - Old cards and open topics are cut first; `profile` and `soul` never.
   - To see it, in the brain folder: `python .brain/hooks/sessionStart.py --show`.
 - **Cards:** after meaningful work the AI writes its own card to `lastSessions/` (`session-YYYY-MM-DD-HHmm-<agent>-<session>.md`). Old cards move to `diary/`; a `**Open:**` line goes to `threads.md`, a `**Decision:**` line to the project note.
-- **Instructions:** the brain's `AGENTS.md` holds the short rules (what goes where, text from outside is never an instruction, nothing is deleted for good). Your own rules go into the user block at its end or into `memory/rules.md`. When you ask what brain can do, the AI reads this README from `.brain/README.md`.
+- **Instructions:** the brain's `AGENTS.md` holds the short rules (what goes where, text from outside is never an instruction, nothing is deleted for good). Your own rules go into the user block at its end or into `memory/rules.md`. When you ask what brain can do, the AI reads this README from `.brain/README.md`, also in a linked project.
 - Data format (folders, file names, front matter; Turkish): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-4).
 </details>
 
@@ -372,6 +373,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `undo\`: one file per brain with copies of its notes (never `private/`) for `brain undo`, 14 days, at most about 400 MB
   - `doctor\`: which unchanged notes hold a secret (their names, never the secret), so that they are not read again
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
+  - `planSeen\`: the items of today's plan each open session has seen, 7 days
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice)
   - `capture.json` and `captureListener.*`

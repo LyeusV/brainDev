@@ -662,6 +662,11 @@ def main() -> None:
             recall.markShown(args.agent, data, shownNotes(BRAIN, text))
         except Exception:  # never break session start
             pass
+        try:
+            from context import planNews  # noqa: PLC0415
+            planNews.markSeen(BRAIN, args.agent, data)
+        except Exception:
+            pass
     sys.stdout.flush()
     sys.stdout.buffer.write(out.encode("utf-8"))  # bytes: no CRLF translation, so the size check above is exact
     sys.stdout.buffer.flush()

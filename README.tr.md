@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.28.1` · Windows, Linux · Python 3.10+, ek paket yok
+`0.29.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -96,6 +96,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 
 - **Hatırlar:** oturum başında kısa bir hafıza (profil, kurallar, açık konular, son oturumlar, bugünün planı), en çok 8000 karakter (~2000-2500 token); beynin talimatları ve beceri listesiyle bir oturum ~4000 token ile başlar. `[permanent]` işaretli kurallar hiç kesilmez. → [Nasıl çalışır](#nasıl-çalışır)
 - **Hatırlatır:** her mesajda, mesaja uyan en çok 3 notun yolu ve kısa bir satırı AI'a gösterilir (`brain recall off` ile kapanır; uyan not yoksa hiçbir şey eklenmez).
+- **Bugünün planını izler:** oturum açıkken bugünün planında senin, web'in, başka bir bilgisayarın ya da başka bir oturumun yaptığı değişiklik sonraki mesajınla AI'a söylenir: yalnız eklenen, değişen ve silinen maddeler; değişiklik yoksa hiçbir şey eklenmez (Claude, Codex; Antigravity'de böyle bir olay yok). AI kabukla çalışırken bir düzenleyicide yaptığın değişiklik onun işi sayılabilir, o zaman söylenmez.
 - **Kendisi kaydeder:** karar, bilgi, plan ve fikirleri doğru dosyaya yazar; iş bitince oturum kartı bırakır.
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da, bir ad kesme işaretli ekiyle de bulunur: "Ahmet'in"); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
@@ -143,7 +144,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 
 - **Hook'lar:** beyin klasöründe açılan her ajan oturumunda şunlar çalışır:
   - `SessionStart`: bağlamı kurar, eski kartları arşivler, eşitlemeyi çeker.
-  - `UserPromptSubmit` (Claude, Codex): Recall ve düzeltme ipucu.
+  - `UserPromptSubmit` (Claude, Codex): bugünün planında başkalarının değiştirdikleri, Recall ve düzeltme ipucu.
   - `Stop`: kart hatırlatıcısı.
   - `PreToolUse` (yalnız Claude): düzenlemeden önce dosyanın eski hâlini undo için saklar.
   - Hepsi undo kaydını da tutar: her turdan önce ve sonra hangi dosyaların değiştiğine bakılır (3000 notta 30-90 ms).
@@ -152,7 +153,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
   - Ne verildiğini görmek için beyin klasöründe: `python .brain/hooks/sessionStart.py --show`.
 - **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar (`session-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`). Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
-- **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır. AI, brain'in ne yapıp yapmadığını sorunca README'yi `.brain/README.md`'den okur (deploy kopyalar).
+- **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır. AI, brain'in ne yapıp yapmadığını sorunca README'yi `.brain/README.md`'den okur (deploy kopyalar), bağlı projede de.
 - Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-4).
 </details>
 
@@ -380,6 +381,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `recall\`, `recall.json`
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`
+  - `planSeen\`: açık oturumların bugünün planında gördüğü maddeler, 7 gün
   - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye)
   - `sync\`
