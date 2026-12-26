@@ -1,6 +1,7 @@
 <script lang="ts">
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
+  import { nav } from "../lib/nav.svelte";
   import { view } from "../lib/view";
   import { t, errorText } from "../lib/i18n";
   import { recall, remember } from "../lib/settings.svelte";
@@ -12,6 +13,7 @@
   $effect(() => {
     const query = q.trim();
     remember("search", query);
+    void nav.offline;  // the connection came or went: ask again
     if (query.length < 2) { result = null; error = ""; return; }
     const id = setTimeout(async () => {
       try {

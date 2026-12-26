@@ -10,10 +10,10 @@
   import { onMount, tick, untrack } from "svelte";
   import { t } from "../lib/i18n";
   import { backCloses } from "../lib/nav.svelte";
-  import { keep, adopt, forget, merge } from "../lib/drafts";
+  import { allKept, keep, adopt, forget, merge } from "../lib/drafts";
   import { show } from "../lib/toast.svelte";
 
-  let { name, start, projects, today, readOnly = false, onSave, onDelete, onClose, openNote = null }: {
+  let { name, start, projects, today, readOnly: closedNow = false, onSave, onDelete, onClose, openNote = null }: {
     name: string; start: Draft; projects: string[]; today: string; readOnly?: boolean;
     onSave: (d: Draft) => Promise<boolean>; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null;
   } = $props();
@@ -29,7 +29,15 @@
     if (m.both) show(t("taskSheet.both"), "error");
     return m.form;
   }
+  // Opened to read only (kept on this device, no connection): it stays so until it is closed. A text of it not sent yet is
+  // neither taken nor touched here: this panel could not save it, and closing would delete it.
+  // svelte-ignore state_referenced_locally
+  const toRead = closedNow;
+  let readOnly = $derived(toRead || closedNow);
+  // svelte-ignore state_referenced_locally
+  const waits = toRead && allKept(FORM()).some((e) => e.name === FORM());
   function first(): Draft {
+    if (toRead) return { ...start };
     const d = adopt(FORM());
     try { if (d?.hash) return onNow(JSON.parse(d.hash), JSON.parse(d.text)); } catch { /* old value */ }
     return { ...start };
@@ -41,7 +49,7 @@
   let sheet: HTMLDivElement | undefined = $state();
   let proofBox: HTMLInputElement | undefined = $state();
   let dirty = $derived(JSON.stringify(d) !== JSON.stringify(start));
-  $effect(() => { if (dirty) keep(FORM(), { text: JSON.stringify(d), hash: JSON.stringify(start) }); else forget(FORM()); });
+  $effect(() => { if (toRead) return; if (dirty) keep(FORM(), { text: JSON.stringify(d), hash: JSON.stringify(start) }); else forget(FORM()); });
   let becomesTask = $derived(start.kind === "item" && d.kind === "task");
   function makeTask(on: boolean) {
     Object.assign(d, on ? { kind: "task", status: "inbox" } : { kind: "item", status: start.status, project: "", doneWhen: "", date: d.date || start.date });
@@ -72,6 +80,7 @@
     } finally { sending = false; }
   }
   function close() {
+    if (toRead) { onClose(); return true; }
     if (dirty && !confirm(t("taskSheet.discard"))) return false;
     forget(FORM());
     onClose();
@@ -119,6 +128,7 @@
     </header>
 
     <div class="body">
+      {#if waits}<div class="hint small">{t("offline.draft")}</div>{/if}
       <label class="field">
         <span class="lbl">{t("board.titleLabel")}</span>
       <textarea class="titleBox" rows="1" maxlength="500" bind:value={d.title} bind:this={titleBox} use:grow onkeydown={titleKeys}
@@ -130,7 +140,7 @@
         <textarea class="notes" rows="4" maxlength="4000" bind:value={d.notes} use:grow placeholder={t("taskSheet.notesHint")} readonly={readOnly}></textarea>
       </label>
 
-      <div class="grid2">
+      <fieldset class="grid2" disabled={readOnly}>
         <div class="field">
           <span class="lbl" id="dateLbl">{d.kind === "item" ? t("taskSheet.day") : t("board.due")}</span>
           <div class="dateRow">
@@ -169,7 +179,7 @@
             <input type="text" maxlength="300" bind:value={d.doneWhen} placeholder={t("board.doneWhen")} />
           </label>
         {/if}
-      </div>
+      </fieldset>
 
       {#if needsProof}
         <label class="field proof">
@@ -206,7 +216,7 @@
   .field { display: grid; gap: 0.3rem; min-width: 0; align-content: start; }
   .lbl { font-size: 0.78rem; font-weight: 600; color: var(--c-textMuted); }
   .notes { min-height: 6rem; resize: none; overflow: hidden; line-height: 1.55; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.9rem; }
+  .grid2 { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.9rem; }
   .dateRow { display: flex; gap: 0.3rem; align-items: center; }
   /* the date shows as YYYY-MM-DD; the browser's own picker lies invisibly over it */
   .dateShown { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; padding: 0.55rem 0.8rem; border-radius: 10px;

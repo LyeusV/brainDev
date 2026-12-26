@@ -11,6 +11,8 @@ export type Info = { at: number; size: number } | null;
 
 const DB = "brainOffline", EVERY = 5 * 60_000;
 const FLAG = () => ours("offlineRead");
+const LIMIT = 180_000;  // ms for the whole answer: it is big, a phone's connection may be slow
+type Ask = (query: Record<string, string>, limit: number) => Promise<any>;
 export const possible = (): boolean => typeof indexedDB !== "undefined" && typeof crypto !== "undefined" && !!crypto.subtle;
 export const wanted = (): boolean => get(FLAG()) === "1" && possible();
 
@@ -64,7 +66,7 @@ async function write(kept: Kept, k: Key): Promise<boolean> {
     const asked = keys.get(ours(""));
     asked.onsuccess = () => {
       const mine = asked.result?.id === k.id && wanted();
-      if (mine) data.put(row, ours(""));
+      if (mine) { keys.clear(); data.clear(); keys.put(k, ours("")); data.put(row, ours("")); }  // nothing of a brain that was here before
       done(mine);
     };
   });
@@ -77,12 +79,12 @@ export async function info(): Promise<Info> {
 
 let last = 0, running: Promise<void> | null = null;
 /** Fetch what is new, at most every few minutes (now: at once). ask: the way to the server (api.panel). */
-export function refresh(ask: (query: Record<string, string>) => Promise<any>, now = false): Promise<void> {
+export function refresh(ask: Ask, now = false): Promise<void> {
   if (!wanted() || (!now && Date.now() - last < EVERY)) return Promise.resolve();
   return running ??= (async () => {
     try {
       const k = await keyOf(), row = await read<Row>("data"), mine = row?.keyId === k.id ? row : undefined;
-      const got = await ask(mine ? { have: mine.digest } : {});
+      const got = await ask(mine ? { have: mine.digest } : {}, LIMIT);
       if (!wanted()) return;
       if (got.same && mine) await within("readwrite", (keys, data, done: (v: void) => void) => {
         const asked = keys.get(ours(""));
@@ -108,8 +110,13 @@ export async function switchOff(): Promise<void> {
   if (!cleared && !dropped) throw { code: "offlineNotDeleted" };
 }
 
+/** Off for this brain: nothing may lie here, also not of a brain that had this address before (its switch is not shown). */
+export function sweep(): void { if (typeof indexedDB !== "undefined" && !wanted()) indexedDB.deleteDatabase(DB); }
+/** The name of the switch, for a tab that looks whether another one switched it off. */
+export const isSwitch = (key: string | null): boolean => key === FLAG();
+
 /** On, with a first copy. Not possible here (no room, a private window): off again, and the error for the user. */
-export async function switchOn(ask: (query: Record<string, string>) => Promise<any>): Promise<void> {
+export async function switchOn(ask: Ask): Promise<void> {
   if (!possible() || !set(FLAG(), "1")) { remove(FLAG()); throw { code: "offlineNoRoom" }; }
   try { await running?.catch(() => {}); await refresh(ask, true); }
   catch (e: any) {

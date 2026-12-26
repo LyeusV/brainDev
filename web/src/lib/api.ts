@@ -50,6 +50,7 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, lim
     if (isFile) files--;
   }
   if (response.ok && data === null) throw new ApiError("network");  // a login or error page in between, not our server
+  if (response.status >= 500 && data === null) { if (path !== "/api/status") noAnswer(); throw new ApiError("network"); }  // our server always answers in JSON: this is the tunnel's page (server down)
   if (method === "POST" && again && data?.error === "badCsrf") {  // the server was restarted: it has a new token
     const now = await call<{ csrf: string; brainId?: string }>("GET", "/api/status");
     if (isOther(now.brainId)) { toOther(); throw new ApiError("network"); }

@@ -126,6 +126,22 @@ test("another brain at this address never gets it", async () => {
   assert.equal(await offline.load(), false);
   setBrain("brainA");
   assert.equal(await offline.load(), true);
+  setBrain("brainB");
+  await offline.switchOn(server);  // the brain at this address now: nothing of the other one stays
+  assert.deepEqual([disk!.get("data")!.size, disk!.get("keys")!.size], [1, 1]);
+  setBrain("brainA");
+  assert.equal(await offline.load(), false);
+});
+
+test("off: what lies here of a brain that had this address goes", async () => {
+  await offline.switchOn(server);
+  offline.sweep();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.ok(disk);
+  setBrain("brainB");
+  offline.sweep();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(disk, null);
 });
 
 test("a day later: the plans and what is late are told as of today", () => {

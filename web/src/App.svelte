@@ -58,7 +58,7 @@
 
   /** What this device keeps to read without a connection, when that is switched on (Settings). */
   function keepForLater() {
-    if (nav.status?.mode === "server" && !nav.offline) offline.refresh((query) => api.panel("offline", query)).catch(() => {});
+    if (nav.status?.mode === "server" && !nav.offline) offline.refresh((query, limit) => api.panel("offline", query, limit)).catch(() => {});
   }
 
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
@@ -90,6 +90,7 @@
       const was = nav.offline;
       nav.status = status; nav.offline = false; nav.kept = 0; error = "";
       offline.letGo();
+      if (status.mode === "server") offline.sweep();
       if (was) window.dispatchEvent(new Event(SHOWN));
       return true;
     } catch (e) {
@@ -152,6 +153,8 @@
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onPop);
     window.addEventListener("online", sendWaiting);
+    const onSwitch = (e: StorageEvent) => { if (offline.isSwitch(e.key) && !offline.wanted() && nav.kept) location.reload(); };  // switched off in another tab: nothing of it stays on this screen
+    window.addEventListener("storage", onSwitch);
     const again = (e: PageTransitionEvent) => { if (e.persisted) tabLives(); };  // back from the browser's own page cache
     window.addEventListener("pageshow", again);
     // A file dropped beside the editor or the file button would open in place of the page.
@@ -165,7 +168,7 @@
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
     return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
-      window.removeEventListener("online", sendWaiting); window.removeEventListener("pageshow", again); window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("online", sendWaiting); window.removeEventListener("storage", onSwitch); window.removeEventListener("pageshow", again); window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("dragover", noDrop); window.removeEventListener("drop", noDrop); clearInterval(ping); clearInterval(tick);
       document.removeEventListener("visibilitychange", onShow); };
   });

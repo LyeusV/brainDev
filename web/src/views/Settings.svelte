@@ -19,8 +19,8 @@
   async function keepHere(on: boolean) {
     busy = true;
     try {
-      if (on) await offline.switchOn((query) => api.panel("offline", query));
-      else { await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
+      if (on) await offline.switchOn((query, limit) => api.panel("offline", query, limit));
+      else { nav.kept = 0; await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
     } catch (err) { show(errorText(err), "error"); }
     await look();
     busy = false;

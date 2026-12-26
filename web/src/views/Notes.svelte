@@ -116,6 +116,7 @@
   let searchTimer = 0;
   $effect(() => {
     const q = query.trim();
+    void nav.offline;  // the connection came or went: ask again
     clearTimeout(searchTimer);
     if (q.length < 2) { found = []; return; }
     searchTimer = window.setTimeout(async () => {
@@ -298,7 +299,7 @@
   let closed = false;  // this screen is no longer shown
   const latePicture = (path: string) => (insert: string, at: number, was: string) => {
     const change = (text: string) => putIn(text, was, at, insert);
-    if (!closed && note?.path === path) draft = change(draft);  // Done was pressed: the text here goes out by itself
+    if (!closed && note?.path === path && !note.kept) draft = change(draft);  // Done was pressed: the text here goes out by itself
     else addLater("notes", path, insert, change).then(() => { if (!closed) shownAgain(); });
   };
   function startEdit() { if (note && !locked) editing = true; }
@@ -490,6 +491,9 @@
           </button>
         {/if}
       </div>
+      {#if note.kept && allKept("notes:" + note.path).some((e) => e.name === "notes:" + note!.path)}
+        <div class="card">{t("offline.draft")}</div>
+      {/if}
       {#if conflict}
         <div class="card conflict"><span class="grow">{t("notes.conflict")}</span>
           <button class="btn small" onclick={keepBoth}>{t("drafts.keepBoth")}</button>
