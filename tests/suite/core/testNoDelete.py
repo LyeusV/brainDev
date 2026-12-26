@@ -44,6 +44,7 @@ ALLOW = {
                                 "helper once it has ended)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
+    "context/planNews.py": (1, "old session state files in the data folder"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),
     "undo/store.py": (3, "a broken undo file and old undo records in %LOCALAPPDATA%"),
     "undo/journal.py": (2, "empty folders: left when undo takes a new note out, or in the place of a file that comes back "
