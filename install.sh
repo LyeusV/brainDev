@@ -24,7 +24,7 @@ ask() {  # the script itself comes through stdin, so the answer is read from the
 
 main() {
     target=${1:-${BRAIN_DIR:-}}
-    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+    if ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
         echo "error: brain needs python3, version 3.10 or newer" >&2
         exit 1
     fi
@@ -33,7 +33,7 @@ main() {
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     echo "downloading the newest brain ..."
-    python3 - "$tmp" <<'PY'
+    python3 -I - "$tmp" <<'PY'  # -I: nothing from the current folder (a json.py in Downloads) is run
 import json, os, sys, urllib.request, zipfile
 api = os.environ.get("BRAIN_RELEASE_API") or "https://api.github.com/repos/LyeusV/brainDev/releases/latest"
 def get(url):

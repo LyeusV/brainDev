@@ -10,7 +10,7 @@
 
     $ok = $false
     # without Python, Windows has a python.exe that only opens the Store
-    try { python -c 'import sys; sys.exit(sys.version_info < (3, 10))'; $ok = $LASTEXITCODE -eq 0 } catch { }
+    try { python -I -c 'import sys; sys.exit(sys.version_info < (3, 10))'; $ok = $LASTEXITCODE -eq 0 } catch { }
     if (-not $ok) { throw 'brain needs Python 3.10 or newer: winget install Python.Python.3.12, then a new terminal' }
 
     $default = "$env:SystemDrive\$(Split-Path $HOME -Leaf)\brain"
@@ -35,7 +35,8 @@
         if (-not $asset) { throw 'the newest release has no zip' }
         Invoke-WebRequest $asset.browser_download_url -OutFile "$tmp\brain.zip" -UseBasicParsing
         # not Expand-Archive: Windows PowerShell does not load it while scripts are not allowed (the default)
-        python -m zipfile -e "$tmp\brain.zip" "$tmp\source"
+        # -I: nothing from the current folder (a zipfile.py in Downloads) is run
+        python -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp\brain.zip" "$tmp\source"
         if ($LASTEXITCODE -ne 0) { throw 'the download could not be unpacked' }
         $source = (Get-ChildItem "$tmp\source" -Directory | Select-Object -First 1).FullName
         python "$source\runtime\brain.py" init $target
