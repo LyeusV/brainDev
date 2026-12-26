@@ -46,9 +46,11 @@
   let stopped = $state(false);
   let offline = $state(false);  // the page came from this device (sw.js) and the server does not answer
   let moreOpen = $state(false);
-  // The header's real height (it grows with large fonts): every sticky bar below it uses --headH.
-  let headH = $state(0);
+  // The real height of the header (it grows with large fonts) and of the signature at the end of the content: every sticky
+  // bar uses --headH, what fills the screen leaves room for both (--signH), so a page scrolls only when its content is longer.
+  let headH = $state(0), signH = $state(0);
   $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${headH}px`); });
+  $effect(() => { if (signH) document.documentElement.style.setProperty("--signH", `${signH}px`); });
   let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]));
   let View = $derived(VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
@@ -204,6 +206,7 @@
   </nav>
   {#if moreOpen}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
 
+  <div class="content">
   <main>
     {#if stopped}
       <div class="card"><p>{t("stopped")}</p></div>
@@ -216,6 +219,8 @@
       <p class="muted">{t("loading")}</p>
     {/if}
   </main>
+  <a class="signature" bind:offsetHeight={signH} href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
+  </div>
 
   <nav class="bottom">
     {#each MOBILE.filter((p) => panels.includes(p)) as p}
@@ -225,8 +230,6 @@
       </a>
     {/each}
   </nav>
-
-  <a class="signature" href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
 
   {#if toast.message}
     <div class="toast {toast.kind}" role="status">{toast.message}{#if toast.action}<button class="undo" onclick={act}>{toast.action.label}</button>{/if}</div>
@@ -245,7 +248,7 @@
   .brand b { font-weight: 600; }
   .name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signature {
-    grid-column: 1 / -1; justify-self: end; padding: 0.4rem 0.8rem 0.6rem; font-size: 0.72rem; color: var(--c-textMuted);
+    align-self: flex-end; padding: 0.4rem 0.8rem 0.6rem; font-size: 0.72rem; color: var(--c-textMuted);
     opacity: 0.75; letter-spacing: 0.02em;
   }
   .signature:hover { color: var(--c-primary); opacity: 1; }
@@ -261,7 +264,8 @@
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
   .side a.active { background: var(--c-primarySoft); color: var(--c-primaryText); }
   .idle { padding: 0.8rem 0.75rem; }
-  main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem) 3rem; min-width: 0; max-width: 1240px; width: 100%; }
+  .content { min-width: 0; display: flex; flex-direction: column; }  /* the signature: at its end, beside the menu, not below it */
+  main { flex: 1 0 auto; overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
