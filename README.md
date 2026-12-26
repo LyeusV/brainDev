@@ -20,15 +20,31 @@ Your notes are plain Markdown in one folder. The AI remembers you in every sessi
 
 ## Install
 
-Download `LyeusV-brainDev-<version>.zip` from the [latest release](https://github.com/LyeusV/brainDev/releases/latest) and unpack it (or clone this repo). In its folder:
+You need Python 3.10 or newer. One command in a terminal, it makes a new brain in the folder `brain` of your home folder:
+
+```
+irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)
+curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh       # Linux
+```
+
+It downloads the [latest release](https://github.com/LyeusV/brainDev/releases/latest), sets the brain up, adds the short `brain` command (undo: `brain path off`; left out when there is a `brain` command already) and removes the download. Another folder: `$env:BRAIN_DIR = 'D:\brain'` before it, on Linux `| sh -s -- /path/to/brain`. The folder must be new or empty.
+
+Then open Claude Code (or `codex` / `agy`) in the brain folder and talk. In a new terminal, optional on Windows: `brain hotkey on` (Ctrl+Alt+B, the capture window). The brain updates itself with `brain update`.
+
+The command `python` (on Linux `python3`) must also work later in a new terminal: the hooks use it, and the install warns when it does not.
+
+<details>
+<summary><b>Install by hand</b></summary>
+
+Download `LyeusV-brainDev-<version>.zip` from the latest release and unpack it (or clone this repo), then in its folder:
 
 ```
 python runtime/brain.py init C:\brain     # make a new brain
 python C:\brain\.brain\brain.py path on   # short "brain" command (optional)
-brain hotkey on                           # in a new terminal: Ctrl+Alt+B, the capture window (optional, Windows)
 ```
 
-On Linux: `python3`, and a path like `~/brain`. The same command must also work later in a new terminal (`python`, on Linux `python3`): the hooks use it, and the install warns when it does not. The downloaded folder is not needed afterwards; the brain updates itself with `brain update`. Then open Claude Code (or `codex` / `agy`) in the brain folder and talk.
+The downloaded folder is not needed afterwards.
+</details>
 
 <details>
 <summary><b>The first 5 minutes</b>: try these in order</summary>
@@ -487,6 +503,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
   - `template/`: the empty brain.
   - `skills/`: the `brain-*` skills.
   - `tests/suite/<feature>/`: tests; `tests/fuzz/`: random tests of sync, merge and undo.
+  - `install.ps1`, `install.sh`: the one-line install; people run them straight from `main`, so a push changes them for everybody.
   - `tools/`: `test.py` (runs the tests in parallel), `fuzz.py` (random tests), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
 - **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Random tests: `python tools/fuzz.py` (made-up days on two synced machines, random edits and undo; it prints the number that repeats a case). Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).
 - **Web page:** `cd web && npm install && npm run build` (written to `runtime/web/static/` and committed; a brain needs no Node).

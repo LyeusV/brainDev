@@ -109,6 +109,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
 ```
 brainDev/
 ├── README.md, AGENTS.md, CLAUDE.md, VERSION
+├── install.ps1, install.sh   tek komutluk kurulum (son release'i indirir, kurar, indirdiğini siler); doğrudan main'den çalışır
 ├── docs/          design.md (bu dosya); oturum günlüğü, yol haritası, adaylar beyinde: projects/brainDev/
 ├── runtime/       beynin .brain/'ine kurulan Python kodu: brain.py (CLI), hooks/, core/, context/, memory/,
 │                  safety/, capture/, trash/, doctor/, clients/, install/, sync/, host/, search/, links/,

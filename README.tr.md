@@ -20,17 +20,31 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 
 ## Kurulum
 
-[Son release'ten](https://github.com/LyeusV/brainDev/releases/latest) `LyeusV-brainDev-<sürüm>.zip` dosyasını indirip aç (ya da bu depoyu klonla), klasöründe:
+Python 3.10 ya da yenisi gerekir. Terminalde tek komut, ev klasöründeki `brain` klasörüne yeni bir beyin kurar:
+
+```
+irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)
+curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh       # Linux
+```
+
+[Son release'i](https://github.com/LyeusV/brainDev/releases/latest) indirir, beyni kurar, kısa `brain` komutunu ekler (geri alma: `brain path off`; zaten bir `brain` komutu varsa eklemez) ve indirdiğini siler. Başka klasör: önce `$env:BRAIN_DIR = 'D:\brain'`, Linux'ta `| sh -s -- /yol/brain`. Klasör yeni ya da boş olmalı.
+
+Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. İsteğe bağlı, Windows'ta yeni bir terminalde: `brain hotkey on` (Ctrl+Alt+B, yakalama penceresi). Beyin kendini `brain update` ile günceller.
+
+`python` komutu (Linux'ta `python3`) sonra yeni bir terminalde de çalışmalı: hook'lar onu kullanır, çalışmıyorsa kurulum uyarır.
+
+<details>
+<summary><b>Elle kurulum</b></summary>
+
+Son release'ten `LyeusV-brainDev-<sürüm>.zip` dosyasını indirip aç (ya da bu depoyu klonla), klasöründe:
 
 ```
 python runtime/brain.py init C:\brain     # yeni beyin kur
 python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağlı)
-brain hotkey on                           # yeni bir terminalde: Ctrl+Alt+B, yakalama penceresi (isteğe bağlı, Windows)
 ```
 
-Linux'ta `python3` ve `~/brain` gibi bir yol. Aynı komut sonra yeni bir terminalde de çalışmalı (`python`, Linux'ta `python3`): hook'lar onu kullanır, çalışmıyorsa kurulum uyarır. İndirilen klasör sonra gerekmez; beyin kendini `brain update` ile günceller.
-
-Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş.
+İndirilen klasör sonra gerekmez.
+</details>
 
 <details>
 <summary><b>İlk 5 dakika</b>: kurulumdan sonra sırayla dene</summary>
@@ -503,6 +517,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `template/`: boş beyin.
   - `skills/`: `brain-*` becerileri.
   - `tests/suite/<özellik>/`: testler; `tests/fuzz/`: eşitleme, birleştirme ve undo için rastgele testler.
+  - `install.ps1`, `install.sh`: tek komutluk kurulum; doğrudan `main`den çalışır, yani push herkes için değiştirir.
   - `tools/`: `test.py` (testleri paralel koşar), `fuzz.py` (rastgele testler), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
 - **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Rastgele testler: `python tools/fuzz.py` (iki eşitlenen makinede uydurma günler, rastgele düzenleme ve undo; bir durumu tekrarlayan numarayı yazar). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
 - **Web sayfası:** `cd web && npm install && npm run build` (çıktı `runtime/web/static/`, commit edilir; beyin Node istemez).
