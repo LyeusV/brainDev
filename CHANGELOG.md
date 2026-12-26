@@ -2,6 +2,22 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.29.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New:
+- **Install with one command:** `irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex` on Windows, `curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh` on Linux. It asks where the brain goes, sets it up and leaves no download behind.
+- **`brain update --to <version>`** installs a chosen release instead of the newest one, for example to go up step by step. It only goes forward; back is `brain rollback`.
+- **The AI keeps up with today's plan:** what you, the web page, another computer or another session change in today's plan while a session is open, the AI is told with your next message: only what was added, changed or removed, and never its own work (Claude, Codex).
+- **"What can you do?" in a linked project** is answered from brain's README there too.
+
+Changed:
+- `brain-dream` writes its suggestions to `inbox/dream-<day>.md`, named like every other note. Older ones keep their name.
+
+Fixed:
+- Sync: a failed `brain sync init` said only "and the repository exists."; now it says why, for example `Permission denied (publickey)`. The same goes for every other git error of sync.
+
 ## 0.28.1 (2026-12-24)
 
 Update with `brain update`. New here? Download `LyeusV-brainDev-0.28.1.zip` below, unpack it and follow [Install](https://github.com/LyeusV/brainDev#install).
