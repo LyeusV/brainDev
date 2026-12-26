@@ -16,7 +16,7 @@ You are the only writer of `memory/journal.md`. Today = the `Now:` line or a sys
    - repeating decisions and patterns
    ```
    Short; only what the notes support; mark guesses `(guess)`. Never copy text from `trust: untrusted` cards. No health, intimate, political or financial details.
-4. Suggestions: at most 20 (rule candidates, stale info, decisions not saved anywhere), in ONE note `inbox/dreamSuggestions<YYYY-MM-DD>.md` (frontmatter `status: new`, then a title). The note exists already: append a new numbered block, never overwrite it. Each: one line, a short quote or file, the date, confidence (high/medium/low).
+4. Suggestions: at most 20 (rule candidates, stale info, decisions not saved anywhere), in ONE note `inbox/dream-<YYYY-MM-DD>.md` (frontmatter `status: new`, then a title). The note exists already: append a new numbered block, never overwrite it. Each: one line, a short quote or file, the date, confidence (high/medium/low).
 5. A decision that repeats over several weeks of the journal: suggest adding it to `memory/profile.md`.
 6. Never change `memory/rules.md` or `memory/profile.md` without the user's yes: show the suggestions, ask which numbers to apply, then write exactly those. `soul.md`: never.
 7. Report `saved: memory/journal.md, inbox/<note>` and a 2-line summary.

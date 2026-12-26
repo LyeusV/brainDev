@@ -29,3 +29,4 @@ class TestSkills(unittest.TestCase):
         self.assertIn("never overwrite", dream)  # 17b: a second run appends
         self.assertIn("## Decisions", dream)  # 19
         self.assertNotIn("type: note", dream)  # 18: not a brainFormat type
+        self.assertIn("`inbox/dream-<YYYY-MM-DD>.md`", dream)  # K17: <kind>-<day>
