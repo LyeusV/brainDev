@@ -2,6 +2,24 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.30.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New (web on a server):
+- **Read without a connection:** Settings, "Read without a connection on this device". Off by default. On, this device keeps the plans of the last 14 days and the coming ones, the open tasks and the newest 200 notes, encrypted, and shows them to read when the server does not answer, with the time of the last update. New items and notes are written as before and sent later. Whoever opens the page on the unlocked device can read what is kept; one button deletes it.
+- **As an app:** "Install app" in the browser now finds brain's icon and name behind Cloudflare Access too, and the page opens on the screen you used last.
+
+Changed:
+- Web: a page scrolls only when its content is longer than the screen; "designed by LyeusV" stands at the end of the content.
+- Web: when the tunnel answers but the server does not, that counts as no connection.
+
+Fixed (all of these were in older versions too, so please update):
+- Update: what you, an agent or sync wrote into AGENTS.md or a settings file while `brain update` made its backup could be overwritten. It is kept now.
+- Sync: a note saved in the very moment sync put a newer one in its place could lose that save. Both texts are merged now.
+- Sync: when two computers had both updated brain, a skill of your own whose name begins with `brain-`, or a file of your own in `.brain/`, could disappear. They stay now.
+- The one-line install runs nothing that lies in the folder it is started in.
+
 ## 0.29.0 (2026-12-27)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
