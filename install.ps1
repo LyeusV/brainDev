@@ -1,19 +1,30 @@
 # Installs brain from its newest release (Windows):
 #   irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex
-# Another folder than ~\brain: $env:BRAIN_DIR = 'D:\brain' before it.
+# It asks for the folder (Enter: ~\brain). Without the question: $env:BRAIN_DIR = 'D:\brain' before it.
 # $env:BRAIN_NO_PATH = '1': leaves out the short `brain` command. Downloads go to a temporary folder that is removed at the end.
 # Runs inside the user's own terminal (iex): no `exit`, it would close the window; `& { }` keeps every setting in here.
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $target = if ($env:BRAIN_DIR) { $env:BRAIN_DIR } else { Join-Path $HOME 'brain' }
-    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
     $api = if ($env:BRAIN_RELEASE_API) { $env:BRAIN_RELEASE_API } else { 'https://api.github.com/repos/LyeusV/brainDev/releases/latest' }
 
     $ok = $false
     # without Python, Windows has a python.exe that only opens the Store
     try { python -c 'import sys; sys.exit(sys.version_info < (3, 10))'; $ok = $LASTEXITCODE -eq 0 } catch { }
     if (-not $ok) { throw 'brain needs Python 3.10 or newer: winget install Python.Python.3.12, then a new terminal' }
+
+    $default = Join-Path $HOME 'brain'
+    foreach ($try in 1..3) {  # after that init itself refuses a full folder
+        $answer = $env:BRAIN_DIR
+        if (-not $answer) {
+            try { $answer = "$(Read-Host "Folder for your brain [$default]")".Trim(' "') } catch { }  # no terminal to ask in
+        }
+        if (-not $answer) { $answer = $default }
+        $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($answer)
+        if ($env:BRAIN_DIR -or -not (Test-Path -LiteralPath $target)) { break }
+        if ((Test-Path -LiteralPath $target -PathType Container) -and -not (Get-ChildItem -LiteralPath $target -Force)) { break }
+        Write-Host "$target is not empty, choose a new or empty folder (Ctrl+C: stop)"
+    }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "brainInstall-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory $tmp | Out-Null

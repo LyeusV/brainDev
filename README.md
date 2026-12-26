@@ -20,14 +20,14 @@ Your notes are plain Markdown in one folder. The AI remembers you in every sessi
 
 ## Install
 
-You need Python 3.10 or newer. One command in a terminal, it makes a new brain in the folder `brain` of your home folder:
+You need Python 3.10 or newer. One command in a terminal; it asks where the brain goes (Enter: the folder `brain` in your home folder):
 
 ```
 irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)
 curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh       # Linux
 ```
 
-It downloads the [latest release](https://github.com/LyeusV/brainDev/releases/latest), sets the brain up, adds the short `brain` command (undo: `brain path off`; left out when there is a `brain` command already) and removes the download. Another folder: `$env:BRAIN_DIR = 'D:\brain'` before it, on Linux `| sh -s -- /path/to/brain`. The folder must be new or empty.
+It downloads the [latest release](https://github.com/LyeusV/brainDev/releases/latest), sets the brain up, adds the short `brain` command (undo: `brain path off`; left out when there is a `brain` command already) and removes the download. The folder must be new or empty. Without the question: `$env:BRAIN_DIR = 'D:\brain'` before it, on Linux `| sh -s -- /path/to/brain`.
 
 Then open Claude Code (or `codex` / `agy`) in the brain folder and talk. In a new terminal, optional on Windows: `brain hotkey on` (Ctrl+Alt+B, the capture window). The brain updates itself with `brain update`.
 

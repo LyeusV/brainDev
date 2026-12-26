@@ -1,16 +1,34 @@
 #!/bin/sh
 # Installs brain from its newest release (Linux):
 #   curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh
-# Another folder than ~/brain: ... | sh -s -- /path/to/brain
+# It asks for the folder (Enter: ~/brain). Without the question: ... | sh -s -- /path/to/brain
 # BRAIN_NO_PATH=1: leaves out the short `brain` command. Downloads go to a temporary folder that is removed at the end.
 set -eu
 
+ask() {  # the script itself comes through stdin, so the answer is read from the terminal; without one: the default
+    target=$HOME/brain
+    (: </dev/tty) 2>/dev/null || return 0
+    while :; do
+        printf 'Folder for your brain [%s]: ' "$HOME/brain" >/dev/tty
+        IFS= read -r answer </dev/tty || return 0
+        case $answer in
+            '') target=$HOME/brain ;;
+            '~/'*) target=$HOME/${answer#??} ;;
+            *) target=$answer ;;
+        esac
+        [ -e "$target" ] || return 0
+        [ -d "$target" ] && [ -z "$(ls -A "$target")" ] && return 0
+        echo "$target is not empty, choose a new or empty folder (Ctrl+C: stop)" >/dev/tty
+    done
+}
+
 main() {
-    target=${1:-${BRAIN_DIR:-$HOME/brain}}
+    target=${1:-${BRAIN_DIR:-}}
     if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
         echo "error: brain needs python3, version 3.10 or newer" >&2
         exit 1
     fi
+    [ -n "$target" ] || ask
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM

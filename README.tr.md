@@ -20,14 +20,14 @@ Notlar düz Markdown; AI her oturumda seni hatırlar, öğrendiğini sormadan do
 
 ## Kurulum
 
-Python 3.10 ya da yenisi gerekir. Terminalde tek komut, ev klasöründeki `brain` klasörüne yeni bir beyin kurar:
+Python 3.10 ya da yenisi gerekir. Terminalde tek komut; beynin nereye kurulacağını sorar (Enter: ev klasöründeki `brain`):
 
 ```
 irm https://raw.githubusercontent.com/LyeusV/brainDev/main/install.ps1 | iex            # Windows (PowerShell)
 curl -fsSL https://raw.githubusercontent.com/LyeusV/brainDev/main/install.sh | sh       # Linux
 ```
 
-[Son release'i](https://github.com/LyeusV/brainDev/releases/latest) indirir, beyni kurar, kısa `brain` komutunu ekler (geri alma: `brain path off`; zaten bir `brain` komutu varsa eklemez) ve indirdiğini siler. Başka klasör: önce `$env:BRAIN_DIR = 'D:\brain'`, Linux'ta `| sh -s -- /yol/brain`. Klasör yeni ya da boş olmalı.
+[Son release'i](https://github.com/LyeusV/brainDev/releases/latest) indirir, beyni kurar, kısa `brain` komutunu ekler (geri alma: `brain path off`; zaten bir `brain` komutu varsa eklemez) ve indirdiğini siler. Klasör yeni ya da boş olmalı. Soru sormadan: önce `$env:BRAIN_DIR = 'D:\brain'`, Linux'ta `| sh -s -- /yol/brain`.
 
 Sonra beyin klasöründe Claude Code'u (ya da `codex` / `agy`) aç ve konuş. İsteğe bağlı, Windows'ta yeni bir terminalde: `brain hotkey on` (Ctrl+Alt+B, yakalama penceresi). Beyin kendini `brain update` ile günceller.
 
