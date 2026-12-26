@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api, onNoAnswer, onOther, setCsrf, uploading } from "./lib/api";
   import { isOther, onlyHere, setBrain } from "./lib/browser";
-  import { t, errorText } from "./lib/i18n";
+  import { t, errorText, when } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
@@ -12,6 +12,7 @@
   import { allKept, forgetEntry, free, keep, lookAround, tabLives } from "./lib/drafts";
   import { resend } from "./lib/resend";
   import { SHOWN } from "./lib/load.svelte";
+  import * as offline from "./lib/offline";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -44,7 +45,6 @@
 
   let error = $state("");
   let stopped = $state(false);
-  let offline = $state(false);  // the page came from this device (sw.js) and the server does not answer
   let started = $state(false);  // the screen to begin with is chosen: from now on the open one is remembered
   let moreOpen = $state(false);
   // The real height of the header (it grows with large fonts) and of the signature at the end of the content: every sticky
@@ -56,9 +56,14 @@
   let View = $derived(VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
 
+  /** What this device keeps to read without a connection, when that is switched on (Settings). */
+  function keepForLater() {
+    if (nav.status?.mode === "server" && !nav.offline) offline.refresh((query) => api.panel("offline", query)).catch(() => {});
+  }
+
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
   async function sendWaiting() {
-    if (offline && !(await connect())) return;
+    if (nav.offline && !(await connect())) return;
     await lookAround();
     for (const entry of allKept("quick:").filter(free)) {  // a quick note whose tab was closed too early
       const { name, draft } = entry;
@@ -68,6 +73,7 @@
     }
     const refused = () => pending().filter((x) => x.refused).length, before = refused();
     const n = await flush(), saved = await resend();
+    keepForLater();  // after it: with what was just sent
     if (refused() > before) show(t("queue.refused"), "error");
     else if (n) show(t("capture.sent", { n }), "ok");
     else if (saved) show(t("drafts.sent", { n: saved }), "ok");
@@ -81,8 +87,9 @@
       setCsrf(status.csrf);
       const { csrf: _csrf, user: _user, ...known } = status;
       remember("status", JSON.stringify(known));
-      const was = offline;
-      nav.status = status; offline = false; error = "";
+      const was = nav.offline;
+      nav.status = status; nav.offline = false; nav.kept = 0; error = "";
+      offline.letGo();
       if (was) window.dispatchEvent(new Event(SHOWN));
       return true;
     } catch (e) {
@@ -90,8 +97,12 @@
       try { known = JSON.parse(recall("status") ?? "null"); } catch { /* old value */ }
       if (e instanceof ApiError && e.code === "network" && known?.mode === "server") {
         setBrain(known.brainId ?? "");
+        if (!nav.offline) {
+          if (await offline.load()) nav.kept = offline.keptAt();
+          nav.offline = true;
+          if (nav.status && nav.kept) window.dispatchEvent(new Event(SHOWN));  // a screen that got no answer shows what is kept
+        }
         if (!nav.status) nav.status = { ...known, user: "", csrf: "" };
-        offline = true;
       } else if (!nav.status) error = errorText(e);
       return false;
     }
@@ -99,7 +110,7 @@
 
   let looking = false;
   async function look() {  // is the server gone, or did only this request fail? The offline line offers Reload: also the way to the login page
-    if (looking || offline || nav.status?.mode !== "server") return;
+    if (looking || nav.offline || nav.status?.mode !== "server") return;
     looking = true;
     await connect();
     looking = false;
@@ -113,7 +124,8 @@
       await Promise.all([connect(), lookAround()]);
       if (!nav.status) return;
       if (!location.hash) {
-        const last = offline ? "capture" : recall("panel");
+        const before = recall("panel");
+        const last = !nav.offline ? before : !nav.kept ? "capture" : before && ["plans", "tasks", "notes", "search"].includes(before) ? before : "plans";
         if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
       fromHash();
@@ -124,7 +136,7 @@
     let hiddenAt = 0, day = new Date().toDateString();
     const onShow = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-      if (hiddenAt && Date.now() - hiddenAt > 60000 && !offline) window.dispatchEvent(new Event(SHOWN));
+      if (hiddenAt && Date.now() - hiddenAt > 60000 && !nav.offline) window.dispatchEvent(new Event(SHOWN));
       hiddenAt = 0;
       sendWaiting();
     };
@@ -215,7 +227,7 @@
     {:else if error}
       <div class="card"><p>{error}</p></div>
     {:else if nav.status}
-      {#if offline}<div class="card offline" role="status"><span class="grow">{t("offline")}</span><button class="btn small" onclick={() => location.reload()}>{t("offline.reload")}</button></div>{/if}
+      {#if nav.offline}<div class="card offline" role="status"><span class="grow">{nav.kept ? t("offline.kept", { d: when(nav.kept) }) : t("offline")}</span><button class="btn small" onclick={() => location.reload()}>{t("offline.reload")}</button></div>{/if}
       {#key nav.panel}<View />{/key}
     {:else}
       <p class="muted">{t("loading")}</p>

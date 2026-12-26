@@ -2,17 +2,18 @@
 import { api, ApiError, later } from "./api";
 import { errorText } from "./i18n";
 import { show } from "./toast.svelte";
+import { view } from "./view";
 
 export const SHOWN = "brain:shown";  // the tab is looked at again after a while, or a new day began (App.svelte)
 
 export function panel<T = any>(name: string, query: () => Record<string, string> = () => ({}), live = true) {
-  const state = $state({ data: null as T | null, error: "", loading: true });
+  const state = $state({ data: null as (T & { kept?: number }) | null, error: "", loading: true });
   // Answers may come in another order than they were asked: an older one is never shown over a newer one, nor one that
   // does not know a change that is on its way yet.
   let asked = 0, shown = 0, changing = 0;
   function take(n: number, data: T): boolean {
     if (n <= shown || n < changing) return false;
-    shown = n; state.data = data; state.error = "";
+    shown = n; state.data = data as T & { kept?: number }; state.error = "";
     return true;
   }
   /** The answer to a change. One left out (a newer one is shown, or on its way): did that one know this change? When all
@@ -24,7 +25,8 @@ export function panel<T = any>(name: string, query: () => Record<string, string>
     const n = ++asked;
     state.loading = true;
     try {
-      take(n, await api.panel<T>(name, query()));
+      const data = await view<T>(name, query());
+      if (!data.kept || !state.data || state.data.kept) take(n, data);  // else: what the server gave is newer than what is kept, it stays
       state.error = "";
     } catch (e) {
       if (state.data && e instanceof ApiError && e.code === "network") show(errorText(e), "error");  // what is shown stays

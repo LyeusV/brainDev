@@ -27,7 +27,7 @@ from tasks import tasks as taskNotes  # noqa: E402
 from web import access, control, once, security  # noqa: E402
 from web.panels import capture as capturePanel  # noqa: E402
 from web.panels import trash as trashPanel  # noqa: E402
-from web.panels import PANELS, files, graph, memory, notes, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
+from web.panels import PANELS, files, graph, memory, notes, offline, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
 from web.panels import settings as settingsPanel  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import NotAllowed, Store  # noqa: E402
@@ -545,9 +545,43 @@ class TestReadPanels(Brain):
         hidden = graph.data(Store(self.brain, clock=lambda: NOW, showPrivate=False), {})
         self.assertNotIn("private/s.md", {n["id"] for n in hidden["nodes"]})
 
+    def testOfflineCopy(self):
+        """What a device keeps to read without a connection: the screens' own answers, only what is new."""
+        day = lambda n: f"{NOW + timedelta(days=n):%Y-%m-%d}"  # noqa: E731
+        for n in (-40, -3, 0, 2):
+            self.write(f"plans/plan-{day(n)}.md", f"# x\n\n## Plan\n- [ ] item {n}\n")
+        for n in range(offline.NOTES + 5):
+            p = self.write(f"notes/note{n:03}.md", f"text {n}\n")
+            os.utime(p, (1_700_000_000 + n, 1_700_000_000 + n))
+        self.write("private/s.md", "my secret\n")
+        self.write("trash/t.md", "thrown away\n")
+        self.write("tasks/open.md", "---\ntype: task\nstatus: active\n---\n# Open one\n")
+        self.write("tasks/done.md", f"---\ntype: task\nstatus: done\ndone: {day(0)}\n---\n# Done one\n")
+        got = offline.data(self.store, {})
+        self.assertEqual([d["day"] for d in got["plans"]["days"]], [day(0), day(2), day(-3)])
+        self.assertEqual((got["plans"]["older"], got["plans"]["openCount"]), ([], 3))
+        self.assertEqual([t["title"] for t in got["tasks"]["tasks"]], ["Open one"])
+        paths = [n["path"] for n in got["notes"]["notes"]]
+        self.assertEqual((len(paths), set(paths)), (offline.NOTES, set(got["texts"])))
+        self.assertIn("private/s.md", paths)
+        self.assertNotIn("notes/note000.md", paths)
+        self.assertFalse([p for p in paths if "trash" in p])
+        self.assertEqual(got["texts"]["private/s.md"], notes.data(self.store, {"path": "private/s.md"}))
+        self.assertEqual(offline.data(self.store, {"have": got["digest"]}), {"digest": got["digest"], "same": True})
+        self.write("private/s.md", "my other secret\n")
+        new = offline.data(self.store, {"have": got["digest"]})
+        self.assertNotEqual(new["digest"], got["digest"])
+        self.assertEqual(new["texts"]["private/s.md"]["text"], "my other secret\n")
+        hidden = offline.data(Store(self.brain, clock=lambda: NOW, showPrivate=False), {})
+        self.assertNotIn("secret", json.dumps(hidden))
+        with mock.patch.object(offline, "MAX_TEXT", 40):  # too much text: listed, without it
+            small = offline.data(self.store, {})
+        self.assertEqual(len(small["notes"]["notes"]), offline.NOTES)
+        self.assertLessEqual(sum(len(t["text"]) for t in small["texts"].values()), 40)
+
     def testRegistry(self):
         self.assertEqual(list(PANELS), ["overview", "plans", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
-                                       "files", "memory", "graph", "trash", "settings"])
+                                       "files", "memory", "graph", "trash", "settings", "offline"])
         for m in PANELS.values():
             self.assertTrue(callable(m.data))
             self.assertIsInstance(m.ACTIONS, dict)
@@ -562,7 +596,8 @@ class TestReadPanels(Brain):
             blocks[lang] = {a or b for a, b in blocks[lang]}
         self.assertEqual(blocks["tr"], blocks["en"])
         for name in PANELS:
-            self.assertIn(f"panel.{name}", blocks["en"])
+            if name != "offline":  # no screen of its own
+                self.assertIn(f"panel.{name}", blocks["en"])
         web = Path(control.__file__).parent
         codes = set()
         for f in [web / "app.py", *(web / "panels").glob("*.py")]:

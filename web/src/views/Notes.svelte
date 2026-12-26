@@ -17,6 +17,7 @@
   import { Writer, settled, isOurs } from "../lib/saver";
   import { putIn, addLater } from "../lib/pictures";
   import { SHOWN } from "../lib/load.svelte";
+  import { view } from "../lib/view";
   import QuickNote from "../components/QuickNote.svelte";
   import Waiting from "../components/Waiting.svelte";
   import { onQueue, pending, type Item } from "../lib/queue";
@@ -27,9 +28,9 @@
   const PAGE = 60;
 
   type Entry = { path: string; folder: string; name: string; title: string; preview: string; modified: number; private: boolean };
-  type Note = { path: string; title: string; text: string; hash: string; modified: number; private: boolean };
+  type Note = { path: string; title: string; text: string; hash: string; modified: number; private: boolean; kept?: number };
 
-  let tree = $state<{ folders: string[]; notes: Entry[] } | null>(null);
+  let tree = $state<{ folders: string[]; notes: Entry[]; kept?: number } | null>(null);
   let query = $state("");
   let found = $state<{ path: string; snippet: string }[]>([]);
   let chosen = $state<string[]>(readFilter());
@@ -50,6 +51,7 @@
   let searchBox: HTMLInputElement | undefined = $state();
   let dirty = $derived(!!note && draft !== note.text);
   let readOnly = $derived(!!nav.status?.readOnly);
+  let locked = $derived(readOnly || !!note?.kept);  // kept on this device (lib/offline.ts): to read; a text of it not sent yet stays where it is
 
   loadEditor();  // the editor is ready before the first click
 
@@ -117,7 +119,7 @@
     clearTimeout(searchTimer);
     if (q.length < 2) { found = []; return; }
     searchTimer = window.setTimeout(async () => {
-      try { const r = await api.panel("search", { q, prefix: "1" }); if (query.trim() === q) found = r.results; }
+      try { const r = await view("search", { q, prefix: "1" }); if (query.trim() === q) found = r.results; }
       catch { found = []; }
     }, 250);
   });
@@ -128,7 +130,11 @@
   }
 
   async function loadTree() {
-    try { tree = await api.panel("notes"); error = ""; } catch (e) { error = errorText(e); }
+    try {
+      const now = await view<NonNullable<typeof tree>>("notes");
+      if (!now.kept || !tree || tree.kept) tree = now;  // a list the server gave is newer than what is kept here
+      error = "";
+    } catch (e) { error = errorText(e); }
   }
 
   // Leaving a note (another note, Back, another panel) never drops what was typed and never waits: the last text goes
@@ -136,7 +142,7 @@
   // it: what cannot be saved now is sent later.
   let writer: Writer<Note> | null = null;
   function flush() {
-    if (!note || !writer || readOnly || conflict || gone || draft === note.text) return;
+    if (!note || !writer || locked || conflict || gone || draft === note.text) return;
     const name = "notes:" + note.path, text = draft;
     clearTimeout(saveTimer);
     writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); },
@@ -161,14 +167,14 @@
     return () => onScreen(name, false);
   });
   $effect(() => {
-    if (!note || readOnly) return;
+    if (!note || locked) return;
     if (draft !== note.text) { if (!keep("notes:" + note.path, { text: draft, hash: basedOn })) failed = true; }
     else if (!conflict && !gone) forget("notes:" + note.path);
   });
   // Kept texts whose note is gone (deleted or renamed on another device).
   let treeAt = $derived(tree ? Date.now() : 0);  // a text kept after the list was read may belong to a note newer than the list
   const keptAt = (path: string) => Math.max(...allKept("notes:" + path).filter((d) => d.name === "notes:" + path).map((d) => d.draft.at), 0);
-  let orphans = $derived(tree ? left.filter((path) => path !== openPath && !tree!.notes.some((n) => n.path === path) && keptAt(path) < treeAt) : []);
+  let orphans = $derived(tree && !tree.kept ? left.filter((path) => path !== openPath && !tree!.notes.some((n) => n.path === path) && keptAt(path) < treeAt) : []);
   async function rescue(path: string) {
     const d = adopt("notes:" + path);
     if (!d) return;
@@ -198,7 +204,7 @@
     let fresh: Note;
     try {
       await settled(name);  // its own last save first
-      fresh = await api.panel<Note>("notes", { path });
+      fresh = await view<Note>("notes", { path });
     } catch (e) {
       if (turn !== opening) return;
       flush(); note = null; openError = errorText(e);
@@ -206,7 +212,7 @@
     }
     if (turn !== opening) return;  // another note was chosen meanwhile
     if (note && note.path !== path) flush();  // the old one was still open for writing
-    const d = readOnly ? null : adopt(name);
+    const d = readOnly || fresh.kept ? null : adopt(name);
     if (d && isOurs(name, fresh.text)) d.hash = fresh.hash;
     const what = compare(d, fresh.text, fresh.hash);
     writer = new Writer("notes", path, fresh.hash);
@@ -220,7 +226,7 @@
 
   // Saves run one at a time; what is typed meanwhile stays in the draft and goes in the next one.
   async function save() {
-    if (!note || !writer || !dirty || readOnly || conflict || gone || saving) return;
+    if (!note || !writer || !dirty || locked || conflict || gone || saving) return;
     const sent = draft, mine = writer;
     clearTimeout(saveTimer);
     saving = true;
@@ -280,6 +286,7 @@
   }
   async function shownAgain() {  // the tab is looked at again: what others wrote meanwhile
     await loadTree();
+    if ((!note && nav.arg) || note?.kept) { await open(nav.arg); return; }  // the server is there again, or this device has it
     if (!note || dirty || saving) return;
     const path = note.path;
     try {
@@ -294,11 +301,11 @@
     if (!closed && note?.path === path) draft = change(draft);  // Done was pressed: the text here goes out by itself
     else addLater("notes", path, insert, change).then(() => { if (!closed) shownAgain(); });
   };
-  function startEdit() { if (note && !readOnly) editing = true; }
+  function startEdit() { if (note && !locked) editing = true; }
   function stopEdit() { editing = false; save(); }
 
   async function trash() {
-    if (!note || readOnly) return;
+    if (!note || locked) return;
     const path = note.path;
     await settled("notes:" + path);
     if (dirty) await save();
@@ -346,7 +353,7 @@
   }
   function previewClick(e: MouseEvent) {
     const box = (e.target as HTMLElement).closest("input[data-task]") as HTMLInputElement | null;
-    if (box) { e.preventDefault(); if (!readOnly) tickBox(box, e.currentTarget as HTMLElement); return; }
+    if (box) { e.preventDefault(); if (!locked) tickBox(box, e.currentTarget as HTMLElement); return; }
     const a = (e.target as HTMLElement).closest("a") as HTMLAnchorElement | null;
     if (a && a.dataset.wiki !== undefined) {
       e.preventDefault();
@@ -474,9 +481,9 @@
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="grow where">
-          <span class="muted small meta"><span class="metaPath">{note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : t("notes.root")}</span> · <span class="state" class:warn={failed || conflict || gone}>{saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
+          <span class="muted small meta"><span class="metaPath">{note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : t("notes.root")}</span> · <span class="state" class:warn={failed || conflict || gone}>{note.kept ? t("readOnly") : saving ? t("notes.saving") : failed ? t("notes.notSaved") : dirty ? t("notes.unsaved") : t("notes.allSaved")}</span></span>
         </div>
-        {#if !readOnly}
+        {#if !locked}
           <button class="btn small" class:ghost={!editing} onclick={() => (editing ? stopEdit() : startEdit())} title={editing ? "Esc" : "e"}>{editing ? t("notes.done") : t("edit")}</button>
           <button class="iconBtn" title={t("delete") + " (Delete)"} aria-label={t("delete")} onclick={trash}>
             <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>

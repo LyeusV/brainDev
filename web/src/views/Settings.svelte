@@ -5,11 +5,26 @@
   import { nav } from "../lib/nav.svelte";
   import { settings, setTheme, setLang } from "../lib/settings.svelte";
   import { show } from "../lib/toast.svelte";
-  import { t, errorText } from "../lib/i18n";
+  import { t, errorText, when } from "../lib/i18n";
+  import * as offline from "../lib/offline";
   const p = panel("settings", undefined, false);
   let title = $state("");
   let saving = $state(false);
   $effect(() => { if (p.data) title = p.data.titleSet ? p.data.title : ""; });
+
+  // reading without a connection (lib/offline.ts): only on a server; this device's own choice
+  let keeps = $state(offline.wanted()), busy = $state(false), there = $state<offline.Info>(null);
+  const look = async () => { keeps = offline.wanted(); there = await offline.info(); };
+  look();
+  async function keepHere(on: boolean) {
+    busy = true;
+    try {
+      if (on) await offline.switchOn((query) => api.panel("offline", query));
+      else { await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
+    } catch (err) { show(errorText(err), "error"); }
+    await look();
+    busy = false;
+  }
 
   async function save(e: Event) {
     e.preventDefault();
@@ -38,21 +53,33 @@
     </form>
     <p class="muted small">{t("settings.titleHelp", { d: p.data.defaultTitle })}{#if !p.data.titleSet} · {t("settings.notSet")}{/if}</p>
   </section>
-  <section class="card">
-    <h2>{t("settings.device")}</h2>
-    <div class="row wrap">
-      <span class="lbl">{t("settings.theme")}</span>
-      {#each ["system", "light", "dark"] as choice}
-        <button class="btn small" class:ghost={settings.theme !== choice} onclick={() => setTheme(choice as any)}>{t("settings." + choice)}</button>
-      {/each}
-    </div>
-    <div class="row wrap">
-      <span class="lbl">{t("settings.lang")}</span>
-      <button class="btn small" class:ghost={settings.lang !== "tr"} onclick={() => setLang("tr")}>Türkçe</button>
-      <button class="btn small" class:ghost={settings.lang !== "en"} onclick={() => setLang("en")}>English</button>
-    </div>
-  </section>
 {:else}<p class="muted">{t("loading")}</p>{/if}
+<section class="card">
+  <h2>{t("settings.device")}</h2>
+  <div class="row wrap">
+    <span class="lbl">{t("settings.theme")}</span>
+    {#each ["system", "light", "dark"] as choice}
+      <button class="btn small" class:ghost={settings.theme !== choice} onclick={() => setTheme(choice as any)}>{t("settings." + choice)}</button>
+    {/each}
+  </div>
+  <div class="row wrap">
+    <span class="lbl">{t("settings.lang")}</span>
+    <button class="btn small" class:ghost={settings.lang !== "tr"} onclick={() => setLang("tr")}>Türkçe</button>
+    <button class="btn small" class:ghost={settings.lang !== "en"} onclick={() => setLang("en")}>English</button>
+  </div>
+  {#if nav.status?.mode === "server" && offline.possible()}
+    <div class="row wrap">
+      <span class="lbl">{t("settings.offline")}</span>
+      <button class="btn small" class:ghost={!keeps} disabled={busy} onclick={() => !keeps && keepHere(true)}>{t("settings.offlineOn")}</button>
+      <button class="btn small" class:ghost={keeps} disabled={busy} onclick={() => keeps && keepHere(false)}>{t("settings.offlineOff")}</button>
+    </div>
+    <p class="muted small">{t("settings.offlineHelp")}</p>
+    {#if there}
+      <div class="row wrap"><span class="muted small">{t("settings.offlineLast", { d: when(there.at / 1000), n: Math.max(1, Math.round(there.size / 1024)) })}</span>
+        <button class="btn ghost small" disabled={busy} onclick={() => keepHere(false)}>{t("settings.offlineDelete")}</button></div>
+    {/if}
+  {/if}
+</section>
 
 <style>
   form { gap: 0.6rem; margin: 0.4rem 0 0.5rem; }

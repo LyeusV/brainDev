@@ -1,5 +1,6 @@
 // Service worker (server mode only): the page itself opens without a connection. It keeps only the built page (html,
-// scripts, styles, fonts), never a note or anything under /api/. The network goes first, so a new version and the
+// scripts, styles, fonts), never a note or anything under /api/ (what a
+// device keeps to read is the page's own matter: lib/offline.ts). The network goes first, so a new version and the
 // login page are always seen; the kept page is used when there is no answer.
 const CACHE = "brainPage-__VERSION__";
 const FILES = __FILES__;

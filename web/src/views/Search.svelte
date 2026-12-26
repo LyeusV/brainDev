@@ -1,7 +1,7 @@
 <script lang="ts">
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
-  import { api } from "../lib/api";
+  import { view } from "../lib/view";
   import { t, errorText } from "../lib/i18n";
   import { recall, remember } from "../lib/settings.svelte";
   let q = $state(recall("search") ?? "");
@@ -15,7 +15,7 @@
     if (query.length < 2) { result = null; error = ""; return; }
     const id = setTimeout(async () => {
       try {
-        const r = await api.panel("search", { q: query });
+        const r = await view("search", { q: query });
         if (r.q === q.trim()) { result = r; error = ""; }
       } catch (e) { error = errorText(e); }
     }, 250);

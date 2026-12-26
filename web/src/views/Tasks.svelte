@@ -16,6 +16,7 @@
   let text = $state(adopt(FORM)?.text ?? "");
   $effect(() => { if (text.trim()) keep(FORM, { text }); else forget(FORM); });
   let readOnly = $derived(!!nav.status?.readOnly);
+  let locked = $derived(readOnly || !!p.data?.kept);  // kept on this device: to read; a new task still goes into the line
   let today = $derived(p.data?.today ?? "");
 
   const send = p.send;
@@ -118,14 +119,14 @@
     {#each statuses as status}
       {@const tasks = column(status)}
       <div class="col" data-status={status} class:over={over === status} class:bare={!tasks.length} role="list" aria-label={t("board." + status)}
-        ondragover={(e) => { if (!readOnly && dragging) { e.preventDefault(); over = status; } }}
+        ondragover={(e) => { if (!locked && dragging) { e.preventDefault(); over = status; } }}
         ondragleave={() => { if (over === status) over = ""; }}
         ondrop={(e) => { e.preventDefault(); over = ""; moveTo(dragging, status); dragging = null; }}>
         <h2><span class="dot"></span>{t("board." + status)} <span class="muted">{tasks.length}</span></h2>
         <p class="muted small about">{t("board.about." + status)}</p>
         {#each tasks as task (task.path)}
-          <div class="task" role="listitem" draggable={!readOnly} ondragstart={() => (dragging = task)} ondragend={() => (dragging = null)}>
-            <input class="tick" type="checkbox" checked={task.status === "done"} disabled={readOnly} aria-label={task.title}
+          <div class="task" role="listitem" draggable={!locked} ondragstart={() => (dragging = task)} ondragend={() => (dragging = null)}>
+            <input class="tick" type="checkbox" checked={task.status === "done"} disabled={locked} aria-label={task.title}
               onchange={(e) => { const on = (e.target as HTMLInputElement).checked; (e.target as HTMLInputElement).checked = task.status === "done"; moveTo(task, on ? "done" : "active"); }} />
             <button class="rowMain" onclick={() => openTask(task)}>
               <span class="rowText" class:done={task.status === "done"}>{task.title}</span>
@@ -145,7 +146,7 @@
 {:else}<p class="muted">{t("loading")}</p>{/if}
 
 {#if sheet}
-  <TaskSheet name={sheet.task.path} start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
+  <TaskSheet name={sheet.task.path} start={sheet.start} projects={p.data?.projects ?? []} {today} readOnly={locked} onSave={saveSheet} onDelete={deleteSheet}
     onClose={() => (sheet = null)}
 openNote={() => { const path = sheet!.task.path; sheet = null; go("notes", path); }} />
 {/if}

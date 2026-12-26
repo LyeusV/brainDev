@@ -20,6 +20,7 @@
   let when = $state("");
   let shownDay = "";
   let readOnly = $derived(!!nav.status?.readOnly);
+  let locked = $derived(readOnly || !!p.data?.kept);  // kept on this device: to read; new items still go into the line
   // The add line is there at once, also without a connection: until the server has answered, today is this device's.
   const deviceDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   let here = $state(deviceDay());
@@ -161,15 +162,15 @@
 
 {#snippet row(day: any, i: any, fromPast: boolean)}
   <li class="row" class:pending={i.pending}>
-    <input class="tick" type="checkbox" checked={i.done} disabled={readOnly || i.pending} aria-label={i.text}
+    <input class="tick" type="checkbox" checked={i.done} disabled={locked || i.pending} aria-label={i.text}
       onchange={(e) => toggle(day.day, i, (e.target as HTMLInputElement).checked)} />
     <button class="rowMain" onclick={() => openItem(day, i)} disabled={i.pending}>
       <span class="rowText" class:done={i.done}>{i.text}</span>
       {#if i.notes}<span class="rowNotes">{i.notes}</span>{/if}
       {#if fromPast}<span class="rowNotes">{dayName(day.day)} · {name(day)}</span>{/if}
     </button>
-    {#if fromPast && !readOnly}<button class="pick toToday" onclick={() => toToday(day, i)}>{t("tasks.toToday")}</button>{/if}
-    {#if !readOnly && !i.pending && !fromPast}
+    {#if fromPast && !locked}<button class="pick toToday" onclick={() => toToday(day, i)}>{t("tasks.toToday")}</button>{/if}
+    {#if !locked && !i.pending && !fromPast}
       <button class="iconBtn del" title={t("tasks.delete")} aria-label={t("tasks.delete")} onclick={() => removeItem(day, i)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg>
       </button>
@@ -184,7 +185,7 @@
       <h2>{dayName(day.day)}</h2>
       <a class="dayFile" href={toHash("notes", day.path)} title={t("taskSheet.openNote")} onclick={(e) => { e.preventDefault(); go("notes", day.path); }}>{name(day)}</a>
       {#if day.items.length}<span class="muted small count">{done}/{day.items.length}</span>{/if}
-      {#if day.today && !readOnly && day.rest}<button class="pick toTomorrow" title={t("tasks.toTomorrowHelp")} onclick={() => toTomorrow(day)}>{t("tasks.toTomorrow")}</button>{/if}
+      {#if day.today && !locked && day.rest}<button class="pick toTomorrow" title={t("tasks.toTomorrowHelp")} onclick={() => toTomorrow(day)}>{t("tasks.toTomorrow")}</button>{/if}
     </header>
     {#if day.today && day.items.length}<div class="progress" aria-hidden="true"><span style:width={`${(100 * done) / day.items.length}%`}></span></div>{/if}
     {#if day.items.length}
@@ -254,7 +255,7 @@
 </div>
 
 {#if sheet}
-  <TaskSheet name={sheet.name} start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
+  <TaskSheet name={sheet.name} start={sheet.start} projects={p.data?.projects ?? []} {today} readOnly={locked} onSave={saveSheet} onDelete={deleteSheet}
     onClose={() => (sheet = null)}
 openNote={() => { const path = sheet!.day.path; sheet = null; go("notes", path); }} />
 {/if}
