@@ -31,7 +31,7 @@ def known(st, body: dict) -> tuple[str, str]:
         new = m is None
         if new and len(data["machines"]) >= 50:
             raise PanelError(429, "busy")
-        m = data["machines"].setdefault(ident, {"approved": [], "revoked": []})
+        m = data["machines"].setdefault(ident, {"approved": [], "revoked": data["gone"].pop(ident, [])})
         if now - m.get("seen", 0) > 20 or m.get("name") != name:
             m.update({"name": name, "os": panel.text(body.get("os"), 20), "seen": now, "service": service})
     if new:
@@ -46,7 +46,7 @@ def hello(st, body: dict) -> dict:
     approved = [x for x in body.get("approved", []) if isinstance(x, str)][:200] if isinstance(body.get("approved"), list) else None
     with store.edit(st.brain) as data:
         m = data["machines"][ident]
-        # Taken away on the page, or not known here any more (this server lost its data, the computer was removed): approved again with a code.
+        # Taken away on the page, or not known here any more (this server lost its data): approved again with a code.
         gone = [x for x in m.get("revoked", []) if approved is None or x in approved]
         gone += [x for x in approved or [] if x not in data["devices"] and x not in gone]
         if approved is not None:
@@ -72,11 +72,14 @@ def codes(st, body: dict) -> dict:
             if t["machine"] == ident and t["state"] == "asked" and (t["run"] != run or not body.get("open", True)):
                 t["state"] = "gone"
         panel.RUNS[ident] = run
+        panel.CHANGED.notify_all()
     end = time.monotonic() + (WAIT if body.get("open", True) else 0)
     with panel.CHANGED:
         while True:
+            if panel.RUNS.get(ident) != run:
+                raise PanelError(409, "replaced")
             found = [{"attempt": k, **{x: t[x] for x in ("device", "pub", "name", "proof", "nonce")}} for k, t in panel.TRIES.items()
-                     if t["machine"] == ident and panel.asked(t)]
+                     if t["machine"] == ident and t["run"] == run and panel.asked(t)]
             left = end - time.monotonic()
             if found or left <= 0:
                 return {"attempts": found}

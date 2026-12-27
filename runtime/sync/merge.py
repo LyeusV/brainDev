@@ -269,7 +269,7 @@ def apart(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[list, dict[st
 def byKey(base: bytes | None, ours: bytes, theirs: bytes) -> bytes | None:
     """settings.json: each key by itself (and in "features" each part): the side that changed it; both did: ours. None: one is no JSON object."""
     try:
-        was, one, two = (json.loads(x.decode("utf-8-sig")) for x in (base or b"{}", ours, theirs))
+        was, one, two = (json.loads(x.decode("utf-8-sig").strip() or "{}") for x in (base or b"", ours, theirs))
     except ValueError:
         return None
     if not all(isinstance(x, dict) for x in (was, one, two)):

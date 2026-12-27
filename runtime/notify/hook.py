@@ -72,9 +72,10 @@ def end(brain: Path, agent: str, data: dict) -> None:
         at = started(path)
         if at is None:
             return
-        fsUtil.unlink(path)  # one notice for one message of the user, also when the turn goes on after a hook
         took = now - at
     if took >= minutes(brain) * 60:
+        if agent != "antigravity":
+            fsUtil.unlink(path)  # one notice for one message of the user, also when the turn goes on after a hook
         put(brain, agent, data, "done", plain(data.get("last_assistant_message")), idle)
 
 

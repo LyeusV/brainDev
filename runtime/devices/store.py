@@ -3,7 +3,7 @@ key>/devices.json, and the log deviceLog.jsonl (LOG_DAYS). Outside the brain, no
 device is new again and has to be approved again).
 
 devices.json: {"devices": {id: {pub, name, lang, first, seen, ip, country, push?, detail}}, "machines": {id: {name, os, seen,
-service, approved: [device ids], revoked: [...], codesUntil}}, "vapid": private key, "seq": n, "notices": [...]}."""
+service, approved: [device ids], revoked: [...], codesUntil}}, "gone": {removed computer: devices it had approved}, "vapid": private key, "seq": n, "notices": [...]}."""
 
 import copy
 import json
@@ -13,6 +13,7 @@ from pathlib import Path
 
 from core import fsUtil
 from web import caller, control
+from web.panels.base import PanelError
 
 FILE, LOG = "devices.json", "deviceLog.jsonl"
 LOG_DAYS = 90
@@ -28,13 +29,21 @@ def folder(brain: Path) -> Path:
 
 
 def read(brain: Path) -> dict:
+    """Not to be read now is not "empty": what is written after it would take every device away. A damaged file is put aside."""
+    path = folder(brain) / FILE
     with _lock:
         try:
-            data = json.loads(fsUtil.readText(folder(brain) / FILE))
-        except (OSError, ValueError):
+            raw = fsUtil.currentBytes(path)
+        except OSError:
+            raise PanelError(503, "busy") from None
+        try:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
             data = {}
-        data = data if isinstance(data, dict) else {}
-        for key, empty in (("devices", {}), ("machines", {}), ("notices", []), ("seq", 0)):
+            fsUtil.replace(path, path.with_name(FILE + ".damaged"))
+        for key, empty in (("devices", {}), ("machines", {}), ("gone", {}), ("notices", []), ("seq", 0)):
             if not isinstance(data.get(key), type(empty)):
                 data[key] = copy.copy(empty)
         return data
@@ -48,7 +57,11 @@ class edit:
 
     def __enter__(self) -> dict:
         _lock.acquire()
-        self.data = read(self.brain)
+        try:
+            self.data = read(self.brain)
+        except BaseException:
+            _lock.release()
+            raise
         self.was = json.dumps(self.data)
         return self.data
 

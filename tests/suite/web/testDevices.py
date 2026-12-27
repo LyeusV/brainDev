@@ -15,11 +15,12 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import DATA, ROOT, RUNTIME, run
-from core import features, settings  # noqa: E402
+from core import features, fsUtil, settings  # noqa: E402
 from devices import codes, connect, link, p256, panel, store  # noqa: E402
 from notify import cli, feature, hook, presence, push, sender  # noqa: E402
 from web import access  # noqa: E402
 from web.app import Request, Web  # noqa: E402
+from web.panels.base import PanelError  # noqa: E402
 from web.serve import Handler, bindSocket, makeServer  # noqa: E402
 from web.store import Store  # noqa: E402
 
@@ -254,6 +255,56 @@ class TestDevices(Base):
             self.assertEqual(said[-1], 1)
             self.assertEqual(connect.ask(self.conn, "codes", {"run": "second"})["attempts"], [])
 
+    def testTwoTerminalsAtOnce(self):
+        """The first one is still waiting when the second one opens: it hears that at once and judges nothing that was typed for the second."""
+        self.serve()
+        key, ident = self.hello()
+        out, body = [], {"machine": "ab" * 8, "device": ident, "proof": "0" * 64, "nonce": "0" * 32}
+
+        def first():
+            try:
+                out.append(connect.ask(self.conn, "codes", {"run": "one", "new": True}))
+            except connect.LinkError as e:
+                out.append(e.code)
+        t = threading.Thread(target=first); t.start()
+        while panel.RUNS.get("ab" * 8) != "one":
+            time.sleep(0.02)
+        with mock.patch("devices.link.WAIT", 0):
+            connect.ask(self.conn, "codes", {"run": "two", "new": True})
+            t.join(5)
+            self.assertEqual(out, ["replaced"])
+            attempt = self.ask("POST", "/api/devices/approve", body)[1]["attempt"]
+            self.assertEqual([a["attempt"] for a in connect.ask(self.conn, "codes", {"run": "two"})["attempts"]], [attempt])
+
+    def testAFileThatCannotBeReadIsNotEmpty(self):
+        _, ident = self.hello()
+        with mock.patch.object(fsUtil, "currentBytes", side_effect=PermissionError):
+            for run in (store.read, lambda b: store.edit(b).__enter__()):
+                with self.assertRaises(PanelError) as e:
+                    run(self.brain)
+                self.assertEqual(e.exception.status, 503)
+        self.assertEqual(self.hello()[0] is None, False)  # the lock is free again
+        self.assertIn(ident, store.read(self.brain)["devices"])
+        path = store.folder(self.brain) / store.FILE
+        path.write_text('{"devices": {', encoding="utf-8")
+        self.assertEqual(store.read(self.brain)["devices"], {})
+        self.assertEqual(path.with_name(store.FILE + ".damaged").read_text("utf-8"), '{"devices": {')
+
+    def testTheComputerRemovedAfterTheDevice(self):
+        """The device opens the page again before the computer calls: it needs a new code all the same."""
+        self.serve()
+        key, ident = self.hello()
+        connect.write(self.brain, {**self.conn, "approved": {ident: {"pub": "x", "name": "x", "since": 1, "used": time.time()}}})
+        connect.hello(self.brain, self.conn)
+        self.ask("POST", "/api/devices/remove", {"id": ident})
+        self.ask("POST", "/api/devices/removeMachine", {"id": "ab" * 8})
+        self.hello(key)
+        connect.hello(self.brain, self.conn)
+        self.assertEqual(codes.approved(self.brain), {})
+        codes.save(self.brain, lambda c: c["approved"].update({ident: {"since": int(time.time()), "used": time.time()}}))
+        connect.told(self.brain, {"revoked": [ident], "asked": int(time.time()) - 5})  # an answer from before this approval
+        self.assertEqual(list(codes.approved(self.brain)), [ident])
+
     def testBadToken(self):
         for typed in (["a b", "s"], ["", ""], ["id", "gizliş"]):
             with mock.patch("builtins.input", lambda _: typed[0]), mock.patch("getpass.getpass", lambda _: typed[1]):
@@ -423,6 +474,39 @@ class TestWhatIsWorthIt(Base):
             self.turn(500)
         self.assertEqual(sender.send(self.brain, clock=lambda: time.time() + sender.OLD + 60), 0)
         self.assertEqual(sender.waiting(self.brain), [])
+
+    def testANewOneDoesNotWaitForAnOld(self):
+        """The connection was gone and is back: what comes now goes now, not after the old one's long pause."""
+        self.turn(500)
+        with mock.patch.object(sender, "start", lambda *_: None):
+            hook.asks(self.brain, "claude", {**self.data, "message": "old"})
+        gone, slept = [True], []
+        real = connect.ask
+
+        def pause(seconds):
+            slept.append(seconds)
+            if sum(slept) >= 60 and gone[0]:
+                gone[0] = False
+                hook.asks(self.brain, "claude", {**self.data, "message": "new"})
+
+        def ask(*a, **k):
+            if gone[0]:
+                raise connect.LinkError("offline")
+            return real(*a, **k)
+        with mock.patch.object(connect, "ask", ask):
+            self.assertEqual(sender.send(self.brain, pause), 2)
+        self.assertEqual((set(slept), sum(slept)), ({5}, 60))
+
+    def testATurnThatGoesOn(self):
+        """Another hook let the agent go on after a minute: the notice comes when it is really done, once."""
+        now = time.time()
+        with mock.patch.object(hook.time, "time", lambda: now - 1800):
+            hook.begin(self.brain, "claude", self.data)
+        with mock.patch.object(hook.time, "time", lambda: now - 1740):
+            hook.end(self.brain, "claude", self.data)
+        for _ in range(2):
+            hook.end(self.brain, "claude", self.data)
+        self.assertEqual(sender.send(self.brain, pause=lambda _: None), 1)
 
     def testAntigravity(self):
         self.data = {"conversationId": "c1", "workspacePaths": ["C:/code/app"], "fullyIdle": True}

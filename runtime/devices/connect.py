@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -27,7 +28,7 @@ def file(brain: Path) -> Path:
 
 def read(brain: Path) -> dict | None:
     try:
-        data = json.loads(fsUtil.readText(file(brain)))
+        data = json.loads(fsUtil.currentBytes(file(brain)) or b"")
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and all(isinstance(data.get(k), str) for k in ("url", "id", "secret", "machine")) else None
@@ -55,6 +56,7 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *_):  # the login page: the token was not taken, and it must not be sent anywhere else
             return None
+    asked = time.time()
     text = json.dumps({"machine": conn["machine"], "name": conn.get("name", ""), "os": platform.system(), **(body or {})}).encode("utf-8")
     r = urllib.request.Request(f"{conn['url']}/api/link/{action}", data=text, method="POST", headers={
         "Content-Type": "application/json", "User-Agent": "brain", "CF-Access-Client-Id": conn["id"], "CF-Access-Client-Secret": conn["secret"]})
@@ -76,7 +78,7 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
         raise LinkError("offline") from None
     if not isinstance(data, dict):
         raise LinkError("offline")
-    return data
+    return {**data, "asked": asked}
 
 
 WHY = {
@@ -94,11 +96,11 @@ def why(e: LinkError, conn: dict) -> str:
 
 
 def told(brain: Path, answer: dict) -> dict:
-    """The user took a device away on the page: it is no longer approved here."""
+    """The user took a device away on the page: it is no longer approved here, unless it was approved since we asked."""
     from devices import codes  # noqa: PLC0415
-    gone = answer.get("revoked")
+    gone, known = answer.get("revoked"), codes.approved(brain)
     for ident in gone if isinstance(gone, list) else []:
-        if isinstance(ident, str) and ident in codes.approved(brain):
+        if isinstance(ident, str) and ident in known and known[ident].get("since", 0) < answer.get("asked", 1 << 60):
             codes.forget(brain, ident)
     return answer
 

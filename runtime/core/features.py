@@ -39,9 +39,10 @@ def machineFile(brain: Path) -> Path:
     return paths.DATA_DIR / "features" / f"{key}.json"
 
 
-def chosen(brain: Path, scope: str) -> dict:
+def chosen(brain: Path, scope: str, now: dict | None = None) -> dict:
+    """now: settings.json when it is read already."""
     if scope == "brain":
-        found = settings.read(brain).get(KEY)
+        found = (settings.read(brain) if now is None else now).get(KEY)
     else:
         try:
             found = json.loads(fsUtil.readText(machineFile(brain)))
@@ -50,9 +51,9 @@ def chosen(brain: Path, scope: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def isOn(brain: Path, name: str) -> bool:
+def isOn(brain: Path, name: str, now: dict | None = None) -> bool:
     try:
-        return there(name) and chosen(brain, module(name).SCOPE).get(name) is True
+        return there(name) and chosen(brain, module(name).SCOPE, now).get(name) is True
     except Exception:  # a part that is half there must not stop the rest
         return False
 
@@ -82,9 +83,10 @@ def follow(brain: Path) -> list[str]:
     """What the switched features need on this machine (hook files). Also after sync brought the choice of another machine: at session
     start and in the sync service. A look at two small files when nothing changed. Returns the projects that are left: tried again
     every hour."""
-    if settings.load(brain) is None:  # not to be read now is not "off"
+    read = settings.load(brain)
+    if read is None:  # not to be read now is not "off"
         return []
-    now, file = on(brain), followed(brain)
+    now, file = [n for n in NAMES if isOn(brain, n, read)], followed(brain)
     try:
         done = json.loads(fsUtil.readText(file))
         was, left, at = done["on"], done["left"], done["at"]
@@ -98,7 +100,11 @@ def follow(brain: Path) -> list[str]:
     left = []
     for name in NAMES:
         if there(name) and hasattr(module(name), "switched") and (now == was or was is None or (name in now) != (name in was)):
-            left += module(name).switched(Path(brain), name in now) or []
+            try:
+                left += module(name).switched(Path(brain), name in now) or []
+            except Exception as e:  # noqa: BLE001  tried again in an hour, not at every look
+                hookSafe.record(f"{name}.switched", e)
+                left.append(str(brain))
     if now or left:
         fsUtil.atomicWrite(file, json.dumps({"on": now, "left": left, "at": time.time()}) + "\n")
     else:

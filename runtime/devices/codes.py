@@ -9,6 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
+from core import lock
 from devices import connect
 
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
@@ -37,11 +38,12 @@ def approved(brain: Path, now: float | None = None) -> dict:
 
 
 def save(brain: Path, change) -> None:
-    conn = connect.read(brain)
-    if conn is not None:
-        conn["approved"] = approved(brain)
-        change(conn)
-        connect.write(brain, conn)
+    with lock.held(brain, "connect", 10):
+        conn = connect.read(brain)
+        if conn is not None:
+            conn["approved"] = approved(brain)
+            change(conn)
+            connect.write(brain, conn)
 
 
 def forget(brain: Path, ident: str) -> None:
@@ -58,7 +60,7 @@ def judge(brain: Path, conn: dict, code: str, attempt: dict, now: float | None =
     except ValueError:
         real = False
     if real and hmac.compare_digest(proof(code, conn["machine"], pub, str(attempt.get("nonce"))).encode(), str(attempt.get("proof")).encode()):
-        entry = {"pub": pub, "name": panel.text(attempt.get("name")) or "?", "since": int(now), "used": int(now)}
+        entry = {"pub": pub, "name": panel.text(attempt.get("name")) or "?", "since": now, "used": int(now)}
         save(brain, lambda c: (c["approved"].update({ident: entry}), c.pop("wrong", None), c.pop("lockedUntil", None)))
         return "ok"
     out = []
@@ -111,6 +113,10 @@ def add(brain: Path) -> int:
                 until = (connect.read(brain) or {}).get("lockedUntil", 0)
                 send(conn, "verdict", {"attempt": a["attempt"], "state": state, **({"until": until} if state == "locked" else {})})
                 if state == "ok":
+                    try:
+                        connect.hello(brain, connect.read(brain) or conn)  # the server lists it, also when it was started again just now
+                    except connect.LinkError:
+                        pass
                     print(f"approved: {panel.text(a.get('name'))}")
                     return 0
                 print("wrong code" + (f"; locked for {LOCK // 60} minutes" if state == "locked" else ", try again"), flush=True)
