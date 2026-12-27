@@ -179,6 +179,7 @@ class TestAuto(unittest.TestCase):
     def testOwnWritesAreNotLookedAtAgain(self):
         """The pass's own blocks: no work for the next pass, no work of a session (card reminder)."""
         begin = time.time()
+        time.sleep(0.05)  # Windows: time.time() is up to 16 ms behind the time of a file written just now
         auto.afterSession(self.brain)
         state = auto.readState(self.brain)
         self.assertTrue(auto.changedNotes(self.brain, state["lastPass"]))
