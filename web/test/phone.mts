@@ -7,7 +7,8 @@ import { local } from "./fakeBrowser.mts";
 
 const [base, phone] = process.argv.slice(2);
 let gen = 0;  // the page loaded again: all its code anew, what the browser keeps stays
-registerHooks({ resolve: (name, context, next) => { const r = next(name, context); return r.url.includes("/src/lib/") ? { ...r, url: r.url.split("?")[0] + "?" + gen } : r; } });
+const SVELTE = { url: "data:text/javascript,export const untrack = (f) => f();", shortCircuit: true };  // runs without npm's packages
+registerHooks({ resolve: (name, context, next) => { if (name === "svelte") return SVELTE; const r = next(name, context); return r.url.includes("/src/lib/") ? { ...r, url: r.url.split("?")[0] + "?" + gen } : r; } });
 Object.assign(globalThis, { $state: Object.assign((x: any) => x, { raw: (x: any) => x }), $effect: () => {}, $derived: (x: any) => x,
   window: Object.assign(new EventTarget(), { setTimeout, clearTimeout, matchMedia: () => ({ matches: true }) }), location: { hash: "" } });
 const held = navigator.locks;  // a page that is gone lets its locks go
