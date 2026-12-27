@@ -13,7 +13,7 @@
   import { ApiError } from "./lib/api";
   import { flush, capture, hold, pending, sweepLine } from "./lib/queue";
   import { allKept, forgetEntry, free, keep, lookAround, tabLives } from "./lib/drafts";
-  import { resend } from "./lib/resend";
+  import { onStuck, resend, stuck } from "./lib/resend";
   import { SHOWN } from "./lib/load.svelte";
   import * as offline from "./lib/offline";
   import { asked } from "./lib/asked";
@@ -67,6 +67,8 @@
   }
 
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
+  let stuckOnes = $state.raw(stuck());
+  $effect(() => onStuck(() => { stuckOnes = stuck(); }));
   async function sendWaiting() {
     if (nav.offline && !(await connect())) return;
     await lookAround();
@@ -244,6 +246,8 @@
       <div class="card"><p>{error}</p></div>
     {:else if nav.status}
       {#if nav.offline}<div class="card offline" role="status"><span class="grow">{nav.kept ? t("offline.kept", { d: when(nav.kept) }) : t("offline")}</span><button class="btn small" onclick={() => location.reload()}>{t("offline.reload")}</button></div>{/if}
+      {#if stuckOnes.length}<div class="card offline" role="status"><span class="grow">{t("drafts.stuck", { n: stuckOnes.length })}</span>
+        {#each stuckOnes as s (s.panel + s.path)}<button class="btn small stuckOne" onclick={() => go(s.panel, s.path)}>{s.path.slice(s.path.lastIndexOf("/") + 1)}</button>{/each}</div>{/if}
       {#key nav.panel}<View />{/key}
     {:else}
       <p class="muted">{t("loading")}</p>
@@ -267,6 +271,7 @@
 </div>
 
 <style>
+  .stuckOne { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .offline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border-color: var(--c-warning); }
   .shell { min-height: 100%; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .top {

@@ -31,8 +31,8 @@
         if (left() && !confirm(t("settings.offlineWaits", { n: left() }))) return;  // they stay in the line; the user chose to keep all as it is
         nav.kept = 0; await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
     } catch (err) { show(errorText(err), "error"); }
+    finally { busy = false; }
     await look();
-    busy = false;
   }
 
   async function save(e: Event) {

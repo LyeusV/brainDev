@@ -4,6 +4,8 @@ let brain = "";
 const memory = new Map<string, string>();  // no room in the browser: this tab holds them until it closes
 
 export const ours = (name: string): string => `brainWeb@${brain}.${name}`;
+/** The same for a database: "" names none, the brain is not known yet. */
+export const brainId = (): string => brain;
 export const isOther = (id: unknown): boolean => !!brain && typeof id === "string" && !!id && id !== brain;
 
 /** The brain the server shows (status.brainId). Texts kept before 0.26.2, or before it was known, are its texts. */

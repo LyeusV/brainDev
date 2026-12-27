@@ -116,15 +116,18 @@ def add(store, body: dict) -> dict:
 def setDone(store, body: dict) -> dict:
     if not isinstance(body.get("done"), bool):
         raise PanelError(400, "badInput")
-    return editItem(store, {k: body.get(k) for k in ("day", "line", "text", "done", "id", "of")})
+    return editItem(store, {k: body.get(k) for k in ("day", "line", "text", "done", "id", "of", "seen")})
 
 
 def itemAt(text: str, body: dict):
     """The item with body.text at body.line, or on another line when it is the only one with that text (an item above it
-    came or went); its notes must be body.wasNotes, when the page sends what it saw. Else 409: the plan changed."""
-    same = [b for b in planItems.items(text) if b.text == body.get("text")]
+    came or went); its notes must be body.wasNotes, when the page sends what it saw. Else 409: the plan changed. body.seen: the
+    notes the page saw, only to tell items with the same text apart."""
+    same, lines = [b for b in planItems.items(text) if b.text == body.get("text")], text.split("\n")
+    if len(same) > 1 and isinstance(body.get("seen"), str):
+        same = [b for b in same if notesOf(lines, b) == body["seen"]] or same
     item = next((b for b in same if b.start == body.get("line")), same[0] if len(same) == 1 else None)
-    if item is None or body.get("wasNotes") not in (None, notesOf(text.split("\n"), item)):
+    if item is None or body.get("wasNotes") not in (None, notesOf(lines, item)):
         raise PanelError(409, "changedMeanwhile")
     return item
 
@@ -155,7 +158,7 @@ def asMade(store, body: dict, sent) -> tuple[dict, dict | None]:
         made = json.loads(once.before(store, sent) or "null")
     except ValueError:
         made = None
-    return ({**body, "day": made["day"], "text": made["text"], "line": made.get("line", body.get("line")), "wasNotes": None, "saw": body.get("wasNotes")}, made) if made else (body, None)
+    return ({**body, "day": made["day"], "text": made["text"], "line": made.get("line", body.get("line")), "wasNotes": None, "seen": None, "saw": body.get("wasNotes")}, made) if made else (body, None)
 
 
 def sameNotes(lines: list[str], item, body: dict, made: dict | None, again: bool = False) -> None:
@@ -196,18 +199,42 @@ def editItem(store, body: dict) -> dict:
 
     def change(old: str) -> str:
         lines, start, new, end = changed(old)
-        now = planItems.shifted(new)
-        out["made"] = {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText,
-                       "notes": markOf(now), "line": start if target == rel else out["line"],
-                       "own": notes is not None or out.get("own", bool(made and made.get("own")))}
+        if target == rel:
+            out["made"] = madeOf(new, start)
         return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
-    if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
+    def madeOf(new: list[str], line: int) -> dict:
+        return {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText, "notes": markOf(planItems.shifted(new)), "line": line,
+                "own": notes is not None or out.get("own", bool(made and made.get("own")))}
+
+    there = half(store, body) if target != rel else None
+    if target != rel and there is None:  # write the target first: a failure leaves the item in both days, never in neither
         _, _, new, _ = changed(store.read(rel))
-        out["line"] = put(store, target, planItems.shifted(new))
-    store.update(rel, change, LOCK)
+        out["made"] = madeOf(new, put(store, target, planItems.shifted(new)))
+        halfDone(store, body, out["made"])
+    elif there is not None:
+        out["made"] = there
+    try:
+        store.update(rel, change, LOCK)
+    except PanelError as e:
+        if there is None or e.status not in (404, 409):
+            raise  # else: changed or gone since the first try: it stays here, too
     once.done(store, body.get("id"), json.dumps(out["made"]))
+    if target != rel:
+        halfDone(store, body, None)  # both are written: a later change under the same id is a new one
     return data(store, {})
+
+
+def half(store, body: dict):
+    """What an earlier try of this request (body.id) has already put on the other day; it did not come to the second write (the
+    file was held, the server stopped). None: nothing yet."""
+    made = once.before(store, f"{body['id']}-put") if isinstance(body.get("id"), str) else None
+    return json.loads(made) if made else None
+
+
+def halfDone(store, body: dict, made) -> None:
+    if isinstance(body.get("id"), str):
+        once.done(store, f"{body['id']}-put", json.dumps(made))
 
 
 def put(store, rel: str, new: list[str]) -> int:
@@ -226,24 +253,29 @@ def put(store, rel: str, new: list[str]) -> int:
 def moveOpen(store, body: dict) -> dict:
     """What is still open in body.day's Plan to the end of body.newDay's Plan (what goes and what stays: planItems.openParts).
     The other day is written first; a tree that changed in between stays here too."""
-    rel, target = dayRel(store, body.get("day")), dayRel(store, body.get("newDay"), must=False)
+    rel, target, count = dayRel(store, body.get("day")), dayRel(store, body.get("newDay"), must=False), [0]
     if target == rel:
         raise PanelError(400, "badInput")
-    going = [moved for moved, _ in planItems.openParts(store.read(rel))]
-    if going:
-        put(store, target, [x for moved in going for x in moved])
+    sent = half(store, body)
+    if sent is None:
+        going = [moved for moved, _ in planItems.openParts(store.read(rel))]
+        sent = [markOfNotes("\n".join(moved)) for moved in going]
+        if going:
+            put(store, target, [x for moved in going for x in moved])
+            halfDone(store, body, sent)
 
     def cut(old: str) -> str:
-        lines, left = old.split("\n"), list(going)
+        lines, left = old.split("\n"), list(sent)
+        count[0] = 0
         for moved, cuts in reversed(planItems.openParts(old)):
-            if moved in left:
-                left.remove(moved)
+            if (mark := markOfNotes("\n".join(moved))) in left:
+                left.remove(mark)
+                count[0] += sum(1 for b in planItems.items("\n".join(moved)) if not b.done)
                 for a, b in reversed(cuts):
                     del lines[a:b]
         return "\n".join(lines)
     store.update(rel, cut, LOCK)
-    count = sum(1 for moved in going for b in planItems.items("\n".join(moved)) if not b.done)
-    return {**data(store, {}), "moved": count}
+    return {**data(store, {}), "moved": count[0]}
 
 
 def promote(store, body: dict) -> dict:

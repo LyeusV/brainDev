@@ -5,7 +5,7 @@ import { disks, local as store, state } from "./fakeBrowser.mts";
 
 // A small server: answers as told, does a create or capture once per id, checks the hash of a save.
 type Call = { path: string; body: any };
-let wrong = "";  // the text the server fails on
+let wrong = "", busy = "";  // the text the server fails on; the one whose file is held
 let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>, notes: Map<string, string>;
 (globalThis as any).fetch = async (path: string, init: any) => {
   if (mode === "down") throw new TypeError("no network");
@@ -16,6 +16,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
     return new Response(JSON.stringify(data), { status });
   };
   if (path === "/api/status") return answer(200, { csrf: "new" });
+  if (busy && body?.text === busy) return answer(503, { error: "busy" });
   if (wrong && body?.text === wrong) return answer(500, { error: "serverError" });
   if (path.startsWith("/api/files/attach")) { made.set(new URL(path, "http://x").searchParams.get("id")!, "p.png"); return answer(200, { name: "p.png" }); }
   if (path.startsWith("/api/notes?")) {
@@ -39,13 +40,13 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
   return answer(200, { path: body.path, text: body.text, hash: "h:" + body.text });
 };
 
-const { capture, chain, flush, hold, isWaiting, landedAt, onArrived, pending, putBack, again, take, waitingPath } = await import("../src/lib/queue.ts");
+const { capture, chain, flush, hold, sweepLine, isWaiting, landedAt, onArrived, pending, putBack, again, take, waitingPath } = await import("../src/lib/queue.ts");
 const drafts = await import("../src/lib/drafts.ts");
 const browser = await import("../src/lib/browser.ts");
 let brains = 0;
 const nextBrain = () => { browser.setBrain(`brain${++brains}`); return brains; };  // another brain at the same address
 nextBrain();
-const { resend } = await import("../src/lib/resend.ts");
+const { resend, stuck } = await import("../src/lib/resend.ts");
 const api = await import("../src/lib/api.ts");
 const { Writer } = await import("../src/lib/saver.ts");
 const { putIn, addLater, sendPicture } = await import("../src/lib/pictures.ts");
@@ -457,7 +458,7 @@ test("files and long texts wait in the browser's database; one it lost says so",
   await assert.rejects(act("plans", "add", { text: "x" }));  // no room at all
   state.full = false;
   assert.deepEqual(pending().map((x) => [x.text, x.big]), [["a.pdf", true]]);
-  disks.get("brainLine")!.stores.get("rows")!.clear();
+  [...disks].find(([n]) => n.startsWith("brainLine@"))![1].stores.get("rows")!.clear();
   mode = "ok";
   assert.equal(await flush(), 0);
   assert.equal(pending()[0].refused, "lostHere");
@@ -487,4 +488,44 @@ test("switched off: new texts wait as before, a change of what is there and a fi
     await flush();
     assert.equal(pending().length, 0);
   }
+});
+
+test("a new note whose answer was lost, and somebody wrote in it: the page's text does not go over that", async () => {
+  without(true);
+  mode = "lost";
+  await capture({ kind: "note", text: "shopping", note: "", target: "notes", id: "aaaaaaaa-9" });
+  const path = waitingPath("notes", "aaaaaaaa-9");
+  drafts.keep("notes:" + path, { text: "shopping, bread", hash: "" });
+  notes.set("notes/0.md", "shopping, and a line of an agent");
+  mode = "ok";
+  await flush();
+  await resend();
+  assert.deepEqual(stuck(), [{ panel: "notes", path: "notes/0.md" }]);  // the page says so
+  assert.equal(notes.get("notes/0.md"), "shopping, and a line of an agent");
+  assert.equal(drafts.kept("notes:notes/0.md")?.text, "shopping, bread");
+});
+
+test("a file that waits outlives another brain at the same address, and a tab that starts while it is written", async () => {
+  mode = "down";
+  const file = (id: string) => capture({ kind: "file", panel: "files", text: id, note: "", target: "inbox", id }, new File(["bytes"], id));
+  const first = nextBrain(); without(true);
+  await Promise.all([file("file-0002"), sweepLine(), sweepLine()]);
+  nextBrain(); without(true);
+  await file("file-0003");
+  browser.setBrain(`brain${first}`);
+  mode = "ok";
+  await flush();
+  assert.deepEqual(pending(), []);
+});
+
+test("one whose file is held there waits; the others go on", async () => {
+  without(true);
+  mode = "down";
+  await capture({ kind: "note", text: "held", note: "", target: "notes" });
+  await capture({ kind: "plan", text: "free", note: "", target: "2026-12-27" });
+  mode = "ok"; busy = "held";
+  assert.equal(await flush(), 1);
+  assert.deepEqual(pending().map((x) => [x.text, x.refused]), [["held", undefined]]);
+  busy = "";
+  assert.equal(await flush(), 1);
 });

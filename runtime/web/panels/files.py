@@ -206,7 +206,7 @@ def changedSince(path, body: dict) -> None:
     if body.get("hash") and path.suffix.lower() in TEXT and path.stat().st_size <= MAX_TEXT:
         changed = digest(fsUtil.readNote(path)) != body["hash"]
     else:
-        changed = bool(body.get("content")) and contentHash(path.read_bytes()) != body["content"]
+        changed = bool(body.get("content")) and (path.stat().st_size > MAX_SHOWN or contentHash(path.read_bytes()) != body["content"])
     if changed:
         raise PanelError(409, "changedMeanwhile")
 

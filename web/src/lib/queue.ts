@@ -7,8 +7,8 @@
 // it back or deletes it; those that do not stand on it go on. The screens show what waits as if it were done (overlay.ts).
 // Edited texts of notes and files do not go through here: they are drafts (drafts.ts, resend.ts).
 import { api, ApiError, later } from "./api";
-import { newId, rename } from "./drafts";
-import { get, ours, set } from "./browser";
+import { forget, newId, rename } from "./drafts";
+import { brainId, get, ours, set } from "./browser";
 import { Box } from "./box";
 import { wanted } from "./offline";
 
@@ -25,7 +25,7 @@ export type Item = { id: string; kind: Kind; text: string; note: string;
 export type New = Omit<Item, "id" | "at" | "refused" | "tried" | "big"> & { id?: string };
 export type Result = { saved?: string; out?: any; queued?: boolean; refused?: string; dropped?: Item[] };  // dropped: it took back what was never sent
 const KEY = () => ours("line"), OLD = () => ours("captureQueue");  // OLD: up to 0.31; a page of that version, still open, may write there
-const box = new Box("brainLine", () => ours(""));
+const box = new Box(() => `brainLine@${brainId()}`, () => ours(""));
 
 let watchers: (() => void)[] = [];
 export function onQueue(run: () => void): () => void {
@@ -59,8 +59,11 @@ function put(item: Item): boolean {
   const items = pending(), there = items.some((x) => x.id === item.id);
   try { save(there ? items.map((x) => (x.id === item.id ? item : x)) : [...items, item]); return true; } catch { return false; }
 }
+/** One at a time over all tabs: a content and its place in the line are written together, and the sweep sees both or none. */
+const inBox = <T>(job: () => Promise<T>): Promise<T> =>
+  (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request(`${KEY()}.box`, job) as Promise<T> : job());
 /** Into the browser's database when it is a file, or the line has no room for its text. */
-async function putBig(item: Item, file?: Blob): Promise<boolean> {
+const putBig = (item: Item, file?: Blob): Promise<boolean> => inBox(async () => {
   try {
     await box.put([[item.id, file ? new Uint8Array(await file.arrayBuffer()) : JSON.stringify(item)]]);
     const { id, kind, note, target, at, panel, action, text } = item;
@@ -69,9 +72,9 @@ async function putBig(item: Item, file?: Blob): Promise<boolean> {
     await box.remove([id]);
   } catch { /* no room there either, or a private window */ }
   return false;
-}
+});
 /** The item with its content; null: that is gone (the browser cleared it). */
-async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array<ArrayBuffer> } | null> {
+export async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array<ArrayBuffer> } | null> {
   if (!item.big) return { item };
   const bytes = (await box.get([item.id])).get(item.id);
   if (!bytes) return null;
@@ -132,21 +135,26 @@ function arrived(item: Item, out: any, made?: Made): void {
 }
 
 // ---- sending ----
-type Sent = Result & { made?: Made };
+const ELSE = "changedElsewhere";  // a version no note has: the page asks
+/** As the server keeps a text. */
+const clean = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD").trimEnd();
+type Sent = Result & { made?: Made; busy?: boolean };
 async function send(item: Item, file?: Uint8Array<ArrayBuffer>): Promise<Sent> {
   const { id, text, note, target } = item;
   if (item.kind === "capture") return { saved: (await api.act("capture", "add", { id, text, note, target })).saved ?? "" };
   if (item.kind === "file" && item.panel === "files") return { out: await api.attach(new File([file!], text), target === "private", id) };
   if (item.kind === "file") return { saved: (await api.upload(new File([file!], text), { id, target, note })).saved };
   if (item.kind === "plan") return { out: await api.act("plans", "add", { id, text, day: target }) };
-  if (item.kind === "task") { const out = await api.act("tasks", "addTask", { id, title: text }); return { out, made: out.made }; }
+  if (item.kind === "task") { const out = await api.act("tasks", "addTask", { id, op: id, title: text }); return { out, made: out.made }; }
   if (item.kind === "act") {
     const own = item.panel === "plans" || item.action === "addTask";  // these know their change by its id too
     const out = await api.act(item.panel!, item.action!, { ...item.body, op: id, ...(own ? { id } : {}) }, item.panel === "sync" ? 600_000 : undefined);
     return { out, made: out?.made ?? (out?.path && out.hash ? { path: out.path, hash: out.hash } : undefined) };
   }
-  const n = await api.act("notes", "create", { id, folder: target, text }), done = (x: any): Sent => ({ saved: x.path, made: { path: x.path, hash: x.hash } });
-  if (n.text === text || (!item.sent && n.text.startsWith(text))) return done(n);
+  // Sent before, and it is not as it was sent: somebody has written on it. What was typed here on the first text must not go over that.
+  const n = await api.act("notes", "create", { id, folder: target, text }), same = clean(n.text) === clean(text);
+  const done = (x: any): Sent => ({ saved: x.path, made: { path: x.path, hash: x === n && item.tried && !same ? ELSE : x.hash } });
+  if (same || (!item.sent && n.text.startsWith(text))) return done(n);
   if (item.sent ? item.sent.includes(n.text) : text.startsWith(n.text)) return done(await api.act("notes", "save", { path: n.path, text, hash: n.hash }));  // made before, with less text
   if (item.tried && !item.sent) return done(n);  // it did arrive, and somebody has written on it since
   return done(await api.act("notes", "create", { id: id + "-2", folder: target, text }));  // made before and changed since: both stay
@@ -190,7 +198,7 @@ export function chain(id: string): Item[] {
 }
 
 /** Send one, as it is in the line now. */
-async function go(item: Item): Promise<Result> {
+async function go(item: Item): Promise<Result & { busy?: boolean }> {
   const there = landedAt(item.body?.path ?? "");  // another tab's note has its name now
   if (there) item = { ...item, body: { ...item.body, path: there.path, ...("hash" in item.body ? { hash: there.hash } : {}) } };
   const full = await whole(item);
@@ -202,7 +210,7 @@ async function go(item: Item): Promise<Result> {
     arrived(item, out.out, made);
     return out;
   } catch (e) {
-    if (later(e)) return { queued: true };
+    if (later(e)) return { queued: true, ...(e instanceof ApiError && e.code === "busy" ? { busy: true } : {}) };
     const refused = e instanceof ApiError ? e.code : "other";
     change(item.id, { tried: item.tried, refused });  // the server answered: this time nothing was done
     return { refused };
@@ -277,7 +285,8 @@ async function sendOnly(item: Item, file?: Blob): Promise<Result> {
   return out;
 }
 
-/** What waits in one line, oldest first, up to the item `until`: its result. The first one the server cannot take now ends the round. */
+/** What waits in one line, oldest first, up to the item `until`: its result. The first one that gets no answer ends the round; one whose
+ *  file is held by another program there (busy) waits, with those that stand on it, and the others go on. */
 async function round(lane: Lane, until?: string, count = { sent: 0 }): Promise<Result | undefined> {
   const stuck = new Set<string>();
   for (const { id } of pending().filter((x) => laneOf(x) === lane)) {
@@ -285,8 +294,8 @@ async function round(lane: Lane, until?: string, count = { sent: 0 }): Promise<R
     if (!item) continue;
     if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
     const r = await go(item);
-    if (r.queued) return r;
-    if (r.refused) stuck.add(id); else count.sent++;
+    if (r.queued && !r.busy) return r;
+    if (r.queued || r.refused) stuck.add(id); else count.sent++;
     if (id === until) return r;
   }
   return undefined;
@@ -299,6 +308,9 @@ export async function flush(): Promise<number> {
   return count.sent;
 }
 
+/** What was typed on a note that was taken back whole. */
+export function forgetText(x: Item): void { if (makes(x)) forget("notes:" + makes(x)); }
+
 /** Out of the line, to change or delete it, with all that stand on it: null when it was sent meanwhile (a send that is
  *  running ends first). */
 export async function take(id: string): Promise<Item | null> {
@@ -307,7 +319,7 @@ export async function take(id: string): Promise<Item | null> {
   return alone(laneOf(found), async () => {
     const now = pending().find((x) => x.id === id), item = now ? (await whole(now))?.item ?? now : null;
     if (now) for (const x of chain(id)) drop(x.id);
-    return item;
+    return item && now?.tried ? { ...item, tried: true } : item;
   });
 }
 
@@ -320,8 +332,8 @@ export function again(id: string, body?: any): Promise<number> {
 
 /** Contents in the database that no item of the line names (the page went away between the two writes). */
 export async function sweepLine(): Promise<void> {
-  try {
-    const known = new Set(pending().map((x) => x.id)), left = (await box.ids()).filter((id) => !known.has(id) && !fresh.has(id));
-    await box.remove(left);
-  } catch { /* the next time */ }
+  await inBox(async () => {
+    const all = await box.ids(), known = new Set(pending().map((x) => x.id));
+    await box.remove(all.filter((id) => !known.has(id) && !fresh.has(id)));
+  }).catch(() => { /* the next time */ });
 }

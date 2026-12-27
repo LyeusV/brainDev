@@ -2,11 +2,23 @@
 // text: a note that changed meanwhile keeps its draft, and the page asks when it is opened. The text of a file that is gone
 // becomes a note (a note that is gone: the Notes screen asks).
 import { later } from "./api";
-import { allKept, forgetEntry, free, lookAround } from "./drafts";
+import { allKept, forgetEntry, free, lookAround, onDrafts } from "./drafts";
 import { put, settled } from "./saver";
 import { capture, isWaiting, settleNames } from "./queue";
 
 const refused = new Set<string>();  // not asked again until the text changes
+let watchers: (() => void)[] = [];
+/** Texts the server did not take because their note or file changed elsewhere (or is gone): only the user can say what becomes of
+ *  them, on the screen of that note. */
+export function stuck(): { panel: "notes" | "files"; path: string }[] {
+  const names = [...allKept("notes:"), ...allKept("files:")].filter((e) => refused.has(e.key + e.draft.at)).map((e) => e.name);
+  return [...new Set(names)].map((n) => ({ panel: n.slice(0, 5) as "notes" | "files", path: n.slice(6) }));
+}
+export function onStuck(run: () => void): () => void {
+  const off = onDrafts(run);
+  watchers.push(run);
+  return () => { off(); watchers = watchers.filter((w) => w !== run); };
+}
 
 export async function resend(): Promise<number> {
   await lookAround();
@@ -33,6 +45,7 @@ export async function resend(): Promise<number> {
           continue;
         }
         refused.add(mark);
+        watchers.forEach((w) => w());
       }
     }
   }

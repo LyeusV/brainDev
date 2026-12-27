@@ -21,6 +21,7 @@ HIDDEN = frozenset({".brain", ".git", ".claude", ".codex", ".agents", ".obsidian
                     "__pycache__", "node_modules"})
 PRIVATE = "private"
 MAX_READ = 2_000_000  # bytes: a bigger file is not a note
+MAX_PATH = 4096  # letters; following the folders of a longer one takes seconds
 FRESH = 300  # seconds a slow check counts (Store.checked)
 
 
@@ -88,7 +89,7 @@ class Store:
     def path(self, rel: str) -> Path:
         """The note at rel, or NotAllowed."""
         rel = (rel or "").replace("\\", "/").strip("/")
-        if not rel or rel.startswith("/") or ":" in rel or any(p in ("", ".", "..") or p != p.rstrip(". ")
+        if len(rel) > MAX_PATH or not rel or rel.startswith("/") or ":" in rel or any(p in ("", ".", "..") or p != p.rstrip(". ")
                                                                 for p in rel.split("/")):
             raise NotAllowed("badPath")
         if self.hiddenRel(rel) or not rel.lower().endswith(".md"):
@@ -104,6 +105,8 @@ class Store:
         rel = (rel or "").replace("\\", "/").strip("/")
         if not rel:
             return self.brain
+        if len(rel) > MAX_PATH:
+            raise NotAllowed("badPath")
         parts = rel.split("/")
         if ":" in rel or any(p in ("", ".", "..") or p.startswith(".") or p != p.rstrip(". ") for p in parts) \
                 or self.hiddenRel(rel):

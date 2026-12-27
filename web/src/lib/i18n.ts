@@ -3,7 +3,7 @@ import { settings } from "./settings.svelte";
 
 const en = {
   "waiting.notSent": "not sent yet", "waiting.here": "kept on this device", "waiting.takeBack": "Take back", "waiting.anyway": "Do it anyway", "waiting.sentAlready": "It was sent meanwhile.",
-  "waiting.dropMore": "This and the {n} change(s) made on it are taken back. Go on?", "trash.sentAlready": "Already deleted; the Trash screen has it.",
+  "waiting.dropMore": "This and the {n} change(s) made on it are taken back. Go on?", "trash.sentAlready": "Already deleted; the Trash screen has it.", "trash.maybeSent": "Taken back here. If the server had already deleted it, the Trash screen has it.",
   "settings.offlineWaits": "{n} change(s) are not sent yet. Delete what this device keeps all the same? They stay in the line and go when the server answers.",
   "settings.offlineMissing": "{n} not fetched yet", "error.lostHere": "Its content is gone from this browser (its data was cleared).", "act.new": "new", "act.file": "file",
   "act.plans.add": "new item", "act.plans.setDone": "ticked", "act.plans.editItem": "changed", "act.plans.deleteItem": "deleted", "act.plans.moveOpen": "open items to the next day",
@@ -92,6 +92,7 @@ const en = {
   "error.offlineNoRoom": "This browser cannot keep it (no room, or a private window).", "error.offlineNotDeleted": "Could not be deleted; clear this site's data in the browser's settings.",
   "error.notKept": "Not on this device yet; it needs a connection.",
   "drafts.kept": "Not sent yet: kept on this device, sent when the server answers.", "drafts.sent": "{n} unsaved text(s) saved now.",
+  "drafts.stuck": "{n} text(s) of yours did not go: the note changed elsewhere meanwhile. Open it and choose.",
   "drafts.otherInTrash": "Saved. The other version is in the trash.", "queue.refused": "The server refused a waiting text; it is still on the screen you wrote it on.", "retry": "Try again",
   "editor.plain": "The editor could not be loaded; you can write here.",
   "drafts.noRoom": "This browser has no room to keep the text. Copy it before you close.",
@@ -170,7 +171,7 @@ const en = {
 
 const tr: Record<keyof typeof en, string> = {
   "waiting.notSent": "gönderilmedi", "waiting.here": "bu cihazda saklı", "waiting.takeBack": "Vazgeç", "waiting.anyway": "Yine de yap", "waiting.sentAlready": "O sırada gönderildi.",
-  "waiting.dropMore": "Bu ve üstüne yapılan {n} değişiklik geri alınır. Devam edilsin mi?", "trash.sentAlready": "Silinmişti; Çöp ekranından geri alabilirsin.",
+  "waiting.dropMore": "Bu ve üstüne yapılan {n} değişiklik geri alınır. Devam edilsin mi?", "trash.sentAlready": "Silinmişti; Çöp ekranından geri alabilirsin.", "trash.maybeSent": "Buradan geri alındı. Sunucu daha önce sildiyse Çöp ekranında bulursun.",
   "settings.offlineWaits": "{n} değişiklik henüz gönderilmedi. Saklananlar yine de silinsin mi? Gönderilmeyenler sırada kalır, sunucu cevap verince gider.",
   "settings.offlineMissing": "{n} tanesi henüz inmedi", "error.lostHere": "İçeriği bu tarayıcıdan silinmiş (tarayıcı verisi temizlenmiş).", "act.new": "yeni", "act.file": "dosya",
   "act.plans.add": "yeni madde", "act.plans.setDone": "işaretlendi", "act.plans.editItem": "değişti", "act.plans.deleteItem": "silindi", "act.plans.moveOpen": "kalanlar ertesi güne",
@@ -259,6 +260,7 @@ const tr: Record<keyof typeof en, string> = {
   "error.offlineNoRoom": "Bu tarayıcı saklayamıyor (yer yok ya da gizli pencere).", "error.offlineNotDeleted": "Silinemedi; tarayıcının ayarlarından bu sitenin verilerini temizle.",
   "error.notKept": "Bu cihaza henüz inmedi; bağlantı gerekiyor.",
   "drafts.kept": "Henüz gönderilmedi: bu cihazda duruyor, sunucu cevap verince gönderilir.", "drafts.sent": "Kaydedilmemiş {n} metin şimdi kaydedildi.",
+  "drafts.stuck": "{n} metnin gönderilemedi: not bu arada başka yerde değişti. Aç ve hangisinin kalacağını seç.",
   "drafts.otherInTrash": "Kaydedildi. Diğer sürüm çöpte.", "queue.refused": "Sunucu bekleyen bir metni kabul etmedi; metin yazdığın ekranda duruyor.", "retry": "Tekrar dene",
   "editor.plain": "Editör yüklenemedi; buraya yazabilirsin.",
   "drafts.noRoom": "Tarayıcıda metni tutacak yer yok. Kapatmadan önce kopyala.",
