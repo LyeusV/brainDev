@@ -43,6 +43,7 @@ ALLOW = {
     "install/pathSetup.py": (3, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS), its own brain.exe (Windows; also by a "
                                 "helper once it has ended)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
+    "web/once.py": (1, "its own list of answered requests in the old form, once it is written in the new one (%LOCALAPPDATA%)"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "context/planNews.py": (1, "old session state files in the data folder"),
     "search/index.py": (1, "a broken or old-schema search index in %LOCALAPPDATA% (rebuilt from the notes)"),

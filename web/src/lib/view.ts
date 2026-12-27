@@ -19,7 +19,7 @@ export async function view<T = any>(name: string, query: Record<string, string> 
   }
   if (nav.offline && nav.kept) {
     const kept = await answer(name, query);
-    if (kept) return kept;
+    if (kept) { nav.kept = kept.kept; return kept; }  // the line on top says how old this screen is
     if (name === "notes" || name === "files") throw new ApiError("notKept");
   }
   return api.panel(name, query, limit);

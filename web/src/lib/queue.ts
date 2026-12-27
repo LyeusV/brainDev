@@ -10,6 +10,7 @@ import { api, ApiError, later } from "./api";
 import { newId, rename } from "./drafts";
 import { get, ours, set } from "./browser";
 import { Box } from "./box";
+import { wanted } from "./offline";
 
 export type Kind = "capture" | "note" | "plan" | "task" | "file" | "act";
 export type Item = { id: string; kind: Kind; text: string; note: string;
@@ -173,10 +174,13 @@ let held = false, onHeld = (): void => {};
 export function hold(on: boolean, run = onHeld): void { held = on; onHeld = run; }
 export const isFresh = (id: string): boolean => fresh.has(id);
 
+/** It takes something away, and the server refused: the thing is still there (the screens show it again). */
+export const isStillThere = (x: Item): boolean => !!x.refused && x.kind === "act" && ["trash", "trashTask", "deleteItem"].includes(x.action!);
+
 /** What an item stands on: the ids of those before it in the line. */
 function under(item: Item, before: Item[]): string[] {
   const path = item.body?.path, of = item.body?.of ?? item.body?.itemId;
-  return before.filter((x) => x.id === of || (!!path && (makes(x) === path || x.body?.path === path))).map((x) => x.id);
+  return before.filter((x) => !isStillThere(x) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
 }
 /** The item and all that stand on it. */
 export function chain(id: string): Item[] {
@@ -227,6 +231,10 @@ export function putBack(items: Item[]): void {
   try { save([...now, ...items.filter((x) => !now.some((y) => y.id === x.id))]); } catch { /* no room */ }
 }
 
+/** With "use without a connection" off (offline.ts) only new texts wait here, as they always did: a change of what is there
+ *  is done now or not at all, and no file is written on this device. */
+const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask"].includes(x.action!) : x.kind !== "file");
+
 /** Send one new item. saved, out: the server's answer; queued: it waits here; refused: it stays here, marked. Throws when
  *  it was not sent and this browser cannot keep it: the text is only with the caller. */
 export async function capture(item: New, file?: Blob): Promise<Result> {
@@ -241,12 +249,13 @@ export async function capture(item: New, file?: Blob): Promise<Result> {
     });
     if (dropped.length) return { dropped };
   }
+  if (held && !mayWait(all)) { onHeld(); throw new ApiError("network"); }
   fresh.add(all.id);
   const slow = setTimeout(() => { if (fresh.delete(all.id)) changed(); }, 4000);
   try {
-    const here = (!file && put(all)) || (await putBig(all, file));
+    const here = (!file && put(all)) || (mayWait(all) && await putBig(all, file));
     if (here && held) { onHeld(); return { queued: true }; }
-    return await alone(laneOf(all), async () => {
+    const done = await alone(laneOf(all), async (): Promise<Result> => {
       if (!here) return sendOnly(all, file);
       const items = pending(), now = items.find((x) => x.id === all.id);
       if (!now) return { saved: "" };  // another tab sent it while it stood in line
@@ -254,6 +263,9 @@ export async function capture(item: New, file?: Blob): Promise<Result> {
       if (now.kind === "act" && before.length) return (await round(laneOf(now), now.id)) ?? { queued: true };  // in their order
       return go(now);
     });
+    if (!done.queued || mayWait(all) || under(all, pending().filter((x) => x.id !== all.id)).length) return done;
+    drop(all.id);
+    throw new ApiError("network");
   } finally {
     clearTimeout(slow);
     if (fresh.delete(all.id)) changed();
@@ -312,9 +324,4 @@ export async function sweepLine(): Promise<void> {
     const known = new Set(pending().map((x) => x.id)), left = (await box.ids()).filter((id) => !known.has(id) && !fresh.has(id));
     await box.remove(left);
   } catch { /* the next time */ }
-}
-/** Everything that waits, for good (the user chose it). */
-export async function clearLine(): Promise<void> {
-  try { save([]); } catch { /* storage is off */ }
-  await box.clear();
 }

@@ -98,7 +98,7 @@
 </div>
 <p class="muted small help">{t("board.help")}</p>
 
-<Waiting kinds={["task"]} panels={["tasks"]} formFull={() => !!text.trim()} onEdit={(item) => (text = item.text)} onForm={formAgain} />
+<Waiting kinds={["task"]} panels={["tasks"]} formFull={() => !!text.trim()} onEdit={(item) => (text = item.text)} onForm={formAgain} onOpen={(path) => go("notes", path)} />
 {#if !readOnly}
   <form class="quick" onsubmit={add}>
     <input class="what" type="text" maxlength="200" placeholder={t("board.placeholder")} bind:value={text} aria-label={t("board.placeholder")} enterkeyhint="done" />

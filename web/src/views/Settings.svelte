@@ -8,7 +8,7 @@
   import { t, errorText, fmt, when } from "../lib/i18n";
   import * as offline from "../lib/offline";
   import { asked } from "../lib/asked";
-  import { clearLine, flush, pending } from "../lib/queue";
+  import { flush, pending } from "../lib/queue";
   import { resend } from "../lib/resend";
   import { allKept } from "../lib/drafts";
   const p = panel("settings", undefined, false);

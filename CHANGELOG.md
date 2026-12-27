@@ -2,6 +2,18 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.32.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New, on a server, for devices where "use without a connection" is on (Settings, off by default; it was "read without a connection"):
+- **Everything is there without a connection:** all notes, files and pictures, no longer only the newest 200 notes, and every screen in its last state with its date. Later only what is new is fetched.
+- **Everything can be changed without a connection:** tick, edit, move, delete, restore, new notes with photos, files. Each change shows at once, is marked "not sent", and is done when the server answers again. Until then you can take it back.
+- **Nothing is written over:** what changed elsewhere meanwhile is not overwritten and not deleted. The change waits with both versions to see, and you decide.
+
+Changed:
+- A change whose answer got lost is never done twice, also when it is sent again weeks later.
+
 ## 0.31.0 (2026-12-27)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).

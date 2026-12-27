@@ -21,6 +21,8 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-python@v7
         with: {python-version: "${{ matrix.python }}"}
+      - uses: actions/setup-node@v7  # the random test of the web page runs its code
+        with: {node-version: "22"}
       - run: python tools/test.py -j 4
       - run: python tools/fuzz.py --quick -j 4
   web:

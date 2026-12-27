@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.31.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.32.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -120,8 +120,8 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür.
   - **Çöp:** her şey geri konur; kalıcı silme yalnız burada, sorarak ve yalnız gördüğün dosyalar için.
   - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı, tema, dil).
-  - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala. Yalnız bağlantısızken seçilen dosya (PDF, fotoğraf) sayfa kapanınca beklemez.
-  - **İnternetsiz okuma (sunucudaki web, varsayılan kapalı):** bir cihazın ayarlarında açılınca son 14 günün ve gelecek günlerin planlarını, açık görevleri ve en yeni 200 notu (`private/` dahil) o cihazda tutar; sunucu cevap vermeyince son güncelleme saatiyle salt okunur gösterir. Tarayıcının deposunda şifreli durur ama anahtar da aynı tarayıcıdadır: kilidi açık cihazda sayfayı açan okuyabilir. Tek düğme hepsini siler ve özelliği kapatır.
+  - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala.
+  - **İnternetsiz kullanım (sunucudaki web, varsayılan kapalı):** bir cihazın ayarlarında açılınca bütün notları, dosyaları ve resimleri (`private/` dahil), her ekranın son hâliyle birlikte o cihazda tutar; sonra yalnız yenileri indirir. Sunucu cevap vermeyince de okur, arar, işaretler, düzenler, siler, geri koyar ve fotoğraf gönderirsin: her değişiklik hemen görünür, "gönderilmedi" yazar, tek bir sırada bekler ve sunucu gelince bir kez yapılır; o ana kadar vazgeçebilirsin. Bu arada başka yerde değişen bir şeyin üstüne yazılmaz: ikisini de görür, sen karar verirsin. Kopya tarayıcının deposunda şifreli durur ama anahtar da aynı tarayıcıdadır: kilidi açık cihazda sayfayı açan okuyabilir. Kapatmak kopyayı siler; gönderilmemiş değişiklikler, sorulduktan sonra, sırada kalır. Cihazda yer bitince ya da site haftalarca açılmayınca tarayıcı bir sitenin deposunu silebilir.
   - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır. Telefonda geri tuşu bir uygulamadaki gibi çalışır: nottan ekranına, ekrandan Genel bakışa, oradan dışarı.
   - Yalnız kendi bilgisayarında ya da sunucuda Cloudflare Access arkasında çalışır.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
@@ -534,7 +534,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 <summary><b>Belgeler ve kurallar</b></summary>
 
 - **Belgeler:**
-  - [docs/design.md](docs/design.md): kararlar K1-K28, adlandırma, veri biçimi, yapı
+  - [docs/design.md](docs/design.md): kararlar K1-K29, adlandırma, veri biçimi, yapı
   - [CHANGELOG.md](CHANGELOG.md): sürüm sürüm ne değişti
   - Oturum özetleri, yol haritası ve aday özellikler git'te değil, beyinde: `projects/brainDev/` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; iki README de davranış değişince aynı commit'te güncellenir.

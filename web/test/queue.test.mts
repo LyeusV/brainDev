@@ -52,6 +52,7 @@ const { putIn, addLater, sendPicture } = await import("../src/lib/pictures.ts");
 const { onScreen } = drafts;
 const item = (text: string) => ({ kind: "capture" as const, text, note: "", target: "inbox" });
 
+const without = (on: boolean) => (on ? browser.set(browser.ours("offlineRead"), "1") : browser.remove(browser.ours("offlineRead")));  // Settings: use without a connection
 beforeEach(() => { store.clear(); disks.clear(); state.full = state.noRoom = false; wrong = ""; calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
 
 test("offline captures wait and go once when the server is there", async () => {
@@ -309,11 +310,10 @@ test("a picture that arrives late goes where it was pasted, also into a note tha
   await addLater("notes", "private/gone.md", "![[p.png]]\n", (t) => t);  // deleted meanwhile
   assert.equal(calls.at(-1)!.body.folder, "private");
   assert.equal(calls.at(-1)!.body.text, "![[p.png]]\n[[gone]]\n");
-  mode = "lost";
-  setTimeout(() => { mode = "ok"; }, 5);
 });
 
 test("a picture pasted without a connection: the note names it at once, it is sent later under that name", async () => {
+  without(true);
   mode = "down";
   const text = await sendPicture(new File(["x"], "p.jpeg", { type: "image/jpeg" }), true), name = text.slice(3, -2);
   assert.match(name, /^image-\d{4}-\d\d-\d\d-\d{6}-[0-9a-z]{6}\.jpeg$/);
@@ -388,6 +388,7 @@ test("a task made here and changed twice before the server has seen it: the chan
 });
 
 test("a change of a thing that changed elsewhere is refused, holds back what stands on it, and nothing else", async () => {
+  without(true);
   const b = board();
   try {
     await act("tasks", "addTask", { title: "a" }); await act("tasks", "addTask", { title: "b" });
@@ -406,6 +407,7 @@ test("a change of a thing that changed elsewhere is refused, holds back what sta
 });
 
 test("made here and deleted again before it was sent: nothing goes out; Undo brings it back", async () => {
+  without(true);
   hold(true);
   await act("tasks", "addTask", { title: "never" }, "never");
   await act("plans", "add", { text: "milk", day: "2026-12-27" });
@@ -448,6 +450,7 @@ test("a note typed on while it waits: the text goes to the note it became, also 
 });
 
 test("files and long texts wait in the browser's database; one it lost says so", async () => {
+  without(true);
   mode = "down";
   await capture({ kind: "file", text: "a.pdf", note: "", target: "inbox", id: "file-0001" }, new File(["PDF bytes"], "a.pdf"));
   state.full = true;
@@ -467,4 +470,21 @@ test("the line of 0.31 is taken over, once, before what is new", async () => {
   assert.deepEqual(pending().map((x) => x.text), ["old", "new"]);
   assert.equal(store.has(browser.ours("captureQueue")), false);
   assert.equal(pending().length, 2);
+});
+
+test("switched off: new texts wait as before, a change of what is there and a file do not, and nothing is written for them", async () => {
+  for (const known of [false, true]) {  // known: the page knows already that the server is away
+    mode = "down"; hold(known);
+    const act = (panel: string, action: string, body: any) => capture({ kind: "act", panel, action, body, text: "x", note: "", target: "" });
+    await assert.rejects(act("plans", "setDone", { day: "2026-12-27", line: 3, text: "milk", done: true }), { code: "network" });
+    await assert.rejects(act("notes", "trash", { path: "notes/a.md", hash: "h" }), { code: "network" });
+    await assert.rejects(capture({ kind: "file", panel: "files", text: "a.png", note: "", target: "attachments" }, new Blob(["x"])), { code: "network" });
+    assert.deepEqual([pending().length, disks.size], [0, 0]);
+    assert.deepEqual(await act("plans", "add", { day: "2026-12-27", text: "bread" }), { queued: true });
+    assert.deepEqual(await capture(item("typed")), { queued: true });
+    assert.equal(pending().length, 2);
+    hold(false); mode = "ok";
+    await flush();
+    assert.equal(pending().length, 0);
+  }
 });

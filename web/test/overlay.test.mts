@@ -46,3 +46,11 @@ test("notes, files and trash", () => {
   assert.deepEqual(d.notes.map((x: any) => [x.path, x.title, x.preview, x.private, x.waits]), [["notes/b.md", undefined, undefined, undefined, undefined], ["private/~note-00001.md", "Title", "body", true, true]]);
   assert.deepEqual(overlay("trash", { items: [{ id: "1" }, { id: "2" }], count: 2 }, [act("trash", "restore", { id: "1" })]).items, [{ id: "2" }]);
 });
+
+test("a delete the server refused: the thing is shown again, as it is there", () => {
+  const no = { refused: "changedMeanwhile" };
+  assert.deepEqual(rows(overlay("plans", plans(), [act("plans", "deleteItem", { day: "2026-12-27", line: 4, text: "bread" }, no), act("plans", "moveOpen", { day: "2026-12-26", newDay: "2026-12-27" }, no)]), "2026-12-27"), ["  milk", "x bread", "  milk"]);
+  const data = { today: "2026-12-27", tasks: [{ path: "tasks/a.md", title: "a", status: "inbox" }] };
+  assert.equal(overlay("tasks", data, [act("tasks", "trashTask", { path: "tasks/a.md" }, no)]).tasks.length, 1);
+  assert.equal(overlay("tasks", data, [act("tasks", "trashTask", { path: "tasks/a.md" })]).tasks.length, 0);
+});

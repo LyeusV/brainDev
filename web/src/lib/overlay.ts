@@ -1,7 +1,7 @@
 // The changes that wait in the line (queue.ts), shown as if they were done: each is put on the data the server gave, or
 // that this device keeps. A row a change made or touched has `op` (that change: the next one on it stands on it), `waits`
 // (it is not sent yet, for the user to see) and `refused`. Pure: data in, data out; putting one on twice changes nothing more.
-import { folderOf, waitingPath, type Item } from "./queue";
+import { folderOf, isStillThere, waitingPath, type Item } from "./queue";
 import { isPrivate, lateOn, plansOn } from "./kept";
 
 export type Op = Item & { fresh?: boolean };  // fresh: on its way for a moment only
@@ -85,6 +85,7 @@ export const waitingNote = (x: Op): any => ({ ...entry(x), text: x.text, hash: "
 
 /** query: what the panel was asked for. */
 export function overlay(panel: string, data: any, ops: Op[]): any {
+  ops = ops.filter((x) => !isStillThere(x) && !(x.refused && (panel === "plans" && isAct(x, "plans", "promote", "moveOpen") || isAct(x, "trash", "restore"))));
   if (!data || !ops.length) return data;
   if (panel === "plans") return plans(data, ops);
   if (panel === "tasks") return tasks(data, ops);

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.31.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.32.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -120,8 +120,8 @@ The downloaded folder is not needed afterwards.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
-  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
-  - **Read without a connection (server mode, off by default):** switched on in the settings of one device, it keeps the plans of the last 14 days and the coming ones, the open tasks and the newest 200 notes there, `private/` too, and shows them to read when the server does not answer, with the time of the last update. They are encrypted in the browser's storage, but the key is in the same browser: whoever opens the page on the unlocked device can read them. One button deletes them and switches it off.
+  - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy.
+  - **Use without a connection (server mode, off by default):** switched on in the settings of one device, it keeps all notes, files and pictures there, `private/` too, and the last state of every screen; later only what is new is fetched. When the server does not answer you read, search, tick, edit, delete, restore and send photos as usual: each change shows at once, marked "not sent", waits in one line and is done once when the server is back; until then you can take it back. A change of something that changed elsewhere meanwhile is not done over it: you see both and decide. The copy is encrypted in the browser's storage, but the key is in the same browser: whoever opens the page on the unlocked device can read it. Switching it off deletes the copy; changes not sent yet stay in the line, after a question. A browser may delete a site's storage when the device runs out of space or the site is not opened for weeks.
   - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last. On a phone Back works as in an app: from a note to its screen, from a screen to Overview, from there out.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
@@ -519,7 +519,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
 <details>
 <summary><b>Docs and rules</b></summary>
 
-- **Docs:** [docs/design.md](docs/design.md): decisions K1-K28, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
+- **Docs:** [docs/design.md](docs/design.md): decisions K1-K29, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
 - **Rules ([AGENTS.md](AGENTS.md)):** English camelCase names, no emoji; dates `YYYY-MM-DD`, times `HH:mm`; simplicity first; everything written outside the brain is documented and can be undone; both READMEs change in the same commit as the behaviour.
 - **License:** MIT ([LICENSE](LICENSE)).
 - **Versions:** from 1.0.0 on `MAJOR.MINOR.PATCH`: a fix is PATCH, a new feature MINOR, a break MAJOR.
