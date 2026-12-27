@@ -1,0 +1,276 @@
+"""Claude Code: `claude -p` with its stream of JSON lines (https://code.claude.com/docs/en/headless), one process for each turn; the
+session goes on with --resume. Questions come through bridge.py. The permission mode is Claude's own; none chosen: what the user's
+Claude settings say."""
+
+import base64
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from agent import journal
+from agent.job import Failed, Job, end, find, picture, withFiles
+
+NAME = "Claude"
+MODELS = [{"id": x, "name": x.capitalize()} for x in ("opus", "sonnet", "haiku", "fable")]
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+MODES = [{"id": "manual", "name": "Manual"}, {"id": "acceptEdits", "name": "Accept edits"}, {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"},
+         {"id": "dontAsk", "name": "Don't ask"}, {"id": "bypassPermissions", "name": "Skip all permissions", "danger": True}]
+WEEK = 7 * 86400
+SHELLS = ("Bash", "PowerShell")
+
+
+def options(cwd: str) -> dict:
+    return {"models": MODELS, "efforts": EFFORTS, "modes": MODES}
+
+
+def titleOf(name: str, data) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for key in ("command", "file_path", "notebook_path", "pattern", "url", "query", "description", "prompt", "skill"):
+        if isinstance(data.get(key), str):
+            return data[key]
+    return ""
+
+
+def python() -> str:
+    """python, not pythonw: its input and output are pipes."""
+    exe = Path(sys.executable)
+    return str(exe.with_name("python.exe")) if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").exists() else str(exe)
+
+
+def run(job: Job) -> None:
+    exe = find("claude")
+    if not exe:
+        raise Failed("claude is not installed here")
+    box = job.book.dir / "asks" / job.id
+    box.mkdir(parents=True, exist_ok=True)
+    clear(box)
+    bridge = [python(), "-I", str(Path(__file__).with_name("bridge.py"))]
+    tail = [str(box), str(os.getpid())]
+    hook = " ".join(f'"{x}"' for x in [*bridge, "hook", *tail]).replace("\\", "/")
+    journal.save(box / "mcp.json", {"mcpServers": {"brain": {"command": bridge[0], "args": [*bridge[1:], "mcp", *tail], "timeout": WEEK * 1000}}})
+    journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
+    command = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+               "--permission-prompt-tool", "mcp__brain__ask", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
+    command += ["--resume", job.native] if job.native else ["--session-id", job.id]
+    for flag, value in (("--model", job.model), ("--effort", job.effort), ("--permission-mode", job.mode)):
+        command += [flag, value] if value else []
+    if job.files:
+        command += ["--add-dir", str(Path(job.files[0]).parent)]
+    proc = job.start(command)
+    done = threading.Event()
+    threading.Thread(target=questions, args=(job, box, done), daemon=True).start()
+    threading.Thread(target=watch, args=(job, done), daemon=True).start()
+    try:
+        proc.stdin.write((json.dumps({"type": "user", "message": {"role": "user", "content": content(job)}}) + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        error = listen(job, proc)
+    except OSError:
+        error = None
+    finally:
+        done.set()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            pass
+        end(proc)
+        clear(box)
+    if job.stopped.is_set():
+        return
+    if error is None:
+        raise Failed(job.said() or "claude ended without an answer")
+    if error:
+        raise Failed(error)
+
+
+def content(job: Job) -> list[dict]:
+    out = [{"type": "text", "text": withFiles(job.prompt, job.files)}]
+    for f in job.files:
+        if kind := picture(f):
+            out.append({"type": "image", "source": {"type": "base64", "media_type": kind, "data": base64.b64encode(Path(f).read_bytes()).decode()}})
+    return out
+
+
+def listen(job: Job, proc) -> str | None:
+    """Its lines until the result; "" when all went well, None when it ended without one."""
+    streamed, message, blocks, error = set(), "", {}, None
+    for line in proc.stdout:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        kind = d.get("type")
+        if kind == "system" and d.get("subtype") == "init":
+            job.setNative(d.get("session_id"))
+        elif kind == "system" and d.get("subtype") == "api_retry":
+            job.add("note", text=f"{d.get('error') or 'no answer'}; try {d.get('attempt')} of {d.get('max_retries')}")
+        elif d.get("parent_tool_use_id"):
+            continue  # what a subagent does: its call and its result are shown
+        elif kind == "stream_event":
+            e = d.get("event") or {}
+            if e.get("type") == "message_start":
+                message, blocks = (e.get("message") or {}).get("id", ""), {}
+            elif e.get("type") == "content_block_delta":
+                delta, ident = e.get("delta") or {}, f"{message}:{e.get('index')}"
+                if delta.get("type") == "text_delta":
+                    streamed.add(message)
+                    job.piece("text", ident, delta.get("text", ""))
+                elif delta.get("type") == "thinking_delta":
+                    job.piece("think", ident, delta.get("thinking", ""))
+        elif kind == "assistant":
+            m = d.get("message") or {}
+            for n, c in enumerate(m.get("content") or []):
+                if c.get("type") == "tool_use":
+                    job.tool(c.get("id", ""), c.get("name", ""), titleOf(c.get("name"), c.get("input")), c.get("input"))
+                elif c.get("type") == "text" and m.get("id") not in streamed:
+                    job.piece("text", f"{m.get('id')}:{n}", c.get("text", ""))
+        elif kind == "user" and isinstance((d.get("message") or {}).get("content"), list):
+            for c in d["message"]["content"]:
+                if isinstance(c, dict) and c.get("type") == "tool_result":
+                    job.toolEnd(c.get("tool_use_id", ""), not c.get("is_error"), plain(c.get("content")))
+        elif kind == "result":
+            job.flush()
+            error = "" if not d.get("is_error") else str(d.get("result") or d.get("subtype") or "error") if d.get("result") else job.said() or str(d.get("subtype"))
+            proc.stdin.close()  # nothing more: it ends
+    return error
+
+
+def plain(content) -> str:
+    if isinstance(content, list):
+        return "\n".join(c.get("text", f"[{c.get('type')}]") for c in content if isinstance(c, dict))
+    return content if isinstance(content, str) else ""
+
+
+def watch(job: Job, done: threading.Event) -> None:
+    while not done.wait(0.2):
+        if job.stopped.is_set():
+            job.kill()
+            return
+
+
+# ---- its questions ----
+def clear(box: Path) -> None:
+    for f in box.glob("*.json"):
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def questions(job: Job, box: Path, done: threading.Event) -> None:
+    seen = set()
+    while not done.is_set():
+        for f in box.glob("*.ask.json"):
+            if f.name not in seen:
+                q = journal.load(f, {})
+                if q:
+                    seen.add(f.name)
+                    threading.Thread(target=question, args=(job, q, f.with_name(f.name.replace(".ask.", ".answer."))), daemon=True).start()
+        done.wait(0.2)
+
+
+def question(job: Job, q: dict, out: Path) -> None:
+    name, data = str(q.get("tool_name")), q.get("input") if isinstance(q.get("input"), dict) else {}
+    if q.get("via") == "hook" and name == "AskUserQuestion":
+        asked = [x for x in data.get("questions", []) if isinstance(x, dict)]
+        a = job.ask("questions", questions=[{"id": str(n), "question": x.get("question", ""), "header": x.get("header", ""), "multi": bool(x.get("multiSelect")),
+                                             "options": [{"label": o.get("label", ""), "description": o.get("description", "")} for o in x.get("options", [])]}
+                                            for n, x in enumerate(asked)])
+        said = (a or {}).get("answers") or {}
+        if a is None or a.get("option") == "deny":
+            say = {"behavior": "deny", "message": (a or {}).get("message") or "The user did not answer."}
+        else:
+            say = {"behavior": "allow", "updatedInput": {**data, "answers": {x.get("question", ""): ", ".join(said.get(str(n), [])) for n, x in enumerate(asked)}}}
+    elif q.get("via") == "hook":
+        a = job.ask("plan", text=journal.cut(data.get("plan") or "", 60_000))
+        say = verdict(a, data)
+    else:
+        key = f"{name} {data.get('command')}" if name in SHELLS else name
+        if key in job.always:
+            say = {"behavior": "allow", "updatedInput": data}
+        else:
+            a = job.ask("permission", tool=name, title=titleOf(name, data), text=journal.cut(json.dumps(data, ensure_ascii=False, indent=1)), options=[
+                {"id": "allow", "kind": "allow"}, {"id": "always", "kind": "always"}, {"id": "deny", "kind": "deny"}])
+            if a and a.get("option") == "always":
+                job.always.add(key)  # this tool (of a shell: this very command) until the session is closed
+            say = verdict(a, data)
+    try:
+        temp = out.with_suffix(".tmp")
+        temp.write_text(json.dumps(say), encoding="utf-8")
+        os.replace(temp, out)
+    except OSError:
+        pass
+
+
+def verdict(a: dict | None, data: dict) -> dict:
+    if a and a.get("option") in ("allow", "always"):
+        return {"behavior": "allow", "updatedInput": data}
+    return {"behavior": "deny", "message": (a or {}).get("message") or "The user said no."}
+
+
+# ---- sessions of the terminal ----
+def folder(cwd: str) -> Path:
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return base / "projects" / "".join(c if c.isascii() and c.isalnum() else "-" for c in cwd)
+
+
+def said(line: str) -> tuple[str, str] | None:
+    """(user or text, what) of one line of a transcript; None: something else."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("type") not in ("user", "assistant"):
+        return None
+    c = (d.get("message") or {}).get("content")
+    text = c if isinstance(c, str) else "\n".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
+    text = text.strip()
+    if not text or d["type"] == "user" and text.startswith(("<", "[Request interrupted", "Caveat:")):
+        return None
+    return ("user" if d["type"] == "user" else "text"), text
+
+
+def past(cwd: str, limit: int = 15) -> list[dict]:
+    """The newest sessions that were made in this folder with the terminal: [{native, title, at}]."""
+    try:
+        files = sorted(((f.stat().st_mtime, f) for f in folder(cwd).glob("*.jsonl")), reverse=True)[:limit]
+    except OSError:
+        return []
+    out = []
+    for at, f in files:
+        title = ""
+        try:
+            with open(f, encoding="utf-8", errors="replace") as lines:
+                for n, line in enumerate(lines):
+                    if n > 400 or title:
+                        break
+                    if (s := said(line)) and s[0] == "user":
+                        title = s[1]
+        except OSError:
+            continue
+        if title:
+            out.append({"native": f.stem, "title": journal.cut(" ".join(title.split()), 90), "at": int(at)})
+    return out
+
+
+def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
+    """What was said in it: [("user" or "text", text)], the last ones."""
+    try:
+        lines = (folder(cwd) / f"{native}.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [(k, journal.cut(t)) for k, t in filter(None, map(said, lines))][-limit:]
+
+
+def openElsewhere(native: str) -> bool:
+    """It is open in a terminal on this computer now."""
+    try:
+        r = subprocess.run([find("claude"), "agents", "--json"], capture_output=True, timeout=15,
+                           **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}))
+        return any(isinstance(x, dict) and x.get("sessionId") == native for x in json.loads(r.stdout or b"[]"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False

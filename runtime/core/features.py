@@ -6,6 +6,9 @@ folder the feature is not there and the rest works. feature.py names:
   SCOPE    "brain" (the choice is in settings.json, so every machine of the brain has it) or "machine" (this computer only)
   HELP     one line for the list
   PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py); LOCAL: by `brain web` too
+  LINKS    a module whose ACTIONS a connected computer may ask (devices/link.py)
+  elsewhere(brain)             optional, SCOPE "machine": it is on at another computer, so the server shows its panels
+  refuse(brain), note(brain)   optional: why it cannot be switched on here; a line for the user afterwards
   HOOKS    {agent: {hook event: matcher}}: hooks/asks.py runs on them while the feature is on (clients/agents.py)
   switched(brain, on)          optional: what has to be made or taken away on this machine (follow(): also when the choice came by sync);
                                returns the places where that could not be done now
@@ -125,11 +128,33 @@ def hookEvents(agent: str) -> set:
     return {e for name in NAMES if there(name) for e in getattr(module(name), "HOOKS", {}).get(agent, {})}
 
 
+def shown(brain: Path) -> list[str]:
+    """What the page of the server has: also a part that is on at another computer only."""
+    def there_(name: str) -> bool:
+        try:
+            return there(name) and hasattr(module(name), "elsewhere") and module(name).elsewhere(brain)
+        except Exception:
+            return False
+    return [n for n in NAMES if isOn(brain, n) or there_(n)]
+
+
+def links(brain: Path) -> dict:
+    """{action: function} of the switched-on parts for the connected computers."""
+    out = {}
+    for name in shown(brain):
+        if where := getattr(module(name), "LINKS", ""):
+            try:
+                out.update(importlib.import_module(where).ACTIONS)
+            except Exception as e:  # noqa: BLE001
+                hookSafe.record(f"{name}.link", e)
+    return out
+
+
 def panels(brain: Path, server: bool = True) -> dict:
     """{name: module} of the panels that the switched-on features add to the web page. server False: `brain web` on this computer, only the
     parts that work there (LOCAL)."""
     out = {}
-    for name in on(brain):
+    for name in shown(brain) if server else on(brain):
         if not server and not getattr(module(name), "LOCAL", False):
             continue
         for panel, where in getattr(module(name), "PANELS", {}).items():
@@ -166,6 +191,9 @@ def run(brain: Path, action: str, name: str | None) -> int:
     if isOn(brain, name) == want:
         print(f"{name}: already {action}")
         return 0
+    if want and (why := getattr(module(name), "refuse", lambda _: "")(brain)):
+        print(f"error: {why}", file=sys.stderr)
+        return 1
     try:
         left = switch(brain, name, want)
     except settings.SettingsError as e:
@@ -176,4 +204,6 @@ def run(brain: Path, action: str, name: str | None) -> int:
         print(f"note: the agents' hooks in {place} could not be changed now (not there, read-only, tracked by git or damaged); tried again later")
     if want and getattr(module(name), "NEXT", ""):
         print(module(name).NEXT)
+    if want and (note := getattr(module(name), "note", lambda _: "")(brain)):
+        print(note)
     return 0

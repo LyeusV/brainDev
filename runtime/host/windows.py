@@ -43,11 +43,14 @@ def detach(args: list[str]) -> None:
                      stderr=subprocess.DEVNULL, creationflags=DETACHED | NO_WINDOW, close_fds=True)
 
 
-def taskXml(args: list[str], hours: int) -> str:
+ABOUT = "brain sync safety check: starts the sync service if it stopped (brain sync service off removes it)"
+
+
+def taskXml(args: list[str], hours: int, about: str = ABOUT) -> str:
     command = " ".join(f'"{a}"' if " " in a or not a else a for a in args)
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>brain sync safety check: starts the sync service if it stopped (brain sync service off removes it)</Description></RegistrationInfo>
+  <RegistrationInfo><Description>{escape(about)}</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>{escape(os.environ.get("USERDOMAIN", ""))}\\{escape(os.environ.get("USERNAME", ""))}</UserId></LogonTrigger>
     <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T00:00:00</StartBoundary>
@@ -72,12 +75,12 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run([*cmd], capture_output=True, text=True, creationflags=NO_WINDOW)
 
 
-def installService(name: str, runArgs: list[str], ensureArgs: list[str], hours: int, workDir: Path) -> None:
+def installService(name: str, runArgs: list[str], ensureArgs: list[str], hours: int, workDir: Path, about: str = ABOUT) -> None:
     """Create or replace task `name`: at logon and every `hours`, run `pythonw ensureArgs...` (starts the service
     if it is not running). The service itself is started by the caller (startService)."""
     xml = workDir / f"{name}.xml"
     workDir.mkdir(parents=True, exist_ok=True)
-    xml.write_text(taskXml(ensureArgs, hours), encoding="utf-16")
+    xml.write_text(taskXml(ensureArgs, hours, about), encoding="utf-16")
     try:
         out = run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"])
     finally:

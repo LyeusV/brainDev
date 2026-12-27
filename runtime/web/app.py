@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import html
 import json
+import re
 import secrets
 import threading
 import urllib.parse
@@ -36,7 +37,7 @@ from web.store import NotAllowed
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
-UPLOADS = ("/api/capture/upload", "/api/files/attach")  # the only POSTs whose body is a file, not JSON; its name ...: the query
+UPLOAD = re.compile(r"/api/(?:[a-z]+/upload|files/attach)")  # the only POSTs whose body is a file, not JSON; its name ...: the query
 RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
@@ -59,7 +60,7 @@ TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf
 
 
 def maxBody(target: str) -> int:
-    return MAX_UPLOAD if target.partition("?")[0] in UPLOADS else MAX_BODY
+    return MAX_UPLOAD if UPLOAD.fullmatch(target.partition("?")[0]) else MAX_BODY
 
 
 @dataclass
@@ -230,10 +231,11 @@ class Web:
             data = wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
-        if not isinstance(data, dict) or action not in link.ACTIONS:
-            return self.fail(400 if action in link.ACTIONS else 404, "badBody" if action in link.ACTIONS else "notFound")
+        actions = {**link.ACTIONS, **features.links(self.store.brain)}
+        if not isinstance(data, dict) or action not in actions:
+            return self.fail(400 if action in actions else 404, "badBody" if action in actions else "notFound")
         caller.put(h, trusted=True, service=service)
-        return self.route(lambda: link.ACTIONS[action](self.store, data))
+        return self.route(lambda: actions[action](self.store, data))
 
     def get(self, h, path: str, query: dict, who) -> Response:
         server = self.access is not None
@@ -336,13 +338,13 @@ class Web:
             if h.get("origin") is None:
                 return self.fail(403, "noOrigin")
             csrfOk = self.gate.csrfOk(who, h)
-        kind = "application/octet-stream" if path in UPLOADS else "application/json"
+        kind = "application/octet-stream" if UPLOAD.fullmatch(path) else "application/json"
         if (h.get("content-type") or "").split(";")[0].strip().lower() != kind:
             return self.fail(415, "notJson")
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = {**query, "bytes": body} if path in UPLOADS else wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
+            data = {**query, "bytes": body} if UPLOAD.fullmatch(path) else wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):

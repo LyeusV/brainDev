@@ -1,0 +1,158 @@
+"""Codex: `codex app-server` (https://learn.chatgpt.com/docs/app-server), one process for each turn; the thread goes on with thread/resume.
+Its own permission presets; none chosen: what the user's Codex settings say."""
+
+import threading
+
+from agent import journal
+from agent.job import Failed, Job, find, picture, withFiles
+from agent.rpc import Rpc, guarded, look
+
+NAME = "Codex"
+# mode: (approvalPolicy, sandbox for thread/start and thread/resume, sandboxPolicy for turn/start)
+PRESETS = {"read-only": ("on-request", "read-only", {"type": "readOnly"}), "auto": ("on-request", "workspace-write", {"type": "workspaceWrite"}),
+           "full-access": ("never", "danger-full-access", {"type": "dangerFullAccess"})}
+MODES = [{"id": "read-only", "name": "Read only"}, {"id": "auto", "name": "Auto"}, {"id": "full-access", "name": "Full access", "danger": True}]
+CLIENT = {"clientInfo": {"name": "brain", "title": "brain", "version": "1"}}
+
+
+def hello(rpc: Rpc) -> None:
+    rpc.call("initialize", CLIENT, 30)
+    rpc.notify("initialized", {})
+
+
+def options(cwd: str) -> dict:
+    def run(rpc: Rpc) -> list[dict]:
+        hello(rpc)
+        return [m for m in rpc.call("model/list", {}, 30).get("data", []) if isinstance(m, dict) and not m.get("hidden")]
+    models = look(cwd, [find("codex"), "app-server"], False, run)
+    out = [{"id": m["id"], "name": m.get("displayName") or m["id"], "efforts": [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts", [])]} for m in models]
+    return {"models": out, "efforts": max((m["efforts"] for m in out), key=len, default=[]), "modes": MODES}
+
+
+def run(job: Job) -> None:
+    exe = find("codex")
+    if not exe:
+        raise Failed("codex is not installed here")
+    over, state = threading.Event(), {"turn": "", "error": "", "status": ""}
+    said = set()
+
+    def heard(method: str, p: dict) -> None:
+        if p.get("threadId") not in (None, job.native):
+            return  # a thread of a subagent
+        item = p.get("item") or {}
+        kind, ident = item.get("type"), item.get("id") or p.get("itemId") or ""
+        if method == "item/agentMessage/delta":
+            said.add(ident)
+            job.piece("text", ident, p.get("delta", ""))
+        elif method in ("item/reasoning/summaryTextDelta", "item/reasoning/textDelta"):
+            job.piece("think", ident, p.get("delta", ""))
+        elif method == "item/started" and kind in SHOWN:
+            job.tool(ident, *SHOWN[kind](item))
+        elif method == "item/completed" and kind == "agentMessage" and ident not in said:
+            job.piece("text", ident, item.get("text", ""))
+        elif method == "item/completed" and kind in SHOWN:
+            job.toolEnd(ident, item.get("status") not in ("failed", "declined"), result(item))
+        elif method == "error" and not p.get("willRetry"):
+            state["error"] = (p.get("error") or {}).get("message", "error")
+        elif method == "error":
+            job.add("note", text=(p.get("error") or {}).get("message", ""))
+        elif method == "turn/completed":
+            turn = p.get("turn") or {}
+            state["status"] = turn.get("status", "")
+            state["error"] = (turn.get("error") or {}).get("message", "") or state["error"]
+            over.set()
+
+    rpc = Rpc(job.start([exe, "app-server"]), heard, lambda method, p: asked(job, method, p), False)
+
+    def work() -> None:
+        hello(rpc)
+        policy, sandbox, turnSandbox = PRESETS.get(job.mode, ("", "", None))
+        more = {"cwd": job.cwd, **({"approvalPolicy": policy, "sandbox": sandbox} if policy else {}), **({"model": job.model} if job.model else {})}
+        if job.native:
+            rpc.call("thread/resume", {"threadId": job.native, "excludeTurns": True, **more}, 60, job.stopped.is_set)
+        else:
+            out = rpc.call("thread/start", more, 60, job.stopped.is_set)
+            job.setNative(((out or {}).get("thread") or {}).get("id"))
+        if job.stopped.is_set():
+            return
+        parts = [{"type": "text", "text": withFiles(job.prompt, job.files)}, *({"type": "localImage", "path": f} for f in job.files if picture(f))]
+        out = rpc.call("turn/start", {"threadId": job.native, "input": parts, "cwd": job.cwd, **({"model": job.model} if job.model else {}),
+                                      **({"effort": job.effort} if job.effort else {}), **({"approvalPolicy": policy, "sandboxPolicy": turnSandbox} if policy else {})})
+        turn = (out.get("turn") or {}).get("id", "")
+        while not over.wait(0.25):
+            if job.stopped.is_set():
+                rpc.begin("turn/interrupt", {"threadId": job.native, "turnId": turn})
+                over.wait(6)
+                return
+            if rpc.ended:
+                raise Failed("")
+        if state["status"] not in ("completed", "interrupted"):
+            raise Failed(state["error"] or state["status"])
+    guarded(job, work)
+
+
+SHOWN = {
+    "commandExecution": lambda i: ("shell", i.get("command", ""), i.get("command", "")),
+    "fileChange": lambda i: ("edit", ", ".join(c.get("path", "") for c in i.get("changes", [])), "\n".join(c.get("diff", "") for c in i.get("changes", []))),
+    "mcpToolCall": lambda i: (f"{i.get('server')} {i.get('tool')}", "", i.get("arguments")),
+    "dynamicToolCall": lambda i: (str(i.get("tool")), "", i.get("arguments")),
+    "webSearch": lambda i: ("web search", i.get("query", ""), ""),
+    "collabAgentToolCall": lambda i: ("agent", journal.cut(i.get("prompt") or "", 200), i.get("prompt") or ""),
+}
+
+
+def result(item: dict) -> str:
+    if item.get("type") == "commandExecution":
+        return item.get("aggregatedOutput") or ""
+    if item.get("type") == "fileChange":
+        return "\n".join(c.get("diff", "") for c in item.get("changes", []))
+    out = item.get("result") or item.get("error") or ""
+    return out if isinstance(out, str) else journal.cut(out)
+
+
+def asked(job: Job, method: str, p: dict) -> dict | None:
+    if method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
+        command = method.startswith("item/command")
+        a = job.ask("permission", tool="shell" if command else "edit", title=journal.cut(p.get("command") or p.get("reason") or "", 300),
+                    text=journal.cut("\n".join(x for x in (p.get("command") or "", p.get("reason") or "", f"in {p['cwd']}" if p.get("cwd") else "") if x)),
+                    options=[{"id": "accept", "kind": "allow"}, {"id": "acceptForSession", "kind": "always"}, {"id": "decline", "kind": "deny"}])
+        return {"decision": a["option"] if a and a.get("option") in ("accept", "acceptForSession", "decline") else "cancel" if a is None else "decline"}
+    if method == "item/permissions/requestApproval":
+        a = job.ask("permission", tool="permissions", title=p.get("reason") or "", text=journal.cut(p.get("permissions") or ""),
+                    options=[{"id": "allow", "kind": "allow"}, {"id": "deny", "kind": "deny"}])
+        return {"permissions": (p.get("permissions") or {}) if a and a.get("option") == "allow" else {}, "scope": "turn"}
+    if method == "item/tool/requestUserInput":
+        a = job.ask("questions", questions=[{"id": q.get("id", ""), "question": q.get("question", ""), "header": q.get("header", ""), "multi": False,
+                                             "options": [{"label": o.get("label", ""), "description": o.get("description", "")} for o in q.get("options") or []]}
+                                            for q in p.get("questions", [])])
+        return {"answers": {k: {"answers": v} for k, v in ((a or {}).get("answers") or {}).items()}}
+    if method == "mcpServer/elicitation/request":
+        return {"action": "decline"}
+    return None
+
+
+# ---- sessions of the terminal ----
+def past(cwd: str, limit: int = 15) -> list[dict]:
+    def run(rpc: Rpc) -> list[dict]:
+        hello(rpc)
+        found = rpc.call("thread/list", {"cwd": cwd, "limit": limit}, 30).get("data", [])
+        return [{"native": x["id"], "title": journal.cut(" ".join((x.get("name") or x.get("preview") or "").split()), 90), "at": int(x.get("updatedAt") or 0)} for x in found]
+    return [x for x in look(cwd, [find("codex"), "app-server"], False, run) if x["title"]]
+
+
+def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
+    def run(rpc: Rpc) -> list:
+        hello(rpc)
+        out = []
+        for turn in (rpc.call("thread/read", {"threadId": native, "includeTurns": True}, 60).get("thread") or {}).get("turns", []):
+            for i in turn.get("items", []):
+                if i.get("type") == "userMessage":
+                    out.append(("user", "\n".join(c.get("text", "") for c in i.get("content", []))))
+                elif i.get("type") == "agentMessage":
+                    out.append(("text", i.get("text", "")))
+        return out
+    return [(k, journal.cut(t)) for k, t in look(cwd, [find("codex"), "app-server"], False, run) if t][-limit:]
+
+
+def openElsewhere(native: str) -> bool:
+    return False  # Codex does not tell

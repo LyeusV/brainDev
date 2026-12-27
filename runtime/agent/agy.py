@@ -1,0 +1,141 @@
+"""Antigravity: `agy acp`, the Agent Client Protocol (https://agentclientprotocol.com), one process for each turn; the session goes on with
+session/resume. Google's terms allow the unmodified program behind an interface of one's own over this protocol (section 6)."""
+
+import base64
+import os
+import threading
+from pathlib import Path
+
+from agent import journal
+from agent.job import Failed, Job, find, picture, withFiles
+from agent.rpc import Rpc, guarded, look
+
+NAME = "Antigravity"
+SKIP = {"id": "skip", "name": "Skip all permissions", "danger": True}
+CLIENT = {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}, "clientInfo": {"name": "brain", "version": "1"}}
+
+
+def choices(answer: dict) -> dict:
+    """What a session offers, by the name of the choice: model, thought_level, mode."""
+    return {c["id"]: [{"id": o["value"], "name": o.get("name") or o["value"]} for o in c.get("options", []) if isinstance(o, dict) and "value" in o]
+            for c in answer.get("configOptions") or [] if isinstance(c, dict) and "id" in c}
+
+
+def options(cwd: str) -> dict:
+    def run(rpc: Rpc) -> dict:
+        rpc.call("initialize", CLIENT, 40)
+        return choices(rpc.call("session/new", {"cwd": cwd, "mcpServers": []}, 60))
+    found = look(cwd, [find("agy"), "acp"], True, run)
+    return {"models": found.get("model", []), "efforts": [x["id"] for x in found.get("thought_level", [])], "modes": [*found.get("mode", []), SKIP]}
+
+
+def run(job: Job) -> None:
+    exe = find("agy")
+    if not exe:
+        raise Failed("agy is not installed here")
+    live, tools = threading.Event(), set()
+
+    def heard(method: str, p: dict) -> None:
+        u = p.get("update") or {}
+        kind = u.get("sessionUpdate")
+        if method != "session/update" or not live.is_set():  # before that: the old messages, told again
+            return
+        if kind in ("agent_message_chunk", "agent_thought_chunk"):
+            job.piece("text" if kind == "agent_message_chunk" else "think", f"{len(tools)}:{u.get('messageId', '')}", (u.get("content") or {}).get("text", ""))
+        elif kind in ("tool_call", "tool_call_update"):
+            ident = u.get("toolCallId", "")
+            if ident not in tools:
+                tools.add(ident)
+                job.tool(ident, u.get("name") or u.get("kind") or "tool", u.get("title", ""), u.get("rawInput"))
+            if u.get("status") in ("completed", "failed"):
+                job.toolEnd(ident, u["status"] == "completed", said(u))
+
+    def asked(method: str, p: dict) -> dict | None:
+        if method != "session/request_permission":
+            return None
+        call, kinds = p.get("toolCall") or {}, {"allow_once": "allow", "allow_always": "always", "reject_once": "deny", "reject_always": "deny"}
+        offered = [o for o in p.get("options", []) if isinstance(o, dict)]
+        a = job.ask("permission", tool=call.get("name") or call.get("kind") or "", title=journal.cut(call.get("title") or "", 300), text=journal.cut(call.get("rawInput") or ""),
+                    options=[{"id": o["optionId"], "name": o.get("name", ""), "kind": kinds.get(o.get("kind"), "allow")} for o in offered])
+        if a is None or a.get("option") not in [o["optionId"] for o in offered]:
+            return {"outcome": {"outcome": "cancelled"}}
+        return {"outcome": {"outcome": "selected", "optionId": a["option"]}}
+
+    rpc = Rpc(job.start([exe, "acp", *(["--dangerously-skip-permissions"] if job.mode == SKIP["id"] else [])]), heard, asked, True)
+
+    def work() -> None:
+        stopped = job.stopped.is_set
+        rpc.call("initialize", CLIENT, 40)
+        where = {"cwd": job.cwd, "mcpServers": []}
+        if job.native:
+            try:
+                out = rpc.call("session/resume", {"sessionId": job.native, **where}, 60, stopped)
+            except Failed:
+                out = rpc.call("session/load", {"sessionId": job.native, **where}, 120, stopped)
+        else:
+            out = rpc.call("session/new", where, 60, stopped)
+            job.setNative((out or {}).get("sessionId"))
+        for ident, value in (("model", job.model), ("thought_level", job.effort), ("mode", job.mode if job.mode != SKIP["id"] else "")):
+            if value and not stopped():
+                rpc.call("session/set_config_option", {"sessionId": job.native, "configId": ident, "value": value})
+        if stopped():
+            return
+        live.set()
+        parts = [{"type": "text", "text": withFiles(job.prompt, job.files)}]
+        parts += [{"type": "image", "mimeType": picture(f), "data": base64.b64encode(Path(f).read_bytes()).decode()} for f in job.files if picture(f)]
+        ident = rpc.begin("session/prompt", {"sessionId": job.native, "prompt": parts})
+        out = rpc.wait(ident, None, stopped)
+        if out is None:
+            rpc.notify("session/cancel", {"sessionId": job.native})
+            rpc.wait(ident, 6)
+        elif out.get("stopReason") not in ("end_turn", "cancelled"):
+            raise Failed(str(out.get("stopReason")))
+    guarded(job, work)
+
+
+def said(u: dict) -> str:
+    out = "\n".join((c.get("content") or {}).get("text", "") or "\n".join(x for x in (c.get("path"), c.get("newText")) if x) for c in u.get("content") or [] if isinstance(c, dict))
+    return out or journal.cut(u.get("rawOutput") or "")
+
+
+# ---- sessions of the terminal ----
+def past(cwd: str, limit: int = 15) -> list[dict]:
+    from datetime import datetime  # noqa: PLC0415
+
+    def run(rpc: Rpc) -> list[dict]:
+        rpc.call("initialize", CLIENT, 40)
+        return rpc.call("session/list", {"cwd": cwd}, 40).get("sessions", [])
+    out = []
+    for x in look(cwd, [find("agy"), "acp"], True, run):
+        if x.get("title") and os.path.normcase(x.get("cwd") or cwd) == os.path.normcase(cwd):
+            try:
+                at = int(datetime.fromisoformat(str(x.get("updatedAt")).replace("Z", "+00:00")).timestamp())
+            except ValueError:
+                at = 0
+            out.append({"native": x["sessionId"], "title": journal.cut(x["title"], 90), "at": at})
+    return sorted(out, key=lambda x: -x["at"])[:limit]
+
+
+def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
+    out: list = []
+
+    def heard(_method: str, p: dict) -> None:
+        u = p.get("update") or {}
+        kind = {"user_message_chunk": "user", "agent_message_chunk": "text"}.get(u.get("sessionUpdate"))
+        if kind:
+            text = (u.get("content") or {}).get("text", "")
+            if out and out[-1][0] == kind:
+                out[-1] = (kind, out[-1][1] + text)
+            else:
+                out.append((kind, text))
+
+    def run(rpc: Rpc) -> None:
+        rpc.heard = heard
+        rpc.call("initialize", CLIENT, 40)
+        rpc.call("session/load", {"sessionId": native, "cwd": cwd, "mcpServers": []}, 120)
+    look(cwd, [find("agy"), "acp"], True, run)
+    return [(k, journal.cut(t)) for k, t in out if t][-limit:]
+
+
+def openElsewhere(native: str) -> bool:
+    return False  # Antigravity does not tell

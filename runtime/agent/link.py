@@ -1,0 +1,159 @@
+"""The computers' side of the server (devices/link.py lets them in): orders go there, news come back (connector.py is the other end)."""
+
+import base64
+import re
+import time
+
+from agent import hub
+from agent.journal import ID
+from agent.panel import NAMES
+from core import features
+from devices import panel as devices
+from devices import store
+from devices.link import WAIT, known
+from web.panels.base import PanelError
+
+SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error")
+WATCHED = 40  # seconds: a page that shows this session needs no notification
+
+
+def agent(st, body: dict) -> dict:
+    """{done: {order: "" or why not}}; the answer waits for orders."""
+    machine, name = known(st, body)
+    h, done = hub.of(st.brain), body.get("done")
+    refused = []
+    with hub.CHANGED:
+        m, news = h.machine(machine), False
+        h.open[machine] = h.open.get(machine, 0) + 1
+        try:
+            for o in list(m["orders"]):
+                if not isinstance(done, dict) or o["id"] not in done:
+                    continue
+                news, why = True, devices.text(done[o["id"]], 40)
+                if why and o["kind"] in ("send", "open", "answer", "unsend"):  # the page says so, until the user takes it away
+                    o.update(refused=why, given=True)
+                else:
+                    m["orders"].remove(o)
+                if why == "notApproved":
+                    refused.append(o)
+                if why and o["kind"] == "look":
+                    h.looks[o["id"]] = {"error": why}
+            if news or not (h.dir / f"{machine}.json").exists():
+                h.save(machine)
+                h.changed()
+            end = time.monotonic() + WAIT
+            while not (found := [o for o in m["orders"] if "refused" not in o]) and (left := end - time.monotonic()) > 0 and not refused:
+                hub.CHANGED.wait(min(left, 5))
+                if h.machines.get(machine) is not m:
+                    break
+            if any(not o.get("given") for o in found):
+                for o in found:
+                    o["given"] = True
+                h.save(machine)
+                h.changed()
+            out = {"server": h.id, "orders": [{k: o[k] for k in ("id", "device", "order", "sig")} for o in found]}
+        finally:
+            h.open[machine] -= 1
+            h.heard[machine] = time.monotonic()
+    for o in refused:
+        store.log(st.brain, "agentRefused", store.read(st.brain)["devices"].get(o["device"], {}).get("name", "?"), machine=name)
+    return out
+
+
+def agentNews(st, body: dict) -> dict:
+    """{sessions: [...], gone: [...], events: {session: {after, entries}}, looks, folders?, agents?, all?}. The answer: the last number of
+    each journal here."""
+    machine, name = known(st, body)
+    h, tell, told = hub.of(st.brain), [], {}
+    with hub.CHANGED:
+        m, news = h.machine(machine), False
+        h.heard[machine] = time.monotonic()
+        given = {s["id"]: s for s in body.get("sessions") or [] if isinstance(s, dict) and isinstance(s.get("id"), str) and ID.fullmatch(s["id"])}
+        for ident, s in given.items():
+            if h.owner(ident) not in (None, machine):
+                continue
+            now = {**{k: devices.text(s.get(k), 500) for k in SESSION}, "made": number(s.get("made")), "at": number(s.get("at")),
+                   "queue": [{"id": q["id"], "text": devices.text(q.get("text"), 300), "files": number(q.get("files"))} for q in s.get("queue") or [] if isinstance(q, dict) and isinstance(q.get("id"), str)]}
+            news, m["sessions"][ident] = news or m["sessions"].get(ident) != now, now
+        gone = body.get("gone") if isinstance(body.get("gone"), list) else []
+        for ident in [i for i in m["sessions"] if i in gone or body.get("all") is True and i not in given]:
+            del m["sessions"][ident]
+            h.dropSession(ident)
+            news = True
+        for key in ("folders", "agents"):
+            if isinstance(body.get(key), list) and m[key] != body[key]:
+                m[key], news = body[key], True
+        for ident, e in (body.get("events") or {}).items() if isinstance(body.get("events"), dict) else ():
+            if ident not in m["sessions"] or not isinstance(e, dict) or not isinstance(e.get("entries"), list):
+                continue
+            fresh = h.log(ident).add(number(e.get("after")), e["entries"])
+            if fresh:
+                m["sessions"][ident]["at"] = fresh[-1].get("at", 0)
+                tell += [(ident, x) for x in fresh if x["t"] in ("ask", "end")]
+        for ident, look in (body.get("looks") or {}).items() if isinstance(body.get("looks"), dict) else ():
+            if isinstance(look, dict) and ID.fullmatch(ident):
+                h.looks = dict([*h.looks.items(), (ident, look)][-50:])
+        if news:
+            h.save(machine)
+        if body.get("all") is True:
+            h.tidy()
+        h.changed() if news else hub.CHANGED.notify_all()
+        told = {i: h.log(i).last for i in m["sessions"]}
+        notices = [notice(h, machine, i, x) for i, x in tell]
+    for kind, title, text, skip, op, at in filter(None, notices):
+        features.call(st.brain, "notify", "tell", kind, title, text, machine=name, skip=skip, op=op, at=at, to=f"agent/{op[6:42]}")
+    return {"last": told}
+
+
+def number(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
+    """What the user hears: done, failed, a question. Not from days ago, not to the device that shows it now."""
+    s, at = h.machines[machine]["sessions"][ident], number(x.get("at"))
+    if x["t"] == "end" and x.get("how") not in ("done", "failed") or time.time() - at > 12 * 3600:
+        return None
+    if x["t"] == "ask":
+        kind = "asks"
+        text = x.get("title") or x.get("tool") or next((q.get("question", "") for q in x.get("questions") or [] if isinstance(q, dict)), "") or plain(x.get("text"))
+    else:
+        kind = "done" if x["how"] == "done" else "failed"
+        last = [e for e in h.log(ident).read(max(0, x["n"] - 400), 1_000_000) if e["n"] < x["n"]]
+        text = devices.text(x.get("error"), 300) if kind == "failed" else plain(next((e.get("add") for e in reversed(last) if e["t"] == "text"), ""))
+    watching = {d: t for d, t in h.watching.get(ident, {}).items() if time.monotonic() - t < WATCHED}
+    title = f"{NAMES.get(s['agent'], s['agent'])} · {re.split(r'[/\\]', s['cwd'].rstrip('/' + chr(92)))[-1]}"
+    return kind, title, devices.text(text, 300), max(watching, key=watching.get, default=""), f"agent-{ident}-{x['n']}", at
+
+
+def plain(text) -> str:
+    try:
+        from notify import hook  # noqa: PLC0415
+        return hook.plain(text)
+    except ImportError:
+        return devices.text(text, 300)
+
+
+def agentFile(st, body: dict) -> dict:
+    """A piece of a file that came with a message."""
+    known(st, body)
+    sha, at, size = body.get("sha"), number(body.get("at")), min(number(body.get("size")), 2_500_000)
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise PanelError(400, "badInput")
+    try:
+        with open(hub.of(st.brain).dir / "files" / sha, "rb") as f:
+            f.seek(at)
+            return {"data": base64.b64encode(f.read(size)).decode()}
+    except FileNotFoundError:
+        raise PanelError(410, "noFile") from None
+
+
+def agentOff(st, body: dict) -> dict:
+    """Switched off there: nothing of it stays here."""
+    machine, _ = known(st, body)
+    with hub.CHANGED:
+        hub.of(st.brain).forget(machine)
+    return {"ok": True}
+
+
+ACTIONS = {"agent": agent, "agentNews": agentNews, "agentFile": agentFile, "agentOff": agentOff}

@@ -1,0 +1,461 @@
+"""Agents from the phone (runtime/agent/): a real server, the real connector, a stand-in for Claude Code (tests/fake/claude.py)."""
+
+import hashlib
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest import mock
+
+from tests.helpers import DATA, ROOT, RUNTIME
+from tests.suite.web import testDevices as D
+from core import features, settings  # noqa: E402
+from devices import connect, p256, store  # noqa: E402
+from agent import claude, connector, feature, folders, hub, job, journal, orders, service  # noqa: E402
+from web.app import Web  # noqa: E402
+
+FAKE = ROOT / "tests/fake/claude.py"
+
+
+class Base(D.Base):
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(Path(DATA.name) / "brain/agent", ignore_errors=True)
+        hub._hubs.clear()
+        settings.put(self.brain, "features", {"notify": True})
+        features.run(self.brain, "on", "agent")
+        self.serve()
+        self.key, self.device = self.hello()
+        now = int(time.time())
+        connect.write(self.brain, {**self.conn, "approved": {self.device: {"pub": p256.publicOf(self.key), "name": "Phone", "since": now, "used": now}}})
+        connect.ask(connect.read(self.brain), "hello", {"approved": [self.device]})
+        self.fake = Path(self.tmp.name) / "fake"
+        self.fake.mkdir()
+        start = job.Job.start
+        for p in (mock.patch.dict(os.environ, {"FAKE_CLAUDE": str(self.fake)}), mock.patch.object(claude, "find", return_value="claude"),
+                  mock.patch.object(connector, "find", lambda c: "claude" if c == "claude" else ""), mock.patch.object(claude, "openElsewhere", return_value=False),
+                  mock.patch.object(job.Job, "start", lambda j, command: start(j, [sys.executable, str(FAKE), *command[1:]])),
+                  mock.patch.object(connector, "WAITS", (0.05, 0.1, 0.2))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.machine = self.conn["machine"]
+
+    def run_(self):
+        """The connector, until the test ends (or self.end())."""
+        self.c = connector.Connector(self.brain)
+        self.thread = threading.Thread(target=self.c.run, args=(0.05,), daemon=True)
+        self.thread.start()
+        self.addCleanup(self.end)
+        return self.c
+
+    def end(self):
+        self.c.ending.set()
+        self.thread.join(20)
+
+    def order(self, kind, key=None, device=None, **more):
+        o = {"id": str(uuid.uuid4()), "machine": self.machine, "at": int(time.time()), "kind": kind, **more}
+        text = json.dumps(o)
+        return {"device": device or self.device, "order": text, "sig": p256.b64(p256.sign(key or self.key, f"brain-agent|{text}".encode()))}
+
+    def give(self, kind, **more):
+        body = self.order(kind, **more)
+        status, out = self.ask("POST", "/api/agent/order", body)
+        self.assertEqual(status, 200, out)
+        return json.loads(body["order"])["id"]
+
+    def say(self, text, session=None, **more):
+        """A message; a new session without one."""
+        new = {} if session else {"new": {"agent": "claude", "cwd": str(self.brain)}}
+        session = session or str(uuid.uuid4())
+        self.give("send", session=session, text=text, **new, **more)
+        return session
+
+    def seen(self, session, after=0):
+        return self.ask("GET", f"/api/agent?session={session}&after={after}&device={self.device}")[1].get("entries", [])
+
+    def state(self, session):
+        for m in self.ask("GET", "/api/agent")[1]["machines"]:
+            for s in m["sessions"]:
+                if s["id"] == session:
+                    return s
+        return None
+
+    def until(self, what, seconds=20):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if found := what():
+                return found
+            time.sleep(0.05)
+        self.fail("it did not happen")
+
+    def ended(self, session, times=1):
+        return self.until(lambda: sum(e["t"] == "end" for e in self.seen(session)) >= times and self.seen(session))
+
+    @staticmethod
+    def text(entries):
+        return "".join(e["add"] for e in entries if e["t"] == "text")
+
+
+class TestWork(Base):
+    def testAMessageAndTheNext(self):
+        self.run_()
+        s = self.say("say one two three;tool", model="haiku", effort="low", mode="plan")
+        found = self.ended(s)
+        self.assertEqual([e["t"] for e in found], ["user", "text", "tool", "toolEnd", "end"])
+        self.assertEqual((self.text(found).strip(), found[0]["by"], found[-1]["how"]), ("one two three", "Phone", "done"))
+        self.say("say more", s)
+        self.ended(s, 2)
+        calls = [json.loads(x) for x in (self.fake / f"{s}.txt").read_text("utf-8").splitlines()]
+        self.assertIn("--session-id", calls[0][0]); self.assertIn("--resume", calls[1][0])
+        self.assertEqual([calls[0][0][calls[0][0].index(k) + 1] for k in ("--model", "--effort", "--permission-mode")], ["haiku", "low", "plan"])
+        self.assertNotIn("--permission-mode", calls[1][0])
+        self.assertEqual((self.state(s)["state"], self.state(s)["title"]), ("idle", "say one two three;tool"))
+        self.assertEqual([n[0] for n in self.notices() if n[0] == "done"], ["done", "done"])
+        self.assertEqual(store.read(self.brain)["notices"][-1]["to"], f"agent/{s}")
+
+    def testAsksAndWaits(self):
+        self.run_()
+        s = self.say("ask rm x;ask rm x;ask ls")
+        ask = lambda n: self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][n:])[0]  # noqa: E731
+        first = ask(0)
+        self.assertEqual((first["what"], first["title"], self.state(s)["state"]), ("permission", "rm x", "asks"))
+        self.assertIn("asks", [n[0] for n in self.notices()])
+        self.give("answer", session=s, ask=first["id"], option="always")
+        second = ask(1)  # the same command is not asked again, another one is
+        self.assertEqual(second["title"], "ls")
+        self.give("answer", session=s, ask=second["id"], option="deny", message="not now")
+        self.assertEqual(self.text(self.ended(s)), "[allow:][allow:][deny:not now]")
+        s = self.say("question;plan")
+        q = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]
+        self.give("answer", session=s, ask=q["id"], answers={"0": ["B"]})
+        p = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][1:])[0]
+        self.assertEqual((p["what"], p["text"]), ("plan", "# Do it"))
+        self.give("answer", session=s, ask=p["id"], option="deny")
+        self.assertEqual(self.text(self.ended(s)), '["allow", {"Which?": "B"}]["deny", null]')
+
+    def testStopAndGoOn(self):
+        self.run_()
+        s = self.say("say begun;wait 50")
+        self.until(lambda: self.text(self.seen(s)))
+        self.say("say later", s)
+        self.until(lambda: self.state(s)["queue"])
+        waits = self.say("say never", s)
+        ident = self.until(lambda: self.state(s)["queue"][1:])[0]["id"]
+        self.give("unsend", session=waits, order=ident)
+        self.until(lambda: len(self.state(s)["queue"]) == 1)
+        self.give("stop", session=s)
+        found = self.ended(s, 2)
+        self.assertEqual([e["how"] for e in found if e["t"] == "end"], ["stopped", "done"])
+        self.assertEqual(self.text(found).split(), ["begun", "later"])
+        s = self.say("ask rm;say x")  # a question that waits is stopped too
+        self.until(lambda: self.state(s) and self.state(s)["state"] == "asks")
+        self.give("stop", session=s)
+        self.assertEqual([e["t"] for e in self.ended(s)], ["user", "ask", "answered", "end"])
+        s = self.say("early")  # stopped before it said who it is: the next message does not begin a second session with the same id
+        self.until(lambda: (self.fake / f"{s}.txt").exists())
+        self.give("stop", session=s)
+        self.ended(s)
+        self.say("say back", s)
+        self.assertEqual(self.text(self.ended(s, 2)).strip(), "back")
+
+    def testFailures(self):
+        self.run_()
+        for text, error in (("say a;crash", "it broke"), ("fail", "no more tokens")):
+            s = self.say(text)
+            self.assertEqual((self.ended(s)[-1]["how"], self.ended(s)[-1]["error"]), ("failed", error))
+            self.assertEqual(self.state(s)["state"], "failed")
+        self.assertEqual([n[0] for n in self.notices() if n[0] in ("done", "failed")], ["failed", "failed"])
+
+    def testFiles(self):
+        self.run_()
+        raw = random.Random(1).randbytes(5_000_000)
+        sent = []
+        for name, data in (("a b.png", b"\x89PNG"), ("../../x\\big.bin", raw)):
+            status, out = self.upload(data)
+            self.assertEqual((status, out["sha"]), (200, hashlib.sha256(data).hexdigest()))
+            sent.append({"name": name, **out})
+        s = self.say("say ok", files=sent)
+        self.ended(s)
+        _, text, parts = json.loads((self.fake / f"{s}.txt").read_text("utf-8"))
+        paths = [Path(p) for p in text.split("Attached files:\n")[1].split("\n")]
+        self.assertEqual([p.read_bytes() for p in paths], [b"\x89PNG", raw])
+        self.assertTrue(all(p.parent == journal.home(self.brain) / "files" / s for p in paths))
+        self.assertEqual(parts, 2)  # the picture goes as a picture too
+        s = self.say("say no", files=[{"name": "x", "sha": "0" * 64, "size": 3}])
+        self.assertEqual(self.ended(s)[-1]["error"], "noFile")
+
+    def upload(self, data):
+        from email.message import Message  # noqa: PLC0415
+        from web.app import Request  # noqa: PLC0415
+        h = Message()
+        for k, v in {"Host": D.HOST, "X-User": "1", "Origin": f"https://{D.HOST}", "Content-Type": "application/octet-stream", "Content-Length": str(len(data)),
+                     "X-Brain-CSRF": self.web.csrfFor("me@example.com")}.items():
+            h[k] = v
+        r = self.web.handle(Request("POST", "/api/agent/upload?name=x", h, lambda n: data))
+        return r.status, json.loads(r.body)
+
+    def testASessionOfTheTerminal(self):
+        config = Path(self.tmp.name) / "claudeHome"
+        native = str(uuid.uuid4())
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(config)}):
+            f = claude.folder(str(self.brain)) / f"{native}.jsonl"
+            f.parent.mkdir(parents=True)
+            f.write_text("".join(json.dumps(x) + "\n" for x in (
+                {"type": "user", "message": {"content": "<command-name>/clear</command-name>"}}, {"type": "user", "message": {"content": "Fix the lamp"}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}, {"type": "tool_use"}]}},
+                {"type": "assistant", "isSidechain": True, "message": {"content": [{"type": "text", "text": "inner"}]}})), encoding="utf-8")
+            self.run_()
+            look = self.give("look", agent="claude", cwd=str(self.brain))
+            past = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])["past"]
+            self.assertEqual([(x["native"], x["title"]) for x in past], [(native, "Fix the lamp")])
+            s = str(uuid.uuid4())
+            self.give("open", session=s, agent="claude", cwd=str(self.brain), native=native)
+            self.until(lambda: self.state(s))
+            self.assertEqual([e.get("text") or e.get("add") for e in self.until(lambda: self.seen(s)[1:] and self.seen(s))], ["Fix the lamp", "Done."])
+            with mock.patch.object(claude, "openElsewhere", return_value=True):  # still open there: asked first
+                self.say("say on", s)
+                a = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]
+                self.assertEqual(a["what"], "elsewhere")
+                self.give("answer", session=s, ask=a["id"], option="go")
+                self.ended(s)
+            self.assertIn(native, json.loads((self.fake / f"{native}.txt").read_text("utf-8"))[0])
+
+
+class TestWhoMay(Base):
+    def testOnlyAnApprovedDevice(self):
+        self.run_()
+        other = p256.newKey()
+        _, stranger = self.hello(other, "Other")
+        new = {"agent": "claude", "cwd": str(self.brain)}
+        send = lambda **k: self.order("send", **{"session": str(uuid.uuid4()), "text": "say x", "new": new, **k})  # noqa: E731
+        for body in (send(key=other, device=stranger), send(key=other), {**send(), "order": send()["order"]}):
+            self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 403)
+        # A server that was taken over sends what it likes: the computer says no by itself.
+        good = send()
+        old = {**json.loads(good["order"]), "id": str(uuid.uuid4()), "at": int(time.time()) - orders.LIFE - 5}
+        away = {**json.loads(good["order"]), "id": str(uuid.uuid4()), "machine": "cd" * 8}
+        sign = lambda o: {"device": self.device, "order": json.dumps(o), "sig": p256.b64(p256.sign(self.key, f"brain-agent|{json.dumps(o)}".encode()))}  # noqa: E731
+        for body, why in ((send(key=other), "notApproved"), (send(key=other, device=stranger), "notApproved"), (sign(old), "tooOld"), (sign(away), "badInput")):
+            with self.assertRaises(orders.Refused) as e:
+                orders.check(self.brain, self.machine, body)
+            self.assertEqual(str(e.exception), why)
+        self.assertEqual(self.c.book.meta, {})
+        for more, why in (({"new": {**new, "cwd": str(self.brain.parent)}}, "noFolder"), ({"mode": "--x"}, "badInput"), ({"mode": "godMode"}, "noMode"), ({"new": {**new, "agent": "os"}}, "noAgent"),
+                          ({"model": "a b"}, "badInput"), ({"files": [{"name": "x", "sha": "../../x", "size": 1}]}, "badInput")):
+            ident = self.give("send", **{"session": str(uuid.uuid4()), "text": "say x", "new": new, **more})
+            self.until(lambda: any(o["id"] == ident and o["refused"] == why for o in self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]))
+            self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": ident})[0], 200)
+        self.assertEqual((self.c.book.meta, self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]), ({}, []))
+
+    def testRemovedOnThePage(self):
+        c = self.run_()
+        self.ended(self.say("say x"))
+        body = self.order("send", session=str(uuid.uuid4()), text="say x", new={"agent": "claude", "cwd": str(self.brain)})
+        self.ask("POST", "/api/devices/remove", {"id": self.device})
+        self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 404)
+        c.news.set()
+        self.until(lambda: not (connect.read(self.brain) or {}).get("approved"), 40)
+
+    def testSkipAllIsLogged(self):
+        self.run_()
+        self.ended(self.say("say x", mode="bypassPermissions"))
+        self.ended(self.say("say x"))
+        self.assertEqual([x["what"] for x in store.logged(self.brain)][:2], ["agentWork", "agentSkip"])
+
+    def testNotAsRoot(self):
+        with mock.patch.object(service, "isRoot", return_value=True), mock.patch("sys.stderr"):
+            settings.put(self.brain, "features", None)
+            features.run(self.brain, "off", "agent")
+            self.assertEqual(features.run(self.brain, "on", "agent"), 1)
+            self.assertFalse(features.isOn(self.brain, "agent"))
+            self.assertEqual(connector.main(self.brain), 1)
+
+
+class TestCuts(Base):
+    """The connection breaks, answers get lost, the server and the connector start again: every message is done once, every entry is on the
+    phone once and in order."""
+
+    def chaos(self, seed, level=0.25):
+        r, real, lock = random.Random(seed), connect.ask, threading.Lock()
+
+        def ask(conn, action, body=None, timeout=40):
+            with lock:
+                before, after, twice = r.random() < level, r.random() < level, r.random() < level
+            if before:
+                raise connect.LinkError("offline")
+            out = real(conn, action, body, timeout)
+            if twice and action == "agentNews":  # it arrives late a second time
+                real(conn, action, body, timeout)
+            if after:
+                raise connect.LinkError("offline")
+            return out
+        return mock.patch.object(connect, "ask", ask)
+
+    def phone(self, session, r):
+        """Asks after the number it has; some answers do not arrive."""
+        got, after = [], 0
+        def look():
+            nonlocal after
+            _, out = self.ask("GET", f"/api/agent?session={session}&after={after}")
+            if r.random() < 0.3:
+                return False
+            for e in out.get("entries", []):
+                got.append(e)
+                after = e["n"]
+            return sum(e["t"] == "end" for e in got) >= 4 and self.state(session)["state"] == "idle"
+        self.until(look, 60)
+        return got
+
+    def testNothingLostNothingTwice(self):
+        for seed in range(3):
+            with self.subTest(seed), self.chaos(seed), mock.patch.object(connector, "FULL_AGAIN", 1), mock.patch.object(connector, "PART", 2000), mock.patch("agent.link.WAIT", 0.3):
+                self.run_()
+                words = [" ".join(f"{seed}w{turn}n{n}" for n in range(60)) for turn in range(4)]
+                s = self.say("say " + words[0])
+                for w in words[1:]:
+                    body = self.order("send", session=s, text="say " + w)
+                    for _ in range(3):  # the phone sends it again: it does not know that it arrived
+                        self.ask("POST", "/api/agent/order", body)
+                stop = threading.Event()
+
+                def restarts():
+                    while not stop.wait(0.7):
+                        with hub.CHANGED:
+                            hub._hubs.clear()  # the server starts again, with what is on its disk
+                t = threading.Thread(target=restarts); t.start()
+                try:
+                    got = self.phone(s, random.Random(seed))
+                finally:
+                    stop.set(); t.join()
+                self.assertEqual([e["text"] for e in got if e["t"] == "user"], ["say " + w for w in words])
+                self.assertEqual(self.text(got).split(), " ".join(words).split())
+                self.assertEqual(len((self.fake / f"{s}.txt").read_text("utf-8").splitlines()), 4)
+                self.assertEqual(self.text(self.c.book.read(s)).split(), " ".join(words).split())
+                self.end()
+
+    def testTheServerLostEverything(self):
+        with mock.patch("agent.link.WAIT", 0.3):
+            self.run_()
+            s = self.say("say one two")
+            was = self.ended(s)
+            shutil.rmtree(hub.of(self.brain).dir)
+            self.assertEqual(self.until(lambda: self.state(s) and self.seen(s)[2:] and self.seen(s)), was)
+
+    def testTheConnectorIsKilled(self):
+        """In the middle of the work: it says so, what waited goes on; done orders are not done again."""
+        with mock.patch("agent.link.WAIT", 0.3):
+            c = self.run_()
+            s = self.say("say begun;wait 50")
+            self.until(lambda: self.text(self.seen(s)))
+            self.say("say after", s)
+            self.until(lambda: self.state(s)["queue"])
+            c.book.set = c.book.add = lambda *a, **k: 0  # nothing is written any more, as after a power cut
+            self.end()
+            path = c.book.file(s, "jsonl")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write('{"n": 99, "t": "te')  # a line cut off
+            self.run_()
+            found = self.ended(s, 2)
+            self.assertEqual([(e["how"], e.get("error")) for e in found if e["t"] == "end"], [("failed", "connectorEnded"), ("done", None)])
+            self.assertEqual(self.text(found).split(), ["begun", "after"])
+            self.assertEqual([e["n"] for e in found], sorted({e["n"] for e in found}))
+
+    def testLinesLostOnTheComputer(self):
+        """The server has more than the computer after a power cut: new entries come after them, for a phone that has seen those too."""
+        with mock.patch("agent.link.WAIT", 0.3):
+            self.run_()
+            s = self.say("say one two;tool")
+            last = self.ended(s)[-1]["n"]
+            self.end()
+            path = self.c.book.file(s, "jsonl")
+            path.write_text("".join(path.read_text("utf-8").splitlines(keepends=True)[:-2]), encoding="utf-8")
+            self.run_()
+            self.until(lambda: self.c.book.meta[s]["last"] == last)
+            self.say("say more", s)
+            self.until(lambda: any(e["t"] == "end" for e in self.seen(s, last)))
+            self.assertEqual(self.text(self.seen(s, last)).strip(), "more")
+
+    def testOffAndDropped(self):
+        """The computer is off: the message waits and can be taken back; what waits longer is done when it is on again."""
+        self.run_()
+        self.ended(self.say("say x"))
+        self.end()
+        with mock.patch.object(hub, "QUIET", 0):
+            self.until(lambda: not self.ask("GET", "/api/agent")[1]["machines"][0]["online"], 40)
+        s, never = self.say("say later"), self.say("say never")
+        waits = {o["session"]: o for o in self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]}
+        self.assertEqual((waits[s]["text"], waits[s]["given"]), ("say later", False))
+        self.ask("POST", "/api/agent/drop", {"id": waits[never]["id"]})
+        self.run_()
+        self.ended(s)
+        self.assertIsNone(self.state(never))
+
+    def testThePageWaits(self):
+        """Its question is answered when something comes, not before."""
+        self.run_()
+        s = self.say("say one;wait 1;say two")
+        self.until(lambda: self.text(self.seen(s)).strip() == "one")
+        rev, last, start = self.ask("GET", "/api/agent")[1]["rev"], self.seen(s)[-1]["n"], time.monotonic()
+        _, out = self.ask("GET", f"/api/agent?session={s}&after={last}&rev={rev}&wait=1&device={self.device}")
+        self.assertEqual((self.text(out["entries"]).strip(), "machines" in out), ("two", False))
+        self.assertGreater(time.monotonic() - start, 0.3)
+        self.ended(s)
+        self.assertEqual([n["skip"] for n in store.read(self.brain)["notices"] if n["kind"] == "done"], [self.device])  # it is looking
+
+
+class TestSwitch(Base):
+    def testOffLeavesNothing(self):
+        self.run_()
+        self.ended(self.say("say x"))
+        self.assertIn("agent", self.ask("GET", "/api/status")[1]["panels"])
+        self.end()
+        features.run(self.brain, "off", "agent")
+        self.assertEqual((settings.read(self.brain), journal.home(self.brain).exists()), ({"features": {"notify": True}}, False))
+        self.assertEqual(self.ask("GET", "/api/agent")[0], 404)
+        self.assertEqual(hub.of(self.brain).machines, {})
+        self.assertEqual(self.ask("POST", "/api/link/agent", {"machine": self.machine}, {"Origin": None, "X-User": None, "CF-Access-Client-Secret": "secret"})[0], 404)
+
+    def testNotOnTheLocalPage(self):
+        self.assertNotIn("agent", Web(self.web.store, "1").panels())
+
+    def testOnAtAnotherComputer(self):
+        features.run(self.brain, "off", "agent")
+        settings.put(self.brain, feature.KEY, {"laptop": True})
+        self.assertIn("agent", self.ask("GET", "/api/status")[1]["panels"])
+        self.assertFalse(features.isOn(self.brain, "agent"))
+
+    def testFolderDeleted(self):
+        copy = Path(self.tmp.name) / "runtime"
+        shutil.copytree(RUNTIME, copy, ignore=shutil.ignore_patterns("__pycache__", "static"))
+        shutil.rmtree(copy / "agent")
+        code = ("import sys; sys.path.insert(0, r'%s')\nfrom pathlib import Path\nfrom core import features\nfrom web.app import Web\nfrom install import remove\nfrom devices import link, codes\n"
+                "b = Path(r'%s')\nprint(features.on(b), sorted(features.panels(b)), features.links(b))") % (copy, self.brain)
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), "['notify'] ['devices', 'notify'] {}", out.stderr)
+        for one in ("codex", "agy"):  # one agent less
+            self.assertTrue((RUNTIME / "agent" / f"{one}.py").is_file())
+        with self.assertRaises(orders.Refused):
+            connector.driver("nope")
+
+    def testFolders(self):
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        self.assertFalse(folders.allowed(self.brain, str(other)))
+        with mock.patch("builtins.print"):
+            self.assertEqual(folders.change(self.brain, "add", str(other)), 0)
+            self.assertTrue(folders.allowed(self.brain, str(other)))
+            self.assertFalse(folders.allowed(self.brain, str(other / "in")))
+            self.assertEqual(folders.change(self.brain, "remove", str(other)), 0)
+            self.assertEqual(folders.change(self.brain, "add", str(other / "nope")), 1)
+        self.assertEqual([f["path"] for f in folders.all(self.brain)], [str(self.brain)])
+
+
+if __name__ == "__main__":
+    unittest.main()

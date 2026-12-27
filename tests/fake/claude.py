@@ -1,0 +1,82 @@
+"""Stands for `claude -p --input-format stream-json`: the same lines, no model. What it does is written in the message:
+say <words> | tool | ask <command> | question | plan | wait <seconds> | crash | fail, one after the other with ";". It keeps its sessions in
+FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is used already."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+args = sys.argv[1:]
+opt = {a: args[i + 1] for i, a in enumerate(args) if a.startswith("--") and i + 1 < len(args)}
+home = Path(os.environ["FAKE_CLAUDE"])
+sid = opt.get("--resume") or opt.get("--session-id")
+kept = home / f"{sid}.txt"
+if "--session-id" in opt and kept.exists():
+    sys.exit(sys.stderr.write(f"Error: Session ID {sid} is already in use.\n") and 1)
+
+
+def out(**d):
+    sys.stdout.write(json.dumps(d) + "\n")
+    sys.stdout.flush()
+
+
+def bridge(name, data):
+    server = json.loads(Path(opt["--mcp-config"]).read_text("utf-8"))["mcpServers"]["brain"]
+    p = subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def call(i, method, params):
+        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n").encode())
+        p.stdin.flush()
+        return json.loads(p.stdout.readline())["result"]
+    call(1, "initialize", {"protocolVersion": "2025-06-18"})
+    call(2, "tools/list", {})
+    answer = json.loads(call(3, "tools/call", {"name": "ask", "arguments": {"tool_name": name, "input": data, "tool_use_id": "t"}})["content"][0]["text"])
+    p.stdin.close()
+    p.wait(10)
+    return answer
+
+
+def hook(name, data):
+    command = json.loads(Path(opt["--settings"]).read_text("utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    r = subprocess.run(command, input=json.dumps({"tool_name": name, "tool_input": data}).encode(), capture_output=True, shell=True)
+    return json.loads(r.stdout)["hookSpecificOutput"]
+
+
+message = json.loads(sys.stdin.readline())["message"]["content"]
+with open(kept, "a", encoding="utf-8") as f:
+    f.write(json.dumps([sys.argv[1:], message[0]["text"], len(message)]) + "\n")
+if message[0]["text"] == "early":
+    time.sleep(60)
+out(type="system", subtype="init", session_id=sid)
+m = str(uuid.uuid4())
+out(type="stream_event", event={"type": "message_start", "message": {"id": m}})
+result, error = "", False
+for n, step in enumerate(message[0]["text"].split("\n")[0].split(";")):
+    what, _, rest = step.strip().partition(" ")
+    if what == "say":
+        for piece in rest.split(" "):
+            out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": piece + " "}})
+            time.sleep(0.02)
+        result = rest
+    elif what == "tool":
+        out(type="assistant", message={"id": m, "content": [{"type": "tool_use", "id": f"{m}{n}", "name": "Read", "input": {"file_path": "a.txt"}}]})
+        out(type="user", message={"content": [{"type": "tool_result", "tool_use_id": f"{m}{n}", "content": "words"}]})
+    elif what == "ask":
+        a = bridge("Bash", {"command": rest})
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": f"[{a['behavior']}:{a.get('message', '')}]"}})
+    elif what in ("question", "plan"):
+        a = hook("AskUserQuestion", {"questions": [{"question": "Which?", "header": "H", "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}) \
+            if what == "question" else hook("ExitPlanMode", {"plan": "# Do it"})
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": json.dumps([a["permissionDecision"], a.get("updatedInput", {}).get("answers")])}})
+    elif what == "wait":
+        time.sleep(float(rest))
+    elif what == "crash":
+        sys.exit(sys.stderr.write("it broke\n") and 3)
+    elif what == "fail":
+        result, error = "no more tokens", True
+out(type="result", subtype="success", is_error=error, result=result)
+sys.stdin.read()

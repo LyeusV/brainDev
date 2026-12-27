@@ -24,7 +24,7 @@ from search import index
 from sync import service, sync
 from undo.store import gone
 
-KEYED = ("search", "undo", "web", "doctor", "notify")  # DATA_DIR/<name>/<brain key>/
+KEYED = ("search", "undo", "web", "doctor", "notify", "agent")  # DATA_DIR/<name>/<brain key>/
 KEY = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -161,6 +161,10 @@ def delete(brain: Path) -> list[str]:
             left.append("the capture listener still runs: sign out and in once")
     if (brain / ".git").is_dir():
         step("sync service", lambda: print(service.remove(brain)))
+    from core import features  # noqa: PLC0415
+    if features.isOn(brain, "agent"):
+        from agent import service as agentService  # noqa: PLC0415
+        step("agent connector", lambda: agentService.off(brain))
     step("web page", lambda: control.stop(brain))
     step("PATH", lambda: pathSetup.run("off", brain / paths.RUNTIME_DIR))
     os.chdir(brain.parent)
