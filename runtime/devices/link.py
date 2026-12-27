@@ -11,7 +11,7 @@ from web import caller
 from web.panels.base import PanelError
 
 WAIT = 25  # seconds an answer may wait for news; Cloudflare gives up after about 100
-KINDS = ("done", "asks", "failed")
+KINDS = ("done", "asks", "failed", "test")
 
 
 def known(st, body: dict) -> tuple[str, str]:

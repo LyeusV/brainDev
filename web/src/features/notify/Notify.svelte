@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api } from "../../lib/api";
+  import { api, ApiError } from "../../lib/api";
+  import { started } from "../../lib/features";
   import { errorText, t } from "../../lib/i18n";
   import { nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
@@ -14,10 +15,10 @@
     on = !!mine?.push && possible() && Notification.permission === "granted";
     if (mine) detail = (await api.panel("devices")).devices.find((x: any) => x.id === mine.id)?.detail ?? true;
   }
-  onMount(() => { look().catch(() => {}); });
+  onMount(() => { started().then(look).catch(() => {}); });
   async function run(job: () => Promise<unknown>) {
     busy = true;
-    try { await job(); } catch (e) { show(errorText(e), "error"); }
+    try { await job(); } catch (e) { show(e instanceof ApiError ? errorText(e) : t("notify.failed"), "error"); }
     await look().catch(() => {});
     busy = false;
   }

@@ -15,9 +15,14 @@ const found = import.meta.glob<{ default: Feature }>("../features/*/index.ts", {
 export const FEATURES: Feature[] = Object.values(found).map((m) => m.default).sort((a, b) => (a.order ?? 9) - (b.order ?? 9));
 for (const f of FEATURES) addTexts(f.texts);
 
-let last = "";
+let last = "", running: Promise<void> = Promise.resolve();
+/** The parts have said hello to the server: their screens can be asked for. */
+export const started = (): Promise<void> => running;
 /** One after the other: a later one may build on the one before (notifications on the device's key). */
-export async function startFeatures(panels: string[], csrf: string): Promise<void> {
+export function startFeatures(panels: string[], csrf: string): Promise<void> {
+  return (running = running.then(() => start(panels, csrf)));
+}
+async function start(panels: string[], csrf: string): Promise<void> {
   const now = panels.join() + csrf;
   if (now === last) return;
   last = now;

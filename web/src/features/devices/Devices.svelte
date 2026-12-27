@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
   import { errorText, t, when } from "../../lib/i18n";
+  import { started } from "../../lib/features";
   import { nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
   import { change, greeting, me, proof, type Me } from "./device";
@@ -16,7 +17,7 @@
     try { d = await api.panel("devices"); mine = await me(); if (!name) name = mine?.name ?? ""; error = ""; } catch (e) { error = d ? "" : errorText(e); }
   }
   onMount(() => {
-    load();
+    started().then(load);
     const every = window.setInterval(() => { if (!nav.offline && !busy && document.visibilityState === "visible" && shown?.checkVisibility()) load(); }, 5000);
     return () => clearInterval(every);
   });

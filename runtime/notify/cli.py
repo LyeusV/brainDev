@@ -31,7 +31,7 @@ def run(brain: Path, action: str, value: str | None) -> int:
             print("not connected: brain connect <https address of your brain's page>")
             return 1
         try:
-            connect.ask(conn, "event", {"id": str(uuid.uuid4()), "kind": "done", "title": f"test · {conn['name']}", "text": ""})
+            connect.ask(conn, "event", {"id": str(uuid.uuid4()), "kind": "test", "title": "", "text": ""})
         except connect.LinkError as e:
             print(f"error: {connect.why(e, conn)}")
             return 1
