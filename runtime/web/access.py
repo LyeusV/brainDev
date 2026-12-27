@@ -10,6 +10,8 @@ checked below by rebuilding the expected signed block and comparing it whole. Se
   BRAIN_WEB_AUD     Application Audience (AUD) tag of the Access application
   BRAIN_WEB_EMAILS  allowed emails, comma separated
   BRAIN_WEB_HOST    public host name, e.g. brain.example.com
+  BRAIN_WEB_SERVICES  optional: Client IDs of the Cloudflare service tokens of the user's computers, comma separated. They
+                    may only use /api/link/ (devices/link.py), never a page or a note.
 """
 
 import base64
@@ -70,12 +72,13 @@ def fetchKeys(url: str, timeout: float = 5) -> dict:
 
 
 class Access:
-    def __init__(self, team: str, aud: str, emails: list[str], host: str, fetch=fetchKeys, clock=time.time):
+    def __init__(self, team: str, aud: str, emails: list[str], host: str, fetch=fetchKeys, clock=time.time, services=()):
         if not (team and aud and emails and host):
             raise AccessError("server mode needs BRAIN_WEB_TEAM, BRAIN_WEB_AUD, BRAIN_WEB_EMAILS and BRAIN_WEB_HOST")
         self.issuer = f"https://{team}.cloudflareaccess.com"
         self.aud, self.host = aud, host.lower()
         self.emails = {e.strip().lower() for e in emails if e.strip()}
+        self.services = {s.strip() for s in services if s.strip()}
         self.certs = f"{self.issuer}/cdn-cgi/access/certs"
         self.fetch, self.clock = fetch, clock
         self.keys: dict = {}
@@ -85,7 +88,8 @@ class Access:
     @classmethod
     def fromEnv(cls) -> "Access":
         return cls(os.environ.get("BRAIN_WEB_TEAM", ""), os.environ.get("BRAIN_WEB_AUD", ""),
-                   os.environ.get("BRAIN_WEB_EMAILS", "").split(","), os.environ.get("BRAIN_WEB_HOST", ""))
+                   os.environ.get("BRAIN_WEB_EMAILS", "").split(","), os.environ.get("BRAIN_WEB_HOST", ""),
+                   services=os.environ.get("BRAIN_WEB_SERVICES", "").split(","))
 
     @staticmethod
     def token(headers, cookies: dict) -> str:
@@ -132,6 +136,15 @@ class Access:
         if not (aud == self.aud or (isinstance(aud, list) and self.aud in aud)) or claims.get("iss") != self.issuer:
             return None
         return claims
+
+    def service(self, headers) -> str | None:
+        """The Client ID of the allowed service token of this request, or None. Cloudflare names it in common_name and gives no
+        email; only the header counts, which Cloudflare sets itself."""
+        token = headers.get("cf-access-jwt-assertion")
+        claims = self.claims(token) if token and self.services else None
+        if claims is None or claims.get("email") or not isinstance(claims.get("common_name"), str):
+            return None
+        return claims["common_name"] if claims["common_name"] in self.services else None
 
     def identity(self, headers, cookies: dict) -> str | None:
         """The allowed email of this request, or None."""

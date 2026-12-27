@@ -1,6 +1,6 @@
 """The brain's own settings: <brain>/settings.json, a JSON object. It is the user's file: synced with the brain, never
-written by deploy. Today one key: "title", the brain's name on the web page, the lock page, the app manifest and the
-capture window (`brain title`). No title: DEFAULT_TITLE, and session start asks the agent to ask the user once."""
+written by deploy. Keys: "features" (core/features.py), "notify" (notify/) and "title", the brain's name on the web page, the
+lock page, the app manifest and the capture window (`brain title`). No title: DEFAULT_TITLE, and session start asks the agent to ask the user once."""
 
 import json
 import re
@@ -51,10 +51,17 @@ def title(brain: Path) -> str:
 def setTitle(brain: Path, text: str) -> str:
     """Write the title (other keys stay); '' sets DEFAULT_TITLE, so the question is not asked again."""
     value = cleanTitle(text) or DEFAULT_TITLE
+    put(brain, "title", value)
+    return value
+
+
+def put(brain: Path, key: str, value) -> None:
+    """Write one key, the others stay; None takes it out."""
     path = Path(brain) / FILE
     data = read(brain)
     if path.is_file() and not data and fsUtil.readText(path).strip() not in ("", "{}"):
         raise SettingsError(f"{FILE} is not a JSON object; fix or move it first")
-    data["title"] = value
+    data = {**data, key: value}
+    if value is None:
+        del data[key]
     fsUtil.atomicWrite(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", root=Path(brain))
-    return value

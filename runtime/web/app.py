@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
-from core import fsUtil, lock, settings
+from core import features, fsUtil, lock, settings
 from search import index
-from web import once, security
+from web import caller, once, security
 from web.panels import PANELS, files
 from web.panels.base import PanelError
 from web.store import NotAllowed
@@ -49,6 +49,7 @@ LOCKED_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{tit
                "<p>Kilitli: yeni oturum için <code>brain web</code> komutunu yeniden çalıştırın.</p></body></html>\n")
 HOP_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\">"
             "<title>{title}</title></head><body><p><a href=\"/\">{title}</a></p></body></html>\n")
+LINK = "/api/link/"  # the user's own computers, with a Cloudflare service token (devices/link.py); nothing else is open to them
 MADE = ("path", "hash", "made", "trashed", "task", "restored", "moved")  # of a write's answer: kept for the same one sent again
 PAGE_TITLE = b"<title>Brain</title>"  # in the built index.html; the brain's title (core/settings.py) goes there
 MANIFEST = "manifest.webmanifest"
@@ -134,6 +135,10 @@ class Web:
     def fail(self, status: int, code: str) -> Response:
         return self.json(status, {"error": code})
 
+    def panels(self) -> dict:
+        """The panels of the page, with those of the features that are switched on (server mode only: they need the outside address)."""
+        return {**PANELS, **features.panels(self.store.brain)} if self.access else PANELS
+
     # --- the brain's title (settings.json) ---
     def title(self) -> str:
         return settings.title(self.store.brain)
@@ -192,6 +197,8 @@ class Web:
             why = self.serverRefuse(h, request.method)
             if why:
                 return self.fail(403, why)
+            if path.startswith(LINK) and not bearer:
+                return self.link(h, path[len(LINK):], body) if request.method == "POST" else self.fail(404, "notFound")
             who = None if bearer else self.access.identity(h, cookies(h))
             if who is None and not bearer and path != "/api/proof":
                 return self.fail(401, "noAccess")
@@ -199,9 +206,27 @@ class Web:
             why = self.gate.refuse(h, self.gate.launchNavigation(h, path, query))
             if why:
                 return self.fail(403, why)
+        caller.put(h, trusted=server)
         if request.method in ("GET", "HEAD"):
             return self.get(h, path, query, who)
         return self.post(h, path, body, who, bearer, query)
+
+    def link(self, h, action: str, body: bytes) -> Response:
+        """One of the user's computers, known by its service token. A browser never gets here: it sends an Origin."""
+        service = self.access.service(h)
+        if service is None or h.get("origin") is not None:
+            return self.fail(401, "noAccess")
+        if "devices" not in features.panels(self.store.brain):
+            return self.fail(404, "notFound")
+        from devices import link  # noqa: PLC0415
+        try:
+            data = wellFormed(json.loads(body.decode("utf-8") or "{}"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict) or action not in link.ACTIONS:
+            return self.fail(400 if action in link.ACTIONS else 404, "badBody" if action in link.ACTIONS else "notFound")
+        caller.put(h, trusted=True, service=service)
+        return self.route(lambda: link.ACTIONS[action](self.store, data))
 
     def get(self, h, path: str, query: dict, who) -> Response:
         server = self.access is not None
@@ -231,14 +256,14 @@ class Web:
             return self.json(200, {"brain": self.store.brain.name, "brainId": index.brainKey(self.store.brain), "title": self.title(), "version": self.version, "readOnly": self.readOnly,
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
-                                   "panels": list(PANELS), "csrf": csrf})
+                                   "panels": list(self.panels()), "csrf": csrf})
         if name == RAW:
             out = self.route(lambda: self.send(200, *files.raw(self.store, query)))
             if out.status == 404 and (h.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate":  # a link in a note: gone, or too big
                 where = urllib.parse.quote(files.place(self.store, query))  # the page says which
                 return self.send(303, b"", "text/plain; charset=utf-8", {"Location": f"/#files/{where}"})
             return out
-        panel = PANELS.get(name)
+        panel = self.panels().get(name)
         return self.route(lambda: panel.data(self.store, query) if panel else None)
 
     def localPage(self, h, token: str) -> Response:
@@ -321,7 +346,7 @@ class Web:
             self.onStop()
             return self.json(200, {"stopping": True})
         parts = path[len("/api/"):].split("/") if path.startswith("/api/") else []
-        panel = PANELS.get(parts[0]) if len(parts) == 2 else None
+        panel = self.panels().get(parts[0]) if len(parts) == 2 else None
         action = getattr(panel, "ACTIONS", {}).get(parts[1]) if panel else None
         if action is None:
             return self.fail(404, "notFound")

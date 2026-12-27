@@ -40,7 +40,7 @@ from pathlib import Path
 
 from clients import agents, hookFile
 from clients.hookFile import Skip
-from core import lock, fsUtil, paths
+from core import features, fsUtil, lock, paths
 
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
@@ -274,7 +274,7 @@ def addOurs(settings: dict, brain: Path, name: str) -> dict:
 
 
 def claudeGroups(brain: Path, name: str) -> dict:
-    return agents.claudeHooks(brain, name, agents.MATCHERS["PreToolUse"])
+    return agents.claudeHooks(brain, name, agents.MATCHERS["PreToolUse"], features.hooks(brain, "claude"))
 
 
 def linkClaude(record: Record, brain: Path, name: str) -> None:
@@ -644,6 +644,27 @@ def addNewHooks(project: Path, brain: Path, name: str, pending: dict, dry: bool 
     found = {agent: editLinked(project, brain, agent, lambda d, a=agent, e=events: addEvents(d, brain, name, a, e), dry)
              for agent, events in pending.items() if agent in FILES}
     return [a for a, r in found.items() if r == "changed"], [a for a, r in found.items() if r == "blocked"]
+
+
+def followFeatures(brain: Path) -> None:
+    """The hook events of the features (core/features.py) in every linked project: there while the feature is on, gone when not."""
+    for project, info in linksOf(brain).items():
+        if not Path(project).is_dir():
+            continue
+        name = linkName(project, info)
+        for agent in ("claude", "codex"):
+            want = list(features.hooks(brain, agent))
+            gone = features.hookEvents(agent) - set(want)
+
+            def change(data, agent=agent, want=want, gone=gone) -> None:
+                addEvents(data, brain, name, agent, want)
+                hooks = data.get("hooks") or {}
+                for event in gone & set(hooks):
+                    left = [{**g, "hooks": [h for h in g["hooks"] if not ourHandler(h, brain)]} for g in hooks[event]]
+                    hooks[event] = [g for g, was in zip(left, hooks[event]) if g["hooks"] or not was["hooks"]]
+                    if not hooks[event]:
+                        del hooks[event]
+            editLinked(Path(project), brain, agent, change, False)
 
 
 def linkName(project: str, info: dict) -> str:

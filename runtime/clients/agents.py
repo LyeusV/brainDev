@@ -19,7 +19,7 @@ from pathlib import Path
 
 from clients import hookFile
 from clients.hookFile import Skip
-from core import fsUtil
+from core import features, fsUtil
 from trash import trash
 
 AGENTS = ["claude", "codex", "antigravity"]
@@ -34,14 +34,17 @@ ASK = ["Read(/**/private/**)", "Bash(*private/*)", "PowerShell(*private*)"]
 GONE = "brain: its folder cannot be reached now, so nothing about the user is loaded. Tell the user (moved, or a disk not connected?)."
 
 
-def claudeHooks(brain: Path | None = None, project: str = "", matcher: str = SHELL_TOO) -> dict:
-    """The "hooks" value of Claude Code. brain None: the brain's own file, no absolute path in it."""
+def claudeHooks(brain: Path | None = None, project: str = "", matcher: str = SHELL_TOO, more: dict | None = None) -> dict:
+    """The "hooks" value of Claude Code. brain None: the brain's own file, no absolute path in it. more: {event: matcher} of the
+    switched-on features (core/features.py)."""
     def group(event: str, script: str, *args) -> list:
         h = {"type": "command", "command": hookFile.command(script, brain, args, GONE if event == "SessionStart" else "")}
-        return [{**({"matcher": matcher} if event == "PreToolUse" else {}), "hooks": [h]}]
+        only = matcher if event == "PreToolUse" else (more or {}).get(event)
+        return [{**({"matcher": only} if only else {}), "hooks": [h]}]
     return {"SessionStart": group("SessionStart", "sessionStart.py", *(["--project", project] if project else [])),
             "UserPromptSubmit": group("UserPromptSubmit", "userPrompt.py"), "Stop": group("Stop", "stop.py"),
-            "SessionEnd": group("SessionEnd", "sessionEnd.py"), "PreToolUse": group("PreToolUse", "preToolUse.py")}
+            "SessionEnd": group("SessionEnd", "sessionEnd.py"), "PreToolUse": group("PreToolUse", "preToolUse.py"),
+            **{event: group(event, "asks.py") for event in more or {}}}
 
 
 def withAsk(settings: dict, rules: list[str], ours: list[str]) -> dict:
@@ -80,6 +83,7 @@ def codexHooks(brain: Path, project: str | None = None) -> dict:
         "UserPromptSubmit": [{"hooks": [codexHandler(command(brain, "userPrompt.py", "codex"), True)]}],
         "Stop": [{"hooks": [codexHandler(command(brain, "stop.py", "codex"))]}],
         "SessionEnd": [{"hooks": [codexHandler(command(brain, "sessionEnd.py", "codex"))]}],
+        **{event: [{"hooks": [codexHandler(command(brain, "asks.py", "codex"))]}] for event in features.hooks(brain, "codex")},
     }
 
 
@@ -95,7 +99,7 @@ def agyHooks(brain: Path, project: str | None = None) -> dict:
 
 def fresh(brain: Path) -> dict[str, dict]:
     """The brain's own hook files without anything of the user."""
-    return {CLAUDE: withAsk({"hooks": claudeHooks()}, ASK, ASK), CODEX: {"hooks": codexHooks(brain)}, AGY: {AGY_KEY: agyHooks(brain)}}
+    return {CLAUDE: withAsk({"hooks": claudeHooks(more=features.hooks(brain, "claude"))}, ASK, ASK), CODEX: {"hooks": codexHooks(brain)}, AGY: {AGY_KEY: agyHooks(brain)}}
 
 
 def brainFiles(brain: Path) -> dict[str, str]:
