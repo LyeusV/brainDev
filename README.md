@@ -519,7 +519,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
 <details>
 <summary><b>Docs and rules</b></summary>
 
-- **Docs:** [docs/design.md](docs/design.md): decisions K1-K27, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
+- **Docs:** [docs/design.md](docs/design.md): decisions K1-K28, naming, data format, structure (Turkish); [CHANGELOG.md](CHANGELOG.md): what changed in each version.
 - **Rules ([AGENTS.md](AGENTS.md)):** English camelCase names, no emoji; dates `YYYY-MM-DD`, times `HH:mm`; simplicity first; everything written outside the brain is documented and can be undone; both READMEs change in the same commit as the behaviour.
 - **License:** MIT ([LICENSE](LICENSE)).
 - **Versions:** from 1.0.0 on `MAJOR.MINOR.PATCH`: a fix is PATCH, a new feature MINOR, a break MAJOR.

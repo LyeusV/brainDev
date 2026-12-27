@@ -534,7 +534,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
 <summary><b>Belgeler ve kurallar</b></summary>
 
 - **Belgeler:**
-  - [docs/design.md](docs/design.md): kararlar K1-K27, adlandırma, veri biçimi, yapı
+  - [docs/design.md](docs/design.md): kararlar K1-K28, adlandırma, veri biçimi, yapı
   - [CHANGELOG.md](CHANGELOG.md): sürüm sürüm ne değişti
   - Oturum özetleri, yol haritası ve aday özellikler git'te değil, beyinde: `projects/brainDev/` (brainDev beyne `brain link` ile bağlı)
 - **Kurallar ([AGENTS.md](AGENTS.md)):** İngilizce camelCase adlar, emoji yok; tarih `YYYY-MM-DD`, saat `HH:mm`; önce sadelik; beyin dışına yazılan her şey belgeli ve geri alınabilir; iki README de davranış değişince aynı commit'te güncellenir.
