@@ -1351,6 +1351,32 @@ class TestPlanTrees(Brain):
             self.assertEqual([i[0] for i in self.items()], left)
             self.assertEqual(self.text(self.NEXT).count("milk"), 1)
 
+    def testOnlyWhatWasMovedGoes(self):
+        """The item changed, or another one with its text is there, before the old day could be written: nothing of that is lost."""
+        update = self.store.update
+
+        def held(rel, *rest):
+            if self.DAY in rel:
+                raise PanelError(503, "busy")
+            return update(rel, *rest)
+        for n, (before, after) in enumerate((("- [ ] call\n  2 l\n", "- [ ] call\n  2 l\n  an agent wrote this\n  - [ ] and this\n"),
+                                             ("- [ ] call\n  Ali\n- [ ] call\n  Veli\n", "- [ ] call\n  Veli\n"))):
+            self.plan("## Plan\n" + before)
+            self.plan("## Plan\n", self.NEXT)
+            sent = {"id": f"cdcdcdcd-{n}", "day": self.DAY, "newDay": self.NEXT, "line": 1, "text": "call"}
+            with mock.patch.object(self.store, "update", held), self.assertRaises(PanelError):
+                plans.editItem(self.store, dict(sent))
+            self.plan("## Plan\n" + after)
+            plans.editItem(self.store, dict(sent))
+            self.assertEqual(self.text(), "## Plan\n" + after)
+            self.assertEqual(self.text(self.NEXT), "## Plan\n" + before.split("- [ ] call\n  Veli")[0])
+
+    def testTwinWithNewNotesIsNotGuessed(self):
+        self.plan("## Plan\n- [ ] call\n  written since\n- [ ] call\n")
+        with self.assertRaises(PanelError) as e:
+            plans.setDone(self.store, {"day": self.DAY, "line": 1, "text": "call", "seen": "", "done": True})
+        self.assertEqual(e.exception.status, 409)
+
     def testSameTextToldApartByItsNotes(self):
         self.plan("## Plan\n- [ ] call\n  Ali\n- [ ] call\n  Veli\n")
         plans.setDone(self.store, {"day": self.DAY, "line": 3, "text": "call", "seen": "Ali", "done": True})

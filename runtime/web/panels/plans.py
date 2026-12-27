@@ -122,11 +122,12 @@ def setDone(store, body: dict) -> dict:
 def itemAt(text: str, body: dict):
     """The item with body.text at body.line, or on another line when it is the only one with that text (an item above it
     came or went); its notes must be body.wasNotes, when the page sends what it saw. Else 409: the plan changed. body.seen: the
-    notes the page saw, only to tell items with the same text apart."""
+    notes the page saw, only to tell items with the same text apart: when the one at body.line has other notes now, it is that one
+    changed or another one that came there."""
     same, lines = [b for b in planItems.items(text) if b.text == body.get("text")], text.split("\n")
-    if len(same) > 1 and isinstance(body.get("seen"), str):
-        same = [b for b in same if notesOf(lines, b) == body["seen"]] or same
     item = next((b for b in same if b.start == body.get("line")), same[0] if len(same) == 1 else None)
+    if len(same) > 1 and isinstance(body.get("seen"), str) and (sure := [b for b in same if notesOf(lines, b) == body["seen"]]) and item not in sure:
+        item = sure[0] if body["seen"] and len(sure) == 1 else None
     if item is None or body.get("wasNotes") not in (None, notesOf(lines, item)):
         raise PanelError(409, "changedMeanwhile")
     return item
@@ -199,9 +200,16 @@ def editItem(store, body: dict) -> dict:
 
     def change(old: str) -> str:
         lines, start, new, end = changed(old)
-        if target == rel:
-            out["made"] = madeOf(new, start)
-        return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
+        out["made"] = madeOf(new, start)
+        return "\n".join(lines[:start] + new + lines[end:])
+
+    def cut(old: str) -> str:
+        """Only what was copied to the other day goes; changed since, it stays here too."""
+        lines = old.split("\n")
+        same = [b for b in planItems.items(old) if b.text == text and treeMark(lines, b) == there["tree"]]
+        for b in sorted(same, key=lambda b: b.start != body["line"])[:1]:
+            del lines[b.start:b.end]
+        return "\n".join(lines)
 
     def madeOf(new: list[str], line: int) -> dict:
         return {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText, "notes": markOf(planItems.shifted(new)), "line": line,
@@ -209,17 +217,13 @@ def editItem(store, body: dict) -> dict:
 
     there = half(store, body) if target != rel else None
     if target != rel and there is None:  # write the target first: a failure leaves the item in both days, never in neither
-        _, _, new, _ = changed(store.read(rel))
-        out["made"] = madeOf(new, put(store, target, planItems.shifted(new)))
-        halfDone(store, body, out["made"])
-    elif there is not None:
-        out["made"] = there
-    try:
-        store.update(rel, change, LOCK)
-    except PanelError as e:
-        if there is None or e.status not in (404, 409):
-            raise  # else: changed or gone since the first try: it stays here, too
-    once.done(store, body.get("id"), json.dumps(out["made"]))
+        old = store.read(rel)
+        _, _, new, _ = changed(old)
+        tree = treeMark(old.split("\n"), itemAt(old, body))
+        there = {"tree": tree, "made": madeOf(new, put(store, target, planItems.shifted(new)))}
+        halfDone(store, body, there)
+    store.update(rel, change if target == rel else cut, LOCK)
+    once.done(store, body.get("id"), json.dumps(there["made"] if there else out["made"]))
     if target != rel:
         halfDone(store, body, None)  # both are written: a later change under the same id is a new one
     return data(store, {})
@@ -230,6 +234,11 @@ def half(store, body: dict):
     file was held, the server stopped). None: nothing yet."""
     made = once.before(store, f"{body['id']}-put") if isinstance(body.get("id"), str) else None
     return json.loads(made) if made else None
+
+
+def treeMark(lines: list[str], item) -> str:
+    """An item with all that is under it, as it stands there."""
+    return markOfNotes("\n".join(lines[item.start:item.end]))
 
 
 def halfDone(store, body: dict, made) -> None:

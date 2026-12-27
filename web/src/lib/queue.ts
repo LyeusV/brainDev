@@ -23,7 +23,7 @@ export type Item = { id: string; kind: Kind; text: string; note: string;
   big?: boolean;  // its content is in the browser's database (file: its bytes; else the whole item, there was no room here)
 };
 export type New = Omit<Item, "id" | "at" | "refused" | "tried" | "big"> & { id?: string };
-export type Result = { saved?: string; out?: any; queued?: boolean; refused?: string; dropped?: Item[] };  // dropped: it took back what was never sent
+export type Result = { saved?: string; out?: any; queued?: boolean; busy?: boolean; refused?: string; dropped?: Item[] };  // dropped: it took back what was never sent
 const KEY = () => ours("line"), OLD = () => ours("captureQueue");  // OLD: up to 0.31; a page of that version, still open, may write there
 const box = new Box(() => `brainLine@${brainId()}`, () => ours(""));
 
@@ -137,7 +137,7 @@ function arrived(item: Item, out: any, made?: Made): void {
 // ---- sending ----
 const ELSE = "changedElsewhere";  // a version no note has: the page asks
 /** As the server keeps a text. */
-const clean = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD").trimEnd();
+const clean = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\p{Surrogate}/gu, "\uFFFD").trimEnd();
 type Sent = Result & { made?: Made; busy?: boolean };
 async function send(item: Item, file?: Uint8Array<ArrayBuffer>): Promise<Sent> {
   const { id, text, note, target } = item;
@@ -240,7 +240,7 @@ export function putBack(items: Item[]): void {
 }
 
 /** With "use without a connection" off (offline.ts) only new texts wait here, as they always did: a change of what is there
- *  is done now or not at all, and no file is written on this device. */
+ *  is done now or not at all (one whose file is held there does wait: a part of it may be done), and no file is written on this device. */
 const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask"].includes(x.action!) : x.kind !== "file");
 
 /** Send one new item. saved, out: the server's answer; queued: it waits here; refused: it stays here, marked. Throws when
@@ -268,10 +268,10 @@ export async function capture(item: New, file?: Blob): Promise<Result> {
       const items = pending(), now = items.find((x) => x.id === all.id);
       if (!now) return { saved: "" };  // another tab sent it while it stood in line
       const before = items.slice(0, items.indexOf(now)).filter((x) => laneOf(x) === laneOf(now));
-      if (now.kind === "act" && before.length) return (await round(laneOf(now), now.id)) ?? { queued: true };  // in their order
+      if (["act", "plan"].includes(now.kind) && before.length) return (await round(laneOf(now), now.id)) ?? { queued: true };  // in their order
       return go(now);
     });
-    if (!done.queued || mayWait(all) || under(all, pending().filter((x) => x.id !== all.id)).length) return done;
+    if (!done.queued || done.busy || mayWait(all) || under(all, pending().filter((x) => x.id !== all.id)).length) return done;
     drop(all.id);
     throw new ApiError("network");
   } finally {
@@ -288,13 +288,15 @@ async function sendOnly(item: Item, file?: Blob): Promise<Result> {
 /** What waits in one line, oldest first, up to the item `until`: its result. The first one that gets no answer ends the round; one whose
  *  file is held by another program there (busy) waits, with those that stand on it, and the others go on. */
 async function round(lane: Lane, until?: string, count = { sent: 0 }): Promise<Result | undefined> {
-  const stuck = new Set<string>();
+  const stuck = new Set<string>(), days = new Set<string>();  // days: "all open items to the next day" waits for them, what is added now must not go along
   for (const { id } of pending().filter((x) => laneOf(x) === lane)) {
     const items = pending(), at = items.findIndex((x) => x.id === id), item = items[at];
     if (!item) continue;
-    if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
+    const own = item.kind === "plan" ? [item.target] : item.panel === "plans" ? [item.body?.day, item.body?.newDay] : [];
+    if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u)) || own.some((d) => days.has(d))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
     const r = await go(item);
     if (r.queued && !r.busy) return r;
+    if (r.busy && item.action === "moveOpen") own.forEach((d) => d && days.add(d));
     if (r.queued || r.refused) stuck.add(id); else count.sent++;
     if (id === until) return r;
   }
