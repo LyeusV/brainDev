@@ -20,7 +20,7 @@ from pathlib import Path
 
 from core.sections import BLOCKS, cutBlocks
 
-DAYS = ("plans/", "diary/")
+DAYS = ("plans/", "diary/", "panels/done/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")

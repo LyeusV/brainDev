@@ -25,6 +25,7 @@ const LIST = "list", SCREEN = "screen:";
 /** Screens that are worked out by the server: their last answer is kept, with its time. Notes, Files and Search come from the files. */
 const SCREENS: [string, Record<string, string>][] = [["plans", {}], ["tasks", {}], ["overview", {}], ["capture", {}], ["review", {}], ["sessions", {}],
   ["sync", {}], ["memory", {}], ["trash", {}], ["settings", {}], ["graph", {}], ["usage", {}], ["overview", { health: "1" }], ["files", { broken: "1" }]];
+export const alsoScreen = (panel: string): void => { SCREENS.push([panel, {}]); };
 const screenId = (panel: string, query: Record<string, string>) => SCREEN + panel + Object.keys(query).filter((k) => query[k]).sort().map((k) => `?${k}`).join("");
 
 type List = Copy & { at: number; screensAt: number; day: string };

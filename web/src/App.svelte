@@ -18,7 +18,7 @@
   import * as offline from "./lib/offline";
   import { asked } from "./lib/asked";
   import { follow } from "./lib/follow";
-  import { startFeatures } from "./lib/features";
+  import { FEATURES, startFeatures } from "./lib/features";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -37,7 +37,7 @@
 
   const VIEWS: Record<string, any> = { overview: Overview, plans: Plans, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
     search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory, graph: Graph,
-    trash: Trash, settings: Settings };
+    trash: Trash, settings: Settings, ...Object.fromEntries(FEATURES.filter((f) => f.view).map((f) => [f.panel, f.view])) };
   const ICONS: Record<string, string> = { overview: "M3 12l9-8 9 8M5 10v10h14V10", plans: "M5 6h14v14H5zM5 10h14M9 3v4M15 3v4",
     tasks: "M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11",
     notes: "M6 3h9l4 4v14H6zM14 3v5h5", capture: "M12 5v14M5 12h14", review: "M4 4h16v12H8l-4 4z",
@@ -46,7 +46,7 @@
     files: "M3 7h6l2 2h10v11H3z", memory: "M12 3a6 6 0 0 0-6 6c0 2 1 3 2 4v4h8v-4c1-1 2-2 2-4a6 6 0 0 0-6-6zM9 21h6",
     graph: "M6 6a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.6 7l8.6 1.4M7 7.8l4 8.4M17.2 9.8l-4.2 6.6",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
-    settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" };
+    settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z", ...Object.fromEntries(FEATURES.filter((f) => f.icon).map((f) => [f.panel, f.icon!])) };
   const MOBILE = ["overview", "plans", "tasks", "notes", "capture"];
 
   let error = $state("");
@@ -58,7 +58,9 @@
   let headH = $state(0), signH = $state(0);
   $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${headH}px`); });
   $effect(() => { if (signH) document.documentElement.style.setProperty("--signH", `${signH}px`); });
-  let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]));
+  const OWN = FEATURES.filter((f) => f.view).map((f) => f.panel);  // the switched-on parts come right after Overview
+  let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]).sort((a, b) => place(a) - place(b)));
+  const place = (p: string) => (p === "overview" ? 0 : OWN.includes(p) ? 1 : 2);
   let View = $derived(VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
 

@@ -2,18 +2,28 @@
 // builds and works. A part is shown while the server names its panel (status.panels).
 import type { Component } from "svelte";
 import { addTexts, type Texts } from "./i18n";
+import { keepScreen } from "./follow";
+import { addOverlay, type Op } from "./overlay";
 
 export type Feature = {
   panel: string;
   texts: { en: Texts; tr: Texts };
   settings?: Component;  // its section on the Settings screen
+  view?: Component;  // a screen of its own, with its place in the menu
+  icon?: string;
+  list?: string;  // kept for use without a connection; the name of the list in its answers
+  overlay?: (data: any, ops: Op[]) => any;  // what waits to be sent, on its answer
   /** The server answered (each time it comes back too). on: the part is on; false: nothing of it may stay in this browser. */
   start?: (on: boolean, csrf: string) => Promise<void>;
   order?: number;
 };
 const found = import.meta.glob<{ default: Feature }>("../features/*/index.ts", { eager: true });
 export const FEATURES: Feature[] = Object.values(found).map((m) => m.default).sort((a, b) => (a.order ?? 9) - (b.order ?? 9));
-for (const f of FEATURES) addTexts(f.texts);
+for (const f of FEATURES) {
+  addTexts(f.texts);
+  if (f.list) keepScreen(f.panel, f.list);
+  if (f.overlay) addOverlay(f.panel, f.overlay);
+}
 
 let last = "", running: Promise<void> = Promise.resolve();
 /** The parts have said hello to the server: their screens can be asked for. */

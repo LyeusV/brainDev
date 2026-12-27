@@ -1,0 +1,173 @@
+"""The Panel screen: the notes of panels/ (text.py) as they are, with the ticks of this and the last month. The page reads them
+itself (web/src/features/panel/text.ts), so it shows and changes them without a connection too. Ticks: panels/done/<name>-YYYY-MM.md,
+a line for each (`- 2026-12-27 07:30 Get up`). Deleting a panel moves it to the trash (K17); its ticks stay."""
+
+import re
+from datetime import timedelta
+
+from capture.capture import camelName
+from core import fsUtil, lock, names, settings
+from panel import text as panelText
+from panel import window
+from web.panels import notes
+from web.panels.base import PanelError, day, oneLine
+from web.store import NotAllowed
+
+NAME = "panel"
+FOLDER, DONE = "panels", "panels/done"
+LOCK = "panels"
+READS = "panelReads"  # settings.json: {window: the notes the user lets it read}
+TICK = re.compile(r"^- (\d{4}-\d{2}-\d{2}) (.+?)\s*$")
+TYPES = ("day", "week", "table", "calendar")
+MAX_LINE = 2000
+
+
+def nameOf(rel: str) -> str:
+    return rel.rsplit("/", 1)[-1][:-3]
+
+
+def months(store) -> list[str]:
+    today = store.today()
+    return [f"{x:%Y-%m}" for x in (today.replace(day=1) - timedelta(days=1), today + timedelta(days=1))] + [f"{today:%Y-%m}"]
+
+
+def ticks(store, name: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for month in sorted(set(months(store))):
+        path = store.brain / DONE / f"{name}-{month}.md"
+        if path.is_file():
+            for line in fsUtil.readNote(path).splitlines():
+                if m := TICK.match(line):
+                    out.setdefault(m[1], []).append(m[2])
+    return out
+
+
+def all_(store):
+    """(rel, text) of each panel."""
+    for path in sorted((store.brain / FOLDER).glob("*.md")):
+        rel = f"{FOLDER}/{path.name}"
+        if names.copyOf(rel):
+            continue
+        try:
+            yield rel, store.read(rel)
+        except (NotAllowed, OSError):
+            continue
+
+
+def data(store, query: dict) -> dict:
+    allowed, out = settings.read(store.brain).get(READS), []
+    for rel, text in all_(store):
+        one = {"path": rel, "name": nameOf(rel), "text": text, "hash": notes.digest(text), "done": ticks(store, nameOf(rel))}
+        if panelText.parse(text)["type"] == "window":
+            page, csp = window.build(text)
+            wants, may = window.reads(text), allowed.get(one["name"]) if isinstance(allowed, dict) else None
+            one["window"] = {"page": page, "csp": csp, "reads": wants, "allowed": not wants or may == wants, "notes": seen(store, wants) if may == wants else {}}
+        out.append(one)
+    return {"panels": out, "today": f"{store.today():%Y-%m-%d}"}
+
+
+def seen(store, wants: list[str]) -> dict[str, str | None]:
+    """The texts of the notes a window may read. Never one in private/."""
+    out = {}
+    for rel in wants:
+        try:
+            out[rel] = None if store.isPrivate(rel) else store.read(rel)
+        except (NotAllowed, OSError):
+            out[rel] = None
+    return out
+
+
+def panelPath(store, value) -> str:
+    if not isinstance(value, str) or not re.fullmatch(rf"{FOLDER}/[^/]+\.md", value) or not store.path(value).is_file():
+        raise PanelError(404, "notFound")
+    return value
+
+
+def line(value) -> str:
+    if not isinstance(value, str) or "\n" in value or "\r" in value or len(value) > MAX_LINE:
+        raise PanelError(400, "badInput")
+    return value.rstrip()
+
+
+def tick(store, body: dict) -> dict:
+    """{name, day, key, on}: done on that day, or not."""
+    rel, when, key = panelPath(store, f"{FOLDER}/{body.get('name')}.md"), body.get("day"), " ".join(line(body.get("key")).split())
+    if not isinstance(when, str) or day(when) is None or not key:
+        raise PanelError(400, "badInput")
+    name = nameOf(rel)
+    this, start = f"- {when} {key}", f"# {name} {when[:7]}\n\n"
+
+    def change(text: str) -> str:
+        there = this in (x.rstrip() for x in text.split("\n"))
+        if body.get("on") is not False:
+            return text if there else text.rstrip("\n") + ("\n\n" if text.strip().count("\n") == 0 else "\n") + this + "\n"
+        return "\n".join(x for x in text.split("\n") if x.rstrip() != this)
+    if body.get("on") is not False or (store.brain / DONE / f"{name}-{when[:7]}.md").is_file():
+        store.update(f"{DONE}/{name}-{when[:7]}.md", change, LOCK, start)
+    return data(store, {})
+
+
+def edit(store, body: dict) -> dict:
+    """{path, do, ...}: one line of the note (text.apply)."""
+    rel, do = panelPath(store, body.get("path")), body.get("do")
+    if do == "edit":
+        op = {"do": do, "line": line(body.get("line")), "at": body.get("at", 0), "text": line(body.get("text"))}
+        if not op["line"].strip() or not isinstance(op["at"], int) or op["at"] < 0:
+            raise PanelError(400, "badInput")
+    elif do == "add":
+        columns = body.get("columns") or ""
+        op = {"do": do, "heading": line(body.get("heading") or "").strip(), "text": line(body.get("text")),
+              "columns": "\n".join(line(x) for x in columns.split("\n")) if isinstance(columns, str) else ""}
+        if not op["text"].strip() or op["heading"] and not panelText.HEAD.match(op["heading"]) or op["columns"].count("\n") > 1:
+            raise PanelError(400, "badInput")
+    elif do == "front" and body.get("key") == "remind":
+        op = {"do": do, "key": "remind", "value": line(body.get("value"))}
+        if op["value"] and not (op["value"].isdecimal() and int(op["value"]) <= 1440):
+            raise PanelError(400, "badInput")
+    else:
+        raise PanelError(400, "badInput")
+    try:
+        store.update(rel, lambda text: panelText.apply(text, op), LOCK, None)
+    except panelText.Gone:
+        raise PanelError(409, "changedMeanwhile") from None
+    return data(store, {})
+
+
+def create(store, body: dict) -> dict:
+    kind, title = body.get("type"), oneLine(body.get("title"), 80)
+    if kind not in TYPES:
+        raise PanelError(400, "badInput")
+    base = camelName(title, "panel")
+    with lock.held(store.brain, LOCK):
+        there = {p.name.lower() for p in (store.brain / FOLDER).glob("*")}
+        name = next(n for n in (base, *(f"{base}{i}" for i in range(2, 1000))) if f"{n}.md".lower() not in there)
+        path = store.path(f"{FOLDER}/{name}.md")
+        store.journal([store.rel(path)])
+        fsUtil.atomicWrite(path, f"---\ntype: {kind}\n---\n# {title}\n", store.brain)
+    return {**data(store, {}), "made": {"path": store.rel(path), "hash": ""}}
+
+
+def trash(store, body: dict) -> dict:
+    gone = notes.trashNote(store, {"path": panelPath(store, body.get("path")), "hash": body.get("hash")})["trashed"]
+    return {**data(store, {}), "trashed": gone}
+
+
+def allow(store, body: dict) -> dict:
+    """The user lets a window read exactly the notes it names now ([]: none any more)."""
+    rel, reads = panelPath(store, body.get("path")), body.get("reads")
+    if not isinstance(reads, list) or reads and reads != window.reads(store.read(rel)):
+        raise PanelError(409, "changedMeanwhile")
+    now = settings.read(store.brain).get(READS)
+    now = {**(now if isinstance(now, dict) else {}), nameOf(rel): reads}
+    settings.put(store.brain, READS, {k: v for k, v in now.items() if v} or None)
+    return data(store, {})
+
+
+def page(store, query: dict) -> tuple[bytes, str, dict]:
+    """The frame of a window (web/app.py serves it with these headers)."""
+    html, csp = window.build(store.read(panelPath(store, query.get("path"))))
+    return html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": csp, "X-Frame-Options": "SAMEORIGIN", "X-DNS-Prefetch-Control": "off"}
+
+
+ACTIONS = {"tick": tick, "edit": edit, "create": create, "trash": trash, "allow": allow}
+PAGES = {"window": page}

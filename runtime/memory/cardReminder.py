@@ -64,7 +64,7 @@ WALK_SKIP = {"node_modules", "__pycache__", "venv", "env", "site-packages", "dis
 ARCHIVE_LOG = "archiveWrites.json"  # in STATE_DIR: {path: mtime} of the last writes of the card archive and the links pass
 START_SLACK = 2  # seconds: writes right at session start (card archive, file time rounding) are not session work
 MARK = "brain: this session did meaningful work"
-NO_WORK = {"plans", "tasks", "inbox", "diary", "trash", "private", cards.DIR}  # top brain folders whose changes alone earn no card
+NO_WORK = {"panels", "plans", "tasks", "inbox", "diary", "trash", "private", cards.DIR}  # top brain folders whose changes alone earn no card
 CLAUDE_OWN = re.compile(r"/\.claude/(?:plans|projects)/|/te?mp/claude(?:-\d+)?/(?:[^/]+/)+scratchpad/", re.I)
 READS = set("""ls dir cat type head tail less more wc grep egrep fgrep rg pwd cd which where file stat du df tree date echo printf
 uniq cut jq diff test true sleep get-content gc get-childitem gci select-string sls measure-object select-object where-object

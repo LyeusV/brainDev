@@ -114,7 +114,7 @@ def fromOutside(brain: Path, rel: str) -> bool:
 
 def skipped(rel: str, today: str) -> bool:
     top = rel.split("/", 1)[0]
-    return top in SKIP_TOPS or rel in SKIP_FILES or rel == names.dayRel("plans", today)
+    return top in SKIP_TOPS or rel in SKIP_FILES or rel == names.dayRel("plans", today) or rel.startswith("panels/done/")
 
 
 def find(brain: Path, prompt: str, seen=(), today: str | None = None) -> list[dict]:

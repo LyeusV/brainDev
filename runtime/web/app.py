@@ -41,7 +41,7 @@ RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
+       "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'")  # inline styles: the editor (CodeMirror) injects its theme
 HEADERS = tuple((k, CSP if k == "Content-Security-Policy" else v) for k, v in security.HEADERS)
 LOCKED_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title></head><body>"
@@ -133,6 +133,9 @@ class Web:
         r.headers.update(headers or {})
         return r
 
+    def framed(self, body: bytes, contentType: str, headers: dict) -> Response:
+        return self.send(200, body, contentType, headers)
+
     def json(self, status: int, data) -> Response:
         return self.send(status, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))  # a file name on Linux may be no UTF-8
 
@@ -140,8 +143,8 @@ class Web:
         return self.json(status, {"error": code})
 
     def panels(self) -> dict:
-        """The panels of the page, with those of the features that are switched on (server mode only: they need the outside address)."""
-        return {**PANELS, **features.panels(self.store.brain)} if self.access else PANELS
+        """The panels of the page, with those of the features that are switched on."""
+        return {**PANELS, **features.panels(self.store.brain, self.access is not None)}
 
     # --- the brain's title (settings.json) ---
     def title(self) -> str:
@@ -267,7 +270,11 @@ class Web:
                 where = urllib.parse.quote(files.place(self.store, query))  # the page says which
                 return self.send(303, b"", "text/plain; charset=utf-8", {"Location": f"/#files/{where}"})
             return out
+        name, _, part = name.partition("/")
         panel = self.panels().get(name)
+        if part:  # a page of a feature that brings its own headers (panel/window.py)
+            page = getattr(panel, "PAGES", {}).get(part)
+            return self.route(lambda: self.framed(*page(self.store, query)) if page else None)
         return self.route(lambda: panel.data(self.store, query) if panel else None)
 
     def localPage(self, h, token: str) -> Response:

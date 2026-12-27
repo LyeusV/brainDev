@@ -20,12 +20,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
 
+from core import features  # noqa: E402
 from web import control, security  # noqa: E402
 from web.app import Request, Web, maxBody  # noqa: E402
 from web.panels import overview  # noqa: E402
 from web.store import Store  # noqa: E402
 
 CODE_CHECK = 15  # seconds between two looks at .brain/version.txt (server mode)
+CLOCK = 20  # seconds between two looks at the time
 MAX_DROP = 200 * 1024 * 1024
 TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
 
@@ -210,6 +212,11 @@ def main() -> int:
                     again = True
                     server.shutdown()
             threading.Thread(target=codeWatch, daemon=True).start()
+
+            def clock():  # what a switched-on part does by the time (reminders)
+                while not stopped.wait(CLOCK):
+                    features.call(brain, "panel", "minute")
+            threading.Thread(target=clock, daemon=True).start()
         else:
             print(f"brain web: http://127.0.0.1:{port}/ (this computer only)" + (" read-only" if args.readOnly else ""))
             control.openUrl(folder, f"http://127.0.0.1:{port}/?token={gate.launchToken}", not args.noBrowser, brain)

@@ -5,7 +5,7 @@ Each lives in a folder of its own, runtime/<name>/ with feature.py, and the page
 folder the feature is not there and the rest works. feature.py names:
   SCOPE    "brain" (the choice is in settings.json, so every machine of the brain has it) or "machine" (this computer only)
   HELP     one line for the list
-  PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py)
+  PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py); LOCAL: by `brain web` too
   HOOKS    {agent: {hook event: matcher}}: hooks/asks.py runs on them while the feature is on (clients/agents.py)
   switched(brain, on)          optional: what has to be made or taken away on this machine (follow(): also when the choice came by sync);
                                returns the places where that could not be done now
@@ -119,10 +119,13 @@ def hookEvents(agent: str) -> set:
     return {e for name in NAMES if there(name) for e in getattr(module(name), "HOOKS", {}).get(agent, {})}
 
 
-def panels(brain: Path) -> dict:
-    """{name: module} of the panels that the switched-on features add to the web page."""
+def panels(brain: Path, server: bool = True) -> dict:
+    """{name: module} of the panels that the switched-on features add to the web page. server False: `brain web` on this computer, only the
+    parts that work there (LOCAL)."""
     out = {}
     for name in on(brain):
+        if not server and not getattr(module(name), "LOCAL", False):
+            continue
         for panel, where in getattr(module(name), "PANELS", {}).items():
             try:
                 out[panel] = importlib.import_module(where)

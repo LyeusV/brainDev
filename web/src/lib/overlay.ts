@@ -84,10 +84,14 @@ function entry(x: Op): any {
 /** A quick note that waits, as the Notes screen opens it. */
 export const waitingNote = (x: Op): any => ({ ...entry(x), text: x.text, hash: "" });
 
+const more: Record<string, (data: any, ops: Op[]) => any> = {};
+export function addOverlay(panel: string, run: (data: any, ops: Op[]) => any): void { more[panel] = run; }
+
 /** query: what the panel was asked for. */
 export function overlay(panel: string, data: any, ops: Op[]): any {
   ops = ops.filter((x) => !isStillThere(x) && !(x.refused && (panel === "plans" && isAct(x, "plans", "promote", "moveOpen") || isAct(x, "trash", "restore"))));
   if (!data || !ops.length) return data;
+  if (more[panel]) return more[panel](data, ops.filter((x) => x.panel === panel));
   if (panel === "plans") return plans(data, ops);
   if (panel === "tasks") return tasks(data, ops);
   if (panel === "notes" && data.notes) return notes(data, ops);

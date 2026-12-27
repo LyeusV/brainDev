@@ -1,0 +1,811 @@
+{
+ "days": [
+  [
+   "Mon-Fri",
+   [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   ""
+  ],
+  [
+   "Pzt-Cum",
+   [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   ""
+  ],
+  [
+   "Pazartesi: Göğüs + triceps",
+   [
+    0
+   ],
+   "Göğüs + triceps"
+  ],
+  [
+   "PAZARTESİ",
+   [
+    0
+   ],
+   ""
+  ],
+  [
+   "SALI ve ÇARŞAMBA",
+   [
+    1,
+    2
+   ],
+   ""
+  ],
+  [
+   "Sat Sun",
+   [
+    5,
+    6
+   ],
+   ""
+  ],
+  [
+   "hafta içi",
+   [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   ""
+  ],
+  [
+   "Hafta Sonu (geç)",
+   [
+    5,
+    6
+   ],
+   "geç"
+  ],
+  [
+   "Every day",
+   [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   ""
+  ],
+  [
+   "Cuma-Pazartesi",
+   [
+    0,
+    4,
+    5,
+    6
+   ],
+   ""
+  ],
+  [
+   "Mon, Wed & Fri · Legs",
+   [
+    0,
+    2,
+    4
+   ],
+   "Legs"
+  ],
+  [
+   "Notes",
+   null,
+   "Notes"
+  ],
+  [
+   "Notes for Monday",
+   null,
+   "Notes for Monday"
+  ],
+  [
+   "Perşembe",
+   [
+    3
+   ],
+   ""
+  ],
+  [
+   "Cum + Cmt",
+   [
+    4,
+    5
+   ],
+   ""
+  ],
+  [
+   "weekend trip",
+   [
+    5,
+    6
+   ],
+   "trip"
+  ],
+  [
+   "Her gün",
+   [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   ""
+  ],
+  [
+   "Monday-",
+   [
+    0
+   ],
+   ""
+  ],
+  [
+   "- Mon",
+   null,
+   "- Mon"
+  ],
+  [
+   "Mon - Chest",
+   [
+    0
+   ],
+   "Chest"
+  ],
+  [
+   "Sun and fun",
+   [
+    6
+   ],
+   "and fun"
+  ],
+  [
+   "Pzt 18:00",
+   [
+    0
+   ],
+   "18:00"
+  ]
+ ],
+ "parse": [
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "type": "day",
+    "title": "Günüm",
+    "remind": 10,
+    "order": 2,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "- 07:30 Kalk",
+        "key": "07:30 Kalk",
+        "text": "Kalk",
+        "time": "07:30",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 9.05 Kahve",
+        "key": "9.05 Kahve",
+        "text": "Kahve",
+        "time": "09:05",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 22:00-22:45 Kitap oku",
+        "key": "22:00-22:45 Kitap oku",
+        "text": "Kitap oku",
+        "time": "22:00",
+        "end": "22:45",
+        "date": "",
+        "more": [
+         "sayfa 30"
+        ]
+       },
+       {
+        "line": "- su iç",
+        "key": "su iç",
+        "text": "su iç",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- [ ] 25:00 saat değil",
+        "key": "25:00 saat değil",
+        "text": "25:00 saat değil",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     },
+     {
+      "heading": "## Mon-Fri",
+      "title": "",
+      "days": [
+       0,
+       1,
+       2,
+       3,
+       4
+      ],
+      "rows": [
+       {
+        "line": "- 08:00 PC başında",
+        "key": "08:00 PC başında",
+        "text": "PC başında",
+        "time": "08:00",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 07:30 Erken kalk",
+        "key": "07:30 Erken kalk",
+        "text": "Erken kalk",
+        "time": "07:30",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     },
+     {
+      "heading": "## Cmt Paz",
+      "title": "",
+      "days": [
+       5,
+       6
+      ],
+      "rows": [
+       {
+        "line": "* 07:30 Uyu",
+        "key": "07:30 Uyu",
+        "text": "Uyu",
+        "time": "07:30",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "type": "table",
+    "title": "Spor",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "## Pazartesi: Göğüs",
+      "title": "Göğüs",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "| Bench \\| press | 4 | 60 |",
+        "key": "Bench | press",
+        "cells": [
+         "Bench | press",
+         "4",
+         "60"
+        ]
+       },
+       {
+        "line": "| Fly | 3 | |",
+        "key": "Fly",
+        "cells": [
+         "Fly",
+         "3",
+         ""
+        ]
+       }
+      ],
+      "columns": [
+       "Hareket",
+       "Set",
+       "Kg"
+      ]
+     },
+     {
+      "heading": "## Cuma",
+      "title": "",
+      "days": [
+       4
+      ],
+      "rows": [],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "---\ntype: calendar\nremind: 30\n---\n# Sınavlar\n- 2027-01-12 09:00 Fizik (D-201)\n- 5.1.2027 Proje teslimi\n- 2027-13-40 yanlış\n",
+   {
+    "type": "calendar",
+    "title": "Sınavlar",
+    "remind": 30,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "- 2027-01-12 09:00 Fizik (D-201)",
+        "key": "2027-01-12 09:00 Fizik (D-201)",
+        "text": "Fizik (D-201)",
+        "time": "09:00",
+        "end": "",
+        "date": "2027-01-12",
+        "more": []
+       },
+       {
+        "line": "- 5.1.2027 Proje teslimi",
+        "key": "5.1.2027 Proje teslimi",
+        "text": "Proje teslimi",
+        "time": "",
+        "end": "",
+        "date": "2027-01-05",
+        "more": []
+       },
+       {
+        "line": "- 2027-13-40 yanlış",
+        "key": "2027-13-40 yanlış",
+        "text": "2027-13-40 yanlış",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "- 08:00 a",
+        "key": "08:00 a",
+        "text": "a",
+        "time": "08:00",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 08:00 a",
+        "key": "08:00 a",
+        "text": "a",
+        "time": "08:00",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "# only",
+   {
+    "type": "",
+    "title": "only",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "---\nopen",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "---\ntype: Window\nremind: 5000\n---\n| a | b |\n|:-|-:|\n| 1 | 2 |",
+   {
+    "type": "window",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "| 1 | 2 |",
+        "key": "1",
+        "cells": [
+         "1",
+         "2"
+        ]
+       }
+      ],
+      "columns": [
+       "a",
+       "b"
+      ]
+     }
+    ]
+   }
+  ]
+ ],
+ "on": [
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   0,
+   [
+    "07:30 Erken kalk",
+    "08:00 PC başında",
+    "9.05 Kahve",
+    "22:00-22:45 Kitap oku",
+    "su iç",
+    "25:00 saat değil"
+   ]
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   5,
+   [
+    "07:30 Uyu",
+    "9.05 Kahve",
+    "22:00-22:45 Kitap oku",
+    "su iç",
+    "25:00 saat değil"
+   ]
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   0,
+   []
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   5,
+   []
+  ],
+  [
+   "---\ntype: calendar\nremind: 30\n---\n# Sınavlar\n- 2027-01-12 09:00 Fizik (D-201)\n- 5.1.2027 Proje teslimi\n- 2027-13-40 yanlış\n",
+   0,
+   [
+    "2027-01-12 09:00 Fizik (D-201)",
+    "5.1.2027 Proje teslimi",
+    "2027-13-40 yanlış"
+   ]
+  ],
+  [
+   "---\ntype: calendar\nremind: 30\n---\n# Sınavlar\n- 2027-01-12 09:00 Fizik (D-201)\n- 5.1.2027 Proje teslimi\n- 2027-13-40 yanlış\n",
+   5,
+   [
+    "2027-01-12 09:00 Fizik (D-201)",
+    "5.1.2027 Proje teslimi",
+    "2027-13-40 yanlış"
+   ]
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   0,
+   [
+    "08:00 a",
+    "08:00 a"
+   ]
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   5,
+   [
+    "08:00 a",
+    "08:00 a"
+   ]
+  ]
+ ],
+ "apply": [
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "edit",
+    "line": "- 07:30 Kalk",
+    "at": 0,
+    "text": "- 07:00 Kalk"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:00 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "edit",
+    "line": "- 22:00-22:45 Kitap oku",
+    "at": 0,
+    "text": ""
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "edit",
+    "line": "- yok",
+    "at": 0,
+    "text": ""
+   },
+   null
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- 12:00 Yemek"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n- 12:00 Yemek\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "add",
+    "heading": "## Mon-Fri",
+    "text": "- 12:00 Yemek"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n- 12:00 Yemek\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "add",
+    "heading": "## Sal",
+    "text": "- 13:00 x"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n\n## Sal\n- 13:00 x\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "front",
+    "key": "remind",
+    "value": ""
+   },
+   "---\ntype: day\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "front",
+    "key": "remind",
+    "value": "5"
+   },
+   "---\ntype: day\norder: 2\nremind: 5\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "add",
+    "heading": "## Cuma",
+    "text": "| Squat | 5 | 80 |",
+    "columns": "| Hareket | Set | Kg |\n|---|---|---|"
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n| Hareket | Set | Kg |\n|---|---|---|\n| Squat | 5 | 80 |\n"
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "add",
+    "heading": "## Pazartesi: Göğüs",
+    "text": "| Dips | 3 | 0 |",
+    "columns": "| x |\n|---|"
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n| Dips | 3 | 0 |\n\n## Cuma\n"
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "edit",
+    "line": "| Fly | 3 | |",
+    "at": 0,
+    "text": "| Fly | 4 | 12 |"
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 4 | 12 |\n\n## Cuma\n"
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "edit",
+    "line": "| Fly | 3 | |",
+    "at": 0,
+    "text": ""
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n\n## Cuma\n"
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "| a |",
+    "columns": "| h |\n|---|"
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n| h |\n|---|\n| a |\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n"
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   {
+    "do": "edit",
+    "line": "- 08:00 a",
+    "at": 1,
+    "text": "- 09:00 b"
+   },
+   "- 08:00 a\n- 09:00 b\n"
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   {
+    "do": "edit",
+    "line": "- 08:00 a",
+    "at": 2,
+    "text": "x"
+   },
+   null
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   {
+    "do": "front",
+    "key": "remind",
+    "value": "3"
+   },
+   "---\nremind: 3\n---\n- 08:00 a\n- 08:00 a\n"
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- c"
+   },
+   "- 08:00 a\n- 08:00 a\n- c\n"
+  ],
+  [
+   "---\ntype: day\n---\n# T\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- c"
+   },
+   "---\ntype: day\n---\n# T\n\n- c\n"
+  ],
+  [
+   "---\ntype: day\n---\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- c"
+   },
+   "---\ntype: day\n---\n- c\n"
+  ],
+  [
+   "",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- c"
+   },
+   "- c\n"
+  ],
+  [
+   "# T\n\n## Mon\n\n## Tue\n- x\n",
+   {
+    "do": "add",
+    "heading": "## Mon",
+    "text": "- c"
+   },
+   "# T\n\n## Mon\n- c\n\n## Tue\n- x\n"
+  ],
+  [
+   "# T\nwords\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- c"
+   },
+   "# T\nwords\n\n- c\n"
+  ]
+ ]
+}
