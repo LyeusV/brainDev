@@ -147,10 +147,18 @@ function nth(lines: string[], begin: number, op: Which): number {
   }
   return found.length === op.of ? found[op.at] ?? -1 : -1;
 }
+/** The first line after a row that does not belong to it. A block of code goes whole, or its last fence would hide what comes after. */
+function below(lines: string[], n: number): number {
+  for (n++; n < lines.length && isUnder(lines[n]); n++) if (FENCE.test(lines[n])) {
+    const close = lines.findIndex((x, k) => k > n && FENCE.test(x));
+    if (close > 0) n = close;
+  }
+  return n;
+}
 /** The last line of the table with this head. */
-function tableEnd(lines: string[], columns: string): number {
-  const want = JSON.stringify(cells(columns.split("\n")[0]));
-  let n = lines.findIndex((x, i) => x.trim().startsWith("|") && !lines[i - 1]?.trim().startsWith("|") && i + 1 < lines.length && isRule(lines[i + 1]) && JSON.stringify(cells(x)) === want);
+function tableEnd(lines: string[], code: boolean[], columns: string): number {
+  const head = (x: string) => JSON.stringify(cells(x).map(squeeze)), want = head(columns.split("\n")[0]);
+  let n = lines.findIndex((x, i) => !code[i] && x.trim().startsWith("|") && !lines[i - 1]?.trim().startsWith("|") && i + 1 < lines.length && isRule(lines[i + 1]) && head(x) === want);
   if (n < 0) return -1;
   for (n++; n + 1 < lines.length && lines[n + 1].trim().startsWith("|");) n++;
   return n;
@@ -169,8 +177,7 @@ export function apply(text: string, op: Op): string | null {
     const n = nth(lines, begin, op);
     if (n < 0) return null;
     if (op.text && op.do === "edit") { lines[n] = op.text; return lines.join("\n"); }
-    let end = n + 1;
-    if (!op.line.trimStart().startsWith("|")) while (end < lines.length && isUnder(lines[end])) end++;
+    const end = op.line.trimStart().startsWith("|") ? n + 1 : below(lines, n);
     added = [op.text, ...lines.slice(n + 1, end)].join("\n");
     lines = [...lines.slice(0, n), ...lines.slice(end)];
     if (op.do === "edit") return lines.join("\n");
@@ -183,12 +190,13 @@ export function apply(text: string, op: Op): string | null {
     start = found;
   } else { start = lines.findIndex((x, n) => n >= begin && n < (heads[0] ?? lines.length) && x.startsWith("# ")); if (start < 0) start = begin - 1; }
   const end = heads.find((n) => n > start) ?? lines.length;
-  const table = op.columns ? tableEnd(lines.slice(start + 1, end), op.columns) : -1;
+  const table = op.columns ? tableEnd(lines.slice(start + 1, end), code.slice(start + 1, end), op.columns) : -1;
   if (table >= 0) return [...lines.slice(0, start + table + 2), added, ...lines.slice(start + table + 2)].join("\n");
   let last = -1, keep = start;
   for (let n = start + 1; n < end; n++) {
     if (lines[n].trim()) keep = n;
-    if (!code[n]) if (lines[n].trim().startsWith("|") || ITEM.test(lines[n].trimEnd()) || (last >= 0 && last === n - 1 && isUnder(lines[n]))) last = n;
+    const follows = last >= 0 && last === n - 1;
+    if (code[n] ? follows && (code[n - 1] || isUnder(lines[n])) : lines[n].trim().startsWith("|") || ITEM.test(lines[n].trimEnd()) || (follows && isUnder(lines[n]))) last = n;
   }
   const fresh = op.columns ? [...(last >= 0 ? [""] : []), op.columns, added] : [added];
   if (last >= 0) return [...lines.slice(0, last + 1), ...fresh, ...lines.slice(last + 1)].join("\n");

@@ -51,7 +51,7 @@ def all_(store):
             continue
         try:
             yield rel, store.read(rel)
-        except (NotAllowed, OSError):
+        except (NotAllowed, OSError, ValueError):
             continue
 
 
@@ -74,7 +74,7 @@ def seen(store, wants: list[str]) -> dict[str, str | None]:
         try:
             real = os.path.relpath(os.path.realpath(store.path(rel)), os.path.realpath(store.brain))  # a folder in between may lead there
             out[rel] = None if fsUtil.isPrivate(rel) or fsUtil.isPrivate(real) else store.read(rel)
-        except (NotAllowed, OSError):
+        except (NotAllowed, OSError, ValueError):
             out[rel] = None
     return out
 

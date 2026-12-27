@@ -185,13 +185,14 @@ export const isFresh = (id: string): boolean => fresh.has(id);
 /** It takes something away, and the server refused: the thing is still there (the screens show it again). */
 export const isStillThere = (x: Item): boolean => !!x.refused && x.kind === "act" && ["trash", "trashTask", "deleteItem"].includes(x.action!);
 
-/** What an item stands on: the ids of those before it in the line. */
-function under(item: Item, before: Item[]): string[] {
+/** What an item stands on: the ids of those before it in the line. held: those are not refused, only late; then the order counts too. */
+function under(item: Item, before: Item[], held = false): string[] {
   const path = item.body?.path, of = item.body?.of ?? item.body?.itemId;
-  return before.filter((x) => !isStillThere(x) && !otherRow(item, x) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
+  return before.filter((x) => !isStillThere(x) && (held || !otherRow(item, x)) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
 }
 /** Two changes of a panel, each on a row of its own: the one goes when the other is refused. */
-const otherRow = (a: Item, b: Item): boolean => [a, b].every((x) => x.panel === "panel" && x.action === "edit") && (!a.body.line || ![b.body.line, b.body.text].includes(a.body.line));
+const otherRow = (a: Item, b: Item): boolean => [a, b].every((x) => x.panel === "panel" && x.action === "edit" && !x.big)
+  && (a.body.do === "front" ? b.body.key !== a.body.key : ![a.body.line, a.body.text].some((x) => x && [b.body.line, b.body.text].includes(x)));
 /** The item and all that stand on it. */
 export function chain(id: string): Item[] {
   const items = pending(), out: Item[] = items.filter((x) => x.id === id);
@@ -290,14 +291,15 @@ async function sendOnly(item: Item, file?: Blob): Promise<Result> {
 /** What waits in one line, oldest first, up to the item `until`: its result. The first one that gets no answer ends the round; one whose
  *  file is held by another program there (busy) waits, with those that stand on it, and the others go on. */
 async function round(lane: Lane, until?: string, count = { sent: 0 }): Promise<Result | undefined> {
-  const stuck = new Set<string>(), days = new Set<string>();  // days: "all open items to the next day" waits for them, what is added now must not go along
+  const stuck = new Set<string>(), late = new Set<string>(), days = new Set<string>();  // days: "all open items to the next day" waits for them, what is added now must not go along
   for (const { id } of pending().filter((x) => laneOf(x) === lane)) {
     const items = pending(), at = items.findIndex((x) => x.id === id), item = items[at];
     if (!item) continue;
     const own = item.kind === "plan" ? [item.target] : item.panel === "plans" ? [item.body?.day, item.body?.newDay] : [];
-    if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u)) || own.some((d) => days.has(d))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
+    if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u)) || under(item, items.slice(0, at), true).some((u) => late.has(u)) || own.some((d) => days.has(d))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
     const r = await go(item);
     if (r.queued && !r.busy) return r;
+    if (r.busy) late.add(id);
     if (r.busy && item.action === "moveOpen") own.forEach((d) => d && days.add(d));
     if (r.queued || r.refused) stuck.add(id); else count.sent++;
     if (id === until) return r;

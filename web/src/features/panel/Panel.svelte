@@ -104,6 +104,7 @@
   }
   const STEPS = [0, 5, 10, 15, 30, 60];
   let steps = $derived(one?.now.remind === null || one === undefined || STEPS.includes(one.now.remind) ? STEPS : [...STEPS, one.now.remind].sort((a, b) => a - b));
+  const idOf = (r: Row): string => `${r.at}\n${r.from}\n${r.line}`;
 </script>
 
 {#snippet line(r: Row & { heading?: string }, tickable: boolean, isNow = false, extra = "")}
@@ -156,19 +157,19 @@
       {/if}
 
       {#if kind === "day"}
-        <ul class="flow">{#each rows as r, n (r.from + r.line + r.at)}{@render line(r, true, n === current)}{:else}<li class="muted none">{t("pan.empty")}</li>{/each}</ul>
+        <ul class="flow">{#each rows as r, n (idOf(r))}{@render line(r, true, n === current)}{:else}<li class="muted none">{t("pan.empty")}</li>{/each}</ul>
         {@render plus()}
       {:else if kind === "week"}
         <div class="week">{#each longDays as name, d}
           {@const of = rowsOn(sections, d)}
           <div class="dayCol" class:today={d === weekdayOf(today)} class:bare={!of.length}><h3>{name}{#if d === weekdayOf(today)} <span class="tag ok">{t("pan.today")}</span>{/if}</h3>
-            <ul class="flow">{#each of as r, n (r.from + r.line + r.at)}{@render line(r, false, d === weekdayOf(today) && n === currentRow(of, time) && !!r.end)}{/each}</ul></div>{/each}</div>
+            <ul class="flow">{#each of as r, n (idOf(r))}{@render line(r, false, d === weekdayOf(today) && n === currentRow(of, time) && !!r.end)}{/each}</ul></div>{/each}</div>
         {@render plus()}
       {:else if kind === "table"}
         {#each tables as s, i (i)}
           {#if s.title || (s.days && !byDay)}<h3>{s.title}</h3>{/if}
           <div class="tableWrap"><table><thead><tr><th class="box"></th>{#each heads(s) as c}<th>{c}</th>{/each}</tr></thead>
-            <tbody>{#each s.rows.filter((r) => r.cells) as r (r.from + r.line + r.at)}<tr>
+            <tbody>{#each s.rows.filter((r) => r.cells) as r (idOf(r))}<tr>
               <td class="box"><input class="tick" type="checkbox" checked={ticked.has(r.key)} disabled={readOnly} aria-label={r.key} onchange={(e) => tick(r, (e.target as HTMLInputElement).checked)} /></td>
               {#each heads(s) as _, n}<td onclick={() => openRow(r, s.heading, heads(s), s.columns)} class:done={ticked.has(r.key) && !n}>{#if n}{r.cells![n] ?? ""}{:else}<button class="cell" disabled={readOnly}>{r.cells![n] ?? ""}</button>{/if}</td>{/each}</tr>{/each}</tbody></table></div>
           {@render plus(s)}
@@ -179,10 +180,10 @@
         {#if tables.length && !tables.some((s) => s.days) && byDay}{@render plus()}{/if}
         {#if tables.length && askColumns}<label class="ask"><span class="muted small">{t("pan.columns")}</span><input type="text" bind:value={newColumns} maxlength="300" /></label>{/if}
       {:else if kind === "calendar"}
-        <ul class="flow dates">{#each coming as r (r.from + r.line + r.at)}{@render line(r, false, false, left(r.date!))}{:else}<li class="muted none">{t("pan.emptyAll")}</li>{/each}</ul>
+        <ul class="flow dates">{#each coming as r (idOf(r))}{@render line(r, false, false, left(r.date!))}{:else}<li class="muted none">{t("pan.emptyAll")}</li>{/each}</ul>
         {@render plus()}
-        {#if undated.length}<h3>{t("pan.undated")}</h3><ul class="flow dates">{#each undated as r (r.from + r.line + r.at)}{@render line(r, false)}{/each}</ul>{/if}
-        {#if past.length}<details><summary>{t("pan.past", { n: past.length })}</summary><ul class="flow dates">{#each past as r (r.from + r.line + r.at)}{@render line(r, false)}{/each}</ul></details>{/if}
+        {#if undated.length}<h3>{t("pan.undated")}</h3><ul class="flow dates">{#each undated as r (idOf(r))}{@render line(r, false)}{/each}</ul>{/if}
+        {#if past.length}<details><summary>{t("pan.past", { n: past.length })}</summary><ul class="flow dates">{#each past as r (idOf(r))}{@render line(r, false)}{/each}</ul></details>{/if}
       {:else if kind === "window"}
         {#if !one.window.allowed}<div class="ask row wrap"><span class="grow">{t("pan.reads", { n: one.window.reads.join(", ") })}</span>
           <button class="btn small" disabled={readOnly} onclick={() => p.send("allow", { path: one.path, reads: one.window.reads }, nameOf(one))}>{t("pan.allow")}</button></div>{/if}
