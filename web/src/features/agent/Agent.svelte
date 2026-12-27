@@ -7,9 +7,9 @@
   import Composer from "./Composer.svelte";
   import Items from "./Items.svelte";
   import Past from "./Past.svelte";
-  import { follow, forgetOut, known, leave, live, onVisible, open, order, takeBack, type Machine, type Session } from "./live.svelte";
+  import { follow, forgetOut, known, leave, live, onVisible, open, order, takeBack, wholeOf, type Machine, type Session } from "./live.svelte";
 
-  let list = $state(false), box: HTMLElement | undefined = $state(), stick = $state(true), put = $state("");
+  let list = $state(false), box: HTMLElement | undefined = $state(), stick = $state(true), put = $state<{ text: string; files: any[] } | null>(null), missing = $state(false), root: HTMLElement | undefined = $state(), top = $state(0);
   let one = $derived(nav.arg ? known(nav.arg) : undefined);
   let orders = $derived(live.machines.flatMap((m) => m.orders.map((o) => ({ ...o, machine: m.id }))));
   // A new one that its computer has not taken yet: known only by its first message.
@@ -30,11 +30,44 @@
     return () => { document.removeEventListener("visibilitychange", onVisible); leave(); };
   });
   $effect(() => { const id = nav.arg, off = nav.offline; untrack(() => { if (!off || open.id !== id) follow(id); }); stick = true; });
-  $effect(() => { open.items; waits.length; if (stick && box) box.scrollTop = box.scrollHeight; });
-  const scrolled = () => { stick = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 80; };
+  let held = -1;
+  $effect(() => {
+    open.items; waits.length;
+    if (!stick || !box) return;
+    const end = box.scrollHeight - box.clientHeight, ask = box.querySelector<HTMLElement>(".ask.open");
+    box.scrollTop = held = Math.max(0, ask ? Math.min(end, ask.offsetTop - box.offsetTop - 8) : end);  // a long question from its beginning
+  });
+  const scrolled = () => { stick = !!box && (box.scrollHeight - box.scrollTop - box.clientHeight < 80 || Math.abs(box.scrollTop - held) < 4); };
+  // Just begun or opened: its computer tells of it in a moment.
+  $effect(() => {
+    missing = false;
+    if (!nav.arg || one || first || !live.known) return;
+    const timer = setTimeout(() => { missing = true; }, live.expects === nav.arg ? 20_000 : 3000);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {  // lines above (no connection) take room: the text box stays on the screen
+    if (!root?.parentElement) return;
+    const seen = new ResizeObserver(() => { top = Math.round(root!.getBoundingClientRect().top + window.scrollY); });
+    seen.observe(root.parentElement);
+    return () => seen.disconnect();
+  });
+  let turn = $derived([...open.items].reverse().find((x) => x.k === "user")?.order ?? "");
   backCloses(() => list, () => { list = false; });
 
   function pick(id: string) { list = false; if (id !== nav.arg) go("agent", id); }
+  async function again(w: { id: string; text: string; where: string }) {
+    const whole = wholeOf(w.id, w.text), fresh = !one;
+    await takeBack(nav.arg, w);
+    if (fresh) go("agent");  // it never began: back to a new one
+    put = whole;
+  }
+  async function toDevices() {
+    go("settings");
+    for (let n = 0; n < 30; n++) {
+      await new Promise((done) => setTimeout(done, 100));
+      document.getElementById("devices")?.scrollIntoView();
+    }
+  }
   async function forget() {
     if (!one || !confirm(t("agent.forgetSure"))) return;
     await order(one.machine.id, "forget", { session: one.session.id });
@@ -42,7 +75,9 @@
   }
 </script>
 
-<div class="agent">
+<svelte:window onkeydown={(e) => { if (e.key === "Escape" && list) list = false; }} />
+
+<div class="agent" bind:this={root} style={top ? `--top: ${top}px` : ""}>
   <aside class:open={list}>
     <button class="btn new" onclick={() => pick("")}>{t("agent.new")}</button>
     <ul class="list">
@@ -52,7 +87,7 @@
       {#each sessions as { m, s } (s.id)}
         <li><button class="one" class:on={nav.arg === s.id} onclick={() => pick(s.id)}>
           <span class="what">{s.title || t("agent.new")}</span>
-          <span class="muted small">{#if s.state !== "idle"}<b class="state {s.state}">{t("agent.state." + s.state)}</b> · {/if}{nameOf(m, s.agent)} · {base(s.cwd)}{live.machines.length > 1 ? ` · ${m.name}` : ""}{m.online ? "" : ` (${t("agent.off")})`} · {short(s.at)}</span>
+          <span class="muted small">{#if s.state !== "idle"}<b class="state {s.state}">{t("agent.state." + s.state)}</b>{" · "}{/if}{nameOf(m, s.agent)} · {base(s.cwd)}{live.machines.length > 1 ? ` · ${m.name}` : ""}{m.online ? "" : ` (${t("agent.off")})`} · {short(s.at)}</span>
         </button></li>
       {/each}
       {#if live.known && !sessions.length && !begun.length}<li class="muted small">{t("agent.none")}</li>{/if}
@@ -72,37 +107,37 @@
 
     <div class="flow" bind:this={box} onscroll={scrolled}>
       {#if live.error}<p class="muted">{live.error}</p>{/if}
-      {#if !live.known}<p class="muted">{t(nav.offline ? "offline" : "loading")}</p>
+      {#if !live.known}<p class="muted">{t(nav.offline ? "agent.offline" : "loading")}</p>
       {:else if !live.machines.length}
         <div class="hint"><p>{t("agent.noMachines")}</p><pre>brain feature on agent
 brain connect {location.origin}
 brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
       {:else if !nav.arg}
-        {#if !approved}{#each live.machines as m (m.id)}<div class="hint"><p>{t("agent.notApproved", { name: m.name })} <button class="btn small ghost" onclick={() => go("settings")}>{t("agent.toDevices")}</button></p></div>{/each}
+        {#if !approved}{#each live.machines as m (m.id)}<div class="hint"><p>{t("agent.notApproved", { name: m.name })} <button class="btn small ghost" onclick={toDevices}>{t("agent.toDevices")}</button></p></div>{/each}
         {:else}<p class="big muted">{t("agent.empty")}</p><Past onOpen={pick} {nameOf} />{/if}
       {:else}
         {#if open.loading && one}<p class="muted small">{t("agent.loading")}</p>{/if}
         {#if one}<Items items={open.items} machine={one.machine} session={one.session} />
-        {:else if !first}<p class="muted">{t("agent.gone")}</p>{/if}
+        {:else if missing}<p class="muted">{t("agent.gone")} <button class="btn small ghost" onclick={() => pick("")}>{t("agent.new")}</button></p>
+        {:else if !first}<p class="muted small">{t("agent.loading")}</p>{/if}
         {#each waits as w (w.id)}
-          <div class="mine waits"><div class="text">{w.text}</div>
+          <div class="mine waits"><div class="text">{w.text}{w.text.length === 300 ? "…" : ""}</div>
             <div class="small muted">{w.refused ? t("agent.failed", { e: t("error." + w.refused) }) : t("agent.waits." + w.where)}
-              {#if w.refused || w.where !== "server" || !w.given}<button class="link" onclick={() => { if (w.refused) put = w.text; takeBack(nav.arg, w); }}>{t(w.refused && w.text.length < 300 ? "agent.again" : "agent.takeBack")}</button>{/if}</div></div>
+              {#if w.refused || w.where !== "server" || !w.given || !machine?.online}<button class="link" onclick={() => (w.refused ? again(w) : takeBack(nav.arg, w))}>{t(w.refused ? "agent.again" : "agent.takeBack")}</button>{/if}</div></div>
         {/each}
-        {#if waits.length && machine && !machine.online}<p class="muted small">{t("agent.offNote", { name: machine.name })}</p>{/if}
       {/if}
     </div>
     {#if !stick && open.items.length}<button class="toEnd btn small" onclick={() => { stick = true; box!.scrollTop = box!.scrollHeight; }}>↓ {t("agent.toEnd")}</button>{/if}
     {#if live.known && (one ? one.machine.approved : approved && (!nav.arg || first))}
-      {#key nav.arg}<Composer session={one?.session} machine={one?.machine} id={nav.arg} {works} bind:put {nameOf} />{/key}
+      {#key nav.arg}<Composer session={one?.session} machine={machine} place={one ? undefined : first?.new} id={nav.arg} {works} {turn} bind:put {nameOf} />{/key}
     {:else if one && !one.machine.approved}
-      <p class="hint small">{t("agent.notApproved", { name: one.machine.name })} <button class="btn small ghost" onclick={() => go("settings")}>{t("agent.toDevices")}</button></p>
+      <p class="hint small">{t("agent.notApproved", { name: one.machine.name })} <button class="btn small ghost" onclick={toDevices}>{t("agent.toDevices")}</button></p>
     {/if}
   </section>
 </div>
 
 <style>
-  .agent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.2rem; height: calc(100dvh - var(--headH, 57px) - var(--signH, 33px) - 3rem); min-height: 320px; }
+  .agent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.2rem; height: calc(100dvh - var(--top, 81px) - var(--signH, 33px) - 1.5rem); min-height: 320px; }
   aside { overflow-y: auto; border-right: 1px solid var(--c-divider); padding-right: 0.8rem; }
   .new { width: 100%; justify-content: center; margin-bottom: 0.6rem; }
   .list > li { border: none; padding: 0; }
@@ -127,7 +162,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .toEnd { position: absolute; right: 0.6rem; bottom: 9.5rem; box-shadow: 0 2px 10px var(--c-shadow); }
   .shade { display: none; }
   @media (max-width: 860px) {
-    .agent { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--headH, 57px) - var(--signH, 99px) - 1.2rem); }
+    .agent { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--top, 67px) - var(--signH, 99px) - 0.6rem); }
     .lists { display: inline-flex; }
     aside { position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
     aside.open { transform: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }

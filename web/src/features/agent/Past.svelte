@@ -27,7 +27,7 @@
   }
   async function take(x: any) {
     const session = newId();
-    if (await order(m!.id, "open", { session, agent: who!.id, cwd: where!.path, native: x.native })) onOpen(session);
+    if (await order(m!.id, "open", { session, agent: who!.id, cwd: where!.path, native: x.native })) { live.expects = session; onOpen(session); }
   }
 </script>
 

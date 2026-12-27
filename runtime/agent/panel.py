@@ -58,7 +58,15 @@ def one(h: hub.Hub, ident: str, m: dict, approved: dict, device: str) -> dict:
     a = approved[ident]
     return {"id": ident, "name": a.get("name", "?"), "os": a.get("os", ""), "seen": a.get("seen", 0), "online": h.online(ident), "approved": device in a.get("approved", []),
             "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
-            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode", "ask", "say")} for o in m["orders"]]}
+            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode", "ask", "say")} | whole(o) for o in m["orders"]]}
+
+
+def whole(o: dict) -> dict:
+    """A refused message goes back into the text box: all of it."""
+    if "refused" not in o:
+        return {}
+    said = json.loads(o["order"])
+    return {"text": str(said.get("text") or ""), "files": said.get("files") or []}
 
 
 def order(st, body: dict) -> dict:

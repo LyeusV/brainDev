@@ -60,7 +60,7 @@
   }
 </script>
 
-<section class="card" bind:this={shown}>
+<section class="card" id="devices" style="scroll-margin-top: calc(var(--headH, 57px) + 0.6rem)" bind:this={shown}>
   <h2>{t("devices.title")}</h2>
   {#if error}<p class="muted">{error}</p>{/if}
   {#if d}

@@ -1,25 +1,27 @@
 <script lang="ts">
   // The text box with what the work is given to: computer, agent and folder (chosen once, for a new session), model, effort, permissions, files.
-  import { untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { get, ours, remove, set } from "../../lib/browser";
   import { newId } from "../../lib/drafts";
   import { errorText, t } from "../../lib/i18n";
   import { go, nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
   import { live, order, sendFile, type Machine, type Session } from "./live.svelte";
-  let { session, machine, id, works, put = $bindable(), nameOf }: { session?: Session; machine?: Machine; id: string; works: boolean; put: string; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
+  let { session, machine, place, id, works, turn, put = $bindable(), nameOf }: { session?: Session; machine?: Machine; place?: { agent: string; cwd: string }; id: string; works: boolean; turn: string; put: { text: string; files: any[] } | null; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
 
-  const LAST = () => ours("agentLast"), TEXT = untrack(() => ours("agentText." + (id || "new"))), MAX = 20 * 1024 * 1024;
+  // place: a new session whose computer has not taken it yet; it stays with that computer, agent and folder.
+  const LAST = () => ours("agentLast"), TEXT = untrack(() => ours("agentText." + (id || "new"))), FILES = untrack(() => ours("agentFiles." + (id || "new"))), MAX = 20 * 1024 * 1024;
   let last: Record<string, any> = {};
   try { last = JSON.parse(get(LAST()) ?? "{}"); } catch { /* old value */ }
-  let text = $state(get(TEXT) ?? ""), files = $state<{ name: string; sha: string; size: number }[]>([]), up = $state(0), busy = $state(false);
+  function kept(): any[] { try { return JSON.parse(get(FILES) ?? "[]"); } catch { return []; } }  // they are on the server already
+  let text = $state(get(TEXT) ?? ""), files = $state<{ name: string; sha: string; size: number }[]>(kept()), up = $state(0), busy = $state(false);
   let at = $state<string>(last.machine ?? ""), agent = $state<string>(last.agent ?? ""), cwd = $state<string>(last.cwd ?? ""), own = $state<Record<string, string>>({});
   let input: HTMLTextAreaElement | undefined = $state(), chooser: HTMLInputElement | undefined = $state();
 
   let machines = $derived(live.machines.filter((m) => m.approved));
   let m = $derived(machine ?? machines.find((x) => x.id === at) ?? machines.find((x) => x.online) ?? machines[0]);
-  let who = $derived(m?.agents.find((a) => a.id === (session?.agent ?? agent)) ?? (session ? undefined : m?.agents[0]));
-  let where = $derived(session?.cwd ?? (m?.folders.find((f) => f.path === cwd) ?? m?.folders[0])?.path ?? "");
+  let who = $derived(m?.agents.find((a) => a.id === (session?.agent ?? place?.agent ?? agent)) ?? (session || place ? undefined : m?.agents[0]));
+  let where = $derived(session?.cwd ?? place?.cwd ?? (m?.folders.find((f) => f.path === cwd) ?? m?.folders[0])?.path ?? "");
   // What is chosen here; else what the session has; else, for model and effort of a new one, the last choice. A permission mode is never carried over.
   const choice = (key: "model" | "effort" | "mode"): string => own[key] ?? (session ? session[key] : key === "mode" ? "" : last[`${who?.id}.${key}`]) ?? "";
   let models = $derived(who?.models ?? []), model = $derived(models.some((x) => x.id === choice("model")) || session ? choice("model") : "");
@@ -27,8 +29,11 @@
   let modes = $derived(who?.modes ?? []), mode = $derived(choice("mode")), danger = $derived(!!modes.find((x) => x.id === mode)?.danger);
 
   $effect(() => { if (text) set(TEXT, text); else remove(TEXT); });
-  $effect(() => { if (put) { text = text ? `${text}\n${put}` : put; put = ""; input?.focus(); } });
-  $effect(() => { text; if (input) { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight + 2, window.innerHeight * 0.35)}px`; } });
+  $effect(() => { if (files.length) set(FILES, JSON.stringify(files)); else remove(FILES); });
+  $effect(() => { const p = put; if (p) untrack(() => { text = text ? `${text}\n${p.text}` : p.text; files.push(...p.files); put = null; input?.focus(); }); });
+  let stopping = $derived(!!m && [...m.orders, ...live.out].some((o) => o.kind === "stop" && o.session === id));
+  onMount(() => { if (matchMedia("(pointer: fine)").matches) input?.focus(); });
+  $effect(() => { text; if (input) tick().then(() => { if (input) { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight + 2, window.innerHeight * 0.35)}px`; } }); });
 
   function setMode(e: Event & { currentTarget: HTMLSelectElement }) {
     const want = e.currentTarget.value;
@@ -55,14 +60,17 @@
   async function send() {
     if (!m || !who || busy || up || (!text.trim() && !files.length)) return;
     busy = true;
-    const to = id || newId(), fresh = !session && !live.out.some((x) => x.session === id) && !m.orders.some((x) => x.session === id);
+    const to = id || newId(), was = text, with_ = files.length, fresh = !session && !live.out.some((x) => x.session === id) && !m.orders.some((x) => x.session === id);
     try {
       const sent = await order(m.id, "send", { session: to, text, files: $state.snapshot(files), model, effort, mode, ...(!session ? { new: { agent: who.id, cwd: where } } : {}) });
       if (!sent) return;
       if (fresh) { last = { ...last, machine: m.id, agent: who.id, cwd: where }; }
       last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort };
       set(LAST(), JSON.stringify(last));
-      text = ""; files = []; remove(TEXT);  // now: the box goes when the new session opens
+      if (text === was) text = "";
+      files.splice(0, with_);
+      if (!text) remove(TEXT);  // now: the box goes when the new session opens
+      if (!files.length) remove(FILES);
       if (!id) go("agent", to);
     } catch (e) { show(errorText(e), "error"); } finally { busy = false; }
   }
@@ -79,11 +87,12 @@
     <button class="iconBtn" title={t("agent.attach")} aria-label={t("agent.attach")} disabled={nav.offline} onclick={() => chooser?.click()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     <input type="file" multiple hidden bind:this={chooser} onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
     <textarea rows="1" bind:this={input} bind:value={text} onkeydown={keys} onpaste={paste} maxlength="200000" placeholder={t("agent.write", { name: nameOf(m, who?.id) })} aria-label={t("agent.write", { name: nameOf(m, who?.id) })}></textarea>
-    {#if works && !text.trim() && !files.length}<button class="btn stop" onclick={() => order(machine!.id, "stop", { session: session!.id })}>{t("agent.stop")}</button>
-    {:else}<button class="btn" disabled={!who || busy || !!up || (!text.trim() && !files.length)} onclick={send}>{t("agent.send")}</button>{/if}
+    {#if works}<button class="btn stop" disabled={stopping} onclick={() => order(machine!.id, "stop", { session: session!.id, turn })}>{t(stopping ? "agent.stopping" : "agent.stop")}</button>{/if}
+    {#if !works || text.trim() || files.length}<button class="btn" disabled={!who || busy || !!up || (!text.trim() && !files.length)} onclick={send}>{t("agent.send")}</button>{/if}
   </div>
+  {#if session?.state === "asks" && (text.trim() || files.length)}<p class="muted small" role="status">{t("agent.asksNote")}</p>{/if}
   <div class="choices">
-    {#if !session}
+    {#if !session && !place}
       <select aria-label={t("agent.machine")} value={m?.id} onchange={(e) => { at = e.currentTarget.value; own = {}; }}>{#each machines as x (x.id)}<option value={x.id}>{x.name}{x.online ? "" : ` (${t("agent.off")})`}</option>{/each}</select>
       <select aria-label={t("agent.agent")} value={who?.id} onchange={(e) => { agent = e.currentTarget.value; own = {}; }}>{#each m?.agents ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select>
       <select aria-label={t("agent.folder")} title={where} value={where} onchange={(e) => { cwd = e.currentTarget.value; }}>{#each m?.folders ?? [] as f (f.path)}<option value={f.path}>{f.name}</option>{/each}</select>
@@ -106,6 +115,7 @@
   .stop { background: var(--c-danger); color: #fff; }
   .choices { display: flex; gap: 0.3rem; flex-wrap: wrap; align-items: center; margin-top: 0.25rem; }
   .choices select { width: auto; max-width: min(12rem, 46%); padding: 0.2rem 0.45rem; font-size: 0.8rem; border-radius: 999px; background: var(--c-bg); color: var(--c-textMuted); text-overflow: ellipsis; }
+  @media (pointer: coarse) { .choices select { min-height: 2.1rem; } }
   .danger .mode { border-color: var(--c-danger); color: var(--c-danger); }
   .x { background: none; border: none; cursor: pointer; padding: 0 0.2rem; }
 </style>

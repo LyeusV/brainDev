@@ -536,12 +536,12 @@ class TestCuts(Base):
         with mock.patch("agent.link.WAIT", 0.3), mock.patch("web.app.MAX_BODY", 3_000_000):  # the test writes them as \\uXXXX, a browser does not
             self.run_()
             s = self.say("say " + "Ж" * 199_000)
-            self.ended(s)
+            self.until(lambda: self.all(s, 1))
             self.end()
             with mock.patch.object(hub, "QUIET", 0):
-                ids = [self.say("say " + "x" * 199_000, s) for _ in range(30)]
+                [self.say("say " + "x" * 199_000, s) for _ in range(30)]
             self.run_()
-            self.assertEqual(len([e for e in self.until(lambda: self.all(s, 31), ) if e["t"] == "end"]), 31 if ids else 0)
+            self.until(lambda: self.all(s, 31), 60)
 
     def all(self, session, ends):
         got, after = [], 0

@@ -8,7 +8,7 @@
   let { items, machine, session }: { items: Item[]; machine: Machine; session: Session } = $props();
   let works = $derived(["running", "asks"].includes(session.state));
   /** Links to files of that computer lead nowhere here. */
-  const click = (e: MouseEvent) => { const a = (e.target as HTMLElement).closest?.("a"); if (a && !/^https?:/i.test(a.getAttribute("href") ?? "")) e.preventDefault(); };
+  const click = (e: MouseEvent) => { if ((e.target as HTMLElement).matches?.('input[type="checkbox"]') && !(e.target as HTMLElement).closest(".ask")) e.preventDefault(); const a = (e.target as HTMLElement).closest?.("a"); if (a && !/^https?:/i.test(a.getAttribute("href") ?? "")) e.preventDefault(); };
   const failed = (code = "") => { const say = t("agent.error." + code); return say.startsWith("agent.error.") ? code : say; };
 </script>
 
@@ -20,7 +20,7 @@
     {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>
     {:else if x.k === "think"}<details class="tool"><summary class="muted small">{t("agent.think")}</summary><div class="muted small pre">{x.text}</div></details>
     {:else if x.k === "tool"}
-      <details class="tool"><summary class="small"><span class="mark {x.ok === undefined ? (works ? 'runs' : '') : x.ok ? 'ok' : 'bad'}"></span><b>{x.name}</b> <span class="mono">{x.title}</span></summary>
+      <details class="tool"><summary class="small"><span class="mark {x.ok === undefined ? (works ? 'runs' : '') : x.ok ? 'ok' : 'bad'}" role="img" aria-label={x.ok === undefined ? "" : t(x.ok ? "agent.ok" : "agent.bad")}></span><b>{x.name}</b> <span class="mono">{x.title}</span></summary>
         {#if x.input}<div class="label">{t("agent.input")}</div><pre class="note">{x.input}</pre>{/if}
         {#if x.ok === undefined}<p class="muted small">{works ? t("agent.runs") : ""}</p>{:else if x.out}<div class="label">{t("agent.output")}</div><pre class="note">{x.out}</pre>{/if}</details>
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />

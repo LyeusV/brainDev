@@ -1,7 +1,7 @@
 // What the server has of the user's computers, always fresh: one question that waits for news, again and again. A cut connection only
 // makes it later: each question says the last number this page has.
 import { ApiError, api, later } from "../../lib/api";
-import { get, ours, remove, set } from "../../lib/browser";
+import { get, keys, ours, remove, set } from "../../lib/browser";
 import { newId } from "../../lib/drafts";
 import { errorText, t } from "../../lib/i18n";
 import { nav } from "../../lib/nav.svelte";
@@ -13,9 +13,11 @@ export type Agent = { id: string; name: string; models?: { id: string; name: str
 export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[] };
 export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
-type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; at: number; body: any; refused?: string; sent?: number };
+type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; ask?: string; say?: string; at: number; body: any; refused?: string; sent?: number };
 
-class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error = $state(""); device = ""; out = $state.raw<Out[]>([]); }
+class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error = $state(""); device = ""; out = $state.raw<Out[]>([]);
+  expects = $state("");  // a session that was opened a moment ago: its computer has yet to tell of it
+}
 export const live = new Live();
 /** The open session: its entries as items. */
 class Open { id = ""; loading = $state(false); items = $state.raw<Item[]>([]); }
@@ -71,25 +73,32 @@ export const known = (id: string): { machine: Machine; session: Session } | unde
 };
 
 // ---- orders ----
-const KEY = () => ours("agentOut");
-let loaded = "";
-function load(): void {
-  if (loaded === KEY()) return;
-  loaded = KEY();
-  try { live.out = JSON.parse(get(loaded) ?? "[]").filter((x: Out) => !x.sent); } catch { live.out = []; }
+// Each in a place of its own in the browser: two tabs never write over each other's, and what one takes back is gone for both.
+const KEY = (id = "") => ours("agentOut." + id);
+let loaded = false;
+function read(): Out[] {
+  const all: Out[] = [];
+  for (const key of keys()) if (key.startsWith(KEY())) try { all.push(JSON.parse(get(key)!)); } catch { /* not ours */ }
+  return all.sort((a, b) => a.at - b.at);
 }
-function save(now: Out[]): void { live.out = now; if (now.length) set(KEY(), JSON.stringify(now)); else remove(KEY()); }
-export function forgetOut(id: string): void { save(live.out.filter((x) => x.id !== id)); }
-export function forgetAll(): void { for (const m of ["agentOut", "agentLast"]) remove(ours(m)); live.out = []; live.machines = []; had.clear(); rev = ""; }
+function load(): void {
+  for (const x of loaded ? [] : read()) if (x.sent && Date.now() - x.sent > 10_000) remove(KEY(x.id));
+  loaded = true;
+  live.out = read();
+}
+function keep(x: Out): void { set(KEY(x.id), JSON.stringify(x)); load(); }
+export function forgetOut(id: string): void { remove(KEY(id)); load(); }
+window.addEventListener("storage", (e) => { if (loaded && (e.key === null || e.key.startsWith(KEY()))) load(); });
+export function forgetAll(): void { for (const key of keys()) if (key.startsWith(ours("agent"))) remove(key); live.out = []; live.machines = []; had.clear(); rev = ""; }
 
-/** Signs an order and sends it; without a connection it waits here. Returns its id, "" when this browser cannot sign. */
+/** Signs an order and keeps it here until the server has it; it is sent right away when there is a connection. Returns its id, "" when this browser cannot sign. */
 export async function order(machine: string, kind: string, more: Record<string, any>): Promise<string> {
   const id = newId(), device = live.device || ((await me())?.id ?? "");
   if (!device) { show(t("agent.noKey"), "error"); return ""; }
   const text = JSON.stringify({ id, machine, since: live.machines.find((m) => m.id === machine)?.since ?? "", at: Math.floor(Date.now() / 1000), kind, ...more });
   const body = { device, order: text, sig: await sign("brain-agent|" + text) };
-  save([...live.out, { id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, at: Date.now(), body }]);
-  await sendAll();
+  keep({ id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, ask: more.ask, say: more.option, at: Date.now(), body });
+  sendAll();
   return id;
 }
 /** A file for a message goes to the server; the name of this device and its signature go with it, others may put nothing there. */
@@ -99,31 +108,39 @@ export async function sendFile(f: File, sha: string): Promise<void> {
 }
 let sending: Promise<void> | null = null;
 /** One after the other, in their order. */
-export function sendAll(): Promise<void> { return (sending ??= go().finally(() => { sending = null; })); }
+export function sendAll(): Promise<void> { return (sending ??= alone(go).finally(() => { sending = null; })); }
+/** One tab at a time. */
+const alone = (run: () => Promise<void>): Promise<void> => (navigator.locks ? navigator.locks.request(KEY(), run) as Promise<void> : run());
 async function go(): Promise<void> {
-  for (let x; (x = live.out.find((o) => !o.refused && !o.sent));) {
+  for (let x; (x = read().find((o) => !o.refused && !o.sent));) {
     if (x.kind !== "send" && Date.now() - x.at > 120_000) { forgetOut(x.id); continue; }  // a stop or an answer from long ago
     const it = x;
     try {
       await api.act("agent", "order", x.body);
       if (x.kind !== "send") { forgetOut(x.id); continue; }
-      save(live.out.map((o) => (o.id === it.id ? { ...o, sent: Date.now() } : o)));  // it stays on the screen until the server's list has it
+      if (get(KEY(it.id))) keep({ ...it, sent: Date.now() });  // it stays on the screen until the server's list has it
       setTimeout(() => forgetOut(it.id), 10_000);
     }
     catch (e) {
-      const code = e instanceof ApiError ? e.code : "other", id = x.id;
+      const code = e instanceof ApiError ? e.code : "other";
       if (code !== "notApproved" && later(e)) return;  // later, with the next answer of the server
-      if (x.kind === "send") save(live.out.map((o) => (o.id === id ? { ...o, refused: code } : o)));
-      else { forgetOut(id); show(errorText(e), "error"); }
+      if (x.kind === "send") { if (get(KEY(it.id))) keep({ ...it, refused: code }); }
+      else { forgetOut(it.id); show(errorText(e), "error"); }
     }
   }
+}
+
+/** The whole message of a refused order: what is on the screen may be cut. */
+export function wholeOf(id: string, fallback: string): { text: string; files: any[] } {
+  const mine = live.out.find((x) => x.id === id), theirs = live.machines.flatMap((m) => m.orders).find((o) => o.id === id);
+  try { const o = JSON.parse(mine!.body.order); return { text: o.text, files: o.files ?? [] }; } catch { return { text: theirs?.text ?? fallback, files: theirs?.files ?? [] }; }
 }
 
 /** Takes a waiting message away, wherever it is now. */
 export async function takeBack(session: string, w: { id: string; where: string }): Promise<void> {
   try {
     if (w.where === "here") return forgetOut(w.id);
-    if (w.where === "server") return void (await api.act("agent", "drop", { id: w.id }));
+    if (w.where === "server") { await api.act("agent", "drop", { id: w.id }); return forgetOut(w.id); }
     const at = known(session);
     if (at) await order(at.machine.id, "unsend", { session, order: w.id });
   } catch (e) { show(errorText(e), "error"); }
