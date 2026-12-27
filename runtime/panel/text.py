@@ -183,20 +183,24 @@ def setFront(text: str, key: str, value: str) -> str:
 
 def apply(text: str, op: dict) -> str:
     """op.do: "edit" (line, at: which of the same lines, text: the new line, '' deletes it with what is indented under it), "add" (heading:
-    the section's whole line, '' the rows before the first; text; columns: the table's head line when the section has no table), "front"
-    (key, value). Raises Gone."""
+    the section's whole line, '' the rows before the first; text; columns: the table's head line when the section has no table), "move"
+    (line, at and the ones of "add": from one section to another, with what is indented under it), "front" (key, value). Raises Gone."""
     if op["do"] == "front":
         return setFront(text, op["key"], op["value"])
     lines = text.split("\n")
-    if op["do"] == "edit":
+    if op["do"] in ("edit", "move"):
         n = nth(lines, op["line"], op.get("at", 0))
-        if op["text"]:
+        if op["text"] and op["do"] == "edit":
             lines[n] = op["text"]
             return "\n".join(lines)
         end = n + 1
         while end < len(lines) and lines[end].strip() and lines[end][:1] in " \t" and not op["line"].lstrip().startswith("|"):
             end += 1
-        return "\n".join(lines[:n] + lines[end:])
+        under, lines = lines[n + 1:end], lines[:n] + lines[end:]
+        text = "\n".join(lines)
+        if op["do"] == "edit":
+            return text
+        op = {**op, "text": "\n".join([op["text"], *under])}
     _, begin = front(text)
     code = coded(lines)
     heads = [n for n in range(begin, len(lines)) if not code[n] and HEAD.match(lines[n])]

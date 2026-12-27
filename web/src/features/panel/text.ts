@@ -105,23 +105,27 @@ export function rowsOn(sections: Section[], weekday: number): (Row & { heading: 
 }
 
 // ---- changing ----
-export type Op = { do: "edit"; line: string; at: number; text: string } | { do: "add"; heading: string; text: string; columns?: string } | { do: "front"; key: string; value: string };
+export type Op = { do: "edit"; line: string; at: number; text: string } | { do: "add"; heading: string; text: string; columns?: string }
+  | { do: "move"; line: string; at: number; heading: string; text: string; columns?: string } | { do: "front"; key: string; value: string };
 
 /** The note after the change; null: the line is not there any more. */
 export function apply(text: string, op: Op): string | null {
-  const [, begin] = front(text), lines = text.split("\n");
+  const [, begin] = front(text);
+  let lines = text.split("\n"), added = op.do === "front" ? "" : op.text;
   if (op.do === "front") {
     if (!begin) return op.value ? `---\n${op.key}: ${op.value}\n---\n${text}` : text;
     const kept = lines.slice(1, begin - 1).filter((x) => x.split(":")[0].trim().toLowerCase() !== op.key);
     return [lines[0], ...kept, ...(op.value ? [`${op.key}: ${op.value}`] : []), ...lines.slice(begin - 1)].join("\n");
   }
-  if (op.do === "edit") {
+  if (op.do === "edit" || op.do === "move") {
     const n = lines.map((x, i) => (x.trimEnd() === op.line ? i : -1)).filter((i) => i >= 0)[op.at];
     if (n === undefined) return null;
-    if (op.text) { lines[n] = op.text; return lines.join("\n"); }
+    if (op.text && op.do === "edit") { lines[n] = op.text; return lines.join("\n"); }
     let end = n + 1;
     if (!op.line.trimStart().startsWith("|")) while (end < lines.length && lines[end].trim() && /^[ \t]/.test(lines[end])) end++;
-    return [...lines.slice(0, n), ...lines.slice(end)].join("\n");
+    added = [op.text, ...lines.slice(n + 1, end)].join("\n");
+    lines = [...lines.slice(0, n), ...lines.slice(end)];
+    if (op.do === "edit") return lines.join("\n");
   }
   let inside = false;
   const code = lines.map((x) => { const mark = FENCE.test(x), now = inside || mark; if (mark) inside = !inside; return now; });
@@ -129,7 +133,7 @@ export function apply(text: string, op: Op): string | null {
   let start: number;
   if (op.heading) {
     const found = heads.find((n) => lines[n].trim() === op.heading);
-    if (found === undefined) return `${lines.join("\n").replace(/\n+$/, "")}\n\n${op.heading}\n${op.columns ? op.columns + "\n" : ""}${op.text}\n`;
+    if (found === undefined) return `${lines.join("\n").replace(/\n+$/, "")}\n\n${op.heading}\n${op.columns ? op.columns + "\n" : ""}${added}\n`;
     start = found;
   } else { start = lines.findIndex((x, n) => n >= begin && x.startsWith("# ")); if (start < 0) start = begin - 1; }
   const end = heads.find((n) => n > start) ?? lines.length;
@@ -138,7 +142,7 @@ export function apply(text: string, op: Op): string | null {
     if (lines[n].trim()) keep = n;
     if (!code[n]) if (lines[n].trim().startsWith("|") || ITEM.test(lines[n]) || (last >= 0 && last === n - 1 && /^[ \t]/.test(lines[n]) && lines[n].trim())) last = n;
   }
-  const fresh = [...(op.columns && !lines.slice(start + 1, end).some((x) => x.trim().startsWith("|")) ? op.columns.split("\n") : []), op.text];
+  const fresh = [...(op.columns && !lines.slice(start + 1, end).some((x) => x.trim().startsWith("|")) ? op.columns.split("\n") : []), added];
   if (last >= 0) return [...lines.slice(0, last + 1), ...fresh, ...lines.slice(last + 1)].join("\n");
   keep++;
   const gap = keep > start + 1 || (!op.heading && start >= begin) ? [""] : [], rest = lines.slice(keep);

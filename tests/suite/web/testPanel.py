@@ -3,17 +3,21 @@
 import json
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import DATA, ROOT
+from tests.helpers import DATA, ROOT, RUNTIME
 from core import features, settings  # noqa: E402
 from panel import panel, remind, window  # noqa: E402
 from panel import text as T  # noqa: E402
 from sync import merge  # noqa: E402
+from web.app import Request, Web  # noqa: E402
 from web.panels.base import PanelError  # noqa: E402
 from web.store import Store  # noqa: E402
 
@@ -147,6 +151,37 @@ class TestPanel(unittest.TestCase):
         self.assertRaises(PanelError, panel.allow, self.store, {"path": "panels/w.md", "reads": w["reads"]})
         panel.allow(self.store, {"path": "panels/w.md", "reads": []})
         self.assertNotIn(panel.READS, settings.read(self.brain))
+
+    def testOnThePage(self):
+        """On: its own screen, also on the local page; a window comes with its own closed headers. Off: nothing of it."""
+        self.assertIn("panel", Web(self.store, "1").panels())
+        access = mock.Mock(host="brain.example.com", identity=lambda *_: "me@example.com")
+        web = Web(self.store, "1", access=access)
+        self.write("w", "---\ntype: window\n---\n```html\n<b>hi</b>\n```\n")
+
+        def get(path):
+            h = Message()
+            h["Host"] = "brain.example.com"
+            return web.handle(Request("GET", path, h))
+        self.assertIn("panel", web.panels())
+        r = get("/api/panel/window?path=panels/w.md")
+        heads = {k.lower(): v for k, v in dict(r.headers).items()}
+        self.assertEqual((r.status, heads["x-frame-options"]), (200, "SAMEORIGIN"))
+        self.assertTrue(heads["content-security-policy"].startswith("sandbox allow-scripts; default-src 'none'"))
+        for bad in ("panels/myDay.md", "notes/x.md", "panels/../w.md", "panels/none.md"):
+            self.assertGreaterEqual(get(f"/api/panel/window?path={bad}").status, 400, bad)
+        settings.put(self.brain, "features", None)
+        self.assertNotIn("panel", web.panels())
+        self.assertEqual((get("/api/panel").status, get("/api/panel/window?path=panels/w.md").status), (404, 404))
+
+    def testFolderDeleted(self):
+        copy = Path(self.brain).parent / "runtime"
+        shutil.copytree(RUNTIME, copy, ignore=shutil.ignore_patterns("__pycache__", "static"))
+        shutil.rmtree(copy / "panel")
+        code = ("import sys; sys.path.insert(0, r'%s')\nfrom pathlib import Path\nfrom core import features\nfrom web.app import Web\nfrom web import serve\nfrom sync import merge\n"
+                "from context import recall\nb = Path(r'%s')\nprint(features.on(b), sorted(features.panels(b)), features.call(b, 'panel', 'minute'))") % (copy, self.brain)
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), "['notify'] ['devices', 'notify'] None", out.stderr)
 
 
 if __name__ == "__main__":

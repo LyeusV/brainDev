@@ -70,9 +70,9 @@
     }
     const heading = moved || !r ? (f.days.join() === start.days.join() ? sheet!.heading : headingFor(sections, f.days, shortDays)) : sheet!.heading;
     const head = columns.length ? { columns: `${tableLine(columns)}\n|${columns.map(() => "---|").join("")}` } : {};
-    if (!(await edit({ do: "add", heading, text, ...head }, label))) return false;
-    newColumns = "";
-    return !r || !!(await edit({ do: "edit", line: r.line, at: r.at, text: "" }, label));  // to other days: there first, then away from here
+    const out = await edit(r ? { do: "move", line: r.line, at: r.at, heading, text, ...head } : { do: "add", heading, text, ...head }, label);
+    if (out) newColumns = "";
+    return !!out;
   }
   const deleteRow = () => { const r = sheet?.row; if (r) edit({ do: "edit", line: r.line, at: r.at, text: "" }, r.key); };
   async function trash() {
@@ -199,7 +199,7 @@
 <style>
   .tabs { margin-bottom: 1rem; gap: 0.5rem; }
   .tabs .pick { padding: 0.4rem 0.9rem; }
-  h2 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+  h2 { margin: 0 0 0.3rem; font-size: 1.15rem; overflow-wrap: anywhere; }
   .make { display: grid; gap: 1rem; }
   .make p { margin: 0; }
   .types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.6rem; }

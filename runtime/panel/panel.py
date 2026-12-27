@@ -110,13 +110,14 @@ def tick(store, body: dict) -> dict:
 def edit(store, body: dict) -> dict:
     """{path, do, ...}: one line of the note (text.apply)."""
     rel, do = panelPath(store, body.get("path")), body.get("do")
-    if do == "edit":
+    op = {}
+    if do in ("edit", "move"):
         op = {"do": do, "line": line(body.get("line")), "at": body.get("at", 0), "text": line(body.get("text"))}
         if not op["line"].strip() or not isinstance(op["at"], int) or op["at"] < 0:
             raise PanelError(400, "badInput")
-    elif do == "add":
+    if do in ("add", "move"):
         columns = body.get("columns") or ""
-        op = {"do": do, "heading": line(body.get("heading") or "").strip(), "text": line(body.get("text")),
+        op = {**op, "do": do, "heading": line(body.get("heading") or "").strip(), "text": line(body.get("text")),
               "columns": "\n".join(line(x) for x in columns.split("\n")) if isinstance(columns, str) else ""}
         if not op["text"].strip() or op["heading"] and not panelText.HEAD.match(op["heading"]) or op["columns"].count("\n") > 1:
             raise PanelError(400, "badInput")
@@ -124,7 +125,7 @@ def edit(store, body: dict) -> dict:
         op = {"do": do, "key": "remind", "value": line(body.get("value"))}
         if op["value"] and not (op["value"].isdecimal() and int(op["value"]) <= 1440):
             raise PanelError(400, "badInput")
-    else:
+    if not op:
         raise PanelError(400, "badInput")
     try:
         store.update(rel, lambda text: panelText.apply(text, op), LOCK, None)

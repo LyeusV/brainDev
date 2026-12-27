@@ -725,6 +725,51 @@
    "---\ntype: table\n---\n# Spor\nBir not.\n\n| h |\n|---|\n| a |\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n"
   ],
   [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "move",
+    "line": "- 22:00-22:45 Kitap oku",
+    "at": 0,
+    "heading": "## Mon-Fri",
+    "text": "- 22:00 Kitap"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n- 22:00 Kitap\n  sayfa 30\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "move",
+    "line": "- 08:00 PC başında",
+    "at": 0,
+    "heading": "",
+    "text": "- 08:00 PC başında"
+   },
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n- 08:00 PC başında\n\n## Mon-Fri\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n"
+  ],
+  [
+   "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
+   {
+    "do": "move",
+    "line": "- yok",
+    "at": 0,
+    "heading": "",
+    "text": "- a"
+   },
+   null
+  ],
+  [
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
+   {
+    "do": "move",
+    "line": "| Fly | 3 | |",
+    "at": 0,
+    "heading": "## Cuma",
+    "text": "| Fly | 3 |  |",
+    "columns": "| Hareket | Set | Kg |\n|---|---|---|"
+   },
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n\n## Cuma\n| Hareket | Set | Kg |\n|---|---|---|\n| Fly | 3 |  |\n"
+  ],
+  [
    "- 08:00 a\n- 08:00 a\n",
    {
     "do": "edit",
