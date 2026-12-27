@@ -132,8 +132,8 @@ class Hub:
             if f.name != "server.json":
                 m = load(f)
                 self.machines[f.stem] = {"folders": [], "agents": [], "sessions": {}, "orders": [], "at": 0, **m}
-        self.heard, self.open, self.watching, self.looks = {}, {}, {}, {}
-        self.count, self.boot = 0, secrets.token_hex(4)
+        self.heard, self.open, self.watching, self.looks, self.turns = {}, {}, {}, {}, {}
+        self.count, self.boot = 0, secrets.token_hex(4)  # turns: {device: how often its page looked away}
 
     # --- the page looks at rev: another one means that something but the texts changed ---
     def rev(self) -> str:

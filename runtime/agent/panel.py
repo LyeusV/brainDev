@@ -5,6 +5,7 @@ there was one, without its text."""
 import hashlib
 import json
 import time
+import zlib
 
 from agent import hub, orders
 from agent.journal import ID
@@ -31,16 +32,18 @@ def data(st, query: dict) -> dict:
         after = max(0, int(query.get("after") or 0))
     except ValueError:
         raise PanelError(400, "badInput") from None
-    approved = store.read(st.brain)["machines"]
     end = time.monotonic() + (WAIT if query.get("wait") else 0)
     with hub.CHANGED:
+        turn = h.turns.get(device, 0)
         while True:
             there = bool(session) and h.owner(session) is not None
-            if there and query.get("wait") and device:
+            if there and query.get("wait") and device and h.turns.get(device, 0) == turn:
                 h.watching.setdefault(session, {})[device] = time.monotonic()
-            last, rev = h.log(session).last if there else 0, h.rev()
+            approved = store.read(st.brain)["machines"]
+            known = "".join(f"{i}{a.get('name')}{device in a.get('approved', [])}" for i, a in approved.items())
+            last, rev = h.log(session).last if there else 0, f"{h.rev()}.{zlib.crc32(known.encode()):x}"
             left = end - time.monotonic()
-            if rev != query.get("rev") or last > after or left <= 0:
+            if rev != query.get("rev") or last > after or left <= 0 or h.turns.get(device, 0) != turn:
                 break
             hub.CHANGED.wait(min(left, STEP))
         out = {"rev": rev, "last": last}
@@ -110,6 +113,18 @@ def drop(st, body: dict) -> dict:
     return {"ok": True}  # it is gone already
 
 
+def away(st, body: dict) -> dict:
+    """The page of this device is hidden or shows something else: its questions end, and it wants notifications again."""
+    h, device = hub.of(st.brain), body.get("device")
+    if isinstance(device, str) and device in store.read(st.brain)["devices"]:
+        with hub.CHANGED:
+            h.turns[device] = h.turns.get(device, 0) + 1
+            for seen in h.watching.values():
+                seen.pop(device, None)
+            hub.CHANGED.notify_all()
+    return {"ok": True}
+
+
 def look(st, body: dict) -> dict:
     """The answer to a `look`, when it is there."""
     with hub.CHANGED:
@@ -126,6 +141,6 @@ def upload(st, body: dict) -> dict:
     return {"sha": sha, "size": len(raw)}
 
 
-ACTIONS = {"order": order, "drop": drop, "look": look, "upload": upload}
+ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "upload": upload}
 READS = tuple(ACTIONS)  # nothing of it is written into the brain: also on a read-only page, and without the lock of the notes
 assert orders.LIFE < hub.FILE_DAYS * 86400

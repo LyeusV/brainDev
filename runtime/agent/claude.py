@@ -214,7 +214,8 @@ def question(job: Job, q: dict, out: Path) -> None:
 def verdict(a: dict | None, data: dict) -> dict:
     if a and a.get("option") in ("allow", "always"):
         return {"behavior": "allow", "updatedInput": data}
-    return {"behavior": "deny", "message": (a or {}).get("message") or "The user said no."}
+    said = (a or {}).get("message")  # Claude shows it to the model as an error: it must be clear whose words these are
+    return {"behavior": "deny", "message": f"The user looked at this and said no. The user's own words: {said}" if said else "The user looked at this and said no."}
 
 
 # ---- sessions of the terminal ----

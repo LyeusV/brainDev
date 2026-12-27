@@ -14,7 +14,7 @@ from devices.link import WAIT, heard, known
 from web.panels.base import PanelError
 
 SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error")
-WATCHED = 40  # seconds: a page that shows this session needs no notification
+WATCHED = 10  # seconds: a page that shows this session needs no notification
 
 
 def agent(st, body: dict) -> dict:

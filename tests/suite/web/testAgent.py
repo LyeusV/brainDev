@@ -139,7 +139,7 @@ class TestWork(Base):
         second = ask(1)  # the same command is not asked again, another one is
         self.assertEqual(second["title"], "ls")
         self.give("answer", session=s, ask=second["id"], option="deny", message="not now")
-        self.assertEqual(self.text(self.ended(s)), "[allow:][allow:][deny:not now]")
+        self.assertEqual(self.text(self.ended(s)), "[allow:][allow:][deny:The user looked at this and said no. The user's own words: not now]")
         s = self.say("question;plan")
         q = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]
         self.give("answer", session=s, ask=q["id"], answers={"0": ["B"]})

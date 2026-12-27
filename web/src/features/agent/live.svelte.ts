@@ -1,0 +1,125 @@
+// What the server has of the user's computers, always fresh: one question that waits for news, again and again. A cut connection only
+// makes it later: each question says the last number this page has.
+import { ApiError, api, later } from "../../lib/api";
+import { get, ours, remove, set } from "../../lib/browser";
+import { newId } from "../../lib/drafts";
+import { errorText, t } from "../../lib/i18n";
+import { nav } from "../../lib/nav.svelte";
+import { show } from "../../lib/toast.svelte";
+import { me, sign } from "../devices/device";
+import { grown, type Item } from "./chat";
+
+export type Agent = { id: string; name: string; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; modes?: { id: string; name: string; danger?: boolean }[] };
+export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[] };
+export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[] };
+/** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
+type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; at: number; body: any; refused?: string; sent?: number };
+
+class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error = $state(""); device = ""; out = $state.raw<Out[]>([]); }
+export const live = new Live();
+/** The open session: its entries as items. */
+class Open { id = ""; loading = $state(false); items = $state.raw<Item[]>([]); }
+export const open = new Open();
+const had = new Map<string, { last: number; items: Item[] }>();  // the ones looked at before: going back shows them at once
+let run = 0, rev = "", wake = (): void => {};
+
+const visible = (): boolean => document.visibilityState === "visible" && !nav.offline;
+const pause = (ms: number) => new Promise<void>((done) => { const timer = setTimeout(done, ms); wake = () => { clearTimeout(timer); done(); }; });
+
+/** Shows this session ("" none) and follows it until leave(). */
+export function follow(id: string): void {
+  if (run) away();  // the question that waits for the session before
+  const mine = ++run, was = had.get(id);
+  open.id = id; open.items = was?.items ?? []; open.loading = !!id && !was;
+  wake();
+  loop(mine, id);
+}
+export function leave(): void { run++; wake(); away(); }
+/** This page does not look any more: the server ends its question and may send this device notifications. */
+function away(): void { if (live.device && !nav.offline) api.act("agent", "away", { device: live.device }).catch(() => {}); }
+export function onVisible(): void { if (visible()) wake(); else away(); }
+
+async function loop(mine: number, id: string): Promise<void> {
+  live.device ||= (await me())?.id ?? "";
+  load();
+  for (let tries = 0, first = true; mine === run;) {
+    if (!visible()) { await pause(60_000); first = true; continue; }
+    const last = had.get(id)?.last ?? 0;
+    try {
+      const out = await api.panel("agent", { device: live.device, rev, ...(id ? { session: id, after: String(last) } : {}), ...(first ? {} : { wait: "1" }) }, 40_000);
+      if (mine !== run) return;
+      if (out.machines) live.machines = out.machines;
+      rev = out.rev; live.known = true; live.error = ""; tries = 0; first = false;
+      if (id) {
+        const now = had.get(id) ?? { last: 0, items: [] };
+        if (out.entries?.length) had.set(id, { last: out.entries.at(-1).n, items: grown(now.items, out.entries.filter((e: any) => e.n > now.last)) });
+        else if (!had.has(id) && known(id)) had.set(id, now);
+        open.items = had.get(id)?.items ?? [];
+        open.loading = (had.get(id)?.last ?? 0) < out.last;
+      }
+      if (live.out.some((x) => !x.refused && !x.sent)) sendAll();
+    } catch (e) {
+      if (mine !== run) return;
+      if (!later(e)) live.error = errorText(e);
+      await pause(Math.min(15_000, 1000 * 2 ** tries++));
+      first = true;
+    }
+  }
+}
+export const known = (id: string): { machine: Machine; session: Session } | undefined => {
+  for (const machine of live.machines) { const session = machine.sessions.find((s) => s.id === id); if (session) return { machine, session }; }
+};
+
+// ---- orders ----
+const KEY = () => ours("agentOut");
+let loaded = "";
+function load(): void {
+  if (loaded === KEY()) return;
+  loaded = KEY();
+  try { live.out = JSON.parse(get(loaded) ?? "[]").filter((x: Out) => !x.sent); } catch { live.out = []; }
+}
+function save(now: Out[]): void { live.out = now; if (now.length) set(KEY(), JSON.stringify(now)); else remove(KEY()); }
+export function forgetOut(id: string): void { save(live.out.filter((x) => x.id !== id)); }
+export function forgetAll(): void { for (const m of ["agentOut", "agentLast"]) remove(ours(m)); live.out = []; live.machines = []; had.clear(); rev = ""; }
+
+/** Signs an order and sends it; without a connection it waits here. Returns its id, "" when this browser cannot sign. */
+export async function order(machine: string, kind: string, more: Record<string, any>): Promise<string> {
+  const id = newId(), device = live.device || ((await me())?.id ?? "");
+  if (!device) { show(t("agent.noKey"), "error"); return ""; }
+  const text = JSON.stringify({ id, machine, at: Math.floor(Date.now() / 1000), kind, ...more });
+  const body = { device, order: text, sig: await sign("brain-agent|" + text) };
+  save([...live.out, { id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, at: Date.now(), body }]);
+  await sendAll();
+  return id;
+}
+let sending: Promise<void> | null = null;
+/** One after the other, in their order. */
+export function sendAll(): Promise<void> { return (sending ??= go().finally(() => { sending = null; })); }
+async function go(): Promise<void> {
+  for (let x; (x = live.out.find((o) => !o.refused && !o.sent));) {
+    if (x.kind !== "send" && Date.now() - x.at > 120_000) { forgetOut(x.id); continue; }  // a stop or an answer from long ago
+    const it = x;
+    try {
+      await api.act("agent", "order", x.body);
+      if (x.kind !== "send") { forgetOut(x.id); continue; }
+      save(live.out.map((o) => (o.id === it.id ? { ...o, sent: Date.now() } : o)));  // it stays on the screen until the server's list has it
+      setTimeout(() => forgetOut(it.id), 10_000);
+    }
+    catch (e) {
+      const code = e instanceof ApiError ? e.code : "other", id = x.id;
+      if (code !== "notApproved" && later(e)) return;  // later, with the next answer of the server
+      if (x.kind === "send") save(live.out.map((o) => (o.id === id ? { ...o, refused: code } : o)));
+      else { forgetOut(id); show(errorText(e), "error"); }
+    }
+  }
+}
+
+/** Takes a waiting message away, wherever it is now. */
+export async function takeBack(session: string, w: { id: string; where: string }): Promise<void> {
+  try {
+    if (w.where === "here") return forgetOut(w.id);
+    if (w.where === "server") return void (await api.act("agent", "drop", { id: w.id }));
+    const at = known(session);
+    if (at) await order(at.machine.id, "unsend", { session, order: w.id });
+  } catch (e) { show(errorText(e), "error"); }
+}

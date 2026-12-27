@@ -1,0 +1,137 @@
+<script lang="ts">
+  // The agents of the user's computers: sessions on the left (on a phone behind a button), the open one in the middle, the text box below.
+  import { onMount, untrack } from "svelte";
+  import { t, when } from "../../lib/i18n";
+  import { backCloses, go, nav } from "../../lib/nav.svelte";
+  import { base, waitingOf } from "./chat";
+  import Composer from "./Composer.svelte";
+  import Items from "./Items.svelte";
+  import Past from "./Past.svelte";
+  import { follow, forgetOut, known, leave, live, onVisible, open, order, takeBack, type Machine, type Session } from "./live.svelte";
+
+  let list = $state(false), box: HTMLElement | undefined = $state(), stick = $state(true), put = $state("");
+  let one = $derived(nav.arg ? known(nav.arg) : undefined);
+  let orders = $derived(live.machines.flatMap((m) => m.orders.map((o) => ({ ...o, machine: m.id }))));
+  // A new one that its computer has not taken yet: known only by its first message.
+  let begun = $derived([...orders, ...live.out].filter((o, n, all) => o.kind === "send" && o.new && !known(o.session) && all.findIndex((x) => x.session === o.session) === n));
+  let first = $derived(begun.find((o) => o.session === nav.arg));
+  let machine = $derived(one?.machine ?? live.machines.find((m) => m.id === first?.machine));
+  let waits = $derived(nav.arg ? waitingOf(nav.arg, live.out, orders, one?.session.queue ?? [], open.items) : []);
+  let sessions = $derived(live.machines.flatMap((m) => m.sessions.map((s) => ({ m, s }))).sort((a, b) => b.s.at - a.s.at));
+  let works = $derived(["running", "asks"].includes(one?.session.state ?? ""));
+  let approved = $derived(live.machines.some((m) => m.approved));
+  const agentOf = (m: Machine | undefined, id: string | undefined) => m?.agents.find((a) => a.id === id);
+  const nameOf = (m: Machine | undefined, id: string | undefined) => agentOf(m, id)?.name ?? ({ claude: "Claude", codex: "Codex", agy: "Antigravity" } as Record<string, string>)[id ?? ""] ?? id ?? "";
+  const short = (at: number) => { const full = when(at), today = when(Date.now() / 1000).slice(0, 10); return full.startsWith(today) ? full.slice(11) : full.slice(0, 10); };
+  const danger = (m: Machine | undefined, s: Session) => !!agentOf(m, s.agent)?.modes?.find((x) => x.id === s.mode)?.danger;
+
+  onMount(() => {
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { document.removeEventListener("visibilitychange", onVisible); leave(); };
+  });
+  $effect(() => { const id = nav.arg, off = nav.offline; untrack(() => { if (!off || open.id !== id) follow(id); }); stick = true; });
+  $effect(() => { open.items; waits.length; if (stick && box) box.scrollTop = box.scrollHeight; });
+  const scrolled = () => { stick = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 80; };
+  backCloses(() => list, () => { list = false; });
+
+  function pick(id: string) { list = false; if (id !== nav.arg) go("agent", id); }
+  async function forget() {
+    if (!one || !confirm(t("agent.forgetSure"))) return;
+    await order(one.machine.id, "forget", { session: one.session.id });
+    go("agent");
+  }
+</script>
+
+<div class="agent">
+  <aside class:open={list}>
+    <button class="btn new" onclick={() => pick("")}>{t("agent.new")}</button>
+    <ul class="list">
+      {#each begun as o (o.id)}
+        <li><button class="one" class:on={nav.arg === o.session} onclick={() => pick(o.session)}><span class="what">{o.text}</span><span class="muted small">{nameOf(live.machines.find((m) => m.id === o.machine), o.new.agent)} · {o.refused ? t("agent.state.failed") : t("agent.state.waits")}</span></button></li>
+      {/each}
+      {#each sessions as { m, s } (s.id)}
+        <li><button class="one" class:on={nav.arg === s.id} onclick={() => pick(s.id)}>
+          <span class="what">{s.title || t("agent.new")}</span>
+          <span class="muted small">{#if s.state !== "idle"}<b class="state {s.state}">{t("agent.state." + s.state)}</b> · {/if}{nameOf(m, s.agent)} · {base(s.cwd)}{live.machines.length > 1 ? ` · ${m.name}` : ""}{m.online ? "" : ` (${t("agent.off")})`} · {short(s.at)}</span>
+        </button></li>
+      {/each}
+      {#if live.known && !sessions.length && !begun.length}<li class="muted small">{t("agent.none")}</li>{/if}
+    </ul>
+  </aside>
+  {#if list}<button class="shade" aria-label={t("close")} onclick={() => (list = false)}></button>{/if}
+
+  <section class="chat">
+    <header>
+      <button class="iconBtn lists" aria-label={t("agent.sessions")} onclick={() => (list = true)}>
+        <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4zM9.5 5v14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></button>
+      <div class="grow"><h1>{one?.session.title || first?.text || t(nav.arg ? "panel.agent" : "agent.new")}</h1>
+        {#if one}<div class="muted small">{nameOf(one.machine, one.session.agent)} · <span title={one.session.cwd}>{base(one.session.cwd)}</span> · {one.machine.name} <span class="dot" class:up={one.machine.online}></span>{t(one.machine.online ? "agent.on" : "agent.off")}</div>{/if}</div>
+      {#if one && danger(one.machine, one.session)}<span class="tag error">{t("agent.skips")}</span>{/if}
+      {#if one && !works}<button class="iconBtn" title={t("agent.forget")} aria-label={t("agent.forget")} onclick={forget}><svg viewBox="0 0 24 24" width="19" height="19"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
+    </header>
+
+    <div class="flow" bind:this={box} onscroll={scrolled}>
+      {#if live.error}<p class="muted">{live.error}</p>{/if}
+      {#if !live.known}<p class="muted">{t(nav.offline ? "offline" : "loading")}</p>
+      {:else if !live.machines.length}
+        <div class="hint"><p>{t("agent.noMachines")}</p><pre>brain feature on agent
+brain connect {location.origin}
+brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
+      {:else if !nav.arg}
+        {#if !approved}{#each live.machines as m (m.id)}<div class="hint"><p>{t("agent.notApproved", { name: m.name })} <button class="btn small ghost" onclick={() => go("settings")}>{t("agent.toDevices")}</button></p></div>{/each}
+        {:else}<p class="big muted">{t("agent.empty")}</p><Past onOpen={pick} {nameOf} />{/if}
+      {:else}
+        {#if open.loading && one}<p class="muted small">{t("agent.loading")}</p>{/if}
+        {#if one}<Items items={open.items} machine={one.machine} session={one.session} />
+        {:else if !first}<p class="muted">{t("agent.gone")}</p>{/if}
+        {#each waits as w (w.id)}
+          <div class="mine waits"><div class="text">{w.text}</div>
+            <div class="small muted">{w.refused ? t("agent.failed", { e: t("error." + w.refused) }) : t("agent.waits." + w.where)}
+              {#if w.refused || w.where !== "server" || !w.given}<button class="link" onclick={() => { if (w.refused) put = w.text; takeBack(nav.arg, w); }}>{t(w.refused && w.text.length < 300 ? "agent.again" : "agent.takeBack")}</button>{/if}</div></div>
+        {/each}
+        {#if waits.length && machine && !machine.online}<p class="muted small">{t("agent.offNote", { name: machine.name })}</p>{/if}
+      {/if}
+    </div>
+    {#if !stick && open.items.length}<button class="toEnd btn small" onclick={() => { stick = true; box!.scrollTop = box!.scrollHeight; }}>↓ {t("agent.toEnd")}</button>{/if}
+    {#if live.known && (one ? one.machine.approved : approved && (!nav.arg || first))}
+      {#key nav.arg}<Composer session={one?.session} machine={one?.machine} id={nav.arg} {works} bind:put {nameOf} />{/key}
+    {:else if one && !one.machine.approved}
+      <p class="hint small">{t("agent.notApproved", { name: one.machine.name })} <button class="btn small ghost" onclick={() => go("settings")}>{t("agent.toDevices")}</button></p>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .agent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.2rem; height: calc(100dvh - var(--headH, 57px) - var(--signH, 33px) - 3rem); min-height: 320px; }
+  aside { overflow-y: auto; border-right: 1px solid var(--c-divider); padding-right: 0.8rem; }
+  .new { width: 100%; justify-content: center; margin-bottom: 0.6rem; }
+  .list > li { border: none; padding: 0; }
+  .one { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 10px; padding: 0.5rem 0.6rem; cursor: pointer; }
+  .one:hover, .one.on { background: var(--c-primarySoft); }
+  .one .what { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .one .small { display: block; font-size: 0.78rem; }
+  .state { font-weight: 600; } .state.asks { color: var(--c-warning); } .state.running { color: var(--c-primaryText); } .state.failed { color: var(--c-danger); }
+  .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+  header { display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--c-divider); }
+  header h1 { font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lists { display: none; }
+  .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c-textMuted); margin: 0 0.3rem 0 0.2rem; } .dot.up { background: var(--c-success, #3a9d5d); }
+  .flow { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; }
+  .big { font-size: 1.25rem; text-align: center; margin: 12vh 0 1.5rem; }
+  .hint { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.6rem 0.9rem; margin: 0.5rem 0; background: var(--c-bgAlt); }
+  .hint pre { overflow-x: auto; }
+  .waits { opacity: 0.75; }
+  .mine { margin: 0.8rem 0 0.8rem auto; max-width: 85%; width: fit-content; }
+  .mine .text { background: var(--c-primarySoft); border-radius: 14px; padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .link { background: none; border: none; color: var(--c-primaryText); cursor: pointer; padding: 0.2rem 0.3rem; text-decoration: underline; }
+  .toEnd { position: absolute; right: 0.6rem; bottom: 9.5rem; box-shadow: 0 2px 10px var(--c-shadow); }
+  .shade { display: none; }
+  @media (max-width: 860px) {
+    .agent { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--headH, 57px) - var(--signH, 99px) - 1.2rem); }
+    .lists { display: inline-flex; }
+    aside { position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
+    aside.open { transform: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
+    .shade { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 29; background: rgba(0, 0, 0, 0.3); border: none; }
+    .mine { max-width: 92%; }
+  }
+</style>
