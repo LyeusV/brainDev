@@ -34,5 +34,14 @@ export function waitingOf(session: string, here: any[], orders: any[], queue: an
   return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n && !items.some((i) => i.order === x.id));
 }
 
+/** A command as it is shown for approval: nothing of it hides. Characters that are not seen or turn the text around by name, long gaps as
+ *  what they are. */
+export function plainly(text: string): string {
+  return text.replace(/\r\n/g, "\n")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202f\u205f-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]/gu, (c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`)
+    .replace(/\n(?:[^\S\n]*\n){2,}/g, (gap) => `\n[↵ × ${gap.split("\n").length - 2}]\n`)
+    .replace(/[^\S\n]{12,}/g, (gap) => ` [␣ × ${gap.length}] `);
+}
+
 /** The last part of a folder's path. */
 export const base = (path: string): string => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;

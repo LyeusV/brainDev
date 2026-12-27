@@ -544,7 +544,7 @@ brain agent folder add ~/code/shop # başka klasörler; beyin ve bağlı projele
 brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 ```
 
-- **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token yetmez. Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
+- **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
 - **İzinler** ajanın kendi modlarıdır, her oturumda seçilir; seçilmezse ajanın kendi ayarı geçerlidir. "Bütün izinleri atla" hiçbir zaman varsayılan değildir, bir kez daha sorar ve hep görünür: ajan sormadan komut çalıştırır, dosya değiştirir.
 - **Bağlantı kesilirse** iş sürer, kalanı sonra gelir. Kapalı bilgisayara yazılan mesaj en çok 7 gün bekler, çıkarılabilir.
 - **Terminaldeki oturumlar** sürdürülebilir. Claude'da orada hâlâ açıksa uyarır; Codex ve Antigravity bunu söylemez, önce orada kapat.

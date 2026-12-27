@@ -3,7 +3,8 @@
   sessions/<id>.json    {id, agent, native (the agent's own session id), cwd, title, model, effort, mode, state, made, at, last}
   sessions/<id>.jsonl   what happened, numbered from 1; the phone asks for what comes after the number it has
   files/<id>/           pictures and files that came with a message
-  done.json             the messages already taken (each runs once, also when it is delivered twice)
+  done.json             the messages already taken (each runs once, also when it is delivered twice), and an id of this list ("since"):
+                        an order names it, so one from before the list was lost or agents were switched off does not run again
   folders.json          folders the user added
 
 An entry: {"n": 7, "at": 1790000000, "t": ...}
@@ -13,6 +14,7 @@ An entry: {"n": 7, "at": 1790000000, "t": ...}
 import hashlib
 import json
 import re
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -141,10 +143,19 @@ class Journal:
             self.drop(m["id"])
 
     # --- messages taken ---
+    def since(self) -> str:
+        with self.lock:
+            found = load(self.dir / "done.json", {}).get("since")
+            if not isinstance(found, str):
+                found = secrets.token_hex(8)
+                save(self.dir / "done.json", {"since": found})
+            return found
+
     def taken(self, ident: str) -> bool:
         return ident in load(self.dir / "done.json", {})
 
     def take(self, ident: str) -> None:
         with self.lock:
             now = time.time()
-            save(self.dir / "done.json", {**{k: v for k, v in load(self.dir / "done.json", {}).items() if now - v < KEEP_DONE}, ident: int(now)})
+            since, was = self.since(), load(self.dir / "done.json", {})
+            save(self.dir / "done.json", {"since": since, **{k: v for k, v in was.items() if k != "since" and now - v < KEEP_DONE}, ident: int(now)})

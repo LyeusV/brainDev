@@ -11,7 +11,7 @@ import { grown, type Item } from "./chat";
 
 export type Agent = { id: string; name: string; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; modes?: { id: string; name: string; danger?: boolean }[] };
 export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[] };
-export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[] };
+export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
 type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; at: number; body: any; refused?: string; sent?: number };
 
@@ -86,11 +86,16 @@ export function forgetAll(): void { for (const m of ["agentOut", "agentLast"]) r
 export async function order(machine: string, kind: string, more: Record<string, any>): Promise<string> {
   const id = newId(), device = live.device || ((await me())?.id ?? "");
   if (!device) { show(t("agent.noKey"), "error"); return ""; }
-  const text = JSON.stringify({ id, machine, at: Math.floor(Date.now() / 1000), kind, ...more });
+  const text = JSON.stringify({ id, machine, since: live.machines.find((m) => m.id === machine)?.since ?? "", at: Math.floor(Date.now() / 1000), kind, ...more });
   const body = { device, order: text, sig: await sign("brain-agent|" + text) };
   save([...live.out, { id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, at: Date.now(), body }]);
   await sendAll();
   return id;
+}
+/** A file for a message goes to the server; the name of this device and its signature go with it, others may put nothing there. */
+export async function sendFile(f: File, sha: string): Promise<void> {
+  const device = live.device || ((await me())?.id ?? "");
+  await api.send("/api/agent/upload?" + new URLSearchParams({ device, sig: await sign("brain-file|" + sha) }), f);
 }
 let sending: Promise<void> | null = null;
 /** One after the other, in their order. */

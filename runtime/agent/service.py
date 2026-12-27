@@ -67,7 +67,7 @@ def install(brain: Path) -> None:
 
 def ensure(brain: Path) -> str:
     from core import features  # noqa: PLC0415
-    if not allowed() or not features.isOn(brain, "agent"):
+    if not allowed() or refuse() or not features.isOn(brain, "agent"):
         return "off"
     if running(brain):
         return "running"
@@ -89,7 +89,7 @@ def stop(brain: Path, wait: float = 30) -> bool:
 
 
 def on(brain: Path) -> list[str]:
-    if not allowed():
+    if not allowed() or refuse():
         return []
     install(brain)
     if not host.MANAGED:

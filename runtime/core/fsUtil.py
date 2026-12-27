@@ -353,3 +353,12 @@ def removeTemp(path: Path) -> None:
     path = Path(path)
     if isTemp(path):
         path.unlink(missing_ok=True)
+
+
+def wellFormed(data):
+    """The JSON of a page with half characters (an emoji cut in two) replaced: they fit in no file."""
+    if isinstance(data, str):
+        return data if data.isascii() else data.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    if isinstance(data, list):
+        return [wellFormed(x) for x in data]
+    return {wellFormed(k): wellFormed(v) for k, v in data.items()} if isinstance(data, dict) else data

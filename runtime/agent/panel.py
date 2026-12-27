@@ -57,7 +57,7 @@ def data(st, query: dict) -> dict:
 def one(h: hub.Hub, ident: str, m: dict, approved: dict, device: str) -> dict:
     a = approved[ident]
     return {"id": ident, "name": a.get("name", "?"), "os": a.get("os", ""), "seen": a.get("seen", 0), "online": h.online(ident), "approved": device in a.get("approved", []),
-            "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
+            "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
             "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode")} for o in m["orders"]]}
 
 
@@ -65,7 +65,7 @@ def order(st, body: dict) -> dict:
     """{device, order, sig}: into the line for its computer."""
     text, device, sig = body.get("order"), body.get("device"), body.get("sig")
     try:
-        o = json.loads(text) if isinstance(text, str) and len(text) < 900_000 else None
+        o = fsUtil.wellFormed(json.loads(text)) if isinstance(text, str) and len(text) < 900_000 else None
     except (ValueError, RecursionError):
         o = None
     if not isinstance(o, dict) or o.get("kind") not in KINDS or not isinstance(o.get("id"), str) or not ID.fullmatch(o["id"]) or not isinstance(o.get("machine"), str) \
@@ -132,8 +132,13 @@ def look(st, body: dict) -> dict:
 
 
 def upload(st, body: dict) -> dict:
-    raw = body["bytes"]
-    sha = hashlib.sha256(raw).hexdigest()
+    """?device= &sig= over "brain-file|<sha256>": only from a device that some computer approved."""
+    raw, device = body["bytes"], body.get("device")
+    sha, known = hashlib.sha256(raw).hexdigest(), store.read(st.brain)
+    d = known["devices"].get(device)
+    if not d or not any(device in m.get("approved", []) for m in known["machines"].values()) or not p256.verify(d["pub"], f"brain-file|{sha}".encode(), body.get("sig")):
+        raise PanelError(403, "notApproved")
+    hub.room(st.brain)
     path = hub.of(st.brain).dir / "files" / sha
     path.parent.mkdir(parents=True, exist_ok=True)
     fsUtil.atomicWrite(path, raw)

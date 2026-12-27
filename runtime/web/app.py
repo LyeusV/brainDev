@@ -28,6 +28,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 from core import features, fsUtil, lock, settings
+from core.fsUtil import wellFormed
 from search import index
 from web import caller, once, security
 from web.panels import PANELS, files
@@ -82,15 +83,6 @@ class Request:
 
 def noNumber(word: str):
     raise ValueError(word)  # NaN and Infinity: Python reads them, no browser does
-
-
-def wellFormed(data):
-    """The JSON of a page with half characters (an emoji cut in two) replaced: they fit in no file."""
-    if isinstance(data, str):
-        return data if data.isascii() else data.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
-    if isinstance(data, list):
-        return [wellFormed(x) for x in data]
-    return {wellFormed(k): wellFormed(v) for k, v in data.items()} if isinstance(data, dict) else data
 
 
 def cookies(h) -> dict:

@@ -1,13 +1,12 @@
 <script lang="ts">
   // The text box with what the work is given to: computer, agent and folder (chosen once, for a new session), model, effort, permissions, files.
   import { untrack } from "svelte";
-  import { api } from "../../lib/api";
   import { get, ours, remove, set } from "../../lib/browser";
   import { newId } from "../../lib/drafts";
   import { errorText, t } from "../../lib/i18n";
   import { go, nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
-  import { live, order, type Machine, type Session } from "./live.svelte";
+  import { live, order, sendFile, type Machine, type Session } from "./live.svelte";
   let { session, machine, id, works, put = $bindable(), nameOf }: { session?: Session; machine?: Machine; id: string; works: boolean; put: string; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
 
   const LAST = () => ours("agentLast"), TEXT = untrack(() => ours("agentText." + (id || "new"))), MAX = 20 * 1024 * 1024;
@@ -43,7 +42,7 @@
       try {
         // Its hash is made here and signed with the message: the computer takes only this file.
         const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join("");
-        await api.send("/api/agent/upload?name=x", f);
+        await sendFile(f, sha);
         files.push({ name: f.name || "file", sha, size: f.size });
       } catch (e) { show(errorText(e), "error"); }
       up--;

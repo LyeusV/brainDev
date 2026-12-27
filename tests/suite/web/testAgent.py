@@ -18,6 +18,7 @@ from tests.helpers import DATA, ROOT, RUNTIME
 from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import connect, p256, store  # noqa: E402
+from devices import panel as devicesPanel  # noqa: E402
 from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, rpc, service  # noqa: E402
 from web.app import Web  # noqa: E402
 
@@ -68,7 +69,7 @@ class Base(D.Base):
         self.thread.join(20)
 
     def order(self, kind, key=None, device=None, **more):
-        o = {"id": str(uuid.uuid4()), "machine": self.machine, "at": int(time.time()), "kind": kind, **more}
+        o = {"id": str(uuid.uuid4()), "machine": self.machine, "since": journal.Journal(self.brain).since(), "at": int(time.time()), "kind": kind, **more}
         text = json.dumps(o)
         return {"device": device or self.device, "order": text, "sig": p256.b64(p256.sign(key or self.key, f"brain-agent|{text}".encode()))}
 
@@ -84,6 +85,17 @@ class Base(D.Base):
         session = session or str(uuid.uuid4())
         self.give("send", session=session, text=text, **new, **more)
         return session
+
+    def upload(self, data, key=None, device=None):
+        from email.message import Message  # noqa: PLC0415
+        from web.app import Request  # noqa: PLC0415
+        h = Message()
+        for k, v in {"Host": D.HOST, "X-User": "1", "Origin": f"https://{D.HOST}", "Content-Type": "application/octet-stream", "Content-Length": str(len(data)),
+                     "X-Brain-CSRF": self.web.csrfFor("me@example.com")}.items():
+            h[k] = v
+        sig = p256.b64(p256.sign(key or self.key, f"brain-file|{hashlib.sha256(data).hexdigest()}".encode()))
+        r = self.web.handle(Request("POST", f"/api/agent/upload?device={device or self.device}&sig={sig}", h, lambda n: data))
+        return r.status, json.loads(r.body)
 
     def seen(self, session, after=0):
         return self.ask("GET", f"/api/agent?session={session}&after={after}&device={self.device}")[1].get("entries", [])
@@ -199,16 +211,6 @@ class TestWork(Base):
         s = self.say("say no", files=[{"name": "x", "sha": "0" * 64, "size": 3}])
         self.assertEqual(self.ended(s)[-1]["error"], "noFile")
 
-    def upload(self, data):
-        from email.message import Message  # noqa: PLC0415
-        from web.app import Request  # noqa: PLC0415
-        h = Message()
-        for k, v in {"Host": D.HOST, "X-User": "1", "Origin": f"https://{D.HOST}", "Content-Type": "application/octet-stream", "Content-Length": str(len(data)),
-                     "X-Brain-CSRF": self.web.csrfFor("me@example.com")}.items():
-            h[k] = v
-        r = self.web.handle(Request("POST", "/api/agent/upload?name=x", h, lambda n: data))
-        return r.status, json.loads(r.body)
-
     def testASessionOfTheTerminal(self):
         config = Path(self.tmp.name) / "claudeHome"
         native = str(uuid.uuid4())
@@ -296,10 +298,11 @@ class TestWhoMay(Base):
         good = send()
         old = {**json.loads(good["order"]), "id": str(uuid.uuid4()), "at": int(time.time()) - orders.LIFE - 5}
         away = {**json.loads(good["order"]), "id": str(uuid.uuid4()), "machine": "cd" * 8}
+        before = {**json.loads(good["order"]), "id": str(uuid.uuid4()), "since": "0" * 16}  # agents were off and on again since
         sign = lambda o: {"device": self.device, "order": json.dumps(o), "sig": p256.b64(p256.sign(self.key, f"brain-agent|{json.dumps(o)}".encode()))}  # noqa: E731
-        for body, why in ((send(key=other), "notApproved"), (send(key=other, device=stranger), "notApproved"), (sign(old), "tooOld"), (sign(away), "badInput")):
+        for body, why in ((send(key=other), "notApproved"), (send(key=other, device=stranger), "notApproved"), (sign(old), "tooOld"), (sign(away), "badInput"), (sign(before), "tooOld")):
             with self.assertRaises(orders.Refused) as e:
-                orders.check(self.brain, self.machine, body)
+                orders.check(self.brain, self.machine, self.c.since, body)
             self.assertEqual(str(e.exception), why)
         self.assertEqual(self.c.book.meta, {})
         for more, why in (({"new": {**new, "cwd": str(self.brain.parent)}}, "noFolder"), ({"mode": "--x"}, "badInput"), ({"mode": "godMode"}, "noMode"), ({"new": {**new, "agent": "os"}}, "noAgent"),
@@ -308,6 +311,34 @@ class TestWhoMay(Base):
             self.until(lambda: any(o["id"] == ident and o["refused"] == why for o in self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]))
             self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": ident})[0], 200)
         self.assertEqual((self.c.book.meta, self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]), ({}, []))
+
+    def testOnlyAnApprovedDeviceSendsFiles(self):
+        other = p256.newKey()
+        _, stranger = self.hello(other, "Other")
+        self.assertEqual([self.upload(b"x", other, stranger)[0], self.upload(b"x", other)[0], self.upload(b"x")[0]], [403, 403, 200])
+        self.assertEqual(len(list((hub.of(self.brain).dir / "files").iterdir())), 1)
+
+    def testWhatADeviceGaveEndsWithIt(self):
+        """Its waiting messages too, and the work that is on."""
+        self.run_()
+        s = self.say("say one;wait 50")
+        self.until(lambda: self.text(self.seen(s)))
+        self.say("say two", s)
+        self.until(lambda: self.state(s)["queue"])
+        self.ask("POST", "/api/devices/remove", {"id": self.device})
+        found = self.ended(s, 2)
+        self.assertEqual([(e["how"], e.get("error")) for e in found if e["t"] == "end"], [("stopped", None), ("failed", "notApproved")])
+        self.assertNotIn("two", self.text(found))
+
+    def testARemovedDeviceIsNotPushedOutOfTheList(self):
+        for n in range(devicesPanel.REVOKED + 20):  # a stolen login makes and removes others
+            with store.edit(self.brain) as d:
+                d["devices"][f"x{n}"] = {"pub": "", "seen": 1}
+                if n == 50:
+                    devicesPanel.forget(d, self.device)
+                devicesPanel.forget(d, f"x{n}")
+        self.hello(self.key)  # it opens the page again
+        self.assertIn(self.device, connect.ask(connect.read(self.brain), "hello", {"approved": [self.device]})["revoked"])
 
     def testRemovedOnThePage(self):
         c = self.run_()

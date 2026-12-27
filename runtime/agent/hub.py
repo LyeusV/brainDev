@@ -19,10 +19,12 @@ from pathlib import Path
 from agent.journal import ID
 from core import fsUtil
 from devices import store
+from web.panels.base import PanelError
 
 FILE_DAYS = 8
 QUIET = 30  # seconds without a request: the computer is off or has no connection
 FORGET = 90 * 86400
+FREE = 500_000_000  # bytes that stay free on the server
 WAITING = 300  # orders of one computer
 CHANGED = threading.Condition(threading.RLock())
 _hubs: dict = {}
@@ -40,6 +42,12 @@ def clear(brain: Path) -> None:
     with CHANGED:
         _hubs.pop(str(store.folder(brain)), None)
         shutil.rmtree(store.folder(brain) / "agent", **fsUtil.RMTREE_READONLY)
+
+
+def room(brain: Path) -> None:
+    """The server's disk is never filled by this."""
+    if shutil.disk_usage(store.folder(brain)).free < FREE:
+        raise PanelError(409, "diskFull")
 
 
 def load(path: Path) -> dict:

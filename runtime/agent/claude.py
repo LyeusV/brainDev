@@ -192,7 +192,7 @@ def question(job: Job, q: dict, out: Path) -> None:
         a = job.ask("plan", text=journal.cut(data.get("plan") or "", 60_000))
         say = verdict(a, data)
     else:
-        key = f"{name} {data.get('command')}" if name in SHELLS else name
+        key = f"{name} {json.dumps({k: v for k, v in data.items() if k != 'description'}, sort_keys=True)}" if name in SHELLS else name
         if key in job.always:
             say = {"behavior": "allow", "updatedInput": data}
         else:

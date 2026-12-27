@@ -29,6 +29,7 @@ class Job:
     def __init__(self, book: journal.Journal, meta: dict, prompt: str, files: list[str]):
         self.book, self.id, self.prompt, self.files = book, meta["id"], prompt, files
         self.cwd, self.native = meta["cwd"], meta.get("native", "")
+        self.device = meta.get("device", "")
         self.model, self.effort, self.mode = (meta.get(k) or "" for k in ("model", "effort", "mode"))
         self.stopped = threading.Event()
         self.answers, self.changed = {}, threading.Condition()

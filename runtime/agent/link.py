@@ -65,6 +65,7 @@ def agentNews(st, body: dict) -> dict:
     each journal here."""
     machine, name = known(st, body)
     h, tell, told = hub.of(st.brain), [], {}
+    hub.room(st.brain)
     with hub.CHANGED:
         m, news = h.machine(machine), False
         h.heard[machine] = time.monotonic()
@@ -80,6 +81,8 @@ def agentNews(st, body: dict) -> dict:
             del m["sessions"][ident]
             h.dropSession(ident)
             news = True
+        if (since := devices.text(body.get("since"), 40)) and m.get("since") != since:
+            m["since"], news = since, True
         for key in ("folders", "agents"):
             if isinstance(body.get(key), list) and m[key] != body[key]:
                 m[key], news = body[key], True

@@ -530,7 +530,7 @@ brain agent folder add ~/code/shop # more folders; the brain and linked projects
 brain agent status                 # does it run, who may give work, where
 ```
 
-- **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token is not enough. Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
+- **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
 - **Permissions** are the agent's own, chosen for each session; without a choice its own settings count. "Skip all permissions" is never the default, asks once more and stays visible: the agent then runs commands and changes files without asking.
 - **Connection cut:** the work goes on, the rest comes later. A message for a computer that is off waits up to 7 days and can be removed.
 - **Sessions of the terminal** can be continued. Claude says when one is still open there; Codex and Antigravity do not tell, so close it first.

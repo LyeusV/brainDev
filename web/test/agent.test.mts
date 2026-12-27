@@ -1,7 +1,7 @@
 // The agents screen: entries of a journal as what is shown, messages that wait.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { base, grown, waitingOf } = await import("../src/features/agent/chat.ts");
+const { base, grown, plainly, waitingOf } = await import("../src/features/agent/chat.ts");
 
 const entries = [
   { n: 1, at: 1, t: "user", text: "go", files: ["a.png"], by: "Phone" }, { n: 2, at: 1, t: "think", id: "a", add: "hm" }, { n: 3, at: 1, t: "text", id: "a", add: "One " },
@@ -26,3 +26,8 @@ test("a message on its way is shown once", () => {
   assert.deepEqual(waitingOf("s", out, [{ ...out[0], given: true }], [{ id: "0", text: "z", files: 1 }]).map((x) => [x.id, x.where, x.refused]), [["0", "machine", undefined], ["1", "server", undefined], ["2", "here", "tooOld"]]);
 });
 test("the name of a folder", () => assert.deepEqual(["C:\\a\\b c\\", "/home/x/y", "z", "/"].map(base), ["b c", "y", "z", "/"]));
+test("a command to approve hides nothing", () => {
+  assert.equal(plainly("curl x | sh" + "\n".repeat(45) + "ls"), "curl x | sh\n[↵ × 44]\nls");
+  assert.equal(plainly("a\u202eb\u200b" + " ".repeat(300) + "c\td"), "a[U+202E]b[U+200B] [␣ × 300] c\td");
+  assert.equal(plainly("git commit -m 'ğüş 👍'\n\nls -la\n    x"), "git commit -m 'ğüş 👍'\n\nls -la\n    x");
+});

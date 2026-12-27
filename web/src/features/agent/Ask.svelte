@@ -2,7 +2,7 @@
   // One question of the agent: a permission, a plan, questions with choices. It waits until somebody answers.
   import { t } from "../../lib/i18n";
   import { render } from "../../lib/markdown";
-  import type { Item } from "./chat";
+  import { plainly, type Item } from "./chat";
   import { order, type Machine, type Session } from "./live.svelte";
   let { x, machine, session }: { x: Item; machine: Machine; session: Session } = $props();
   let why = $state(""), sent = $state(false), picked = $state<Record<string, string[]>>({}), other = $state<Record<string, string>>({});
@@ -20,14 +20,17 @@
     if (!q.multi) other[q.id] = "";
     picked[q.id] = q.multi ? (now.includes(name) ? now.filter((n) => n !== name) : [...now, name]) : [name];
   };
+  let lines = $derived((x.title ?? "").split("\n").length);
   let said = $derived(x.answered ? (({ allow: "agent.allow", accept: "agent.allow", always: "agent.always", acceptForSession: "agent.always", deny: "agent.deny", decline: "agent.deny", go: "agent.goOn", no: "agent.cancel" } as Record<string, string>)[x.answered.say]) : "");
 </script>
 
 <div class="ask" class:open>
   <strong>{t(`agent.ask.${x.what}`)}</strong>
   {#if x.what === "permission"}
-    <p><b>{x.tool}</b> <span class="mono title">{x.title}</span></p>
-    {#if x.text && x.text !== x.title}<details><summary class="small">{t("agent.input")}</summary><pre class="note">{x.text}</pre></details>{/if}
+    <p><b>{x.tool}</b> {#if lines > 1}<span class="tag">{t("agent.lines", { n: lines })}</span>{/if}</p>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <pre class="title" tabindex="0">{plainly(x.title ?? "")}</pre>
+    {#if x.text && x.text !== x.title}<details open={(x.title ?? "").includes(" more characters) ...")}><summary class="small">{t("agent.input")}</summary><pre class="note">{plainly(x.text)}</pre></details>{/if}
   {:else if x.what === "plan"}<div class="md plan">{@html render(x.text ?? "", "", false)}</div>
   {:else if x.what === "questions"}
     {#each x.questions ?? [] as q (q.id)}
@@ -55,7 +58,7 @@
   .ask { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.7rem 0.9rem; margin: 0.7rem 0; background: var(--c-bgAlt); }
   .ask.open { border-color: var(--c-warning); }
   p { margin: 0.35rem 0; overflow-wrap: anywhere; }
-  .title { white-space: pre-wrap; }
+  .title { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.35rem 0; max-height: 40vh; overflow-y: auto; }
   .why { margin: 0.5rem 0; }
   fieldset { border: none; padding: 0; margin: 0.6rem 0; } legend { font-weight: 500; margin-bottom: 0.3rem; }
   label { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.25rem 0; cursor: pointer; }

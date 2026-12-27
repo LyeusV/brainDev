@@ -22,6 +22,8 @@ TRIES: dict = {}  # attempt id -> {machine, device, proof, at, state}; memory on
 RUNS: dict = {}  # computer -> which `brain device add` is open there
 WAITS = 60  # seconds a proof waits for the computer
 CHANGED = threading.Condition()
+MANY = 100  # devices no computer approved: beyond that the one not seen for the longest goes
+REVOKED = 200  # kept for a computer, of those it never said it approved; the ones it did approve are always kept until it knows
 OPEN_AGAIN = 12 * 3600  # one line in the log for each half day a device is used
 
 
@@ -48,6 +50,11 @@ def hello(st, body: dict) -> dict:
     with store.edit(st.brain) as data:
         for old in [k for k, d in data["devices"].items() if now - d.get("seen", 0) > store.FORGET_DAYS * 86400]:
             forget(data, old)
+        if ident not in data["devices"]:
+            mine = {x for m in data["machines"].values() for x in m.get("approved", [])}
+            loose = sorted((k for k in data["devices"] if k not in mine), key=lambda k: (bool(data["devices"][k].get("push")), data["devices"][k].get("seen", 0)))
+            for old in loose[:max(0, len(loose) - MANY + 1)]:
+                del data["devices"][old]
         d = data["devices"].get(ident)
         new, before = d is None, dict(d or {})
         first = new and not data["devices"]
@@ -69,8 +76,10 @@ def place(c: dict) -> str:
 def forget(data: dict, ident: str) -> None:
     data["devices"].pop(ident, None)
     for m in data["machines"].values():  # all of them: one may have approved it and not have said so yet
+        was, gone = ident in m.get("approved", []), m.setdefault("revoked", [])
         m["approved"] = [x for x in m.get("approved", []) if x != ident]
-        m["revoked"] = [*(x for x in m.get("revoked", []) if x != ident), ident][-200:]
+        if ident not in gone and (was or len(gone) < REVOKED):  # nobody pushes one out of this list by removing many others
+            gone.append(ident)
 
 
 def data(st, query: dict) -> dict:

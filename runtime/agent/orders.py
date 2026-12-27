@@ -1,5 +1,6 @@
 """What the phone may ask of this computer. An order is a text (JSON) signed by the key of a device; only a device that was approved here
-with a code (devices/codes.py) counts, whatever the server says. {id, machine, at, kind, ...}:
+with a code (devices/codes.py) counts, whatever the server says. {id, machine, since, at, kind, ...};
+since: journal.Journal.since of that computer, so an order runs once for ever:
 
   send    {session, text, files?, model, effort, mode, new?: {agent, cwd}}   a message; while the agent works it waits in line
   unsend  {session, order}               takes a waiting one out again
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 from agent.journal import ID
+from core.fsUtil import wellFormed
 from devices import codes, p256
 
 LIFE = 7 * 86400  # an order that waited longer is not done any more (journal.KEEP_DONE is longer: none is done twice)
@@ -24,8 +26,8 @@ class Refused(Exception):
     """code: for the page (web/src/features/agent/texts.ts)."""
 
 
-def check(brain: Path, machine: str, sent, now: float | None = None) -> tuple[dict, str]:
-    """(the order, the device's name). Refused: not signed by an approved device, for another computer, too old."""
+def check(brain: Path, machine: str, since: str, sent, now: float | None = None) -> tuple[dict, str]:
+    """(the order and with it the device, the device's name). Refused: not signed by an approved device, for another computer, too old."""
     now = now or time.time()
     if not isinstance(sent, dict) or not all(isinstance(sent.get(k), str) for k in ("device", "order", "sig")):
         raise Refused("badInput")
@@ -35,15 +37,15 @@ def check(brain: Path, machine: str, sent, now: float | None = None) -> tuple[di
     if not p256.verify(device["pub"], f"brain-agent|{sent['order']}".encode(), sent["sig"]):
         raise Refused("notApproved")
     try:
-        order = json.loads(sent["order"])
+        order = wellFormed(json.loads(sent["order"]))
     except (ValueError, RecursionError):
         order = None
     if not isinstance(order, dict) or order.get("machine") != machine or not isinstance(order.get("id"), str) or not ID.fullmatch(order["id"]) \
             or not isinstance(order.get("at"), int) or "session" in order and not (isinstance(order["session"], str) and ID.fullmatch(order["session"])):
         raise Refused("badInput")
-    if not -LIFE < order["at"] - now < AHEAD:
+    if order.get("since") != since or not -LIFE < order["at"] - now < AHEAD:
         raise Refused("tooOld")
     if now - device.get("used", 0) > 3600:
         used = sent["device"]
         codes.save(brain, lambda c: c["approved"].get(used, {}).update(used=int(now)))
-    return order, device["name"]
+    return {**order, "device": sent["device"]}, device["name"]

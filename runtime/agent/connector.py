@@ -23,7 +23,7 @@ from agent import folders, journal, keep, orders, service
 from agent.journal import short
 from agent.job import PLAIN, Failed, Job, find
 from core import features, fsUtil, hookSafe, lock, paths
-from devices import connect
+from devices import codes, connect
 
 DRIVERS = {"claude": "claude", "codex": "codex", "agy": "agy"}  # agent: its command; runtime/agent/<agent>.py
 OPTIONS_LIFE = 86400
@@ -50,7 +50,7 @@ class Connector:
     def __init__(self, brain: Path):
         self.brain, self.news, self.ending = Path(brain), threading.Event(), threading.Event()
         self.book = journal.Journal(brain, self.news.set)
-        self.dir, self.lock = self.book.dir, threading.RLock()
+        self.dir, self.lock, self.since = self.book.dir, threading.RLock(), self.book.since()
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.server, self.options = {}, {}, 0.0, "", {}
         for m in list(self.book.meta.values()):  # it was ended in the middle of the work
@@ -80,7 +80,7 @@ class Connector:
             self.done[ident] = ""
             return
         try:
-            order, name = orders.check(self.brain, conn["machine"], sent)
+            order, name = orders.check(self.brain, conn["machine"], self.since, sent)
             if order["id"] != ident:
                 raise orders.Refused("badInput")
             do = getattr(self, f"do_{order.get('kind')}", None)
@@ -137,7 +137,7 @@ class Connector:
                 m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
             line = m.get("queue", [])
             if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
-                self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, **choice}])
+                self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])
 
     def do_unsend(self, order: dict, name: str) -> None:
         with self.lock:
@@ -199,13 +199,24 @@ class Connector:
 
     # ---- work ----
     def begin(self) -> None:
-        """A session with a waiting message and no agent at work gets one."""
+        """A session with a waiting message and no agent at work gets one. What a device gave ends with its approval."""
+        known = codes.approved(self.brain) if connect.read(self.brain) else None
+        for job in list(self.jobs.values()) if known is not None else ():
+            if job.device not in known:
+                job.stop()
         for m in list(self.book.meta.values()):
             with self.lock:
                 if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set():
                     continue
                 q = m["queue"][0]
-                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode")}}, q["text"], [])
+                if known is None:
+                    continue
+                if q["device"] not in known:
+                    self.book.set(m["id"], queue=m["queue"][1:], state="failed")
+                    self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"])
+                    self.book.add(m["id"], "end", how="failed", error="notApproved")
+                    continue
+                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}}, q["text"], [])
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
                 self.book.set(m["id"], queue=m["queue"][1:], state="running", **{k: q[k] for k in ("model", "effort", "mode")})
@@ -299,7 +310,7 @@ class Connector:
         self.news.set()
 
     def about(self) -> dict:
-        return {"folders": folders.all(self.brain),
+        return {"since": self.since, "folders": folders.all(self.brain),
                 "agents": [{"id": a, "name": driver(a).NAME, **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
 
     # ---- the server ----
@@ -447,6 +458,8 @@ def main(brain: Path) -> int:
         return 1
     where = journal.home(brain)
     where.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        where.chmod(0o700)  # what was said is for this user only
     try:
         with lock.heldPath(where / service.LOCK, 3):
             fsUtil.unlink(where / service.STOP) if (where / service.STOP).exists() else None
