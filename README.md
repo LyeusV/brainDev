@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.33.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.34.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -187,7 +187,7 @@ File names say the kind, then the day: `note-2026-12-23`, `private-<day>`, `task
 Tell the AI in your own words (or type `/brain` and choose). Most used: **"process the inbox"**, **"review my day"**, **"check my brain"**. Any language works.
 
 <details>
-<summary><b>What you can say</b>: 9 skills and the basic rules</summary>
+<summary><b>What you can say</b>: 10 skills and the basic rules</summary>
 
 | Say | Skill | What happens |
 |---|---|---|
@@ -201,6 +201,7 @@ Tell the AI in your own words (or type `/brain` and choose). Most used: **"proce
 | "import what ChatGPT knows about me" | `brain-import-memory` | from question rounds, a memory export or a full chat archive; goes on where it stopped |
 | "check my brain" | `brain-doctor` | runs `brain doctor`, explains it, repairs what is safe after your yes |
 | "update my brain" | `brain-update` | looks for a new version, backs up, updates, verifies with doctor |
+| "add ... to my panel" / "make me a day flow" | `brain-panel` | makes or changes a page of [your own panel](#sync-and-server) |
 | "dream" / "update the journal" | `brain-dream` | a weekly entry in `memory/journal.md` and up to 20 suggestions in `inbox/`; an old journal is mentioned at session start |
 | "delete this" | (AGENTS.md) | moves it to `trash/`; for good only if you say "hard delete" |
 | "undo that" | (AGENTS.md) | shows the session's changes with `brain undo`, takes them back after your yes |
@@ -325,7 +326,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `web [--port N] [--readOnly] [--noBrowser]` | opens the brain in the browser (127.0.0.1 only, one-time link); `--noBrowser`: prints the link |
 | `web --status` / `web --stop` | running? / stop |
 | `web --server [--host H]` | server mode behind Cloudflare Access (used by the container) |
-| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify` |
+| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify`, `panel` |
 | `connect <address>` / `connect status` / `connect off` | this computer and your page on a server |
 | `device add` / `list` / `remove <name>` | approve a phone or browser for this computer with a code |
 | `notify after <minutes>` / `test` / `status` | from when on an agent's work is told |
@@ -361,6 +362,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 | Sync service | `brain sync on` (installs it) | `brain sync off` / `mode manual` | on with sync | Task Scheduler / systemd |
 | Drive backup | `brain sync drive set gdrive:brain` | `brain sync drive off` | off | a folder in Drive |
 | Notifications (server mode) | `brain feature on notify`, `brain connect <address>` | `brain feature off notify`, `brain connect off` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\` |
+| Your own panel (web page) | `brain feature on panel` | `brain feature off panel` | off | - (`panels/` in the brain) |
 | Web server mode | [Server](#sync-and-server) | `docker compose down` | - | the server |
 | Obsidian | [Obsidian](#use) | - | - | `.obsidian/` in the brain |
 </details>
@@ -511,6 +513,16 @@ brain connect https://brain.example.com
 - **The token** stays in `%LOCALAPPDATA%\brain\connect\` of that computer, is not synced and opens only the address the computers use: no page, no note.
 - **Devices** (Settings): every browser that opens the page makes a key that cannot be taken out of it. The log of 90 days is on the server, not in the brain.
 - **Limits:** who does not get past Cloudflare's login never reaches brain and is not in this log; Cloudflare's own Access log has them. Somebody who holds your unlocked phone cannot be told from you. Remove a lost phone in Settings > Devices, and end its login at Cloudflare (Access > your user > revoke).
+</details>
+
+<details>
+<summary><b>Your own panel</b></summary>
+
+A screen of the web page that you arrange yourself: `brain feature on panel`, then "Panel" in the menu, or tell your agent what you want to see. Each panel is a plain note in `panels/`, synced like all notes; it works without a connection too.
+
+- **Kinds:** day flow (hour by hour, the current row marked, other rows for other days of the week), weekly programme (timetable), table (training: your own columns), calendar (exams, with the days left). Add, change and tick rows by hand; ticks are kept for each day in `panels/done/`.
+- **Reminders:** in a panel under "More": on time or some minutes before; a date in a calendar also at 18:00 the evening before. They come from the server through [Notifications](#sync-and-server), which must be on. A ticked row is not told. The server's clock counts.
+- **Window:** a page that your agent writes when no kind fits. It is closed in: it loads and sends nothing, changes nothing, and reads only the notes you allow on the page. One thing no browser can close: by trying to open an address a window can make the browser look up that name. No content is sent, but a name could hold a few words; allow a window you did not ask for nothing.
 </details>
 
 <details>

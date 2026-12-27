@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.33.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.34.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -187,7 +187,7 @@ Dosya adları önce türü, sonra tarihi söyler: `note-2026-12-23`, `private-<g
 AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç). En sık: **"inbox'ı işle"**, **"günü değerlendir"**, **"beynimi kontrol et"**.
 
 <details>
-<summary><b>Söyleyebileceklerin</b>: 9 beceri ve temel kurallar</summary>
+<summary><b>Söyleyebileceklerin</b>: 10 beceri ve temel kurallar</summary>
 
 | Söyle | Beceri | Ne olur |
 |---|---|---|
@@ -201,6 +201,7 @@ AI'a doğal cümleyle söyle (ya da `/brain` yazıp listeden seç). En sık: **"
 | "ChatGPT'deki bilgilerimi aktar" | `brain-import-memory` | başka bir AI'ın bildiklerini soru turlarıyla, hafıza export dosyasından ya da tüm sohbet arşivinden (takeout) hafızana işler; yarım kalırsa devam eder |
 | "beynimi kontrol et" | `brain-doctor` | `brain doctor` çalıştırır, sonucu açıklar, güvenli olanları onayınla onarır |
 | "beynimi güncelle" | `brain-update` | yeni sürüm var mı bakar, yedekler, günceller, doctor ile doğrular |
+| "panelime ... ekle" / "bana gün akışı yap" | `brain-panel` | [kendi panelinin](#eşitleme-ve-sunucu) bir sayfasını yapar ya da değiştirir |
 | "rüya gör" / "journal'ı güncelle" | `brain-dream` | `memory/journal.md`'ye haftalık gözlem girişi ve `inbox/`'a en çok 20 öneri; journal eskiyince oturum başında hatırlatılır |
 | "bunu sil" | (AGENTS.md) | `trash/`'e taşır; kalıcı silme yalnız "hard delete" dersen |
 | "şunu geri al" | (AGENTS.md) | `brain undo` ile oturumun değişikliklerini gösterir, onayınla geri alır |
@@ -331,7 +332,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
 | `web --status` / `web --stop` | çalışıyor mu / kapat |
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
-| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify` |
+| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify`, `panel` |
 | `connect <adres>` / `connect status` / `connect off` | bu bilgisayar ve sunucudaki sayfan |
 | `device add` / `list` / `remove <ad>` | bir telefonu ya da tarayıcıyı kodla bu bilgisayar için onayla |
 | `notify after <dakika>` / `test` / `status` | ajanın işi kaç dakikadan sonra haber verilir |
@@ -367,6 +368,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 | Eşitleme servisi | `brain sync on` (kendisi kurar) | `brain sync off` / `mode manual` | eşitleme açılınca açık | Görev Zamanlayıcı / systemd |
 | Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
 | Bildirimler (sunucu biçimi) | `brain feature on notify`, `brain connect <adres>` | `brain feature off notify`, `brain connect off` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\` |
+| Kendi panelin (web sayfası) | `brain feature on panel` | `brain feature off panel` | kapalı | - (beyinde `panels/`) |
 | Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
 | Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
 </details>
@@ -525,6 +527,16 @@ brain connect https://brain.example.com
 - **Anahtar** o bilgisayarda `%LOCALAPPDATA%\brain\connect\` içinde durur, eşitlenmez ve yalnız bilgisayarların kullandığı adresi açar: sayfayı da notları da açmaz.
 - **Cihazlar** (Ayarlar): sayfayı açan her tarayıcı, dışarı alınamayan bir anahtar üretir. 90 günlük kayıt sunucudadır, beyinde değil.
 - **Sınırlar:** Cloudflare girişini geçemeyen bize hiç ulaşmaz ve bu kayıtta görünmez; onlar Cloudflare'in kendi Access kaydındadır. Kilidi açık telefonunu tutan biri senden ayırt edilemez. Kaybolan telefonu Ayarlar > Cihazlar'dan çıkar, girişini de Cloudflare'de bitir (Access > kullanıcın > revoke).
+</details>
+
+<details>
+<summary><b>Kendi panelin</b></summary>
+
+Web sayfasında kendin düzenlediğin ekran: `brain feature on panel`, sonra menüde "Panel", ya da ajanına ne görmek istediğini söyle. Her panel `panels/` içinde düz bir nottur, bütün notlar gibi eşitlenir; internetsiz de çalışır.
+
+- **Türler:** gün akışı (saat saat, şu anki satır işaretli, haftanın günlerine göre başka satırlar), haftalık program (ders programı), tablo (spor: sütunları sen seçersin), takvim (sınavlar, kaç gün kaldığıyla). Satırları elle ekler, değiştirir, işaretlersin; işaretler gün gün `panels/done/` içinde kalır.
+- **Hatırlatma:** panelin altında "Daha fazla": saatinde ya da birkaç dakika önce; takvimdeki bir tarih için önceki akşam 18:00'de de. Sunucudan, [Bildirimler](#eşitleme-ve-sunucu) yoluyla gelir, o açık olmalı. İşaretlenmiş satır haber verilmez. Sunucunun saati geçerlidir.
+- **Pencere:** hiçbir tür uymayınca ajanının yazdığı sayfa. Kapalıdır: hiçbir şey yüklemez, göndermez, değiştirmez; yalnız sayfada izin verdiğin notları okur. Hiçbir tarayıcının kapatamadığı tek şey: pencere bir adresi açmaya kalkarak tarayıcıya o adın yerini sordurabilir. İçerik gitmez ama bir ada birkaç kelime sığar; istemediğin bir pencereye izin verme.
 </details>
 
 <details>

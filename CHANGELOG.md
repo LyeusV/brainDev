@@ -2,6 +2,15 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.34.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New, off by default (`brain feature on panel`):
+- **Your own panel:** a screen of the web page that you arrange yourself, by hand or by telling your agent. Day flow with the current row marked, weekly programme, tables such as training, a calendar with the days left. Rows can differ by the day of the week and be ticked; it all works without a connection. Each panel is a plain note in `panels/`.
+- **Reminders** for rows with a time, on the devices where notifications are on.
+- **Windows:** a page your agent writes for you when no kind fits. It cannot load or send content, changes nothing and reads only the notes you allow.
+
 ## 0.33.0 (2026-12-27)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
