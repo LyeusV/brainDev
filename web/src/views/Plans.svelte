@@ -60,7 +60,7 @@
   const about = (day: any, i: any) => ({ day: day.day, line: i.line, text: i.text, ...(i.op ? { of: i.op } : {}) });
   const toggle = (day: any, i: any, done: boolean) => send("setDone", { ...about(day, i), done }, i.text);
   async function removeItem(day: any, i: any) {
-    const out = await send("deleteItem", about(day, i), i.text);
+    const out = await send("deleteItem", { ...about(day, i), wasNotes: i.notes ?? "" }, i.text);
     if (out) undoable(t("tasks.deleted"), out, p.reload);
   }
 

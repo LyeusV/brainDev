@@ -71,7 +71,7 @@ const DO: Record<string, (n: number, word: string, m: number) => Promise<any>> =
     if (m < 0.6) body.newText = `${f[2].text} ${w}`; else Object.assign(body, { notes: (f[2].notes ? f[2].notes + "\n" : "") + w, wasNotes: f[2].notes });
     if (m > 0.4 && m < 0.8) body.newDay = shift(f[0].today, 1);
     return change("plans", "editItem", body, f[2].text); },
-  planDelete: async (n) => { const f = await item(n); return f && change("plans", "deleteItem", about(f[1], f[2]), f[2].text); },
+  planDelete: async (n) => { const f = await item(n); return f && change("plans", "deleteItem", { ...about(f[1], f[2]), wasNotes: f[2].notes }, f[2].text); },
   planMove: async () => { const d = await data("plans"); return change("plans", "moveOpen", { day: d.today, newDay: shift(d.today, 1) }, "move"); },
   promote: async (n) => { const f = await item(n); if (!f) return null; const { of, ...where } = about(f[1], f[2]) as any;
     return change("plans", "promote", { ...where, ...(of ? { itemId: of } : {}), title: f[2].text, notes: f[2].notes, wasNotes: f[2].notes }, f[2].text); },

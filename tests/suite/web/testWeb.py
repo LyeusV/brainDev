@@ -1248,10 +1248,27 @@ class TestLater(Brain):
         self.assertEqual(self.post("plans/editItem", {"op": "bbbbbbbb-3", "id": "bbbbbbbb-3", "of": "bbbbbbbb-2", **change, "newText": "oat milk", "notes": "2 l"})[0], 200)
         self.assertEqual(self.store.read(f"plans/plan-{day}.md"), "## Plan\n- [ ] milk\n- [x] oat milk\n  2 l\n")
         self.write(f"plans/plan-{day}.md", "## Plan\n- [x] oat milk\n  3 l, and bread\n")
-        gone = {"op": "bbbbbbbb-4", "id": "bbbbbbbb-4", "of": "bbbbbbbb-3", **change, "text": "oat milk"}
+        gone = {"op": "bbbbbbbb-4", "id": "bbbbbbbb-4", "of": "bbbbbbbb-3", **change, "text": "oat milk", "wasNotes": "2 l"}
         self.assertEqual(self.post("plans/deleteItem", gone)[0], 409)  # somebody wrote under it
         self.assertEqual(self.post("plans/setDone", {**gone, "op": "bbbbbbbb-5", "id": "bbbbbbbb-5", "done": False})[0], 200)
         self.assertIn("- [ ] oat milk\n  3 l, and bread", self.store.read(f"plans/plan-{day}.md"))
+
+    def testNotesThePageNeverSaw(self):
+        """Ticked without a connection, while somebody wrote under the item: what the page does on that tick knows the old notes."""
+        day = f"{NOW:%Y-%m-%d}"
+        on = {"day": day, "line": 1, "text": "milk"}
+        for n, (action, more) in enumerate((("editItem", {"notes": "mine"}), ("deleteItem", {}), ("promote", {"title": "milk", "notes": "old"}))):
+            self.write(f"plans/plan-{day}.md", "## Plan\n- [ ] milk\n  old\n  and new\n")
+            self.assertEqual(self.post("plans/setDone", {"op": f"eeeeeee{n}-1", "id": f"eeeeeee{n}-1", **on, "done": True})[0], 200)
+            before = f"eeeeeee{n}-1"
+            body = {"op": f"eeeeeee{n}-2", "id": f"eeeeeee{n}-2", "of": before, "itemId": before, **on, **more, "wasNotes": "old"}
+            self.assertEqual(self.post(f"plans/{action}", body)[0], 409, action)
+            self.assertIn("and new", self.store.read(f"plans/plan-{day}.md"))
+            self.assertEqual(self.post(f"plans/{action}", {**body, "wasNotes": "old\nand new"})[0], 200, action)
+        self.write(f"plans/plan-{day}.md", "## Plan\n- [ ] milk\n")  # the page's own notes, written in another form: no conflict with oneself
+        self.post("plans/editItem", {"op": "ffffffff-1", "id": "ffffffff-1", **on, "wasNotes": "", "notes": "a\n\n  b"})
+        self.post("plans/setDone", {"op": "ffffffff-2", "id": "ffffffff-2", "of": "ffffffff-1", **on, "done": True})
+        self.assertEqual(self.post("plans/editItem", {"op": "ffffffff-3", "id": "ffffffff-3", "of": "ffffffff-2", **on, "wasNotes": "a\n\n  b", "notes": "c"})[0], 200)
 
     def testItemMadeATaskAndEdited(self):
         day = f"{NOW:%Y-%m-%d}"

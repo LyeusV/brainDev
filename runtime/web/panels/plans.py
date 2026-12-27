@@ -109,7 +109,7 @@ def add(store, body: dict) -> dict:
     when = f"{day(when):%Y-%m-%d}"
     if once.before(store, body.get("id")) is None:
         line = put(store, names.dayRel("plans", when), [f"- [{mark}] {entry}", *under])
-        once.done(store, body.get("id"), json.dumps({"day": when, "text": entry, "notes": markOf([f"- [{mark}] {entry}", *under]), "line": line}))
+        once.done(store, body.get("id"), json.dumps({"day": when, "text": entry, "notes": markOf([f"- [{mark}] {entry}", *under]), "line": line, "own": True}))
     return data(store, {})
 
 
@@ -149,13 +149,22 @@ def markOfNotes(notes: str) -> str:
 
 
 def asMade(store, body: dict, sent) -> tuple[dict, dict | None]:
-    """(body, what editItem made for the request `sent`): a page whose answer was lost knows the item as it was before; the
-    item is meant that the first request made (its day and text may be other ones now)."""
+    """(body, what the request `sent` made of the item): the item is meant that this request made (its day and text may be
+    other ones than the page knows). body.saw: the notes the page showed (its wasNotes), for sameNotes."""
     try:
         made = json.loads(once.before(store, sent) or "null")
     except ValueError:
         made = None
-    return ({**body, "day": made["day"], "text": made["text"], "line": made.get("line", body.get("line")), "wasNotes": None}, made) if made else (body, None)
+    return ({**body, "day": made["day"], "text": made["text"], "line": made.get("line", body.get("line")), "wasNotes": None, "saw": body.get("wasNotes")}, made) if made else (body, None)
+
+
+def sameNotes(lines: list[str], item, body: dict, made: dict | None, again: bool = False) -> None:
+    """After asMade: 409 when somebody else changed the notes under the item, and the page did not know. again: the same request
+    sent once more; else a change made on the one before it: its notes are what the page showed, or what a change of the page
+    itself made of them (own)."""
+    now = notesOf(lines, item)
+    if made and (again or body.get("saw") is not None and now != body["saw"]) and not ((again or made.get("own")) and markOfNotes(now) == made["notes"]):
+        raise PanelError(409, "changedMeanwhile")
 
 
 def editItem(store, body: dict) -> dict:
@@ -175,8 +184,10 @@ def editItem(store, body: dict) -> dict:
     def changed(old: str) -> tuple[list[str], int, list[str], int]:
         """(all lines, where the item's tree begins, its new lines, where it ends)"""
         lines, item = old.split("\n"), itemAt(old, body)
-        if made and markOfNotes(notesOf(lines, item)) != made["notes"] and (again or notes is not None):
-            raise PanelError(409, "changedMeanwhile")
+        if made and not again:
+            out["own"] = bool(made.get("own")) and markOfNotes(notesOf(lines, item)) == made["notes"]
+        if again or notes is not None:
+            sameNotes(lines, item, body, made, again)
         m = planItems.ITEM.match(lines[item.start])
         head = m.group(1) + (m.group(2) if done is None else "x" if done else " ") + m.group(3) + newText
         n = item.start + 1 + planItems.noteCount(lines, item)
@@ -187,7 +198,8 @@ def editItem(store, body: dict) -> dict:
         lines, start, new, end = changed(old)
         now = planItems.shifted(new)
         out["made"] = {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText,
-                       "notes": markOf(now), "line": start if target == rel else out["line"]}
+                       "notes": markOf(now), "line": start if target == rel else out["line"],
+                       "own": notes is not None or out.get("own", bool(made and made.get("own")))}
         return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
     if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
@@ -238,13 +250,14 @@ def promote(store, body: dict) -> dict:
     """Make a plan item a task note (Tasks screen): title, notes, due, status, project, doneWhen; then the item goes from
     the plan (the note is written first: a failure leaves both, never neither). id: sent again, the task that the first request
     made gets what is sent now. itemId: the id of an editItem before it (asMade)."""
-    made, (body, _) = once.before(store, body.get("id")), asMade(store, body, body.get("itemId"))
+    made, (body, item) = once.before(store, body.get("id")), asMade(store, body, body.get("itemId"))
     rel, text, status = dayRel(store, body.get("day")), body.get("text"), body.get("status") or "inbox"
     status = "inbox" if status == "open" else status  # an open day item becomes an inbox task
     if not isinstance(text, str) or status not in taskNotes.STATUSES:
         raise PanelError(400, "badInput")
     if made is None:
-        itemAt(store.read(rel), body)  # still there, before anything is written
+        plan = store.read(rel)
+        sameNotes(plan.split("\n"), itemAt(plan, body), body, item)  # still there, before anything is written
     title, due, notes = oneLine(body.get("title") or text), body.get("due") or "", body.get("notes") or ""
     if not isinstance(due, str) or due and day(due) is None or not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "badInput")
@@ -307,8 +320,7 @@ def deleteItem(store, body: dict) -> dict:
     body, made = asMade(store, body, body.get("of"))
     if made:
         text = store.read(dayRel(store, body.get("day")))
-        if markOfNotes(notesOf(text.split("\n"), itemAt(text, body))) != made["notes"]:
-            raise PanelError(409, "changedMeanwhile")
+        sameNotes(text.split("\n"), itemAt(text, body), body, made)
     trashed = takeItem(store, body, keep=True)
     return {**data(store, {}), "trashed": trashed}
 
