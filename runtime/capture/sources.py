@@ -4,7 +4,8 @@ A source is a dict: kind (url, text, file, image), key (Alt+key toggles it), lab
 (it came from the clipboard), image ({png, width, height, method}), pending (still being read), warns (secrets,
 odd links). Rules:
 - The tab in front (Chromium browsers) starts selected; it is read in the background (pending until then).
-- The clipboard starts selected only when it changed since the last capture (fresh); else it is offered, off.
+- The clipboard starts selected only when it changed since the last capture and not longer than CLIP_FRESH ago (fresh);
+  else it is offered, off: an old screenshot must not slip into a card.
 - The window picture is offered, always off (whatever is in front may be private).
 - A copied link equal to the tab link is one source.
 """
@@ -16,6 +17,7 @@ from pathlib import Path
 from capture import capture as cap
 
 KEYS = {"page": "s", "link": "l", "text": "t", "image": "i", "window": "w"}
+CLIP_FRESH = 5 * 60  # seconds
 STATE = "capture.json"  # in the data folder: the clipboard number of the last capture (losable, K6)
 
 
@@ -34,6 +36,14 @@ def rememberClipboard(dataDir: Path, sequence: int | None) -> None:
         (dataDir / STATE).write_text(json.dumps({"usedClipboard": sequence}), encoding="utf-8")
     except OSError:
         pass
+
+
+def isFresh(sequence: int | None, last: int | None, copied: tuple | None, now: float) -> bool:
+    """The clipboard with this number starts selected. last: the number of the last capture; copied: (number, time) of the
+    last copy the listener saw, None when nobody watched (then its age does not count)."""
+    if sequence is not None and sequence == last:
+        return False
+    return copied is None or copied[0] != sequence or now - copied[1] <= CLIP_FRESH
 
 
 def isLink(text: str) -> bool:

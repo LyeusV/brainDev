@@ -21,7 +21,7 @@ EVENT = "Local\\brainCaptureListener"  # exists while a listener runs; set = sto
 STATUS = "captureListener.status"
 LOG = "captureListener.log"
 MOD_ALT, MOD_CTRL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
-WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+WM_HOTKEY, WM_QUIT, WM_CLIPBOARDUPDATE = 0x0312, 0x0012, 0x031D
 
 
 def keyCode(spec: str) -> tuple[int, int]:
@@ -97,6 +97,19 @@ def readStatus() -> str:
         return ""
 
 
+def watchClipboard(user) -> int | None:
+    """Ask Windows to post WM_CLIPBOARDUPDATE to this thread at each copy (a window nobody sees receives it)."""
+    user.CreateWindowExW.restype = wintypes.HWND
+    user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user.AddClipboardFormatListener.argtypes = user.RemoveClipboardFormatListener.argtypes = user.DestroyWindow.argtypes = [wintypes.HWND]
+    ear = user.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, wintypes.HWND(-3), None, None, None)  # HWND_MESSAGE
+    if ear and not user.AddClipboardFormatListener(ear):
+        user.DestroyWindow(ear)
+        return None
+    return ear
+
+
 def run(brain: Path, spec: str) -> int:
     """The listener's main loop (blocks). 0 on a normal stop or when one already runs, 1 when the key is taken."""
     import os
@@ -152,6 +165,8 @@ def run(brain: Path, spec: str) -> int:
         writeStatus(f"ready {os.getpid()} {spec} {brain}")
         handles = (wintypes.HANDLE * 1)(event)
         msg = wintypes.MSG()
+        ear = watchClipboard(user)
+        copied = (window.winApi.clipboardSequence(), time.monotonic()) if ear else None  # what is there now, and since when
         try:
             while True:
                 woke = user.MsgWaitForMultipleObjects(1, handles, False, 0xFFFFFFFF, 0x04FF)
@@ -161,9 +176,11 @@ def run(brain: Path, spec: str) -> int:
                 while user.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
                     if msg.message == WM_QUIT:
                         quit = True
+                    elif msg.message == WM_CLIPBOARDUPDATE:
+                        copied = (window.winApi.clipboardSequence(), time.monotonic())
                     elif msg.message == WM_HOTKEY:
                         try:
-                            presses.put(window.gather())
+                            presses.put(window.gather(copied))
                             root.event_generate("<<BrainHotkey>>", when="tail")
                         except Exception as e:  # a failed read must not end the listener
                             writeStatus(f"ready {os.getpid()} {spec} {brain} (last press failed: {e})")
@@ -171,6 +188,9 @@ def run(brain: Path, spec: str) -> int:
                     break
         finally:
             user.UnregisterHotKey(None, 1)
+            if ear:
+                user.RemoveClipboardFormatListener(ear)
+                user.DestroyWindow(ear)
             try:
                 root.event_generate("<<BrainStop>>", when="tail")
             except Exception:

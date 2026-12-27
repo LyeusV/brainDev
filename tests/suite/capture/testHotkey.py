@@ -1,6 +1,7 @@
 """brain hotkey: what the doctor says when the key is on but would not work (nothing real is touched)."""
 
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,71 @@ class TestWindowWithoutAScreen(unittest.TestCase):
         popup.worker = SimpleNamespace(is_alive=lambda: False)
         window.Popup.close(popup)
         popup.fade.assert_called_once()
+
+
+class TestClipboardAge(unittest.TestCase):
+    def testOldCopyIsOfferedOff(self):
+        from capture import sources  # noqa: PLC0415
+        limit = sources.CLIP_FRESH
+        self.assertTrue(sources.isFresh(8, 7, (8, 100.0), 100.0 + limit))
+        self.assertFalse(sources.isFresh(8, 7, (8, 100.0), 101.0 + limit))
+        self.assertFalse(sources.isFresh(8, 8, (8, 100.0), 101.0))  # already captured
+        self.assertTrue(sources.isFresh(9, 7, (8, 100.0), 101.0 + limit))  # copied just now, not yet told
+        self.assertTrue(sources.isFresh(8, 7, None, 9999.0))  # nobody watched: its age is unknown
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class TestWindow(unittest.TestCase):
+    """The real window, never shown (off the screen): the field and the enlarged picture."""
+
+    def setUp(self):
+        import tkinter as tk  # noqa: PLC0415
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(str(e))
+        self.addCleanup(self.root.destroy)
+        self.root.withdraw()
+
+    def testEveryLetterShowsWhenTheFieldIsFull(self):
+        import tkinter as tk  # noqa: PLC0415
+        from capture import window  # noqa: PLC0415
+        top = tk.Toplevel(self.root)
+        top.overrideredirect(True)
+        top.geometry("200x40-4000-4000")
+        entry = tk.Entry(top, font=("Segoe UI", 15), bd=0, highlightthickness=0, insertwidth=2)
+        entry.place(x=0, y=0, width=200, height=32)
+        self.root.update()
+        for letter in "burda neden hem iki tane terminal var bakalim" * 2:
+            entry.insert("insert", letter)
+            self.root.tk.call("tk::EntrySeeInsert", entry)
+            window.keepCursorIn(entry)
+            x, _y, w, _h = entry.tk.splitlist(entry.tk.call(entry, "bbox", "end"))
+            self.assertGreater(w, 0)
+            self.assertLessEqual(x + w, 200)
+        self.assertGreater(entry.index("@0"), 0)
+        entry.icursor(entry.index("@0") + 2)  # in the middle of what shows: nothing moves
+        left = entry.index("@0")
+        window.keepCursorIn(entry)
+        self.assertEqual(entry.index("@0"), left)
+        entry.delete(0, "end")
+        window.keepCursorIn(entry)
+
+    def testPictureOpensLargeAndEscGoesBack(self):
+        from capture import window, winApi  # noqa: PLC0415
+        png = winApi.dibToPng(struct.pack("<IiiHHIIiiII", 40, 3000, -40, 1, 32, 0, 0, 0, 0, 0, 0) + bytes(3000 * 40 * 4))[0]
+        popup = window.Popup(self.root, Path("."), warm=True)
+        with mock.patch.object(winApi, "workArea", return_value=(-9000, -9000, -8000, -8400)):  # 1000 x 600, off the screen
+            popup.enlarge({"png": png})
+        self.root.update()
+        label = popup.viewer.winfo_children()[0]
+        self.assertEqual((label.picture.width(), popup.viewer.winfo_width()), (1000, 1000))
+        popup.close = mock.Mock()
+        popup.escape(mock.Mock(state=0))
+        self.assertIsNone(popup.viewer)
+        popup.close.assert_not_called()
+        popup.enlarge({"png": b"not a picture"})
+        self.assertIsNone(popup.viewer)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows only")

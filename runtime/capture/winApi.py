@@ -817,8 +817,8 @@ def dragMove(hwnd: int) -> None:
     user.SendMessageW(C.c_void_p(hwnd), 0x00A1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION: returns when the drag ends
 
 
-def workArea(hwnd: int) -> tuple[int, int, int, int] | None:
-    """(left, top, right, bottom) of the work area of the monitor showing hwnd."""
+def workArea(hwnd: int, whole: bool = False) -> tuple[int, int, int, int] | None:
+    """(left, top, right, bottom) of the work area of the monitor showing hwnd; whole: with the taskbar."""
     if not WINDOWS:
         return None
     import ctypes
@@ -833,7 +833,8 @@ def workArea(hwnd: int) -> tuple[int, int, int, int] | None:
     info = MONITORINFO(size=ctypes.sizeof(MONITORINFO))
     monitor = user32.MonitorFromWindow(hwnd or None, 2)  # nearest
     if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
-        return info.work.left, info.work.top, info.work.right, info.work.bottom
+        area = info.monitor if whole else info.work
+        return area.left, area.top, area.right, area.bottom
     return None
 
 

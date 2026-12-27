@@ -92,6 +92,21 @@ def roundRows(w: int, h: int, r: float, fill: str, outline: str, width: float, b
     return top + [row(len(top))] * (h - 2 * len(top)) + top[::-1]
 
 
+def keepCursorIn(entry) -> None:
+    """Scroll a full Entry until the cursor and the letter before it show. Tk's own (tk::EntrySeeInsert) stops one letter
+    short at the right edge: every second letter stayed hidden until the next one, which looked like a slow window."""
+    width = entry.winfo_width() - int(entry.cget("insertwidth"))
+    for _ in range(len(entry.get())):  # one letter is nearly always enough
+        # not entry.bbox(): in tkinter that is the grid's; behind the last letter: that letter's box
+        x, _y, w, _h = (int(n) for n in entry.tk.splitlist(entry.tk.call(entry, "bbox", "insert")))
+        if x + (w if entry.index("insert") == entry.index("end") else 0) <= width:
+            break
+        left = entry.index("@0")
+        entry.xview_scroll(1, "units")
+        if entry.index("@0") == left:  # Tk leaves no gap at the end: this is as far as it goes
+            break
+
+
 class Popup:
     """One window, reused: open() fills it for one capture; closing hides it (warm) or ends the loop (cold)."""
 
@@ -123,6 +138,9 @@ class Popup:
                              bd=0, padx=0, cursor="xterm")
         self.hint.bind("<Button-1>", lambda _e: (self.entry.focus_set(), "break")[-1])
         self.note.trace_add("write", lambda *_: self.typed())
+        self.entry.bindtags((*self.entry.bindtags(), "brainAfterKey"))  # last: Tk has put the letter in by then
+        self.entry.bind_class("brainAfterKey", "<KeyPress>", lambda e: keepCursorIn(e.widget))
+        self.viewer = None  # the window of an enlarged picture
         self.styled = self.isOpen = self.saving = False
         self.sources, self.results, self.context, self.mode, self.status, self.session = [], [], {}, "capture", None, None
         self.height = 200
@@ -180,6 +198,43 @@ class Popup:
             except Exception:
                 image["thumb"] = None
         return image["thumb"]
+
+    def enlarge(self, image: dict):
+        """The picture alone over the whole monitor, as large as it is; a click or Esc goes back to the capture."""
+        if self.viewer or self.saving:
+            return "break"
+        tk = self.tk
+        area = winApi.workArea(getattr(self, "hwnd", 0), whole=True) or (0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
+        W, H = area[2] - area[0], area[3] - area[1]
+        try:
+            full = tk.PhotoImage(master=self.root, data=base64.b64encode(image["png"]).decode("ascii"), format="png")
+        except tk.TclError:
+            return "break"
+        factor = max(1, -(-full.width() // W), -(-full.height() // H))
+        view = self.viewer = tk.Toplevel(self.root, bg="#000000", cursor="hand2")
+        view.withdraw()
+        view.overrideredirect(True)
+        view.geometry(f"{W}x{H}+{area[0]}+{area[1]}")
+        picture = full.subsample(factor) if factor > 1 else full
+        label = tk.Label(view, image=picture, bg="#000000", bd=0)
+        label.picture = picture  # Tk keeps no reference of its own
+        label.pack(expand=True)
+        for seq in ("<Button-1>", "<Escape>", "<Return>", "<space>"):
+            view.bind(seq, self.shrink)
+        view.attributes("-topmost", True)
+        view.deiconify()
+        view.lift()
+        view.focus_force()
+        return "break"
+
+    def shrink(self, _event=None):
+        view, self.viewer = self.viewer, None
+        if view:
+            view.destroy()
+            if self.isOpen:
+                self.win.focus_force()
+                self.entry.focus_set()
+        return "break"
 
     # ---------------------------------------------------------------- open and close
     def warmUp(self) -> None:
@@ -319,6 +374,7 @@ class Popup:
     def hide(self) -> None:
         self.isOpen = False
         self.session = None
+        self.shrink()
         self.win.withdraw()
         for s in getattr(self, "sources", []):
             if s.get("image"):
@@ -403,7 +459,10 @@ class Popup:
             image = s.get("image")
             thumb = self.thumb(image, (56, height - 14)) if image else None
             if thumb:
-                items.append(c.create_image(right, middle, image=thumb, anchor="e"))
+                shown = c.create_image(right, middle, image=thumb, anchor="e")
+                c.tag_bind(shown, "<Button-1>", lambda _e, i=image: self.enlarge(i))  # the rest of the row picks the source
+                c.tag_bind(shown, "<Enter>", lambda _e: c.configure(cursor="hand2"))
+                c.tag_bind(shown, "<Leave>", lambda _e: c.configure(cursor=""))
                 right -= thumb.width() + 12
             if s["pending"]:
                 detail = "reading the tab\u2026" if s["kind"] == "url" else "taking the picture\u2026"
@@ -538,7 +597,8 @@ class Popup:
 
         def end(_event):
             drag.clear()
-            self.entry.focus_set()
+            if not self.viewer:  # a click on a picture just gave the keys to its window
+                self.entry.focus_set()
         self.canvas.bind("<ButtonPress-1>", start)
         self.canvas.bind("<B1-Motion>", move)
         self.canvas.bind("<ButtonRelease-1>", end)
@@ -546,7 +606,7 @@ class Popup:
     def escape(self, event):
         if event.state & 0x20005:  # Shift, Ctrl or Alt held: not a plain Esc
             return None
-        return self.close()
+        return self.shrink() if self.viewer else self.close()
 
     def altKey(self, event):
         if not self.isOpen or self.mode != "capture":
@@ -664,13 +724,13 @@ class Popup:
         return "break"
 
 
-def gather() -> tuple[dict, dict | None, bool]:
-    """(window in front, clipboard, clipboard is fresh) at the moment of the key press."""
+def gather(copied: tuple | None = None) -> tuple[dict, dict | None, bool]:
+    """(window in front, clipboard, clipboard is fresh) at the moment of the key press. copied: see sources.isFresh."""
     context = winApi.foreground()
     if context.get("pid") == os.getpid():
         context = {}  # our own window was in front: no source program
     clip = winApi.clipboard()
-    fresh = bool(clip) and clip.get("sequence") != src.lastClipboard(paths.DATA_DIR)
+    fresh = bool(clip) and src.isFresh(clip.get("sequence"), src.lastClipboard(paths.DATA_DIR), copied, time.monotonic())
     return context, clip, fresh
 
 
