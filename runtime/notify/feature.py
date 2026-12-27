@@ -40,10 +40,12 @@ def sendLeft(brain: Path) -> None:
 
 def switched(brain: Path, on: bool) -> list[str]:
     """The agents' hook files with or without the Notification event, here and in linked projects."""
-    from clients import link  # noqa: PLC0415
+    from clients import agents, link  # noqa: PLC0415
     left = []
     try:
         link.ownFiles(brain)
+        if agents.unreadable(brain):
+            left.append(str(brain))
     except OSError:
         left.append(str(brain))
     left += link.followFeatures(brain)

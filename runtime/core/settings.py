@@ -77,5 +77,7 @@ def put(brain: Path, key: str, value) -> None:
         if value is None:
             del data[key]
         return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if value is None and not (Path(brain) / FILE).exists():
+        return
     with lock.held(Path(brain), "settings"):  # the page and a command at the same moment: both stay
         fsUtil.rewrite(Path(brain) / FILE, change, Path(brain), "")

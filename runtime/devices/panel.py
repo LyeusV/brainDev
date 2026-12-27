@@ -68,10 +68,9 @@ def place(c: dict) -> str:
 
 def forget(data: dict, ident: str) -> None:
     data["devices"].pop(ident, None)
-    for m in data["machines"].values():
-        if ident in m.get("approved", []):
-            m["approved"].remove(ident)
-            m.setdefault("revoked", []).append(ident)
+    for m in data["machines"].values():  # all of them: one may have approved it and not have said so yet
+        m["approved"] = [x for x in m.get("approved", []) if x != ident]
+        m["revoked"] = [*(x for x in m.get("revoked", []) if x != ident), ident][-200:]
 
 
 def data(st, query: dict) -> dict:
@@ -125,6 +124,8 @@ def remove(st, body: dict) -> dict:
 def removeMachine(st, body: dict) -> dict:
     with store.edit(st.brain) as d:
         gone = d["machines"].pop(body.get("id"), None) if isinstance(body.get("id"), str) else None
+        if gone:  # when it comes back: what it had approved needs a new code
+            d["gone"] = dict([*d["gone"].items(), (body["id"], [*gone.get("revoked", []), *gone.get("approved", [])])][-50:])
     if not gone:
         raise PanelError(404, "notFound")
     store.log(st.brain, "machineRemoved", gone.get("name", ""))

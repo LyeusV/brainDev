@@ -93,7 +93,10 @@ def send(brain: Path, pause=time.sleep, clock=time.time) -> int:
                 if offline:
                     if tries >= len(WAITS):
                         break
-                    pause(WAITS[tries])
+                    for _ in range(WAITS[tries] // 5):  # something new: maybe the connection is back
+                        pause(5)
+                        if set(waiting(brain)) - set(files):
+                            break
                     tries += 1
                 elif waits:
                     pause(5)

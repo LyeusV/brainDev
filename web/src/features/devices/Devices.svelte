@@ -7,7 +7,8 @@
   import { started } from "../../lib/features";
   import { nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
-  import { change, greeting, me, proof, type Me } from "./device";
+  import { change, me, proof, type Me } from "./device";
+  import { hello } from "./hello";
 
   let d = $state.raw<any>(null), mine = $state.raw<Me | undefined>(undefined), error = $state(""), busy = $state("");
   let code = $state<Record<string, string>>({}), said = $state<Record<string, string>>({}), name = $state("");
@@ -37,7 +38,7 @@
     e.preventDefault();
     if (!name.trim() || !nav.status) return;
     await change({ name: name.trim() });
-    try { await api.act("devices", "hello", await greeting(nav.status.csrf, document.documentElement.lang)); await load(); show(t("settings.saved"), "ok"); }
+    try { await hello(nav.status.csrf, document.documentElement.lang); await load(); show(t("settings.saved"), "ok"); }
     catch (err) { show(errorText(err), "error"); }
   }
   async function approve(e: Event, m: any) {
