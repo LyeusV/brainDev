@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.30.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.31.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -101,7 +101,7 @@ The downloaded folder is not needed afterwards.
 - **Connects:** after a session, changed notes get a `## Related` block with links to notes on the same topic; project notes get `## Contents`. Only the marked block changes, never your own text (`brain related --remove` takes all of them back).
 - **Searches:** `brain search <words>`: ranked full-text search (BM25, English word forms: "decided" finds "decide"; Turkish letters are found typed either way, a name also with an ending behind an apostrophe: "Ahmet'in").
 - **Tracks tasks:** `brain task add`, closing with proof (`brain task done --proof`), a Tasks screen on the web page, one line at session start with what is late or due within 3 days. A rule in `memory/rules.md` marked `[scope: <project>]` loads only in that project (several: `[scope: a, b]`).
-- **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A file over 20 MB is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
+- **Captures:** `Ctrl+Alt+B` opens a window at once: the browser tab in front, the copied link / text / picture / file, a picture of the window (choose with `Alt+key`) and a note → `inbox/`; `Ctrl+F` searches the brain there. A click on a small picture shows it large (`Esc` goes back). A file over 20 MB, and what you copied more than 5 minutes ago, is not chosen by itself. Say "process the inbox" and the AI reads and files it all.
 - **Works in every project:** `brain link` brings the same brain to another folder. Files your team tracks in git are never changed. A project you archive or trash on one computer is told on the others: the AI asks whether to end the link there or go on.
 - **Loses nothing:** deleting means moving to `trash/`; a full backup before every update; `brain undo` shows what an agent session changed in the brain, by editing, moving, deleting or a script, and takes it back after your yes.
   - Files somebody changed later, or that another session running at the same time may have changed, are named and left alone unless you add `--force`.
@@ -117,12 +117,12 @@ The downloaded folder is not needed afterwards.
   - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
-  - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`.
+  - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
   - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy. Only files (PDF, photo) chosen without a connection do not survive closing the page.
   - **Read without a connection (server mode, off by default):** switched on in the settings of one device, it keeps the plans of the last 14 days and the coming ones, the open tasks and the newest 200 notes there, `private/` too, and shows them to read when the server does not answer, with the time of the last update. They are encrypted in the browser's storage, but the key is in the same browser: whoever opens the page on the unlocked device can read them. One button deletes them and switches it off.
-  - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last.
+  - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last. On a phone Back works as in an app: from a note to its screen, from a screen to Overview, from there out.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
 - **Opens in Obsidian.** → [Use](#use)

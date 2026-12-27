@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.30.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.31.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -101,7 +101,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 - **Bağlar:** her oturumdan sonra değişen notlara, aynı konudaki notlara giden otomatik bir `## Related` bloğu yazılır; proje klasörlerinde proje notuna `## Contents`. Yalnız işaretli blok değişir, senin yazdığına dokunulmaz (`brain related --remove` hepsini geri alır).
 - **Arar:** `brain search <kelimeler>`: sıralı tam metin arama (BM25, İngilizce kök: "decided" "decide"yi bulur; Türkçe harfler iki türlü yazılsa da, bir ad kesme işaretli ekiyle de bulunur: "Ahmet'in"); web Search ve `Ctrl+F` Recall aynı motoru kullanır.
 - **Görevleri izler:** `brain task add`, kanıtla kapanış (`brain task done --proof`), web'de Görevler ekranı, oturum başında geciken ve 3 gün içinde bitmesi gereken görevler tek satır. `memory/rules.md`'de `[scope: <proje>]` etiketli kural yalnız o projede yüklenir (birden çok: `[scope: a, b]`).
-- **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; 20 MB üstü dosya kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
+- **Yakalar:** `Ctrl+Alt+B` → anında açılan pencere: öndeki tarayıcı sekmesi, kopyalanan link/metin/resim/dosya, pencere görüntüsü (`Alt+tuş` ile seç), bir not → `inbox/`; `Ctrl+F` ile beyinde ara; küçük resme tıklayınca büyür (`Esc` geri döner); 20 MB üstü dosya ve 5 dakikadan önce kopyaladığın şey kendiliğinden seçilmez. "inbox'ı işle" deyince AI okuyup yerine koyar.
 - **Her projede çalışır:** `brain link` ile başka bir klasörde de aynı beyin. Ekibin git'te tuttuğu dosyalara dokunulmaz. Bir bilgisayarda arşivlediğin ya da çöpe attığın proje öbürlerinde haber verilir: AI bağlantı bitsin mi, devam mı diye sorar.
 - **Hiçbir şeyi kaybetmez:** silme = `trash/`'e taşıma; güncellemeden önce tam yedek; `brain undo` bir ajan oturumunun beyinde değiştirdiklerini (düzenleme, taşıma, silme, betik) gösterir ve onayınla geri alır.
   - Sonradan başkasının değiştirdiği ya da aynı anda çalışan başka bir oturumun değiştirmiş olabileceği dosyalar söylenir ve olduğu gibi kalır; `--force` onları da geri alır.
@@ -117,12 +117,12 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
   - **Görevler:** büyük işler, her biri kendi notu; sütunlar: yapılacak, aktif, bekliyor, engelli, bitti.
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.
-  - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a.
+  - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür.
   - **Çöp:** her şey geri konur; kalıcı silme yalnız burada, sorarak ve yalnız gördüğün dosyalar için.
   - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı, tema, dil).
   - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala. Yalnız bağlantısızken seçilen dosya (PDF, fotoğraf) sayfa kapanınca beklemez.
   - **İnternetsiz okuma (sunucudaki web, varsayılan kapalı):** bir cihazın ayarlarında açılınca son 14 günün ve gelecek günlerin planlarını, açık görevleri ve en yeni 200 notu (`private/` dahil) o cihazda tutar; sunucu cevap vermeyince son güncelleme saatiyle salt okunur gösterir. Tarayıcının deposunda şifreli durur ama anahtar da aynı tarayıcıdadır: kilidi açık cihazda sayfayı açan okuyabilir. Tek düğme hepsini siler ve özelliği kapatır.
-  - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır.
+  - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır. Telefonda geri tuşu bir uygulamadaki gibi çalışır: nottan ekranına, ekrandan Genel bakışa, oradan dışarı.
   - Yalnız kendi bilgisayarında ya da sunucuda Cloudflare Access arkasında çalışır.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)

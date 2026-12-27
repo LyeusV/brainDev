@@ -2,6 +2,22 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.31.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New:
+- **Pictures, large:** in the capture window a click on the small picture shows it over the whole screen, `Esc` goes back. On the web page a tap on any picture of a note does the same.
+- **Photos sent from the phone show:** before you send them, in the lists of the Capture screen (up to 1 MB) and in their card. Older cards show their picture too.
+
+Changed:
+- Web on a phone: Back works as in an app, from a note to its screen, from a screen to Overview, from there out. Going from screen to screen no longer piles up steps. On a wide screen nothing changes.
+- The installed app's system bars are dark like the page, not purple. If yours stay purple, remove the app and install it again.
+- Capture window: what you copied more than 5 minutes ago is offered but not chosen, so an old screenshot does not slip into a card.
+
+Fixed:
+- Capture window: when the text was longer than the field, the last letter and the cursor were often cut off at the edge until the next key, which felt like a slow window.
+
 ## 0.30.0 (2026-12-27)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
