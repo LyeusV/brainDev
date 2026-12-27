@@ -24,6 +24,14 @@ def elsewhere(brain: Path) -> bool:
     return isinstance(found, dict) and any(v is True for v in found.values())
 
 
+def unused(brain: Path) -> None:
+    """The server: off at every computer."""
+    from devices import store  # noqa: PLC0415
+    if (store.folder(brain) / "agent").exists():
+        from agent import hub  # noqa: PLC0415
+        hub.clear(brain)
+
+
 def refuse(brain: Path) -> str:
     """Why it cannot be switched on here ("": it can)."""
     from agent import service  # noqa: PLC0415

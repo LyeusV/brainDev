@@ -11,6 +11,7 @@ An order that waits: {id, device, order, sig, at, kind, session, text, given, re
 import bisect
 import json
 import secrets
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -33,6 +34,12 @@ def of(brain: Path) -> "Hub":
         if key not in _hubs or not _hubs[key].dir.exists():
             _hubs[key] = Hub(brain)
         return _hubs[key]
+
+
+def clear(brain: Path) -> None:
+    with CHANGED:
+        _hubs.pop(str(store.folder(brain)), None)
+        shutil.rmtree(store.folder(brain) / "agent", **fsUtil.RMTREE_READONLY)
 
 
 def load(path: Path) -> dict:

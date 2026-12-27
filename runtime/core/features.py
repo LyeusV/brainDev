@@ -8,6 +8,7 @@ folder the feature is not there and the rest works. feature.py names:
   PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py); LOCAL: by `brain web` too
   LINKS    a module whose ACTIONS a connected computer may ask (devices/link.py)
   elsewhere(brain)             optional, SCOPE "machine": it is on at another computer, so the server shows its panels
+  unused(brain)                optional: the server drops what it kept for it
   refuse(brain), note(brain)   optional: why it cannot be switched on here; a line for the user afterwards
   HOOKS    {agent: {hook event: matcher}}: hooks/asks.py runs on them while the feature is on (clients/agents.py)
   switched(brain, on)          optional: what has to be made or taken away on this machine (follow(): also when the choice came by sync);
@@ -136,6 +137,17 @@ def shown(brain: Path) -> list[str]:
         except Exception:
             return False
     return [n for n in NAMES if isOn(brain, n) or there_(n)]
+
+
+def dropUnused(brain: Path) -> None:
+    """On the server, now and then: what it kept for a part that is off everywhere."""
+    there_ = shown(brain)
+    for name in NAMES:
+        if name not in there_ and there(name) and hasattr(module(name), "unused"):
+            try:
+                module(name).unused(Path(brain))
+            except Exception as e:  # noqa: BLE001
+                hookSafe.record(f"{name}.unused", e)
 
 
 def links(brain: Path) -> dict:

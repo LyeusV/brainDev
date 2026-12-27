@@ -112,7 +112,7 @@ def past(cwd: str, limit: int = 15) -> list[dict]:
                 at = int(datetime.fromisoformat(str(x.get("updatedAt")).replace("Z", "+00:00")).timestamp())
             except ValueError:
                 at = 0
-            out.append({"native": x["sessionId"], "title": journal.cut(x["title"], 90), "at": at})
+            out.append({"native": x["sessionId"], "title": journal.short(x["title"]), "at": at})
     return sorted(out, key=lambda x: -x["at"])[:limit]
 
 
@@ -124,7 +124,7 @@ def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
         kind = {"user_message_chunk": "user", "agent_message_chunk": "text"}.get(u.get("sessionUpdate"))
         if kind:
             text = (u.get("content") or {}).get("text", "")
-            if out and out[-1][0] == kind:
+            if out and out[-1][0] == kind == "text":  # a message of the user comes whole, an answer in pieces
                 out[-1] = (kind, out[-1][1] + text)
             else:
                 out.append((kind, text))

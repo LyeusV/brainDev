@@ -81,6 +81,9 @@ def run(job: Job) -> None:
         clear(box)
     if job.stopped.is_set():
         return
+    if error is None and not job.native and "already in use" in job.said():  # stopped before it said who it is: it goes on with that one
+        job.setNative(job.id)
+        return run(job)
     if error is None:
         raise Failed(job.said() or "claude ended without an answer")
     if error:
@@ -198,6 +201,8 @@ def question(job: Job, q: dict, out: Path) -> None:
             if a and a.get("option") == "always":
                 job.always.add(key)  # this tool (of a shell: this very command) until the session is closed
             say = verdict(a, data)
+    if job.stopped.is_set():
+        return  # it is being ended: no answer, or it would go on for a moment
     try:
         temp = out.with_suffix(".tmp")
         temp.write_text(json.dumps(say), encoding="utf-8")
@@ -253,7 +258,7 @@ def past(cwd: str, limit: int = 15) -> list[dict]:
         except OSError:
             continue
         if title:
-            out.append({"native": f.stem, "title": journal.cut(" ".join(title.split()), 90), "at": int(at)})
+            out.append({"native": f.stem, "title": journal.short(title), "at": int(at)})
     return out
 
 

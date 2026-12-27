@@ -1,6 +1,7 @@
 """JSON-RPC over the input and output of a program, one message a line: Codex's app-server and Antigravity's ACP server."""
 
 import json
+import os
 import subprocess
 import threading
 
@@ -92,7 +93,8 @@ class Quiet:
     def start(self, command: list[str]) -> subprocess.Popen:
         import sys  # noqa: PLC0415
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
-        return subprocess.Popen(command, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+        return subprocess.Popen(command, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env={**os.environ, "BRAIN_AGENT_JOB": "look"}, **kw)
 
 
 def look(cwd: str, command: list[str], version: bool, run):

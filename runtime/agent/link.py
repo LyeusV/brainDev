@@ -10,7 +10,7 @@ from agent.panel import NAMES
 from core import features
 from devices import panel as devices
 from devices import store
-from devices.link import WAIT, known
+from devices.link import WAIT, heard, known
 from web.panels.base import PanelError
 
 SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error")
@@ -156,4 +156,4 @@ def agentOff(st, body: dict) -> dict:
     return {"ok": True}
 
 
-ACTIONS = {"agent": agent, "agentNews": agentNews, "agentFile": agentFile, "agentOff": agentOff}
+ACTIONS = {"agent": heard(agent), "agentNews": heard(agentNews), "agentFile": agentFile, "agentOff": agentOff}

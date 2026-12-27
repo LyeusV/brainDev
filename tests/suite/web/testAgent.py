@@ -18,10 +18,14 @@ from tests.helpers import DATA, ROOT, RUNTIME
 from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import connect, p256, store  # noqa: E402
-from agent import claude, connector, feature, folders, hub, job, journal, orders, service  # noqa: E402
+from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, rpc, service  # noqa: E402
 from web.app import Web  # noqa: E402
 
-FAKE = ROOT / "tests/fake/claude.py"
+FAKE = ROOT / "tests/fake"
+
+
+def fake(command: list) -> list:
+    return [sys.executable, str(FAKE / ("rpc.py" if command[1] in ("app-server", "acp") else "claude.py")), *command[1:]]
 
 
 class Base(D.Base):
@@ -38,21 +42,25 @@ class Base(D.Base):
         connect.ask(connect.read(self.brain), "hello", {"approved": [self.device]})
         self.fake = Path(self.tmp.name) / "fake"
         self.fake.mkdir()
-        start = job.Job.start
+        start, quiet = job.Job.start, rpc.Quiet.start
         for p in (mock.patch.dict(os.environ, {"FAKE_CLAUDE": str(self.fake)}), mock.patch.object(claude, "find", return_value="claude"),
-                  mock.patch.object(connector, "find", lambda c: "claude" if c == "claude" else ""), mock.patch.object(claude, "openElsewhere", return_value=False),
-                  mock.patch.object(job.Job, "start", lambda j, command: start(j, [sys.executable, str(FAKE), *command[1:]])),
-                  mock.patch.object(connector, "WAITS", (0.05, 0.1, 0.2))):
+                  mock.patch.object(codex, "find", return_value="codex"), mock.patch.object(agy, "find", return_value="agy"),
+                  mock.patch.object(rpc.Quiet, "start", lambda q, command: quiet(q, fake(command))),
+                  mock.patch.object(connector, "find", lambda c: c), mock.patch.object(claude, "openElsewhere", return_value=False),
+                  mock.patch.object(job.Job, "start", lambda j, command: start(j, fake(command))),
+                  mock.patch.object(connector, "WAITS", (0.05, 0.1, 0.2)), mock.patch("agent.link.WAIT", 1)):
             p.start()
             self.addCleanup(p.stop)
         self.machine = self.conn["machine"]
 
     def run_(self):
         """The connector, until the test ends (or self.end())."""
+        journal.home(self.brain).mkdir(parents=True, exist_ok=True)
         self.c = connector.Connector(self.brain)
         self.thread = threading.Thread(target=self.c.run, args=(0.05,), daemon=True)
         self.thread.start()
         self.addCleanup(self.end)
+        self.until(lambda: any(m["agents"] for m in self.ask("GET", "/api/agent")[1]["machines"]))
         return self.c
 
     def end(self):
@@ -70,9 +78,9 @@ class Base(D.Base):
         self.assertEqual(status, 200, out)
         return json.loads(body["order"])["id"]
 
-    def say(self, text, session=None, **more):
+    def say(self, text, session=None, agent="claude", **more):
         """A message; a new session without one."""
-        new = {} if session else {"new": {"agent": "claude", "cwd": str(self.brain)}}
+        new = {} if session else {"new": {"agent": agent, "cwd": str(self.brain)}}
         session = session or str(uuid.uuid4())
         self.give("send", session=session, text=text, **new, **more)
         return session
@@ -93,7 +101,7 @@ class Base(D.Base):
             if found := what():
                 return found
             time.sleep(0.05)
-        self.fail("it did not happen")
+        self.fail(f"it did not happen; {[m for m in self.c.book.meta.values()]} {[(p.name, p.read_text('utf-8')[-1500:]) for p in (Path(DATA.name) / 'brain').glob('*rror*')]}")
 
     def ended(self, session, times=1):
         return self.until(lambda: sum(e["t"] == "end" for e in self.seen(session)) >= times and self.seen(session))
@@ -226,6 +234,53 @@ class TestWork(Base):
                 self.give("answer", session=s, ask=a["id"], option="go")
                 self.ended(s)
             self.assertIn(native, json.loads((self.fake / f"{native}.txt").read_text("utf-8"))[0])
+
+
+class TestCodexAndAntigravity(Base):
+    """The same over their own protocols (tests/fake/rpc.py)."""
+    AGENTS = {"codex": ("accept", "decline", "read-only"), "agy": ("yes", "no", "plan")}
+
+    def calls(self, method):
+        return [p for m, p in map(json.loads, (self.fake / "calls.txt").read_text("utf-8").splitlines()) if m == method]
+
+    def testWork(self):
+        self.run_()
+        offered = {a["id"]: a for a in self.until(lambda: next((m["agents"] for m in self.ask("GET", "/api/agent")[1]["machines"] if len(m["agents"]) == 3 and all(a.get("models") for a in m["agents"])), None))}
+        self.assertEqual([[m["id"] for m in offered[a]["models"]] for a in self.AGENTS], [["gpt-x"], ["gem"]])
+        for agent, (yes, no, mode) in self.AGENTS.items():
+            with self.subTest(agent):
+                s = self.say("say one two;tool;ask rm x;ask ls", agent=agent, model=offered[agent]["models"][0]["id"], effort="low", mode=mode)
+                for n, option in enumerate((yes, no)):
+                    q = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][n:])[0]
+                    self.assertEqual((q["title"], [o["kind"] for o in q["options"]][0]), (("rm x", "ls")[n], "allow"))
+                    self.give("answer", session=s, ask=q["id"], option=option)
+                found = self.ended(s)
+                self.assertEqual(self.text(found), f"one two [{yes}][{no}]")
+                self.assertEqual([(e["ok"], e["out"]) for e in found if e["t"] == "toolEnd"], [(True, "words")])
+                self.say("say more", s)
+                self.assertEqual(self.text(self.ended(s, 2)[-2:]).strip(), "more")
+                native = self.c.book.meta[s]["native"]
+                self.assertIn(native, [p.get("threadId") or p.get("sessionId") for p in self.calls("thread/resume" if agent == "codex" else "session/resume")])
+                for text, how, error in (("say a;crash", "failed", "it broke"), ("fail", "failed", "no more tokens")):
+                    s = self.say(text, agent=agent)
+                    self.assertEqual((self.ended(s)[-1]["how"], self.ended(s)[-1]["error"]), (how, error))
+                for text in ("say begun;wait 50", "say begun;ask rm"):
+                    s = self.say(text, agent=agent)
+                    self.until(lambda: self.text(self.seen(s)))
+                    self.give("stop", session=s)
+                    self.assertEqual(self.ended(s)[-1]["how"], "stopped")
+        self.assertEqual([(p.get("sandbox"), p.get("approvalPolicy")) for p in self.calls("thread/start")][:1], [("read-only", "on-request")])
+        self.assertEqual([(p["configId"], p["value"]) for p in self.calls("session/set_config_option")][:3], [("model", "gem"), ("thought_level", "low"), ("mode", "plan")])
+
+    def testSessionsOfTheTerminal(self):
+        self.run_()
+        for agent, said in (("codex", ["Fix the lamp", "Done."]), ("agy", ["Fix the lamp", "Please", "Done."])):
+            look = self.give("look", agent=agent, cwd=str(self.brain))
+            past = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])["past"]
+            self.assertEqual([(x["native"], x["title"]) for x in past], [("abc", "Fix the lamp")])
+            s = str(uuid.uuid4())
+            self.give("open", session=s, agent=agent, cwd=str(self.brain), native="abc")
+            self.assertEqual([e.get("text") or e.get("add") for e in self.until(lambda: self.seen(s)[len(said) - 1:] and self.seen(s))], said)
 
 
 class TestWhoMay(Base):
@@ -400,8 +455,9 @@ class TestCuts(Base):
     def testThePageWaits(self):
         """Its question is answered when something comes, not before."""
         self.run_()
-        s = self.say("say one;wait 1;say two")
+        s = self.say("say one;wait 3;say two;wait 2")
         self.until(lambda: self.text(self.seen(s)).strip() == "one")
+        time.sleep(1.2)
         rev, last, start = self.ask("GET", "/api/agent")[1]["rev"], self.seen(s)[-1]["n"], time.monotonic()
         _, out = self.ask("GET", f"/api/agent?session={s}&after={last}&rev={rev}&wait=1&device={self.device}")
         self.assertEqual((self.text(out["entries"]).strip(), "machines" in out), ("two", False))
@@ -419,7 +475,8 @@ class TestSwitch(Base):
         features.run(self.brain, "off", "agent")
         self.assertEqual((settings.read(self.brain), journal.home(self.brain).exists()), ({"features": {"notify": True}}, False))
         self.assertEqual(self.ask("GET", "/api/agent")[0], 404)
-        self.assertEqual(hub.of(self.brain).machines, {})
+        features.dropUnused(self.brain)
+        self.assertFalse((store.folder(self.brain) / "agent").exists())
         self.assertEqual(self.ask("POST", "/api/link/agent", {"machine": self.machine}, {"Origin": None, "X-User": None, "CF-Access-Client-Secret": "secret"})[0], 404)
 
     def testNotOnTheLocalPage(self):

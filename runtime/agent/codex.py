@@ -136,7 +136,7 @@ def past(cwd: str, limit: int = 15) -> list[dict]:
     def run(rpc: Rpc) -> list[dict]:
         hello(rpc)
         found = rpc.call("thread/list", {"cwd": cwd, "limit": limit}, 30).get("data", [])
-        return [{"native": x["id"], "title": journal.cut(" ".join((x.get("name") or x.get("preview") or "").split()), 90), "at": int(x.get("updatedAt") or 0)} for x in found]
+        return [{"native": x["id"], "title": journal.short(x.get("name") or x.get("preview") or ""), "at": int(x.get("updatedAt") or 0)} for x in found]
     return [x for x in look(cwd, [find("codex"), "app-server"], False, run) if x["title"]]
 
 

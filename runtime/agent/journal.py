@@ -49,6 +49,11 @@ def cut(text, limit: int = LONG) -> str:
     return text if len(text) <= limit else f"{text[:limit * 3 // 4]}\n... ({len(text) - limit} more characters) ...\n{text[-limit // 4:]}"
 
 
+def short(text: str, limit: int = 80) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 class Journal:
     """All sessions of one brain on this computer. news: called after each entry."""
 

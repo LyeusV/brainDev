@@ -20,6 +20,7 @@ from pathlib import Path
 
 import host
 from agent import folders, journal, keep, orders, service
+from agent.journal import short
 from agent.job import PLAIN, Failed, Job, find
 from core import features, fsUtil, hookSafe, lock, paths
 from devices import connect
@@ -43,11 +44,6 @@ def driver(agent: str):
 
 def installed() -> list[str]:
     return [a for a, command in DRIVERS.items() if (Path(__file__).parent / f"{a}.py").is_file() and find(command)]
-
-
-def short(text: str, limit: int = 80) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 class Connector:
@@ -140,7 +136,7 @@ class Connector:
             if m is None:
                 m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
             line = m.get("queue", [])
-            if not any(q["id"] == order["id"] for q in line):
+            if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
                 self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, **choice}])
 
     def do_unsend(self, order: dict, name: str) -> None:
@@ -177,7 +173,7 @@ class Connector:
 
         def look() -> None:
             try:
-                known = {m.get("native") for m in self.book.meta.values()}
+                known = {m.get("native") for m in self.book.meta.values() if m["agent"] == agent}
                 out = {"past": [p for p in driver(agent).past(cwd) if p["native"] not in known]}
             except Exception as e:  # noqa: BLE001
                 out = {"error": str(e)[:300] or type(e).__name__}
@@ -268,7 +264,7 @@ class Connector:
         if hashlib.sha256(data).hexdigest() != f["sha"]:
             raise Failed("noFile")
         path.parent.mkdir(parents=True, exist_ok=True)
-        fsUtil.atomicWriteBytes(path, data)
+        fsUtil.atomicWrite(path, data)
         return str(path)
 
     # ---- what the agents offer ----

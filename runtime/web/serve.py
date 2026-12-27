@@ -216,6 +216,7 @@ def main() -> int:
             def clock():  # what a switched-on part does by the time (reminders)
                 while not stopped.wait(CLOCK):
                     features.call(brain, "panel", "minute")
+                    features.dropUnused(brain)
             threading.Thread(target=clock, daemon=True).start()
         else:
             print(f"brain web: http://127.0.0.1:{port}/ (this computer only)" + (" read-only" if args.readOnly else ""))
