@@ -57,7 +57,40 @@ export function refresh(ask: Ask, now = false): Promise<void> {
 
 const sha = async (data: Uint8Array<ArrayBuffer>) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 
+// ---- what this device changed itself (follow.ts) ----
+type Patch = { path: string; now: { text: string; hash: string } | null };
+let patches: Patch[] = [], answers = 0;  // since the look that is running began: its list and answers may be older than them
+let patching: Promise<unknown> = Promise.resolve();
+
+async function patched(list: List, all: Patch[]): Promise<List> {
+  let files = list.files;
+  for (const { path, now } of all) {
+    const old = files.find((f) => f[0] === path), bytes = new TextEncoder().encode(now?.text ?? "") as Uint8Array<ArrayBuffer>;
+    files = files.filter((f) => f !== old);
+    if (!now) continue;
+    const content = await sha(bytes), row: FileRow = [path, bytes.length, Math.floor(Date.now() / 1000), content, old?.[4] ?? now.text.split("\n").find((x) => x.trim())?.slice(0, 160) ?? ""];
+    if (kept.isText(path) && await box.put([[kept.rowOf(row), JSON.stringify({ text: now.text, hash: now.hash, content })]])) files = [...files, row];
+  }
+  return { ...list, files, digest: "" };  // the next look asks for the whole list
+}
+/** A text was saved or a file deleted (null) by this device. */
+export function patch(path: string, now: Patch["now"]): Promise<unknown> {
+  if (!wanted()) return Promise.resolve();
+  patches.push({ path, now });
+  return patching = patching.catch(() => {}).then(async () => {
+    const list = await readList();
+    if (list) await box.put([[LIST, JSON.stringify(await patched(list, [{ path, now }]))]]);
+  });
+}
+/** The answer of a screen after a change of this device. */
+export async function keepAnswer(panel: string, data: any): Promise<void> {
+  if (!wanted() || !(await readList())) return;
+  answers++;
+  await box.put([[screenId(panel, {}), JSON.stringify({ at: Date.now(), data })]]);
+}
+
 async function fetchNew(ask: Ask): Promise<void> {
+  patches = [];
   const old = await readList(), got = await ask.panel("offline", { v: "2", ...(old ? { have: old.digest } : {}) }, LIMIT);
   if (!wanted()) return;
   const same = !!(got.same && old), day = today();
@@ -74,16 +107,21 @@ async function fetchNew(ask: Ask): Promise<void> {
     for (const f of list.files) if (Object.hasOwn(rows, f[0]) && rows[f[0]].content !== f[3]) { f[3] = rows[f[0]].content; list.digest = ""; }  // it changed just now
     paths = [...part.left, ...rest];
   }
+  await patching.catch(() => {});
+  if (patches.length) list = await patched(list, patches);
   if (!(await box.put([[LIST, JSON.stringify(list)]]))) return;
 
   // The other screens: when something changed, on a new day, and once an hour (sync, usage, sessions change without a file).
   if (!same || list.day !== day || Date.now() - list.screensAt > SCREENS_EVERY) {
     for (const [panel, query] of SCREENS) {
       let data: any;
+      const before = answers;
       try { data = await ask.panel(panel, query, LIMIT); } catch (e: any) { if (e?.code === "network") throw e; continue; }  // a panel that is switched off, or fails
+      if (answers !== before) continue;  // this device changed something meanwhile: that answer is newer
       if (!(await box.put([[screenId(panel, query), JSON.stringify({ at: Date.now(), data })]]))) return;
     }
-    list = { ...list, screensAt: Date.now(), day };
+    await patching.catch(() => {});
+    list = { ...(await readList() ?? list), screensAt: Date.now(), day };
     if (!(await box.put([[LIST, JSON.stringify(list)]]))) return;
   }
 

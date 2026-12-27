@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-COUNTS = {"guard": (3000, 500), "merge": (3000, 500), "undo": (400, 60), "days": (12, 3)}  # cases: normal, --quick
+COUNTS = {"guard": (3000, 500), "merge": (3000, 500), "undo": (400, 60), "days": (12, 3), "web": (24, 6)}  # cases: normal, --quick
 
 
 def case(kind: str, seed: int) -> str | None:

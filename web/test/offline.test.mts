@@ -107,6 +107,25 @@ test("cut off in the middle: the old copy still answers, the next look goes on w
   assert.equal((await offline.info())!.missing, 0);
 });
 
+test("what this device changed itself is in its copy at once, also when an older answer is on its way", async () => {
+  await offline.switchOn(server);
+  await offline.patch("notes/a.md", { text: "mine", hash: "h2" });
+  await offline.patch("private/c.md", null);
+  await offline.keepAnswer("tasks", { ...screens.tasks, tasks: [] });
+  await offline.load();
+  assert.deepEqual([(await offline.answer("notes", { path: "notes/a.md" })).text, await offline.answer("notes", { path: "private/c.md" }), (await offline.answer("tasks")).tasks], ["mine", undefined, []]);
+  let done: Promise<any> | null = null;
+  const slow = { ...server, texts: async (paths: string[]) => { const out = await server.texts(paths); done ??= offline.patch("notes/deep/b.md", { text: "typed meanwhile", hash: "h3" }); return out; },
+    panel: async (name: string, query: any) => { const out = await server.panel(name, query); if (name === "tasks") await offline.keepAnswer("tasks", { ...screens.tasks, tasks: [], newer: true }); return out; } };
+  files["notes/x.md"] = "x"; files["notes/deep/b.md"] = "older";
+  await offline.refresh(slow, true); await done;
+  await offline.load();
+  assert.deepEqual([(await offline.answer("notes", { path: "notes/deep/b.md" })).text, (await offline.answer("tasks")).newer, (await offline.answer("notes", { path: "notes/a.md" })).text], ["typed meanwhile", true, files["notes/a.md"]]);
+  files["notes/deep/b.md"] = "typed meanwhile";
+  await offline.refresh(server, true);
+  assert.equal((await offline.info())!.missing, 0);
+});
+
 test("switched off: all is deleted, also when an answer is on its way", async () => {
   await offline.switchOn(server);
   await offline.load();

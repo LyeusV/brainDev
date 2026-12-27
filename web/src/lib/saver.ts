@@ -18,10 +18,14 @@ export async function settled(name: string): Promise<void> {
 /** The text on the server is one this page sent (its answer was lost). */
 export const isOurs = (name: string, text: string | null): boolean => text !== null && !!unsure.get(name)?.has(text);
 
+let onDone = (_: Version): void => {};
+/** run: a save arrived (lib/follow.ts). */
+export function onSaved(run: (v: Version) => void): void { onDone = run; }
+
 /** Save text over the version hash. ApiError changedMeanwhile: another version is there; nothing was written. */
 export async function put<V extends Version>(panel: Panel, path: string, text: string, hash: string, keepOther = false): Promise<V> {
   const name = `${panel}:${path}`, send = (base: string) => api.act<V>(panel, "save", { path, text, hash: base, keepOther });
-  const done = (v: V) => { unsure.delete(name); return v; };
+  const done = (v: V) => { unsure.delete(name); onDone(v); return v; };
   try {
     return done(await send(hash));
   } catch (e) {

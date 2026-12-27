@@ -17,6 +17,7 @@
   import { SHOWN } from "./lib/load.svelte";
   import * as offline from "./lib/offline";
   import { asked } from "./lib/asked";
+  import { follow } from "./lib/follow";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -126,6 +127,7 @@
 
   onMount(() => {
     tabLives();
+    follow();
     onNoAnswer(look);
     onOther(() => location.reload());  // what is typed here is kept for its own brain
     (async () => {
