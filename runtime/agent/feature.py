@@ -49,6 +49,15 @@ def switched(brain: Path, on: bool) -> list[str]:
     return service.on(brain) if on else service.off(brain)
 
 
+def problems(brain: Path) -> list[str]:
+    from agent import service  # noqa: PLC0415
+    from devices import connect  # noqa: PLC0415
+    out = [] if not service.allowed() or service.running(brain) else ["agents: the program that takes work from the web page does not run (brain agent ensure)"]
+    if not connect.read(brain):
+        out.append("agents: this computer is not connected to the web page (brain connect <address>)")
+    return [*out, *filter(None, [service.sudoNote()])]
+
+
 def note(brain: Path) -> str:
     """Printed after switching on."""
     from agent import service  # noqa: PLC0415

@@ -89,8 +89,8 @@ def add(brain: Path) -> int:
         print(f"locked after {TRIES} wrong codes: try again in {left // 60 + 1} min")
         return 1
     from core import features  # noqa: PLC0415
-    if not features.there("agent"):
-        print("Note: nothing asks for an approval yet, notifications work without it. It is for giving agents work from the phone, in a later version.")
+    if not features.isOn(brain, "agent"):
+        print("Note: an approval is for giving this computer's agents work from the phone, and that is off here (brain feature on agent). Notifications work without it.")
     code, end, this = newCode(), time.monotonic() + LIFE, {"run": secrets.token_hex(8), "new": True}
     print(f"Code: {code[:4]}-{code[4:]}\nOn the phone: Settings > Devices > {conn['name']}, type it there. It is good for "
           f"{LIFE // 60} minutes; Ctrl+C stops.", flush=True)

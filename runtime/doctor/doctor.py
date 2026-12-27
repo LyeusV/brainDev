@@ -782,6 +782,14 @@ def checkSync(d: Doctor) -> None:
                       f"project?): {short([fsUtil.inWords(rel) for rel in out])}")
 
 
+def checkFeatures(d: Doctor) -> None:
+    """The parts the user switched on (core/features.py) say themselves what is wrong."""
+    from core import features  # noqa: PLC0415
+    for name in features.on(d.brain):
+        for text in getattr(features.module(name), "problems", lambda _: [])(d.brain):
+            d.add("warn", text)
+
+
 def checkUpdate(d: Doctor) -> None:
     if found := update.health(d.brain, d.today):
         d.add(*found)
@@ -798,7 +806,7 @@ CHECKS = [("structure", checkStructure), ("system", checkSystem), ("settings", c
           ("context", checkContext), ("cards", checkCards), ("thresholds", checkThresholds),
           ("conflicts", checkConflicts), ("secrets", checkSecrets), ("names", checkNames),
           ("noteFields", checkNoteFields), ("inbox", checkInbox), ("knowledge", checkKnowledge),
-          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("graph", checkGraph), ("private", checkPrivate), ("sync", checkSync),
+          ("longNotes", checkLongNotes), ("brokenLinks", checkBrokenLinks), ("graph", checkGraph), ("private", checkPrivate), ("sync", checkSync), ("features", checkFeatures),
           ("update", checkUpdate), ("hotkey", checkHotkey)]
 
 

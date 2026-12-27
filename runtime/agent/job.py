@@ -106,7 +106,8 @@ class Job:
         """The agent's own command in the session's folder. BRAIN_AGENT_JOB: brain's hooks there tell nothing themselves (notify/hook.py)."""
         env = {k: v for k, v in os.environ.items() if not (k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_JOB")) and k not in KEEP)}
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
-        self.proc = subprocess.Popen(command, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        argv = [*command]
+        self.proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env={**env, "BRAIN_AGENT_JOB": self.id}, **kw)
         self.errors = b""
 

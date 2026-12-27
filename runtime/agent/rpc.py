@@ -93,7 +93,8 @@ class Quiet:
     def start(self, command: list[str]) -> subprocess.Popen:
         import sys  # noqa: PLC0415
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
-        return subprocess.Popen(command, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        argv = [*command]
+        return subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 env={**os.environ, "BRAIN_AGENT_JOB": "look"}, **kw)
 
 

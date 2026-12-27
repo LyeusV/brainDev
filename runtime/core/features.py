@@ -9,6 +9,7 @@ folder the feature is not there and the rest works. feature.py names:
   LINKS    a module whose ACTIONS a connected computer may ask (devices/link.py)
   elsewhere(brain)             optional, SCOPE "machine": it is on at another computer, so the server shows its panels
   unused(brain)                optional: the server drops what it kept for it
+  problems(brain)              optional: lines for brain doctor while it is on
   refuse(brain), note(brain)   optional: why it cannot be switched on here; a line for the user afterwards
   HOOKS    {agent: {hook event: matcher}}: hooks/asks.py runs on them while the feature is on (clients/agents.py)
   switched(brain, on)          optional: what has to be made or taken away on this machine (follow(): also when the choice came by sync);

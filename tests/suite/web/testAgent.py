@@ -459,8 +459,10 @@ class TestCuts(Base):
         self.until(lambda: self.text(self.seen(s)).strip() == "one")
         time.sleep(1.2)
         rev, last, start = self.ask("GET", "/api/agent")[1]["rev"], self.seen(s)[-1]["n"], time.monotonic()
-        _, out = self.ask("GET", f"/api/agent?session={s}&after={last}&rev={rev}&wait=1&device={self.device}")
-        self.assertEqual((self.text(out["entries"]).strip(), "machines" in out), ("two", False))
+        out = {"rev": rev}
+        while "entries" not in out:  # the lists may change in between: it asks again
+            _, out = self.ask("GET", f"/api/agent?session={s}&after={last}&rev={out['rev']}&wait=1&device={self.device}")
+        self.assertEqual(self.text(out["entries"]).strip(), "two")
         self.assertGreater(time.monotonic() - start, 0.3)
         self.ended(s)
         self.assertEqual([n["skip"] for n in store.read(self.brain)["notices"] if n["kind"] == "done"], [self.device])  # it is looking
