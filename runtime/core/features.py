@@ -1,0 +1,176 @@
+"""Parts of brain the user switches on: `brain feature on|off|list <name>`. Off (the default): no command of the agents, no
+panel, no /api/ address, nothing in the background, no trace outside the brain (K20).
+
+Each lives in a folder of its own, runtime/<name>/ with feature.py, and the page's part in web/src/features/<name>/. Without the
+folder the feature is not there and the rest works. feature.py names:
+  SCOPE    "brain" (the choice is in settings.json, so every machine of the brain has it) or "machine" (this computer only)
+  HELP     one line for the list
+  PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py)
+  HOOKS    {agent: {hook event: matcher}}: hooks/asks.py runs on them while the feature is on (clients/agents.py)
+  switched(brain, on)          optional: what has to be made or taken away on this machine (follow(): also when the choice came by sync);
+                               returns the places where that could not be done now
+  and what others call through call(): notify.turnEnd ..."""
+
+import hashlib
+import importlib
+import json
+import sys
+import time
+from pathlib import Path
+
+from core import fsUtil, hookSafe, paths, settings
+
+NAMES = ("notify", "panel", "agent")
+KEY = "features"
+NEEDS = {"notify": ("devices",), "agent": ("devices",)}  # folders a part cannot do without
+AGAIN = 3600  # seconds until a project that could not be changed is tried again
+
+
+def there(name: str) -> bool:
+    return name in NAMES and all((paths.RUNTIME / f).is_file() for f in (f"{name}/feature.py", *(f"{n}/__init__.py" for n in NEEDS.get(name, ()))))
+
+
+def module(name: str):
+    return importlib.import_module(f"{name}.feature")
+
+
+def machineFile(brain: Path) -> Path:
+    key = hashlib.sha1(str(Path(brain).resolve()).lower().encode("utf-8")).hexdigest()[:12]
+    return paths.DATA_DIR / "features" / f"{key}.json"
+
+
+def chosen(brain: Path, scope: str, now: dict | None = None) -> dict:
+    """now: settings.json when it is read already."""
+    if scope == "brain":
+        found = (settings.read(brain) if now is None else now).get(KEY)
+    else:
+        try:
+            found = json.loads(fsUtil.readText(machineFile(brain)))
+        except (OSError, ValueError):
+            found = None
+    return found if isinstance(found, dict) else {}
+
+
+def isOn(brain: Path, name: str, now: dict | None = None) -> bool:
+    try:
+        return there(name) and chosen(brain, module(name).SCOPE, now).get(name) is True
+    except Exception:  # a part that is half there must not stop the rest
+        return False
+
+
+def on(brain: Path) -> list[str]:
+    return [n for n in NAMES if isOn(brain, n)]
+
+
+def switch(brain: Path, name: str, value: bool) -> list[str]:
+    scope = module(name).SCOPE
+    now = {**chosen(brain, scope), name: value}
+    now = {k: v for k, v in now.items() if v}
+    if scope == "brain":
+        settings.put(brain, KEY, now or None)
+    else:
+        fsUtil.atomicWrite(machineFile(brain), json.dumps(now) + "\n")
+        if not now:
+            fsUtil.unlink(machineFile(brain))
+    return follow(brain)
+
+
+def followed(brain: Path) -> Path:
+    return machineFile(brain).with_suffix(".done.json")
+
+
+def follow(brain: Path) -> list[str]:
+    """What the switched features need on this machine (hook files). Also after sync brought the choice of another machine: at session
+    start and in the sync service. A look at two small files when nothing changed. Returns the projects that are left: tried again
+    every hour."""
+    read = settings.load(brain)
+    if read is None:  # not to be read now is not "off"
+        return []
+    now, file = [n for n in NAMES if isOn(brain, n, read)], followed(brain)
+    try:
+        done = json.loads(fsUtil.readText(file))
+        was, left, at = done["on"], done["left"], done["at"]
+    except FileNotFoundError:
+        was, left, at = [], [], 0
+    except (OSError, ValueError, KeyError, TypeError):
+        was, left, at = None, [], 0
+    if now == was and not (left and not 0 <= time.time() - at < AGAIN):
+        return left
+    fsUtil.atomicWrite(file, "{}\n")  # cut off in between: all of it again
+    left = []
+    for name in NAMES:
+        if there(name) and hasattr(module(name), "switched") and (now == was or was is None or (name in now) != (name in was)):
+            try:
+                left += module(name).switched(Path(brain), name in now) or []
+            except Exception as e:  # noqa: BLE001  tried again in an hour, not at every look
+                hookSafe.record(f"{name}.switched", e)
+                left.append(str(brain))
+    if now or left:
+        fsUtil.atomicWrite(file, json.dumps({"on": now, "left": left, "at": time.time()}) + "\n")
+    else:
+        fsUtil.unlink(file)
+    return left
+
+
+def hooks(brain: Path, agent: str) -> dict:
+    """{hook event: matcher} the switched-on features want of an agent."""
+    try:
+        return {e: m for name in on(brain) for e, m in getattr(module(name), "HOOKS", {}).get(agent, {}).items()}
+    except Exception:
+        return {}
+
+
+def hookEvents(agent: str) -> set:
+    """All events that some feature may want: those not wanted now are taken out."""
+    return {e for name in NAMES if there(name) for e in getattr(module(name), "HOOKS", {}).get(agent, {})}
+
+
+def panels(brain: Path) -> dict:
+    """{name: module} of the panels that the switched-on features add to the web page."""
+    out = {}
+    for name in on(brain):
+        for panel, where in getattr(module(name), "PANELS", {}).items():
+            try:
+                out[panel] = importlib.import_module(where)
+            except Exception as e:  # noqa: BLE001  a part that is half there: the page goes on without it
+                hookSafe.record(f"{name}.{panel}", e)
+    return out
+
+
+def call(brain: Path, name: str, func: str, *args, **kw):
+    """module(name).func(brain, ...) when the feature is on; None when it is off, not there, or fails (never breaks the caller)."""
+    try:
+        return getattr(module(name), func)(Path(brain), *args, **kw) if isOn(brain, name) else None
+    except Exception as e:
+        if hookSafe.enabled("BRAIN_HOOK_RAISE"):
+            raise
+        hookSafe.record(f"{name}.{func}", e)
+        return None
+
+
+def run(brain: Path, action: str, name: str | None) -> int:
+    """brain feature list | on <name> | off <name>"""
+    if action == "list":
+        for n in NAMES:
+            if there(n):
+                m = module(n)
+                print(f"{n:<8} {'on ' if isOn(brain, n) else 'off'}  {m.HELP} ({'whole brain, synced' if m.SCOPE == 'brain' else 'this computer only'})")
+        return 0
+    if not name or not there(name):
+        print(f"error: name a feature: {', '.join(n for n in NAMES if there(n))}", file=sys.stderr)
+        return 1
+    want = action == "on"
+    if isOn(brain, name) == want:
+        print(f"{name}: already {action}")
+        return 0
+    try:
+        left = switch(brain, name, want)
+    except settings.SettingsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"{name}: {action}")
+    for place in left:
+        print(f"note: the agents' hooks in {place} could not be changed now (not there, read-only, tracked by git or damaged); tried again later")
+    if want and getattr(module(name), "NEXT", ""):
+        print(module(name).NEXT)
+    return 0

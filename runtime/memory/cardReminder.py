@@ -440,6 +440,9 @@ def main() -> None:
     if data is not None:
         from undo import journal  # noqa: PLC0415
         journal.stopped(BRAIN, agent, data, goesOn=remind)  # brain undo: what this turn changed
+        if not remind:
+            from core import features  # noqa: PLC0415
+            features.call(BRAIN, "notify", "turnEnd", agent, data)
     if remind:
         decision = "continue" if agent == "antigravity" else "block"
         print(json.dumps({"decision": decision, "reason": reason(session8(agent, data), cardFile(agent, data))}))

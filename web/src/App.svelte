@@ -18,6 +18,7 @@
   import * as offline from "./lib/offline";
   import { asked } from "./lib/asked";
   import { follow } from "./lib/follow";
+  import { startFeatures } from "./lib/features";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -99,7 +100,7 @@
       const was = nav.offline;
       nav.status = status; nav.offline = false; nav.kept = 0; error = ""; hold(false);
       offline.letGo();
-      if (status.mode === "server") offline.sweep();
+      if (status.mode === "server") { offline.sweep(); startFeatures(status.panels, status.csrf); }
       if (was) window.dispatchEvent(new Event(SHOWN));
       return true;
     } catch (e) {

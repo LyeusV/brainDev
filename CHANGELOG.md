@@ -2,6 +2,15 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.33.0 (2026-12-27)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+New, on a server, off by default (`brain feature on notify`; `brain feature list` shows the parts that can be switched on):
+- **Notifications on the phone,** also while the page is closed: when Claude Code, Codex or Antigravity is done or waits for you, in the brain and in linked projects. A short turn, or one you sit in front of, is not told (`brain notify after <minutes>`, 2 by default). The text can be hidden on the lock screen; it comes from your own server, the browser's push service sees none of it.
+- **Your computer connects to your page:** `brain connect <address>`. It calls out itself through Cloudflare, nothing calls in; its token opens no note.
+- **Devices** (Settings): which devices open the page, from where, and a log of 90 days: new devices, wrong codes, approvals. `brain device add` shows a code that approves a phone for this computer, once.
+
 ## 0.32.0 (2026-12-27)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).

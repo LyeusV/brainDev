@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.32.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.33.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -331,6 +331,10 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
 | `web --status` / `web --stop` | çalışıyor mu / kapat |
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
+| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify` |
+| `connect <adres>` / `connect status` / `connect off` | bu bilgisayar ve sunucudaki sayfan |
+| `device add` / `list` / `remove <ad>` | bir telefonu ya da tarayıcıyı kodla bu bilgisayar için onayla |
+| `notify after <dakika>` / `test` / `status` | ajanın işi kaç dakikadan sonra haber verilir |
 | `sync` / `sync now` | şimdi çek + gönder |
 | `sync now restore` / `sync now deleted` | çok sayıda not kaybolduğu için eşitleme durduysa: geri koy / bilerek silindi (kopyaları `trash/`e gider) |
 | `sync init <repo>` / `sync on` / `sync off` | ilk makine / kopyada aç / kapat |
@@ -362,6 +366,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 | Git eşitleme | `brain sync init <repo>` / `on` | `brain sync off` | kapalı | beyinde `.git/` |
 | Eşitleme servisi | `brain sync on` (kendisi kurar) | `brain sync off` / `mode manual` | eşitleme açılınca açık | Görev Zamanlayıcı / systemd |
 | Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
+| Bildirimler (sunucu biçimi) | `brain feature on notify`, `brain connect <adres>` | `brain feature off notify`, `brain connect off` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\` |
 | Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
 | Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
 </details>
@@ -385,7 +390,8 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `sessions\`, `corrections\`, `locks\`
   - `planSeen\`: açık oturumların bugünün planında gördüğü maddeler, 7 gün
   - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
-  - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye)
+  - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye); sunucuda sayfayı açan cihazlar ve 90 günlük kaydı
+  - `connect\` (bu bilgisayarın Cloudflare anahtarı), `notify\` (haber verilmeyi bekleyenler), `features\`: yalnız bildirimler açıksa
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` bunları çıkarır, dosyaların eski hâline döner; `.bak` dosyalarını elle silersin. Bir proje tek beyne bağlıdır: başka beyne bağlamak ilkini çıkarır. Beyin yerinde değilse (taşındı, disk takılı değil) hook'ları hiçbir şey yapmaz ve kimseyi engellemez.
@@ -492,6 +498,33 @@ curl -s localhost:7373/api/status   # {"error": "noAccess"} beklenir
   ```
 - **Hatalar:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → Access'ten geçmeyen istek ya da TEAM/AUD/EMAILS yanlış; Bad Gateway → tünel konteynere ulaşamıyor.
 - **Güncelleme:** yeni sürüm eşitlemeyle gelir, eşitleme servisi ve web sayfası yeni kodla kendini yeniden başlatır (0.23.2 ya da öncesinden gelirken son bir kez `docker compose restart`). `compose.yaml` değiştiyse: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
+</details>
+
+<details>
+<summary><b>Bildirimler</b> (sunucu biçimi)</summary>
+
+Bir ajan işini bitirince ya da seni bekleyince, sayfayı yeni bir cihaz açınca, biri yanlış kod yazınca telefonun haber verir; sayfa kapalıyken de. Yolu: ajanın çalıştığı bilgisayar senin sunucuna söyler, sunucu telefonu tarayıcının bildirim servisiyle (Google, Mozilla, Apple, Microsoft) metin göndermeden uyandırır, telefon metni senin sunucundan alır. Cloudflare girişin bitmişse yalnız haber olduğunu söyler.
+
+```
+# 1. Cloudflare Zero Trust: Access controls > Service credentials > Service Tokens > Create Service Token
+#    (secret bir kez gösterilir; seçtiğin sürede biter, varsayılan bir yıl)
+# 2. Access controls > Applications > beynin > Policies: bir politika daha, action "Service Auth",
+#    Include: Service Token = yeni oluşturduğun
+# 3. sunucuda: Client ID (secret değil) env.brainWeb'e, sonra sayfa yeniden başlar
+printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/brainWeb && docker compose up -d
+# 4. bir bilgisayarda, bütün beyin için
+brain feature on notify
+# 5. ajan çalışan her bilgisayarda (Client ID ve Secret sorar)
+brain connect https://brain.example.com
+# 6. telefonda: Ayarlar > Bildirimler > Açık. iPhone: önce Paylaş > Ana Ekrana Ekle, sonra oradan aç
+```
+
+- **Ne zaman:** 2 dakikadan uzun süren iş (`brain notify after <dakika>`) ve ajanın her sorusu; o bilgisayarı kullanıyorsan gelmez: bir dakikaya kadar bekler, klavyeye ya da fareye dokunursan susar. Linux'ta ajanın çalıştığı terminal sayılır. Antigravity sorusunu haber vermez: yalnız bitişi gelir.
+- **Nerede:** beyinde ve `brain link` ile bağlı projelerde. Bağlı olmayan klasörde beynin hook'u yoktur, oradan haber gelmez. Açarken çalışan ajanları kapatıp yeniden aç.
+- **İnternet yoksa:** bilgisayarda bekler, sonra gider; 12 saatten eskisi atılır.
+- **Anahtar** o bilgisayarda `%LOCALAPPDATA%\brain\connect\` içinde durur, eşitlenmez ve yalnız bilgisayarların kullandığı adresi açar: sayfayı da notları da açmaz.
+- **Cihazlar** (Ayarlar): sayfayı açan her tarayıcı, dışarı alınamayan bir anahtar üretir. 90 günlük kayıt sunucudadır, beyinde değil.
+- **Sınırlar:** Cloudflare girişini geçemeyen bize hiç ulaşmaz ve bu kayıtta görünmez; onlar Cloudflare'in kendi Access kaydındadır. Kilidi açık telefonunu tutan biri senden ayırt edilemez. Kaybolan telefonu Ayarlar > Cihazlar'dan çıkar, girişini de Cloudflare'de bitir (Access > kullanıcın > revoke).
 </details>
 
 <details>

@@ -34,6 +34,11 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop | web --server [--host H]
                                      web view: notes, tasks, capture, search, sync ... (local: this computer only;
                                      --server: behind Cloudflare Access, brainDev README, server section)
+  feature list | on <name> | off <name>   parts that are off by default: notify ...
+  connect <https address> [--name N] | connect status | connect off
+                                     this computer and your page on a server (Cloudflare service token)
+  device add | list | remove <name>  phones that may give this computer's agents work (a code, once)
+  notify after <minutes> | test | status   when an agent's work is worth a notification
   setup                              write this machine's agent hook files (after copying or cloning a brain)
   sync [now] | init <remote> | on | off | status [--json] | mode live|interval|manual | interval <min>
        | service on|off|status | drive set <remote:folder>|off|test|now|check|status
@@ -93,7 +98,7 @@ finishRollback()
 try:
     from capture import capture, hotkey
     from clients import agents, link as links
-    from core import fsUtil, lock, paths, pythonCheck
+    from core import features, fsUtil, lock, paths, pythonCheck
     from doctor import doctor, tokenReport
     from install import deploy, init, obsidian, pathSetup, rollback, update
     from memory import cards
@@ -254,6 +259,23 @@ def main() -> None:
     p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (brainDev README, server section)")
     p.add_argument("--host", help="with --server: listen address (container: 0.0.0.0)")
     p.add_argument("--brain", type=Path, help="brain folder")
+    p = sub.add_parser("feature", help="switch a part of brain on or off: notifications ... (all off by default)")
+    p.add_argument("action", nargs="?", default="list", choices=["on", "off", "list"])
+    p.add_argument("name", nargs="?", help="which one: brain feature list")
+    p.add_argument("--brain", type=Path, help="brain folder")
+    if features.there("notify"):
+        p = sub.add_parser("connect", help="connect this computer to your brain's web page on a server (notifications)")
+        p.add_argument("address", nargs="?", help="https address of the page | status | off")
+        p.add_argument("--name", help="this computer's name on the page (default: its host name)")
+        p.add_argument("--brain", type=Path, help="brain folder")
+        p = sub.add_parser("device", help="which phones may give this computer's agents work")
+        p.add_argument("action", nargs="?", default="list", choices=["add", "list", "remove"])
+        p.add_argument("name", nargs="?", help="with remove: its name or id")
+        p.add_argument("--brain", type=Path, help="brain folder")
+        p = sub.add_parser("notify", help="notifications: after <minutes>, test, status")
+        p.add_argument("action", nargs="?", default="status", choices=["status", "after", "test", "send"])
+        p.add_argument("value", nargs="?", help="with after: how many minutes of work are worth a notification")
+        p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("title", help="the brain's name on the web page and the capture window (no name: show it)")
     p.add_argument("name", nargs="?", help="new name, e.g. \"Ali's Brain\" (\"\": the default, Brain)")
     p.add_argument("--brain", type=Path, help="brain folder")
@@ -296,6 +318,17 @@ def main() -> None:
         print("\n".join(status.lines(resolveBrain(args.brain))))
         return
 
+    if args.command == "feature":
+        sys.exit(features.run(resolveBrain(args.brain), args.action, args.name))
+    if args.command == "connect":
+        from devices import connect  # noqa: PLC0415
+        sys.exit(connect.run(resolveBrain(args.brain), args.address, args.name))
+    if args.command == "device":
+        from devices import codes  # noqa: PLC0415
+        sys.exit(codes.run(resolveBrain(args.brain), args.action, args.name))
+    if args.command == "notify":
+        from notify import cli as notifyCli  # noqa: PLC0415
+        sys.exit(notifyCli.run(resolveBrain(args.brain), args.action, args.value))
     if args.command == "title":
         from core import settings  # noqa: PLC0415
         brain = resolveBrain(args.brain)

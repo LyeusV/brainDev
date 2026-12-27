@@ -7,7 +7,7 @@ import argparse
 import json
 import sys
 
-from core import hookSafe, paths
+from core import features, hookSafe, paths
 from memory import corrections
 from undo import journal
 
@@ -24,6 +24,7 @@ def main() -> None:
         return
     journal.prompted(paths.ROOT, agent, data)  # brain undo: a turn begins
     corrections.record(agent, data)
+    features.call(paths.ROOT, "notify", "turnBegin", agent, data)
     from context import planNews, recall  # after the flag: a failure in them never loses it
     try:
         show(planNews.answer(paths.ROOT, agent, data))

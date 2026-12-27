@@ -11,6 +11,7 @@
   import { flush, pending } from "../lib/queue";
   import { resend } from "../lib/resend";
   import { allKept } from "../lib/drafts";
+  import { FEATURES } from "../lib/features";
   const p = panel("settings", undefined, false);
   let title = $state("");
   let saving = $state(false);
@@ -89,6 +90,7 @@
     {/if}
   {/if}
 </section>
+{#if !nav.offline}{#each FEATURES.filter((f) => f.settings && nav.status?.panels.includes(f.panel)) as f (f.panel)}{@const Part = f.settings!}<Part />{/each}{/if}
 
 <style>
   form { gap: 0.6rem; margin: 0.4rem 0 0.5rem; }

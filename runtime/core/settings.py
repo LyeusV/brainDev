@@ -1,12 +1,12 @@
 """The brain's own settings: <brain>/settings.json, a JSON object. It is the user's file: synced with the brain, never
-written by deploy. Today one key: "title", the brain's name on the web page, the lock page, the app manifest and the
-capture window (`brain title`). No title: DEFAULT_TITLE, and session start asks the agent to ask the user once."""
+written by deploy. Keys: "features" (core/features.py), "notify" (notify/) and "title", the brain's name on the web page, the
+lock page, the app manifest and the capture window (`brain title`). No title: DEFAULT_TITLE, and session start asks the agent to ask the user once."""
 
 import json
 import re
 from pathlib import Path
 
-from core import fsUtil
+from core import fsUtil, lock
 
 FILE = "settings.json"
 DEFAULT_TITLE = "Brain"
@@ -17,12 +17,19 @@ class SettingsError(Exception):
     pass
 
 
-def read(brain: Path) -> dict:
+def load(brain: Path) -> dict | None:
+    """None: it is there and cannot be read now (another program holds it, or it is damaged)."""
     try:
-        data = json.loads(fsUtil.readText(Path(brain) / FILE))
-    except (OSError, ValueError):
+        data = json.loads(fsUtil.readText(Path(brain) / FILE).strip() or "{}")
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read(brain: Path) -> dict:
+    return load(brain) or {}
 
 
 def cleanTitle(text) -> str:
@@ -51,10 +58,26 @@ def title(brain: Path) -> str:
 def setTitle(brain: Path, text: str) -> str:
     """Write the title (other keys stay); '' sets DEFAULT_TITLE, so the question is not asked again."""
     value = cleanTitle(text) or DEFAULT_TITLE
-    path = Path(brain) / FILE
-    data = read(brain)
-    if path.is_file() and not data and fsUtil.readText(path).strip() not in ("", "{}"):
-        raise SettingsError(f"{FILE} is not a JSON object; fix or move it first")
-    data["title"] = value
-    fsUtil.atomicWrite(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", root=Path(brain))
+    put(brain, "title", value)
     return value
+
+
+def put(brain: Path, key: str, value) -> None:
+    """Write one key, the others stay; None takes it out."""
+    def change(text: str) -> str:
+        try:
+            data = json.loads(text.strip() or "{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise SettingsError(f"{FILE} is not a JSON object; fix or move it first")
+        if data.get(key) == value and (key in data) == (value is not None):
+            return text
+        data = {**data, key: value}
+        if value is None:
+            del data[key]
+        return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if value is None and not (Path(brain) / FILE).exists():
+        return
+    with lock.held(Path(brain), "settings"):  # the page and a command at the same moment: both stay
+        fsUtil.rewrite(Path(brain) / FILE, change, Path(brain), "")

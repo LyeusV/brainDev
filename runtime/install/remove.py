@@ -24,7 +24,7 @@ from search import index
 from sync import service, sync
 from undo.store import gone
 
-KEYED = ("search", "undo", "web", "doctor")  # DATA_DIR/<name>/<brain key>/
+KEYED = ("search", "undo", "web", "doctor", "notify")  # DATA_DIR/<name>/<brain key>/
 KEY = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -72,7 +72,8 @@ def otherBrains(brain: Path) -> bool:
 
 def ownData(brain: Path) -> list[Path]:
     root, key = paths.DATA_DIR, index.brainKey(brain)
-    found = [*(root / name / key for name in KEYED), root / "links" / f"{key}.json", *(root / "locks").glob(f"{key}-*")]
+    found = [*(root / name / key for name in KEYED), root / "links" / f"{key}.json", *(root / "locks").glob(f"{key}-*"),
+             root / "connect" / f"{key}.json", *(root / "features").glob(f"{key}.*")]
     return [p for p in found if p.exists()]
 
 

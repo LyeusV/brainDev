@@ -1,5 +1,6 @@
 """Two machines change the same notes: nothing written is lost and sync never stops. Real git, two clones."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -162,6 +163,21 @@ class TestBrainsBlocks(Two):
         write(self.b, "projects/p/p.md", self.note("1\n2\n3\n", "one").replace("- [[one]]", "- [[one]]\nmy own line"))
         self.meet()
         self.assertTrue(any("my own line" in p.read_text() for p in (self.a / "projects").rglob("*.md")))
+
+
+class TestSettings(unittest.TestCase):
+    def testKeyByKey(self):
+        """settings.json: a part switched off here stays off when the other machine only set the title."""
+        def mix(base, ours, theirs):
+            text, left = merge.combine("settings.json", *(None if x is None else json.dumps(x).encode() for x in (base, ours, theirs)))
+            self.assertIsNone(left)
+            return json.loads(text)
+        both = {"title": "A", "features": {"notify": True}}
+        self.assertEqual(mix(both, {"title": "A"}, {**both, "title": "B"}), {"title": "B"})
+        self.assertEqual(mix(both, {**both, "features": {"notify": True, "panel": True}}, {"title": "A"}), {"title": "A", "features": {"panel": True}})
+        self.assertEqual(mix(both, {"title": "x", "features": {"notify": True}}, {"title": "y", "features": {"notify": True}})["title"], "x")
+        self.assertEqual(mix(None, {"title": "x"}, {"features": {"panel": True}}), {"title": "x", "features": {"panel": True}})
+        self.assertEqual(merge.combine("settings.json", b"{}", b'{"a": 1}', b"<<< no json")[1], b"<<< no json")
 
 
 class TestByItem(unittest.TestCase):

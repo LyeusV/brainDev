@@ -40,7 +40,7 @@ from pathlib import Path
 
 from clients import agents, hookFile
 from clients.hookFile import Skip
-from core import lock, fsUtil, paths
+from core import features, fsUtil, lock, paths
 
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
@@ -73,6 +73,11 @@ def isOurs(command, brain: Path) -> bool:
 
 def ourHandler(h, brain: Path) -> bool:
     return isinstance(h, dict) and isOurs(h.get("command"), brain)
+
+
+def featureHandler(h, brain: Path) -> bool:
+    """The handler that a switched-on feature adds (hooks/asks.py); not a command of the user that runs another script of this brain."""
+    return ourHandler(h, brain) and str(hookFile.script(h.get("command"))).endswith("/hooks/asks.py")
 
 
 def brainHook(brain: Path):
@@ -274,7 +279,7 @@ def addOurs(settings: dict, brain: Path, name: str) -> dict:
 
 
 def claudeGroups(brain: Path, name: str) -> dict:
-    return agents.claudeHooks(brain, name, agents.MATCHERS["PreToolUse"])
+    return agents.claudeHooks(brain, name, agents.MATCHERS["PreToolUse"], features.hooks(brain, "claude"))
 
 
 def linkClaude(record: Record, brain: Path, name: str) -> None:
@@ -632,7 +637,8 @@ def addEvents(data: dict, brain: Path, name: str, agent: str, events: list[str])
         before = data.get("permissions")
         changed = agents.withAsk(data, askRule(brain), askRule(brain)).get("permissions") != before
     for event in events:
-        if event in groups and not any(ourHandler(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
+        ours = featureHandler if event in features.hookEvents(agent) else ourHandler
+        if event in groups and not any(ours(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
             hooks.setdefault(event, []).extend(copy.deepcopy(groups[event]))
             changed = True
     return changed
@@ -644,6 +650,36 @@ def addNewHooks(project: Path, brain: Path, name: str, pending: dict, dry: bool 
     found = {agent: editLinked(project, brain, agent, lambda d, a=agent, e=events: addEvents(d, brain, name, a, e), dry)
              for agent, events in pending.items() if agent in FILES}
     return [a for a, r in found.items() if r == "changed"], [a for a, r in found.items() if r == "blocked"]
+
+
+def followFeatures(brain: Path) -> list[str]:
+    """The hook events of the features (core/features.py) in every linked project: there while the feature is on, gone when not. Returns
+    the projects where that could not be done now (the folder is not there, the file is read-only, tracked by git or damaged)."""
+    left = []
+    for project, info in linksOf(brain).items():
+        if not Path(project).is_dir():
+            left.append(project)
+            continue
+        name = linkName(project, info)
+        for agent in ("claude", "codex"):
+            want = list(features.hooks(brain, agent))
+            gone = features.hookEvents(agent) - set(want)
+
+            def change(data, agent=agent, want=want, gone=gone) -> None:
+                addEvents(data, brain, name, agent, want)
+                hooks = data.get("hooks") or {}
+                for event in gone & set(hooks):
+                    hooks[event] = [now for g in hooks[event] for mine in [[h for h in g.get("hooks", []) if featureHandler(h, brain)]]
+                                    for now in [{**g, "hooks": [h for h in g["hooks"] if h not in mine]} if mine else g] if not mine or now["hooks"]]
+                    if not hooks[event]:
+                        del hooks[event]
+            try:
+                done = editLinked(Path(project), brain, agent, change, False)
+            except Exception:  # noqa: BLE001  one odd file does not stop the other projects
+                done = "blocked"
+            if done == "blocked" and project not in left:
+                left.append(project)
+    return left
 
 
 def linkName(project: str, info: dict) -> str:
@@ -664,6 +700,11 @@ def afterNewCode(brain: Path) -> list[str]:
     """Sync brought a new version of brain from the machine that was updated: what deploy does there outside git, here. The
     brain's own hook files only when this machine has them and they name this place (in a container the same folder has
     another path)."""
+    return ownFiles(brain) + refresh(brain)
+
+
+def ownFiles(brain: Path) -> list[str]:
+    """The brain's own hook files in today's form, those that this machine has and that name this place."""
     out, damaged = [], agents.unreadable(brain)
     for rel in agents.fresh(brain):
         if rel not in damaged and (brain / rel).is_file():
@@ -671,7 +712,7 @@ def afterNewCode(brain: Path) -> list[str]:
             found = [b for h in allHandlers(data.get(agents.AGY_KEY if rel == agents.AGY else "hooks")) if (b := hookFile.brainOf(h.get("command")))]
             if found and all(str(b).startswith("$") or samePath(str(b), brain) for b in found):
                 out += agents.writeBrainFiles(brain, [rel])
-    return out + refresh(brain)
+    return out
 
 
 # ---- commands ----

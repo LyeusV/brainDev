@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.32.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.33.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -325,6 +325,10 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `web [--port N] [--readOnly] [--noBrowser]` | opens the brain in the browser (127.0.0.1 only, one-time link); `--noBrowser`: prints the link |
 | `web --status` / `web --stop` | running? / stop |
 | `web --server [--host H]` | server mode behind Cloudflare Access (used by the container) |
+| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify` |
+| `connect <address>` / `connect status` / `connect off` | this computer and your page on a server |
+| `device add` / `list` / `remove <name>` | approve a phone or browser for this computer with a code |
+| `notify after <minutes>` / `test` / `status` | from when on an agent's work is told |
 | `sync` / `sync now` | pull and push now |
 | `sync now restore` / `sync now deleted` | after sync stopped because many notes are gone: put them back / it was on purpose (copies go to `trash/`) |
 | `sync init <repo>` / `sync on` / `sync off` | first machine / switch on in a clone / off |
@@ -356,6 +360,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 | Git sync | `brain sync init <repo>` / `on` | `brain sync off` | off | `.git/` in the brain |
 | Sync service | `brain sync on` (installs it) | `brain sync off` / `mode manual` | on with sync | Task Scheduler / systemd |
 | Drive backup | `brain sync drive set gdrive:brain` | `brain sync drive off` | off | a folder in Drive |
+| Notifications (server mode) | `brain feature on notify`, `brain connect <address>` | `brain feature off notify`, `brain connect off` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\` |
 | Web server mode | [Server](#sync-and-server) | `docker compose down` | - | the server |
 | Obsidian | [Obsidian](#use) | - | - | `.obsidian/` in the brain |
 </details>
@@ -377,7 +382,8 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
   - `planSeen\`: the items of today's plan each open session has seen, 7 days
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
-  - `web\`: run record, ids of what was sent (so nothing is saved twice)
+  - `web\`: run record, ids of what was sent (so nothing is saved twice); on a server the devices that open the page and their log of 90 days
+  - `connect\` (this computer's Cloudflare token), `notify\` (what waits to be told), `features\`: only with notifications
   - `capture.json` and `captureListener.*`
 - In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.
 - User PATH: one line `<brain>\.brain` (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced. It starts your Python by its full path; after a new Python in another folder the next session makes it anew.
@@ -478,6 +484,33 @@ curl -s localhost:7373/api/status   # expected: {"error": "noAccess"}
   ```
 - **Errors:** `wrongHost` → `BRAIN_WEB_HOST`; `noAccess` → a request that did not pass Access, or a wrong TEAM/AUD/EMAILS; Bad Gateway → the tunnel cannot reach the container.
 - **Updates:** a new version arrives with the sync and the sync service and the web page start again with it by themselves (coming from 0.23.2 or older: `docker compose restart` one last time). If `compose.yaml` changed: `cp ~/brain/.brain/web/docker/compose.yaml ~/brainWeb/ && cd ~/brainWeb && docker compose up -d`.
+</details>
+
+<details>
+<summary><b>Notifications</b> (server mode)</summary>
+
+Your phone hears that an agent is done or waits for you, that a new device opened the page, that somebody typed a wrong code, also while the page is closed. How it goes: the computer the agent runs on tells your server, the server wakes the phone through the browser's push service (Google, Mozilla, Apple, Microsoft) without any text, and the phone fetches the text from your server. When your login at Cloudflare has run out it only says that there is news.
+
+```
+# 1. Cloudflare Zero Trust: Access controls > Service credentials > Service Tokens > Create Service Token
+#    (the secret is shown once; it runs out after the time you choose, one year by default)
+# 2. Access controls > Applications > your brain > Policies: one more policy, action "Service Auth",
+#    Include: Service Token = the new one
+# 3. on the server: the Client ID (not the secret) into env.brainWeb, then start the page again
+printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/brainWeb && docker compose up -d
+# 4. on one computer, for the whole brain
+brain feature on notify
+# 5. on each computer where agents run (asks for Client ID and Secret)
+brain connect https://brain.example.com
+# 6. on the phone: Settings > Notifications > On. iPhone: first Share > Add to Home Screen, and open it there
+```
+
+- **When:** a turn longer than 2 minutes (`brain notify after <minutes>`) and every question of an agent, unless you use that computer: it waits up to a minute and says nothing when you touch the keyboard or mouse. On Linux the terminal the agent runs in counts. Antigravity has no event for its questions: only the end is told.
+- **Where:** in the brain and in projects linked with `brain link`. In a folder that is not linked brain has no hook, so nothing is told. Agents that are open while you switch it on: start them again.
+- **No connection:** it waits on the computer and goes later; after 12 hours it is dropped.
+- **The token** stays in `%LOCALAPPDATA%\brain\connect\` of that computer, is not synced and opens only the address the computers use: no page, no note.
+- **Devices** (Settings): every browser that opens the page makes a key that cannot be taken out of it. The log of 90 days is on the server, not in the brain.
+- **Limits:** who does not get past Cloudflare's login never reaches brain and is not in this log; Cloudflare's own Access log has them. Somebody who holds your unlocked phone cannot be told from you. Remove a lost phone in Settings > Devices, and end its login at Cloudflare (Access > your user > revoke).
 </details>
 
 <details>

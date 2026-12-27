@@ -621,12 +621,18 @@ class TestReadPanels(Brain):
             blocks[lang] = set(re.findall(r'(?:^|[{,])\s*(?:"([\w.]+)"|(\w+)):\s', body, re.M))
             blocks[lang] = {a or b for a, b in blocks[lang]}
         self.assertEqual(blocks["tr"], blocks["en"])
+        for f in (ROOT / "web" / "src" / "features").glob("*/texts.ts"):  # the parts that can be switched on
+            parts = re.split(r"^  (en|tr): \{", f.read_text(encoding="utf-8"), flags=re.M)
+            own = {parts[i]: set(re.findall(r'"([\w.]+)": ', parts[i + 1])) for i in (1, 3)}
+            self.assertTrue(own["en"])
+            self.assertEqual(own["tr"], own["en"], f)
+            blocks["en"] |= own["en"]
         for name in PANELS:
             if name != "offline":  # no screen of its own
                 self.assertIn(f"panel.{name}", blocks["en"])
         web = Path(control.__file__).parent
         codes = set()
-        for f in [web / "app.py", *(web / "panels").glob("*.py")]:
+        for f in [web / "app.py", *(web / "panels").glob("*.py"), *web.parent.glob("*/panel.py")]:
             codes |= set(re.findall(r'(?:PanelError|fail)\(\d+, "(\w+)"\)', f.read_text(encoding="utf-8")))
         self.assertTrue(codes)
         self.assertEqual({c for c in codes if f"error.{c}" not in blocks["en"]}, set())

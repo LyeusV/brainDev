@@ -269,7 +269,7 @@ def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, 
     renamed: dict[str, str] = {}
     for path in sorted(p for p in ours if p not in base and p in theirs and ours[p][1] != theirs[p][1]):
         note = path.lower().endswith(".md")
-        if SYSTEM.match(path) or {ours[path][0], theirs[path][0]} & {LINK, REPO} or note and not names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
+        if SYSTEM.match(path) or path == "settings.json" or {ours[path][0], theirs[path][0]} & {LINK, REPO} or note and not names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
             continue
         if not note or not notes.longer(blob(brain, ours[path][1]), blob(brain, theirs[path][1])):
             renamed[path] = free(path, [ours, theirs, dict.fromkeys(renamed.values())])

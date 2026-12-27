@@ -11,6 +11,7 @@ the other changed stays. Brain's own blocks (## Related, ## Contents) are taken 
 works them out anew, they are no reason for a conflict, and nothing lands between their marks.
 """
 
+import json
 import re
 import subprocess
 import tempfile
@@ -265,6 +266,29 @@ def apart(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[list, dict[st
     return [None if x is None else x.encode("utf-8") for x in ends], back
 
 
+def byKey(base: bytes | None, ours: bytes, theirs: bytes) -> bytes | None:
+    """settings.json: each key by itself (and in "features" each part): the side that changed it; both did: ours. None: one is no JSON object."""
+    try:
+        was, one, two = (json.loads(x.decode("utf-8-sig").strip() or "{}") for x in (base or b"", ours, theirs))
+    except ValueError:
+        return None
+    if not all(isinstance(x, dict) for x in (was, one, two)):
+        return None
+
+    def mix(b: dict, o: dict, t: dict, deep: bool) -> dict:
+        out = {}
+        for k in {**o, **t}:
+            x, y, z = b.get(k), o.get(k), t.get(k)
+            if deep and isinstance(y, dict | None) and isinstance(z, dict | None) and y != z:
+                v = mix(x if isinstance(x, dict) else {}, y or {}, z or {}, False) or None
+            else:
+                v = z if y == x else y
+            if v is not None:
+                out[k] = v
+        return out
+    return (json.dumps(mix(was, one, two, True), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def combine(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[bytes, bytes | None]:
     if ours == theirs or theirs == base:
         return ours, None
@@ -294,6 +318,8 @@ def together(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[
             return byItem(*(x.decode("utf-8-sig") for x in (base or b"", ours, theirs))).encode("utf-8"), None
         except UnicodeDecodeError:
             return ours, theirs
+    if rel == "settings.json" and (whole := byKey(base, ours, theirs)):
+        return whole, None
     if base is not None and b"\0" not in base + ours + theirs:
         merged, clean = byLine(base, ours, theirs)
         if clean:
