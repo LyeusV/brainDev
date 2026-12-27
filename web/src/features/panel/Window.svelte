@@ -6,7 +6,8 @@
 
   let { path, version, notes, today }: { path: string; version: string; notes: Record<string, string | null>; today: string } = $props();
   let frame: HTMLIFrameElement | undefined = $state(), height = $state(240), ready = $state(false), late = $state(false);
-  $effect(() => { version; ready = false; late = false; const timer = setTimeout(() => { late = !ready; }, 9000); return () => clearTimeout(timer); });
+  const shown = $derived(path + version);  // not the props themselves: they are new objects at every look, and the frame stays
+  $effect(() => { shown; ready = false; late = false; const timer = setTimeout(() => { late = !ready; }, 9000); return () => clearTimeout(timer); });
 
   function tell() {
     const style = getComputedStyle(document.documentElement), colors: Record<string, string> = {};
@@ -23,7 +24,7 @@
 
 <svelte:window onmessage={heard} />
 {#if late}<p class="muted">{t("pan.noFrame")}</p>{/if}
-{#key version}<iframe bind:this={frame} title={path} src={"/api/panel/window?" + new URLSearchParams({ path, v: version })} style:height="{height}px" style:color-scheme={effectiveTheme()} class:late referrerpolicy="no-referrer"></iframe>{/key}
+{#key shown}<iframe bind:this={frame} title={path} src={"/api/panel/window?" + new URLSearchParams({ path, v: version })} style:height="{height}px" style:color-scheme={effectiveTheme()} class:late referrerpolicy="no-referrer"></iframe>{/key}
 
 <style>
   iframe { display: block; width: 100%; border: none; }  /* its color-scheme is the page's: else the browser paints it */

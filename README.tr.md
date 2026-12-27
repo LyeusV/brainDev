@@ -536,7 +536,7 @@ Web sayfasında kendin düzenlediğin ekran: `brain feature on panel`, sonra men
 
 - **Türler:** gün akışı (saat saat, şu anki satır işaretli, haftanın günlerine göre başka satırlar), haftalık program (ders programı), tablo (spor: sütunları sen seçersin), takvim (sınavlar, kaç gün kaldığıyla). Satırları elle ekler, değiştirir, işaretlersin; işaretler gün gün `panels/done/` içinde kalır.
 - **Hatırlatma:** panelin altında "Daha fazla": saatinde ya da birkaç dakika önce; takvimdeki bir tarih için önceki akşam 18:00'de de. Sunucudan, [Bildirimler](#eşitleme-ve-sunucu) yoluyla gelir, o açık olmalı. İşaretlenmiş satır haber verilmez. Sunucunun saati geçerlidir.
-- **Pencere:** hiçbir tür uymayınca ajanının yazdığı sayfa. Kapalıdır: hiçbir şey yüklemez, göndermez, değiştirmez; yalnız sayfada izin verdiğin notları okur. Hiçbir tarayıcının kapatamadığı tek şey: pencere bir adresi açmaya kalkarak tarayıcıya o adın yerini sordurabilir. İçerik gitmez ama bir ada birkaç kelime sığar; istemediğin bir pencereye izin verme.
+- **Pencere:** hiçbir tür uymuyorsa ajanının yazdığı bir sayfa. Kapalıdır: bir şey yüklemez, göndermez, değiştirmez ve yalnız sayfada izin verdiğin notları okur (izin not listesi içindir; sayfanın kendisi değişebilir). Yeni Edge ve Chrome bütün çıkışları kapatır. Diğer tarayıcılarda böyle bir kilit yok: orada kötü niyetli bir pencere bu notların metnini dışarı çıkarabilir. Kendin istemediğin bir pencereye izin verme.
 </details>
 
 <details>

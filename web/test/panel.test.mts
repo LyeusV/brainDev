@@ -9,15 +9,15 @@ test("days of a heading", () => { for (const [heading, days, rest] of cases.days
 test("a note is read", () => {
   for (const [text, now] of cases.parse) {
     const p = parse(text);
-    assert.deepEqual({ ...p, sections: p.sections.map((s) => ({ ...s, rows: s.rows.map(({ at, ...r }) => r) })) }, now, text);
+    assert.deepEqual({ ...p, sections: p.sections.map((s) => ({ ...s, rows: s.rows.map(({ at, from, of, ...r }) => r) })) }, now, text);
   }
 });
 test("the rows of a day", () => { for (const [text, day, keys] of cases.on) assert.deepEqual(rowsOn(parse(text).sections, day).map((r) => r.key), keys); });
 test("a change", () => { for (const [text, op, now] of cases.apply) assert.equal(apply(text, op), now, JSON.stringify(op)); });
-test("a row that is there twice", () => assert.deepEqual(parse("- a\n- a\n").sections[0].rows.map((r) => r.at), [0, 1]));
+test("a row that is there twice", () => assert.deepEqual(parse("- a\n- a\n").sections[0].rows.map((r) => [r.from, r.at, r.of]), [["", 0, 2], ["", 1, 2]]));
 test("what waits is shown", () => {
   const data = { panels: [{ path: "panels/a.md", name: "a", text: "- 08:00 x\n", done: { "2026-12-27": ["y"] } }, { path: "panels/b.md", name: "b", text: "", done: {} }] };
-  const now = overlay(data, [{ action: "tick", body: { name: "a", day: "2026-12-27", key: "08:00 x", on: true } }, { action: "edit", body: { path: "panels/a.md", do: "edit", line: "- 08:00 x", at: 0, text: "- 09:00 x" } },
+  const now = overlay(data, [{ action: "tick", body: { name: "a", day: "2026-12-27", key: "08:00 x", on: true } }, { action: "edit", body: { path: "panels/a.md", do: "edit", line: "- 08:00 x", from: "", at: 0, of: 1, text: "- 09:00 x" } },
     { action: "edit", refused: "x", body: { path: "panels/a.md", do: "add", heading: "", text: "- no" } }, { action: "trash", body: { path: "panels/b.md" } }]);
   assert.deepEqual(now.panels.map((p: any) => [p.text, p.done]), [["- 09:00 x\n", { "2026-12-27": ["y", "08:00 x"] }]]);
   assert.equal(data.panels[0].done["2026-12-27"].length, 1);
@@ -30,4 +30,15 @@ test("small things", () => {
   assert.deepEqual([[5], [0, 1, 2, 3, 4], [1, 3], [], [0, 1, 2, 3, 4, 5, 6]].map((d) => headingFor(s, d, short)), ["## Sat", "## Mon-Fri", "## Tue Thu", "", ""]);
   assert.equal(listLine({ time: "08:00", end: "09:00", text: " a  b " }), "- 08:00-09:00 a b");
   assert.equal(tableLine(["a|b", ""]), "| a\\|b |  |");
+});
+test("a row found on the page is found in the note", () => {
+  for (const [text] of cases.parse) for (const s of parse(text).sections) for (const r of s.rows) {
+    const now = apply(text, { do: "edit", line: r.line, from: r.from, at: r.at, of: r.of, text: "- changed here" });
+    assert.equal(now?.split("\n").filter((x) => x === "- changed here").length, 1, r.line);
+  }
+});
+test("no line takes long", () => {
+  const n = 20_000, start = Date.now();
+  for (const x of ["## a" + " ".repeat(n) + "x", "## " + "#".repeat(n) + "x", "- " + " ".repeat(n), "- a" + " ".repeat(n) + "b", "|" + " ".repeat(n) + "x", "|" + "- ".repeat(n), "|" + "-|".repeat(n) + "x"]) parse(`${x}\n${x}\n`);
+  assert.ok(Date.now() - start < 1500);
 });

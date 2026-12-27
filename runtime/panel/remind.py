@@ -6,7 +6,7 @@ import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core import features
+from core import features, hookSafe
 from panel import panel
 from panel import text as panelText
 
@@ -24,11 +24,13 @@ def due(text: str, now: datetime, done: dict) -> list[tuple[str, str]]:
         for r in (r for s in p["sections"] for r in s["rows"] if r.get("date")):
             try:
                 at = datetime.strptime(f"{r['date']} {r['time'] or '00:00'}", "%Y-%m-%d %H:%M")
-            except ValueError:
+                evening = datetime(at.year, at.month, at.day, EVENING) - timedelta(days=1)
+                early = at - before
+            except (ValueError, OverflowError):
                 continue
-            found.append((datetime(at.year, at.month, at.day, EVENING) - timedelta(days=1), "evening", r["date"], r))
+            found.append((evening, "evening", r["date"], r))
             if r["time"]:
-                found.append((at - before, "", r["date"], r))
+                found.append((early, "", r["date"], r))
     else:
         for n in (0, 1):  # tomorrow too: 10 minutes before 00:05 is today
             date = f"{now + timedelta(days=n):%Y-%m-%d}"
@@ -43,5 +45,10 @@ def look(brain: Path, now: datetime | None = None) -> None:
     store, now = Store(brain), now or datetime.now()
     for rel, text in panel.all_(store):
         name = panel.nameOf(rel)
-        for ident, what in due(text, now, panel.ticks(store, name)):
+        try:
+            found = due(text, now, panel.ticks(store, name))
+        except Exception as e:  # noqa: BLE001  one note must not silence the others
+            hookSafe.record(f"panel.{name}", e)
+            continue
+        for ident, what in found:
             features.call(brain, "notify", "tell", "remind", panelText.parse(text)["title"] or name, what, op=f"panel-{name}-{ident}")

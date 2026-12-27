@@ -188,8 +188,10 @@ export const isStillThere = (x: Item): boolean => !!x.refused && x.kind === "act
 /** What an item stands on: the ids of those before it in the line. */
 function under(item: Item, before: Item[]): string[] {
   const path = item.body?.path, of = item.body?.of ?? item.body?.itemId;
-  return before.filter((x) => !isStillThere(x) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
+  return before.filter((x) => !isStillThere(x) && !otherRow(item, x) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
 }
+/** Two changes of a panel, each on a row of its own: the one goes when the other is refused. */
+const otherRow = (a: Item, b: Item): boolean => [a, b].every((x) => x.panel === "panel" && x.action === "edit") && (!a.body.line || ![b.body.line, b.body.text].includes(a.body.line));
 /** The item and all that stand on it. */
 export function chain(id: string): Item[] {
   const items = pending(), out: Item[] = items.filter((x) => x.id === id);

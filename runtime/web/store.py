@@ -84,7 +84,7 @@ class Store:
             return True
 
     def isPrivate(self, rel: str) -> bool:
-        return PRIVATE in (p.lower() for p in Path(rel).parts)
+        return PRIVATE in rel.replace("\\", "/").lower().split("/")
 
     def path(self, rel: str) -> Path:
         """The note at rel, or NotAllowed."""

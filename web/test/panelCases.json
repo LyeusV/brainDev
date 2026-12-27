@@ -163,17 +163,13 @@
   ],
   [
    "Mon - Chest",
-   [
-    0
-   ],
-   "Chest"
+   null,
+   "Mon - Chest"
   ],
   [
    "Sun and fun",
-   [
-    6
-   ],
-   "and fun"
+   null,
+   "Sun and fun"
   ],
   [
    "Pzt 18:00",
@@ -181,6 +177,48 @@
     0
    ],
    "18:00"
+  ],
+  [
+   "Mon      ,     Tue",
+   [
+    0,
+    1
+   ],
+   ""
+  ],
+  [
+   "Car care",
+   null,
+   "Car care"
+  ],
+  [
+   "Per week goals",
+   null,
+   "Per week goals"
+  ],
+  [
+   "Sun protection",
+   null,
+   "Sun protection"
+  ],
+  [
+   "Sun: protection",
+   [
+    6
+   ],
+   "protection"
+  ],
+  [
+   "Monday chest",
+   [
+    0
+   ],
+   "chest"
+  ],
+  [
+   "Pzt Sal göğüs",
+   null,
+   "Pzt Sal göğüs"
   ]
  ],
  "parse": [
@@ -445,6 +483,410 @@
    }
   ],
   [
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n",
+   {
+    "type": "",
+    "title": "G",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "## Mon",
+      "title": "",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "- 09:00 Gym",
+        "key": "09:00 Gym",
+        "text": "Gym",
+        "time": "09:00",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     },
+     {
+      "heading": "## Wed",
+      "title": "",
+      "days": [
+       2
+      ],
+      "rows": [
+       {
+        "line": "- 09:00 Gym",
+        "key": "09:00 Gym",
+        "text": "Gym",
+        "time": "09:00",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "- 07:30 Up",
+        "key": "07:30 Up",
+        "text": "Up",
+        "time": "07:30",
+        "end": "",
+        "date": "",
+        "more": [
+         "- 07:40 Pills",
+         "note"
+        ]
+       },
+       {
+        "line": " - 08:00 own",
+        "key": "08:00 own",
+        "text": "own",
+        "time": "08:00",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- b",
+        "key": "b",
+        "text": "b",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "## Mon",
+      "title": "",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "| Squat | 3 | 80 |",
+        "key": "Squat",
+        "cells": [
+         "Squat",
+         "3",
+         "80"
+        ]
+       }
+      ],
+      "columns": [
+       "Ex",
+       "Set",
+       "Kg"
+      ]
+     },
+     {
+      "heading": "## Mon",
+      "title": "",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "| Egg | 90 | x |",
+        "key": "Egg",
+        "cells": [
+         "Egg",
+         "90",
+         "x"
+        ]
+       }
+      ],
+      "columns": [
+       "Food",
+       "Kcal"
+      ]
+     }
+    ]
+   }
+  ],
+  [
+   "---\nremind: 99999999999\norder: x\n---\n## Mon ##\n- 09:00-25:00 X\n- 07:٣٣ y\n| Push  ups | 3 |\n## C#\n##   \n#### Fri   # #\n-   \n- [x] \n| a |\n| - |\n---\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "## Mon ##",
+      "title": "",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "- 09:00-25:00 X",
+        "key": "09:00-25:00 X",
+        "text": "09:00-25:00 X",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 07:٣٣ y",
+        "key": "07:٣٣ y",
+        "text": "07:٣٣ y",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "| Push  ups | 3 |",
+        "key": "Push ups",
+        "cells": [
+         "Push  ups",
+         "3"
+        ]
+       }
+      ],
+      "columns": []
+     },
+     {
+      "heading": "## C#",
+      "title": "C",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "#### Fri   # #",
+      "title": "#",
+      "days": [
+       4
+      ],
+      "rows": [
+       {
+        "line": "- [x]",
+        "key": "[x]",
+        "text": "[x]",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": [
+       "a"
+      ]
+     }
+    ]
+   }
+  ],
+  [
+   "## Mon\n- a\n# Late title\n- b\n",
+   {
+    "type": "",
+    "title": "Late title",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [],
+      "columns": []
+     },
+     {
+      "heading": "## Mon",
+      "title": "",
+      "days": [
+       0
+      ],
+      "rows": [
+       {
+        "line": "- a",
+        "key": "a",
+        "text": "a",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- b",
+        "key": "b",
+        "text": "b",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
+   "| A | B |\n|---|---|\n| x | 1 |\n| - | - |\n| y | 2 |\n\n|---|\n| q |\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "| x | 1 |",
+        "key": "x",
+        "cells": [
+         "x",
+         "1"
+        ]
+       },
+       {
+        "line": "| - | - |",
+        "key": "-",
+        "cells": [
+         "-",
+         "-"
+        ]
+       },
+       {
+        "line": "| y | 2 |",
+        "key": "y",
+        "cells": [
+         "y",
+         "2"
+        ]
+       },
+       {
+        "line": "| q |",
+        "key": "q",
+        "cells": [
+         "q"
+        ]
+       }
+      ],
+      "columns": [
+       "A",
+       "B"
+      ]
+     }
+    ]
+   }
+  ],
+  [
+   "- 2027-02-30 a\n- 2028-02-29 b\n- 0001-01-01 c\n- 15 January Bio\n",
+   {
+    "type": "",
+    "title": "",
+    "remind": null,
+    "order": 999,
+    "sections": [
+     {
+      "heading": "",
+      "title": "",
+      "days": null,
+      "rows": [
+       {
+        "line": "- 2027-02-30 a",
+        "key": "2027-02-30 a",
+        "text": "2027-02-30 a",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 2028-02-29 b",
+        "key": "2028-02-29 b",
+        "text": "b",
+        "time": "",
+        "end": "",
+        "date": "2028-02-29",
+        "more": []
+       },
+       {
+        "line": "- 0001-01-01 c",
+        "key": "0001-01-01 c",
+        "text": "0001-01-01 c",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       },
+       {
+        "line": "- 15 January Bio",
+        "key": "15 January Bio",
+        "text": "15 January Bio",
+        "time": "",
+        "end": "",
+        "date": "",
+        "more": []
+       }
+      ],
+      "columns": []
+     }
+    ]
+   }
+  ],
+  [
    "",
    {
     "type": "",
@@ -596,12 +1038,236 @@
     "08:00 a",
     "08:00 a"
    ]
+  ],
+  [
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n",
+   0,
+   [
+    "09:00 Gym"
+   ]
+  ],
+  [
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n",
+   5,
+   []
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   0,
+   [
+    "07:30 Up",
+    "08:00 own",
+    "b"
+   ]
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   5,
+   [
+    "07:30 Up",
+    "08:00 own",
+    "b"
+   ]
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   0,
+   []
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   5,
+   []
+  ],
+  [
+   "---\nremind: 99999999999\norder: x\n---\n## Mon ##\n- 09:00-25:00 X\n- 07:٣٣ y\n| Push  ups | 3 |\n## C#\n##   \n#### Fri   # #\n-   \n- [x] \n| a |\n| - |\n---\n",
+   0,
+   [
+    "09:00-25:00 X",
+    "07:٣٣ y"
+   ]
+  ],
+  [
+   "---\nremind: 99999999999\norder: x\n---\n## Mon ##\n- 09:00-25:00 X\n- 07:٣٣ y\n| Push  ups | 3 |\n## C#\n##   \n#### Fri   # #\n-   \n- [x] \n| a |\n| - |\n---\n",
+   5,
+   []
+  ],
+  [
+   "## Mon\n- a\n# Late title\n- b\n",
+   0,
+   [
+    "a",
+    "b"
+   ]
+  ],
+  [
+   "## Mon\n- a\n# Late title\n- b\n",
+   5,
+   []
   ]
  ],
  "apply": [
   [
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n",
+   {
+    "from": "## Mon",
+    "of": 1,
+    "do": "edit",
+    "line": "- 09:00 Gym",
+    "at": 0,
+    "text": ""
+   },
+   "# G\n## Mon\n## Wed\n- 09:00 Gym\n"
+  ],
+  [
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n",
+   {
+    "from": "## Wed",
+    "of": 1,
+    "do": "edit",
+    "line": "- 09:00 Gym",
+    "at": 0,
+    "text": "- 10:00 Gym"
+   },
+   "# G\n## Mon\n- 09:00 Gym\n## Wed\n- 10:00 Gym\n"
+  ],
+  [
+   "# G\n## Mon\n## Wed\n- 09:00 Gym\n",
+   {
+    "from": "## Mon",
+    "of": 1,
+    "do": "edit",
+    "line": "- 09:00 Gym",
+    "at": 0,
+    "text": ""
+   },
+   null
+  ],
+  [
+   "- 08:00 a\n- 08:00 a\n- 08:00 a\n",
+   {
+    "from": "",
+    "of": 2,
+    "do": "edit",
+    "line": "- 08:00 a",
+    "at": 0,
+    "text": ""
+   },
+   null
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "edit",
+    "line": "- 07:30 Up",
+    "at": 0,
+    "text": ""
+   },
+   " - 08:00 own\n- b\n\n  far\n"
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "edit",
+    "line": "- b",
+    "at": 0,
+    "text": ""
+   },
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n\n  far\n"
+  ],
+  [
+   "| A | B |\n|---|---|\n| x | 1 |\n| - | - |\n| y | 2 |\n\n|---|\n| q |\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "| - | 1 |",
+    "columns": "| A | B |\n|---|---|"
+   },
+   "| A | B |\n|---|---|\n| x | 1 |\n| - | - |\n| y | 2 |\n| - | 1 |\n\n|---|\n| q |\n"
+  ],
+  [
+   "| A | B |\n|---|---|\n| x | 1 |\n| - | - |\n| y | 2 |\n\n|---|\n| q |\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "edit",
+    "line": "| - | - |",
+    "at": 0,
+    "text": ""
+   },
+   "| A | B |\n|---|---|\n| x | 1 |\n| y | 2 |\n\n|---|\n| q |\n"
+  ],
+  [
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n\n  far\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- new"
+   },
+   "- 07:30 Up\n\t- 07:40 Pills\n\tnote\n - 08:00 own\n- b\n- new\n\n  far\n"
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   {
+    "do": "add",
+    "heading": "## Mon",
+    "text": "| Row | 1 | 2 |",
+    "columns": "| Ex | Set | Kg |\n|---|---|---|"
+   },
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n| Row | 1 | 2 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n"
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   {
+    "do": "add",
+    "heading": "## Mon",
+    "text": "| Rice | 1 |",
+    "columns": "| Food | Kcal |\n|---|---|"
+   },
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n| Rice | 1 |\n"
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   {
+    "do": "add",
+    "heading": "## Mon",
+    "text": "| z |",
+    "columns": "| Q |\n|---|"
+   },
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n\n| Q |\n|---|\n| z |\n"
+  ],
+  [
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n",
+   {
+    "from": "## Mon",
+    "of": 1,
+    "do": "move",
+    "line": "| Egg | 90 | x |",
+    "at": 0,
+    "heading": "## Tue",
+    "text": "| Egg | 90 | x |",
+    "columns": "| Food | Kcal |\n|---|---|"
+   },
+   "## Mon\n| Ex | Set | Kg |\n|---|---|---|\n| Squat | 3 | 80 |\n\n| Food | Kcal |\n|---|---|\n\n## Tue\n| Food | Kcal |\n|---|---|\n| Egg | 90 | x |\n"
+  ],
+  [
+   "## Mon\n- a\n# Late title\n- b\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- every day"
+   },
+   "- every day\n\n## Mon\n- a\n# Late title\n- b\n"
+  ],
+  [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "",
+    "of": 1,
     "do": "edit",
     "line": "- 07:30 Kalk",
     "at": 0,
@@ -612,6 +1278,8 @@
   [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "",
+    "of": 1,
     "do": "edit",
     "line": "- 22:00-22:45 Kitap oku",
     "at": 0,
@@ -622,6 +1290,8 @@
   [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "",
+    "of": 1,
     "do": "edit",
     "line": "- yok",
     "at": 0,
@@ -692,11 +1362,13 @@
     "text": "| Dips | 3 | 0 |",
     "columns": "| x |\n|---|"
    },
-   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n| Dips | 3 | 0 |\n\n## Cuma\n"
+   "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n| x |\n|---|\n| Dips | 3 | 0 |\n\n## Cuma\n"
   ],
   [
    "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
    {
+    "from": "## Pazartesi: Göğüs",
+    "of": 1,
     "do": "edit",
     "line": "| Fly | 3 | |",
     "at": 0,
@@ -707,6 +1379,8 @@
   [
    "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
    {
+    "from": "## Pazartesi: Göğüs",
+    "of": 1,
     "do": "edit",
     "line": "| Fly | 3 | |",
     "at": 0,
@@ -727,6 +1401,8 @@
   [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "",
+    "of": 1,
     "do": "move",
     "line": "- 22:00-22:45 Kitap oku",
     "at": 0,
@@ -738,6 +1414,8 @@
   [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "## Mon-Fri",
+    "of": 1,
     "do": "move",
     "line": "- 08:00 PC başında",
     "at": 0,
@@ -749,6 +1427,8 @@
   [
    "---\ntype: day\nremind: 10\norder: 2\n---\n# Günüm\n\n- 07:30 Kalk\n- 9.05 Kahve\n- 22:00-22:45 Kitap oku\n  sayfa 30\n- su iç\n- [ ] 25:00 saat değil\n\n## Mon-Fri\n- 08:00 PC başında\n- 07:30 Erken kalk\n\n```\n- 01:00 not a row\n```\n## Cmt Paz\n* 07:30 Uyu\n",
    {
+    "from": "",
+    "of": 1,
     "do": "move",
     "line": "- yok",
     "at": 0,
@@ -760,6 +1440,8 @@
   [
    "---\ntype: table\n---\n# Spor\nBir not.\n\n## Pazartesi: Göğüs\n| Hareket | Set | Kg |\n|---|---|---|\n| Bench \\| press | 4 | 60 |\n| Fly | 3 | |\n\n## Cuma\n",
    {
+    "from": "## Pazartesi: Göğüs",
+    "of": 1,
     "do": "move",
     "line": "| Fly | 3 | |",
     "at": 0,
@@ -772,6 +1454,8 @@
   [
    "- 08:00 a\n- 08:00 a\n",
    {
+    "from": "",
+    "of": 2,
     "do": "edit",
     "line": "- 08:00 a",
     "at": 1,
@@ -782,6 +1466,8 @@
   [
    "- 08:00 a\n- 08:00 a\n",
    {
+    "from": "",
+    "of": 2,
     "do": "edit",
     "line": "- 08:00 a",
     "at": 2,

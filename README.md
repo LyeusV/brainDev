@@ -522,7 +522,7 @@ A screen of the web page that you arrange yourself: `brain feature on panel`, th
 
 - **Kinds:** day flow (hour by hour, the current row marked, other rows for other days of the week), weekly programme (timetable), table (training: your own columns), calendar (exams, with the days left). Add, change and tick rows by hand; ticks are kept for each day in `panels/done/`.
 - **Reminders:** in a panel under "More": on time or some minutes before; a date in a calendar also at 18:00 the evening before. They come from the server through [Notifications](#sync-and-server), which must be on. A ticked row is not told. The server's clock counts.
-- **Window:** a page that your agent writes when no kind fits. It is closed in: it loads and sends nothing, changes nothing, and reads only the notes you allow on the page. One thing no browser can close: by trying to open an address a window can make the browser look up that name. No content is sent, but a name could hold a few words; allow a window you did not ask for nothing.
+- **Window:** a page that your agent writes when no kind fits. It is closed in: it loads and sends nothing, changes nothing, and reads only the notes you allow on the page (the permission is for the list of notes; the page itself may change). Edge and Chrome in a new version close every way out. Other browsers know no such lock: there a window that means harm could get text of these notes out. Allow nothing to a window you did not ask for.
 </details>
 
 <details>

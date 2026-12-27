@@ -18,6 +18,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
   if (path === "/api/status") return answer(200, { csrf: "new" });
   if (busy && body?.text === busy) return answer(503, { error: "busy" });
   if (wrong && body?.text === wrong) return answer(500, { error: "serverError" });
+  if (path === "/api/panel/edit") return answer(200, { panels: [] });
   if (path.startsWith("/api/files/attach")) { made.set(new URL(path, "http://x").searchParams.get("id")!, "p.png"); return answer(200, { name: "p.png" }); }
   if (path.startsWith("/api/notes?")) {
     const p = new URL(path, "http://x").searchParams.get("path")!;
@@ -540,4 +541,16 @@ test("what is added to a day waits behind \"all open to the next day\" when its 
   calls = [];
   mode = "ok"; await flush();
   assert.deepEqual(calls.map((c) => c.path), ["/api/plans/moveOpen", "/api/plans/add"]);
+});
+
+test("a change of one row of a panel that is refused does not hold those of the other rows", async () => {
+  without(true);
+  mode = "down";
+  const row = (line: string, text: string) => act("panel", "edit", { path: "panels/a.md", do: "edit", line, from: "", at: 0, of: 1, text }, text);
+  await row("- water", "- water 2l"); await row("- water 2l", "- water 3l"); await row("- tea", "- green tea");
+  await act("panel", "edit", { path: "panels/a.md", do: "add", heading: "", text: "- new" }, "new");
+  wrong = "- water 2l"; mode = "ok";
+  await flush();
+  assert.deepEqual(pending().map((x) => [x.text, x.refused]), [["- water 2l", "serverError"], ["- water 3l", undefined]]);  // the second one stands on the first
+  wrong = "";
 });

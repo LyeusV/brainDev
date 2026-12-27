@@ -8,7 +8,7 @@ async function kept(path: string): Promise<Response | null> {
   if (all && !all.some((d) => d.name === "brainOffline")) return null;
   const row = await new Box("brainOffline", () => "").text("screen:panel"), found = row ? JSON.parse(row).data.panels.find((p: any) => p.path === path)?.window : null;
   return found ? new Response(found.page, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": found.csp, "X-Frame-Options": "SAMEORIGIN",
-    "X-Content-Type-Options": "nosniff", "X-DNS-Prefetch-Control": "off", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" } }) : null;
+    "X-Content-Type-Options": "nosniff", "X-DNS-Prefetch-Control": "off", "Connection-Allowlist": "()", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" } }) : null;
 }
 sw.addEventListener("fetch", (e: any) => {
   const url = new URL(e.request.url);

@@ -1,7 +1,8 @@
-"""The Panel screen: the notes of panels/ (text.py) as they are, with the ticks of this and the last month. The page reads them
+"""The Panel screen: the notes of panels/ (text.py) as they are, with the ticks of this month, the last and the next. The page reads them
 itself (web/src/features/panel/text.ts), so it shows and changes them without a connection too. Ticks: panels/done/<name>-YYYY-MM.md,
 a line for each (`- 2026-12-27 07:30 Get up`). Deleting a panel moves it to the trash (K17); its ticks stay."""
 
+import os
 import re
 from datetime import timedelta
 
@@ -27,13 +28,13 @@ def nameOf(rel: str) -> str:
 
 
 def months(store) -> list[str]:
-    today = store.today()
-    return [f"{x:%Y-%m}" for x in (today.replace(day=1) - timedelta(days=1), today + timedelta(days=1))] + [f"{today:%Y-%m}"]
+    first = store.today().replace(day=1)
+    return [f"{x:%Y-%m}" for x in (first - timedelta(days=1), first, first + timedelta(days=31))]
 
 
 def ticks(store, name: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
-    for month in sorted(set(months(store))):
+    for month in months(store):
         path = store.brain / DONE / f"{name}-{month}.md"
         if path.is_file():
             for line in fsUtil.readNote(path).splitlines():
@@ -71,14 +72,15 @@ def seen(store, wants: list[str]) -> dict[str, str | None]:
     out = {}
     for rel in wants:
         try:
-            out[rel] = None if store.isPrivate(rel) else store.read(rel)
+            real = os.path.relpath(os.path.realpath(store.path(rel)), os.path.realpath(store.brain))  # a folder in between may lead there
+            out[rel] = None if fsUtil.isPrivate(rel) or fsUtil.isPrivate(real) else store.read(rel)
         except (NotAllowed, OSError):
             out[rel] = None
     return out
 
 
 def panelPath(store, value) -> str:
-    if not isinstance(value, str) or not re.fullmatch(rf"{FOLDER}/[^/]+\.md", value) or not store.path(value).is_file():
+    if not isinstance(value, str) or not re.fullmatch(rf"{FOLDER}/[^/\\]+\.md", value) or not store.path(value).is_file():
         raise PanelError(404, "notFound")
     return value
 
@@ -92,7 +94,7 @@ def line(value) -> str:
 def tick(store, body: dict) -> dict:
     """{name, day, key, on}: done on that day, or not."""
     rel, when, key = panelPath(store, f"{FOLDER}/{body.get('name')}.md"), body.get("day"), " ".join(line(body.get("key")).split())
-    if not isinstance(when, str) or day(when) is None or not key:
+    if not isinstance(when, str) or len(when) != 10 or day(when) is None or not key:
         raise PanelError(400, "badInput")
     name = nameOf(rel)
     this, start = f"- {when} {key}", f"# {name} {when[:7]}\n\n"
@@ -112,12 +114,12 @@ def edit(store, body: dict) -> dict:
     rel, do = panelPath(store, body.get("path")), body.get("do")
     op = {}
     if do in ("edit", "move"):
-        op = {"do": do, "line": line(body.get("line")), "at": body.get("at", 0), "text": line(body.get("text"))}
-        if not op["line"].strip() or not isinstance(op["at"], int) or op["at"] < 0:
+        op = {"do": do, "line": line(body.get("line")), "from": line(body.get("from")), "at": body.get("at"), "of": body.get("of"), "text": line(body.get("text"))}
+        if not op["line"].strip() or not all(isinstance(op[k], int) and op[k] >= 0 for k in ("at", "of")):
             raise PanelError(400, "badInput")
     if do in ("add", "move"):
         columns = body.get("columns") or ""
-        op = {**op, "do": do, "heading": line(body.get("heading") or "").strip(), "text": line(body.get("text")),
+        op = {**op, "do": do, "heading": line(body.get("heading") or ""), "text": line(body.get("text")),
               "columns": "\n".join(line(x) for x in columns.split("\n")) if isinstance(columns, str) else ""}
         if not op["text"].strip() or op["heading"] and not panelText.HEAD.match(op["heading"]) or op["columns"].count("\n") > 1:
             raise PanelError(400, "badInput")
@@ -131,7 +133,8 @@ def edit(store, body: dict) -> dict:
         store.update(rel, lambda text: panelText.apply(text, op), LOCK, None)
     except panelText.Gone:
         raise PanelError(409, "changedMeanwhile") from None
-    return data(store, {})
+    out = data(store, {})
+    return {**out, "path": rel, "hash": next((x["hash"] for x in out["panels"] if x["path"] == rel), "")}
 
 
 def create(store, body: dict) -> dict:
@@ -149,7 +152,9 @@ def create(store, body: dict) -> dict:
 
 
 def trash(store, body: dict) -> dict:
-    gone = notes.trashNote(store, {"path": panelPath(store, body.get("path")), "hash": body.get("hash")})["trashed"]
+    rel = panelPath(store, body.get("path"))
+    gone = notes.trashNote(store, {"path": rel, "hash": body.get("hash")})["trashed"]
+    let(store, nameOf(rel), [])  # a new one of the same name asks again
     return {**data(store, {}), "trashed": gone}
 
 
@@ -158,10 +163,14 @@ def allow(store, body: dict) -> dict:
     rel, reads = panelPath(store, body.get("path")), body.get("reads")
     if not isinstance(reads, list) or reads and reads != window.reads(store.read(rel)):
         raise PanelError(409, "changedMeanwhile")
-    now = settings.read(store.brain).get(READS)
-    now = {**(now if isinstance(now, dict) else {}), nameOf(rel): reads}
-    settings.put(store.brain, READS, {k: v for k, v in now.items() if v} or None)
+    let(store, nameOf(rel), reads)
     return data(store, {})
+
+
+def let(store, name: str, reads: list[str]) -> None:
+    was = settings.read(store.brain).get(READS)
+    now = {k: v for k, v in (was if isinstance(was, dict) else {}).items() if k != name and (store.brain / FOLDER / f"{k}.md").is_file()}
+    settings.put(store.brain, READS, {**now, **({name: reads} if reads else {})} or None)
 
 
 def page(store, query: dict) -> tuple[bytes, str, dict]:
@@ -170,7 +179,7 @@ def page(store, query: dict) -> tuple[bytes, str, dict]:
     if panelText.parse(text)["type"] != "window":
         raise PanelError(404, "notFound")
     html, csp = window.build(text)
-    return html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": csp, "X-Frame-Options": "SAMEORIGIN", "X-DNS-Prefetch-Control": "off"}
+    return html.encode("utf-8"), "text/html; charset=utf-8", {**window.HEADERS, "Content-Security-Policy": csp}
 
 
 ACTIONS = {"tick": tick, "edit": edit, "create": create, "trash": trash, "allow": allow}

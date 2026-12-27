@@ -26,10 +26,10 @@ order: 1
 - 07:30 Sleep on
 ```
 
-- Rows above the first `## ` are for every day. A heading that begins with days (`Mon-Fri`, `Sat Sun`, `Pzt-Cum`, `Salı`, `hafta içi`, `weekend`) is for these days, a name may follow (`## Mon: chest`). The same time in both: the row for fewer days counts.
+- Rows above the first `## ` are for every day. A heading that begins with days (`Mon-Fri`, `Sat Sun`, `Pzt-Cum`, `Salı`, `hafta içi`, `weekend`) is for these days, a name may follow (`## Mon: chest`; after a short day name the `:` is needed). The same time in both: the row for fewer days counts.
 - `type: day`: hour by hour, the current row marked, ticks per day. `type: week`: the same rows, the week side by side (timetable).
-- `type: table`: a Markdown table under each heading (`| Exercise | Set | Rep | Kg |`), the first column names the row; ticks per day.
-- `type: calendar`: `- 2027-01-12 09:00 Physics (D-201)`; shows the days left.
+- `type: table`: a Markdown table under each heading (`| Exercise | Set | Rep | Kg |`), the first column names the row (rows with the same name are ticked together); ticks per day.
+- `type: calendar`: `- 2027-01-12 09:00 Physics (D-201)` or `- 12.1.2027 ...`, no other way of writing a date; shows the days left.
 - `remind:` minutes before a row with a time; needs `feature on notify`. `order:` its place. Leave out what is not needed.
 - `panels/done/` holds the ticks, one file per panel and month (`- 2026-12-27 07:30 Get up`): read it for "how often did I ...", do not write there. Rename a row and its old ticks no longer show on it.
 

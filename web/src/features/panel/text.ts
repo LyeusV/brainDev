@@ -1,6 +1,7 @@
 // How a panel is written (runtime/panel/text.py explains it): read and changed here the same way as there, so the screen works without
 // a connection. Both are tested with test/panelCases.json. A tick: overlay().
-export type Row = { line: string; key: string; at: number; text?: string; time?: string; end?: string; date?: string; more?: string[]; cells?: string[] };
+// from, at, of: which line it is: of the `of` same ones under the heading `from` the one at `at`.
+export type Row = { line: string; key: string; from: string; at: number; of: number; text?: string; time?: string; end?: string; date?: string; more?: string[]; cells?: string[] };
 export type Section = { heading: string; title: string; days: number[] | null; rows: Row[]; columns: string[] };
 export type Parsed = { type: string; title: string; remind: number | null; order: number; sections: Section[] };
 
@@ -9,17 +10,32 @@ const NAMES = ["monday mon pazartesi pzt pts", "tuesday tue tues sali sal", "wed
 const DAYS = new Map(NAMES.flatMap((names, n) => names.split(" ").map((x) => [x, n] as [string, number])));
 const ALL = [0, 1, 2, 3, 4, 5, 6], WORK = [0, 1, 2, 3, 4], REST = [5, 6];
 const MANY: Record<string, number[]> = { "every day": ALL, daily: ALL, "her gun": ALL, weekdays: WORK, weekday: WORK, "hafta ici": WORK, weekend: REST, weekends: REST, "hafta sonu": REST };
-const HEAD = /^#{2,6}\s+(.*?)\s*#*\s*$/, ITEM = /^\s{0,1}[-*+]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/;
+// For a line without the spaces at its end; none of them may try the same letters again and again.
+const HEAD = /^#{2,6}(?=\s)/, ITEM = /^ ?[-*+]\s+(?:\[[ xX]\]\s+)?(\S.*)$/;
 const TIME = /^(\d{1,2})[:.](\d{2})(?:\s*[-–]\s*(\d{1,2})[:.](\d{2}))?(?:\s+|$)(.*)$/;
 const DATE = /^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?:\s+|$)(.*)$/;
-const RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/, FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(```|~~~)/;
+/** What a `## ` line says; null: it is none. */
+function headingOf(line: string): string | null {
+  line = line.trimEnd();
+  const m = HEAD.exec(line);
+  if (!m) return null;
+  const text = line.slice(m[0].length).trim();
+  let end = text.length;
+  while (end && text[end - 1] === "#") end--;
+  return text.slice(0, end).trimEnd();
+}
+/** The line under a table's head. */
+const isRule = (line: string): boolean => line.includes("-") && line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").every((c) => /^:?-+:?$/.test(c.trim()));
+/** Indented text: it belongs to the row right above it. */
+const isUnder = (line: string): boolean => /^[ \t]/.test(line) && !!line.trim() && !ITEM.test(line.trimEnd());
 
 const plain = (text: string) => text.replace(/[İI]/g, "i").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/\p{M}/gu, "");
 
 export function daysOf(heading: string): [number[] | null, string] {
   const word = (at: number) => { const re = /\s*([-–,+&/]|\p{L}+)/uy; re.lastIndex = at; const m = re.exec(heading); return m && { text: m[1], end: re.lastIndex }; };
   const found = new Set<number>();
-  let at = 0, span = false, last: number | null = null;
+  let at = 0, span = false, last: number | null = null, name = "";
   for (let m = word(at); m; m = word(at)) {
     const now = plain(m.text), two = word(m.end);
     if ("-–".includes(m.text)) { if (last === null) break; span = true; at = m.end; continue; }
@@ -37,9 +53,9 @@ export function daysOf(heading: string): [number[] | null, string] {
       days.forEach((d) => found.add(d));
       last = Math.max(...found); at = MANY[both] ? two!.end : m.end;
     } else break;
-    span = false;
+    span = false; name = now;
   }
-  if (!found.size) return [null, heading.trim()];
+  if (!found.size || (name.length < 4 && /^\s*\p{L}/u.test(heading.slice(at)))) return [null, heading.trim()];
   return [[...found].sort(), heading.slice(at).replace(/^[\s:·|(–-]+|\)\s*$/g, "").trim()];
 }
 
@@ -59,39 +75,46 @@ export function cells(line: string): string[] {
 }
 export const tableLine = (all: string[]): string => `| ${all.map((c) => c.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")).join(" | ")} |`;
 
+const squeeze = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
 export function row(line: string, text: string): Row {
-  const out: Row = { line, key: text.split(/\s+/).filter(Boolean).join(" "), at: 0, text, time: "", end: "", date: "", more: [] };
+  const out: Row = { line, key: squeeze(text), from: "", at: 0, of: 1, text, time: "", end: "", date: "", more: [] };
   const d = DATE.exec(text);
   if (d) {
     const [y, mo, day] = d[1] ? [d[1], d[2], d[3]] : [d[6], d[5], d[4]];
-    if (+mo >= 1 && +mo <= 12 && +day >= 1 && +day <= 31) { out.date = `${y}-${mo.padStart(2, "0")}-${day.padStart(2, "0")}`; out.text = d[7]; }
+    const real = new Date(Date.UTC(+y, +mo - 1, +day));
+    if (+y >= 1000 && real.getUTCMonth() === +mo - 1 && real.getUTCDate() === +day) { out.date = `${y}-${mo.padStart(2, "0")}-${day.padStart(2, "0")}`; out.text = d[7]; }
   }
   const t = TIME.exec(out.text!), at = t ? clock(t[1], t[2]) : "";
-  if (t && at) Object.assign(out, { time: at, end: t[3] ? clock(t[3], t[4]) : "", text: t[5] });
+  if (t && at && (!t[3] || clock(t[3], t[4]))) Object.assign(out, { time: at, end: t[3] ? clock(t[3], t[4]) : "", text: t[5] });
   return out;
 }
 
 export function parse(text: string): Parsed {
-  const [head, at] = front(text), lines = text.split("\n"), same = new Map<string, number>();
+  const [head, begin] = front(text), lines = text.split("\n"), same = new Map<string, number>();
   const sections: Section[] = [{ heading: "", title: "", days: null, rows: [], columns: [] }];
-  let title = "", fence = false;
-  const nth = (line: string) => { const n = same.get(line) ?? 0; same.set(line, n + 1); return n; };
-  lines.slice(0, at).forEach((x) => nth(x.trimEnd()));
-  for (let n = at; n < lines.length; n++) {
-    const line = lines[n], now = sections[sections.length - 1], which = nth(line.trimEnd());
+  let title = "", fence = false, last = -1, headAt = -1;  // last: the line of the row above, with what is under it
+  for (let n = begin; n < lines.length; n++) {
+    const line = lines[n].trimEnd();
+    let now = sections[sections.length - 1];
     if (FENCE.test(line)) { fence = !fence; continue; }
     if (fence) continue;
-    const h = HEAD.exec(line), item = ITEM.exec(line);
+    const h = headingOf(line), item = ITEM.exec(line);
+    if (h !== null) { const [days, name] = daysOf(h); sections.push({ heading: line, title: name, days, rows: [], columns: [] }); continue; }
+    const id = `${now.heading}\n${line}`, at = same.get(id) ?? 0, place = { from: now.heading, at };
+    same.set(id, at + 1);
     if (line.startsWith("# ") && !title) title = line.slice(2).trim();
-    else if (h) { const [days, name] = daysOf(h[1]); sections.push({ heading: line.trim(), title: name, days, rows: [], columns: [] }); }
-    else if (line.trim().startsWith("|") && !RULE.test(line)) {
-      const all = cells(line);
-      if (n + 1 < lines.length && RULE.test(lines[n + 1]) && lines[n + 1].includes("|")) now.columns = all;
-      else now.rows.push({ line: line.trimEnd(), key: all.find((c) => c) ?? "", at: which, cells: all });
-    } else if (item) now.rows.push({ ...row(line.trimEnd(), item[1]), at: which });
-    else if (line.trim() && /^[ \t]/.test(line) && now.rows[now.rows.length - 1]?.more) now.rows[now.rows.length - 1].more!.push(line.trim());
+    else if (line.trimStart().startsWith("|")) {
+      const all = cells(line), first = !(n > begin && lines[n - 1].trimStart().startsWith("|"));
+      if (isRule(line) && (first || headAt === n - 1)) continue;
+      if (first && n + 1 < lines.length && isRule(lines[n + 1]) && lines[n + 1].includes("|")) {  // a second table under the same heading: a section of its own
+        if (now.columns.length || now.rows.some((r) => r.cells)) sections.push((now = { ...now, title: "", rows: [], columns: [] }));
+        now.columns = all; headAt = n;
+      } else now.rows.push({ line, key: squeeze(all.find((c) => c) ?? ""), ...place, of: 1, cells: all });
+    } else if (item) { now.rows.push({ ...row(line, item[1]), ...place }); last = n; }
+    else if (isUnder(line) && last === n - 1 && now.rows.length) { now.rows[now.rows.length - 1].more!.push(line.trim()); last = n; }
   }
-  const num = (x: string | undefined) => (/^\d+$/.test(x ?? "") ? +x! : null), remind = num(head.remind);
+  for (const s of sections) for (const r of s.rows) r.of = same.get(`${r.from}\n${r.line}`)!;
+  const num = (x: string | undefined) => (/^[0-9]{1,6}$/.test(x ?? "") ? +x! : null), remind = num(head.remind);
   return { type: (head.type ?? "").toLowerCase(), title, remind: remind !== null && remind <= 1440 ? remind : null, order: num(head.order) ?? 999, sections };
 }
 
@@ -105,8 +128,33 @@ export function rowsOn(sections: Section[], weekday: number): (Row & { heading: 
 }
 
 // ---- changing ----
-export type Op = { do: "edit"; line: string; at: number; text: string } | { do: "add"; heading: string; text: string; columns?: string }
-  | { do: "move"; line: string; at: number; heading: string; text: string; columns?: string } | { do: "front"; key: string; value: string };
+type Which = { line: string; from: string; at: number; of: number };
+export type Op = ({ do: "edit"; text: string } & Which) | { do: "add"; heading: string; text: string; columns?: string }
+  | ({ do: "move"; heading: string; text: string; columns?: string } & Which) | { do: "front"; key: string; value: string };
+
+const codedIn = (lines: string[], begin: number): boolean[] => {
+  let inside = false;
+  return lines.map((x, n) => { const mark = n >= begin && FENCE.test(x), now = inside || mark; if (mark) inside = !inside; return now; });
+};
+/** The line op means; -1: there is another number of such lines than the page saw. */
+function nth(lines: string[], begin: number, op: Which): number {
+  const code = codedIn(lines, begin), found: number[] = [];
+  let now = "";
+  for (let n = begin; n < lines.length; n++) {
+    if (code[n]) continue;
+    if (headingOf(lines[n]) !== null) now = lines[n].trimEnd();
+    else if (now === op.from && lines[n].trimEnd() === op.line) found.push(n);
+  }
+  return found.length === op.of ? found[op.at] ?? -1 : -1;
+}
+/** The last line of the table with this head. */
+function tableEnd(lines: string[], columns: string): number {
+  const want = JSON.stringify(cells(columns.split("\n")[0]));
+  let n = lines.findIndex((x, i) => x.trim().startsWith("|") && !lines[i - 1]?.trim().startsWith("|") && i + 1 < lines.length && isRule(lines[i + 1]) && JSON.stringify(cells(x)) === want);
+  if (n < 0) return -1;
+  for (n++; n + 1 < lines.length && lines[n + 1].trim().startsWith("|");) n++;
+  return n;
+}
 
 /** The note after the change; null: the line is not there any more. */
 export function apply(text: string, op: Op): string | null {
@@ -118,31 +166,31 @@ export function apply(text: string, op: Op): string | null {
     return [lines[0], ...kept, ...(op.value ? [`${op.key}: ${op.value}`] : []), ...lines.slice(begin - 1)].join("\n");
   }
   if (op.do === "edit" || op.do === "move") {
-    const n = lines.map((x, i) => (x.trimEnd() === op.line ? i : -1)).filter((i) => i >= 0)[op.at];
-    if (n === undefined) return null;
+    const n = nth(lines, begin, op);
+    if (n < 0) return null;
     if (op.text && op.do === "edit") { lines[n] = op.text; return lines.join("\n"); }
     let end = n + 1;
-    if (!op.line.trimStart().startsWith("|")) while (end < lines.length && lines[end].trim() && /^[ \t]/.test(lines[end])) end++;
+    if (!op.line.trimStart().startsWith("|")) while (end < lines.length && isUnder(lines[end])) end++;
     added = [op.text, ...lines.slice(n + 1, end)].join("\n");
     lines = [...lines.slice(0, n), ...lines.slice(end)];
     if (op.do === "edit") return lines.join("\n");
   }
-  let inside = false;
-  const code = lines.map((x) => { const mark = FENCE.test(x), now = inside || mark; if (mark) inside = !inside; return now; });
-  const heads = lines.map((x, n) => (n >= begin && !code[n] && HEAD.test(x) ? n : -1)).filter((n) => n >= 0);
+  const code = codedIn(lines, begin), heads = lines.map((x, n) => (n >= begin && !code[n] && headingOf(x) !== null ? n : -1)).filter((n) => n >= 0);
   let start: number;
   if (op.heading) {
-    const found = heads.find((n) => lines[n].trim() === op.heading);
+    const found = heads.find((n) => lines[n].trimEnd() === op.heading);
     if (found === undefined) return `${lines.join("\n").replace(/\n+$/, "")}\n\n${op.heading}\n${op.columns ? op.columns + "\n" : ""}${added}\n`;
     start = found;
-  } else { start = lines.findIndex((x, n) => n >= begin && x.startsWith("# ")); if (start < 0) start = begin - 1; }
+  } else { start = lines.findIndex((x, n) => n >= begin && n < (heads[0] ?? lines.length) && x.startsWith("# ")); if (start < 0) start = begin - 1; }
   const end = heads.find((n) => n > start) ?? lines.length;
+  const table = op.columns ? tableEnd(lines.slice(start + 1, end), op.columns) : -1;
+  if (table >= 0) return [...lines.slice(0, start + table + 2), added, ...lines.slice(start + table + 2)].join("\n");
   let last = -1, keep = start;
   for (let n = start + 1; n < end; n++) {
     if (lines[n].trim()) keep = n;
-    if (!code[n]) if (lines[n].trim().startsWith("|") || ITEM.test(lines[n]) || (last >= 0 && last === n - 1 && /^[ \t]/.test(lines[n]) && lines[n].trim())) last = n;
+    if (!code[n]) if (lines[n].trim().startsWith("|") || ITEM.test(lines[n].trimEnd()) || (last >= 0 && last === n - 1 && isUnder(lines[n]))) last = n;
   }
-  const fresh = [...(op.columns && !lines.slice(start + 1, end).some((x) => x.trim().startsWith("|")) ? op.columns.split("\n") : []), added];
+  const fresh = op.columns ? [...(last >= 0 ? [""] : []), op.columns, added] : [added];
   if (last >= 0) return [...lines.slice(0, last + 1), ...fresh, ...lines.slice(last + 1)].join("\n");
   keep++;
   const gap = keep > start + 1 || (!op.heading && start >= begin) ? [""] : [], rest = lines.slice(keep);

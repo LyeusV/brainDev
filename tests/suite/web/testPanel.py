@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from email.message import Message
@@ -81,15 +82,41 @@ class TestPanel(unittest.TestCase):
 
     def testEdit(self):
         path = "panels/myDay.md"
-        panel.edit(self.store, {"path": path, "do": "edit", "line": "- water", "at": 0, "text": "- tea"})
+        panel.edit(self.store, {"path": path, "do": "edit", "line": "- water", "from": "", "at": 0, "of": 1, "text": "- tea"})
         panel.edit(self.store, {"path": path, "do": "front", "key": "remind", "value": ""})
         self.assertEqual((self.brain / path).read_text("utf-8"), DAY.replace("remind: 10\n", "").replace("water", "tea"))
         with self.assertRaises(PanelError) as e:
-            panel.edit(self.store, {"path": path, "do": "edit", "line": "- water", "at": 0, "text": "- tea"})
+            panel.edit(self.store, {"path": path, "do": "edit", "line": "- water", "from": "", "at": 0, "of": 1, "text": "- tea"})
         self.assertEqual(e.exception.code, "changedMeanwhile")
         for bad in ({"path": "notes/x.md"}, {"path": "panels/done/x.md"}, {"do": "front", "key": "reads", "value": "memory/profile.md"}, {"do": "front", "key": "remind", "value": "x"},
-                    {"text": "- a\n- b"}, {"do": "add", "heading": "no heading", "text": "- a"}, {"at": -1}, {"do": "x"}):
-            self.assertRaises(PanelError, panel.edit, self.store, {"path": path, "do": "edit", "line": "- tea", "at": 0, "text": "- x", **bad})
+                    {"text": "- a\n- b"}, {"do": "add", "heading": "no heading", "text": "- a"}, {"at": -1}, {"of": None}, {"do": "x"}):
+            self.assertRaises(PanelError, panel.edit, self.store, {"path": path, "do": "edit", "line": "- tea", "from": "", "at": 0, "of": 1, "text": "- x", **bad})
+
+    def testTheRowOfAnotherDayStays(self):
+        """Two phones delete the same row; the same words stand on another day too."""
+        self.write("g", "## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n")
+        body = {"path": "panels/g.md", "do": "edit", "line": "- 09:00 Gym", "from": "## Mon", "at": 0, "of": 1, "text": ""}
+        out = panel.edit(self.store, body)
+        self.assertRaises(PanelError, panel.edit, self.store, body)
+        self.assertEqual(self.one("g")["text"], "## Mon\n## Wed\n- 09:00 Gym\n")
+        panel.trash(self.store, {"path": out["path"], "hash": out["hash"]})  # after its own change the page can delete it
+
+    def testABadNoteStopsNothing(self):
+        self.write("aBad", f"---\ntype: calendar\nremind: 5\norder: {'9' * 5000}\n---\n- 0001-01-01 09:00 x\n- 9999-12-31 09:00 x\n- 1000-01-01 y\n")
+        self.write("bBad", "---\ntype: day\nremind: 1\n---\n- 07:٣٣ y\n")
+        told = []
+        with mock.patch.object(features, "call", lambda brain, *a, **k: told.append(a[4])):
+            remind.look(self.brain, datetime(2026, 12, 27, 7, 21))
+        self.assertEqual((told, len(panel.data(self.store, {})["panels"])), (["07:30 Up"], 3))
+
+    def testNoLineTakesLong(self):
+        n, start = 20_000, time.monotonic()
+        for x in ("## a" + " " * n + "x", "## " + "#" * n + "x", "- " + " " * n, "- a" + " " * n + "b", "|" + " " * n + "x", "|" + "- " * n, "|" + "-|" * n + "x"):
+            T.parse(f"{x}\n{x}\n")
+        window.build("```html\n" * n)
+        window.build("```html\n" + "<script" * n + "\n```")
+        window.build("```html\n" + "<script>" * n + "\n```")
+        self.assertLess(time.monotonic() - start, 3)
 
     def testCreateAndTrash(self):
         for _ in range(2):
@@ -141,7 +168,8 @@ class TestPanel(unittest.TestCase):
         self.assertEqual((w["allowed"], w["notes"]), (False, {}))
         self.assertEqual(len(re.findall(r"<script[^>]*>" + re.escape(window.GUARD), w["page"], re.I)), 4)
         self.assertEqual(w["csp"].count("'sha256-"), 4)
-        self.assertNotRegex(w["csp"], r"script-src[^;]*unsafe|https?:|connect-src")
+        self.assertNotRegex(w["csp"], r"https?:|connect-src")
+        self.assertTrue(w["csp"].endswith(", script-src 'unsafe-inline'"))  # a second policy: no script with an address, also not by its hash
         self.assertTrue(w["csp"].startswith("sandbox allow-scripts; default-src 'none'"))
         out = panel.allow(self.store, {"path": "panels/w.md", "reads": w["reads"]})
         self.assertEqual(self.one("w")["window"]["notes"], {"../x.md": None, "panels/myDay.md": DAY, "private/secret.md": None})
@@ -151,6 +179,21 @@ class TestPanel(unittest.TestCase):
         self.assertRaises(PanelError, panel.allow, self.store, {"path": "panels/w.md", "reads": w["reads"]})
         panel.allow(self.store, {"path": "panels/w.md", "reads": []})
         self.assertNotIn(panel.READS, settings.read(self.brain))
+        panel.allow(self.store, {"path": "panels/w.md", "reads": self.one("w")["window"]["reads"]})
+        panel.trash(self.store, {"path": "panels/w.md", "hash": self.one("w")["hash"]})
+        self.assertNotIn(panel.READS, settings.read(self.brain))  # a new one with this name asks again
+
+    def testWindowNeverReadsPrivate(self):
+        (self.brain / "private").mkdir()
+        (self.brain / "private/x.md").write_text("s3cret", encoding="utf-8")
+        ways = ["private/x.md", "private\\x.md", "Private\\x.md", "panels/../private/x.md"]
+        try:
+            (self.brain / "notes").mkdir()
+            (self.brain / "notes/way").symlink_to(self.brain / "private", target_is_directory=True)
+            ways.append("notes/way/x.md")
+        except OSError:
+            pass  # Windows without the right to make links
+        self.assertEqual(set(panel.seen(self.store, ways).values()), {None})
 
     def testOnThePage(self):
         """On: its own screen, also on the local page; a window comes with its own closed headers. Off: nothing of it."""
@@ -167,6 +210,7 @@ class TestPanel(unittest.TestCase):
         r = get("/api/panel/window?path=panels/w.md")
         heads = {k.lower(): v for k, v in dict(r.headers).items()}
         self.assertEqual((r.status, heads["x-frame-options"]), (200, "SAMEORIGIN"))
+        self.assertEqual(heads["connection-allowlist"], "()")
         self.assertTrue(heads["content-security-policy"].startswith("sandbox allow-scripts; default-src 'none'"))
         for bad in ("panels/myDay.md", "notes/x.md", "panels/../w.md", "panels/none.md"):
             self.assertGreaterEqual(get(f"/api/panel/window?path={bad}").status, 400, bad)

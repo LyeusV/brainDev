@@ -18,7 +18,7 @@
   let kind = $derived(one ? (TYPES.includes(one.now.type) || one.now.type === "window" ? one.now.type : "other") : "");
   let readOnly = $derived(!!nav.status?.readOnly);
   const nameOf = (x: any) => x.now.title || x.name;
-  function choose(x: any) { remember("panelOpen", x.name); making = false; day = ""; go("panel", x.name); }
+  function choose(x: any) { remember("panelOpen", x.name); making = false; go("panel", x.name); }
 
   // --- the time ---
   let clock = $state(new Date());
@@ -26,9 +26,12 @@
   const two = (n: number) => String(n).padStart(2, "0");
   let today = $derived(`${clock.getFullYear()}-${two(clock.getMonth() + 1)}-${two(clock.getDate())}`), time = $derived(`${two(clock.getHours())}:${two(clock.getMinutes())}`);
   let day = $state("");  // "" is today, also when midnight passes
+  let path = $derived(one?.path);
+  $effect(() => { path; day = ""; askColumns = false; });  // another panel (also with the back button): today again
   let shown = $derived(day || today), weekday = $derived(weekdayOf(shown));
-  let oldest = $derived(shift(today.slice(0, 8) + "01", -1).slice(0, 8) + "01");  // the server sends the ticks of this and the last month
-  const step = (n: number) => { const to = shift(shown, n); if (to >= oldest) day = to === today ? "" : to; };
+  let oldest = $derived(shift(today.slice(0, 8) + "01", -1).slice(0, 8) + "01");  // the server sends the ticks of three months
+  let newest = $derived(shift(shift(shift(today.slice(0, 8) + "01", 31).slice(0, 8) + "01", 31).slice(0, 8) + "01", -1));
+  const step = (n: number) => { const to = shift(shown, n); if (to >= oldest && to <= newest) day = to === today ? "" : to; };
   const longDays = $derived(t("pan.days.long").split(" ")), shortDays = $derived(t("pan.days.short").split(" "));
   const dateText = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(lang() === "tr" ? "tr-TR" : "en-GB", { day: "numeric", month: "long", ...(d.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
 
@@ -40,41 +43,46 @@
   let tables = $derived(sections.filter((s) => s.columns.length || s.rows.some((r) => r.cells)).filter((s) => !s.days || s.days.includes(weekday)));
   let dates = $derived(sections.flatMap((s) => s.rows).filter((r) => r.date).sort((a, b) => (a.date! + a.time! < b.date! + b.time! ? -1 : 1)));
   let coming = $derived(dates.filter((r) => r.date! >= today)), past = $derived(dates.filter((r) => r.date! < today).reverse());
+  let undated = $derived(kind === "calendar" ? sections.flatMap((s) => s.rows).filter((r) => r.text !== undefined && !r.date) : []);
   let ticked = $derived(new Set<string>(one?.done[shown] ?? []));
   let countable = $derived(kind === "day" ? rows.map((r) => r.key) : kind === "table" ? tables.flatMap((s) => s.rows.map((r) => r.key)) : []);
+  /** The heads of a table, and empty ones for the cells its rows have beyond them. */
+  const heads = (s: Section): string[] => Array.from({ length: Math.max(s.columns.length, ...s.rows.map((r) => r.cells?.length ?? 0)) }, (_, n) => s.columns[n] ?? "");
   const left = (d: string) => { const n = daysUntil(d, today); return n === 0 ? t("pan.isToday") : n === 1 ? t("pan.tomorrow") : t("pan.inDays", { n }); };
 
   // --- changes ---
   const tick = (r: Row, on: boolean) => p.send("tick", { name: one.name, day: shown, key: r.key, on }, `${r.key} · ${shown}`);
   const edit = (body: any, label: string) => p.send("edit", { path: one.path, ...body }, label);
-  let sheet = $state.raw<{ start: Form; row?: Row; columns: string[]; heading: string } | null>(null);
+  let sheet = $state.raw<{ start: Form; row?: Row; columns: string[]; head: string[]; heading: string } | null>(null);  // columns: the fields; head: the table's own head
   const empty: Form = { text: "", time: "", end: "", date: "", days: [], cells: [] };
   const fields = $derived<("time" | "date" | "days")[]>(kind === "calendar" ? ["date", "time"] : kind === "table" ? ["days"] : ["time", "days"]);
-  function openRow(r: Row, heading: string, columns: string[] = []) {
+  function openRow(r: Row, heading: string, columns: string[] = [], head: string[] = []) {
     if (readOnly) return;
     const days = sections.find((s) => s.heading === heading)?.days ?? [];
-    sheet = { row: r, heading, columns, start: { ...empty, text: r.text ?? "", time: r.time ?? "", end: r.end ?? "", date: r.date ?? "", days: days.length === 7 ? [] : days, cells: columns.map((_, n) => r.cells?.[n] ?? "") } };
+    sheet = { row: r, heading, columns, head, start: { ...empty, text: r.text ?? "", time: r.time ?? "", end: r.end ?? "", date: r.date ?? "", days: days.length === 7 ? [] : days, cells: columns.map((_, n) => r.cells?.[n] ?? "") } };
   }
   function addRow(section?: Section) {
     const columns = kind === "table" ? section?.columns.length ? section.columns : sections.find((s) => s.columns.length)?.columns ?? newColumns.split(",").map((x) => x.trim()).filter(Boolean) : [];
     if (kind === "table" && !columns.length) { askColumns = true; return; }
     const days = section ? section.days ?? [] : kind === "table" && byDay ? [weekday] : [];
-    sheet = { heading: section?.heading ?? "", columns, start: { ...empty, date: kind === "calendar" ? today : "", days: days.length === 7 ? [] : days, cells: columns.map(() => "") } };
+    sheet = { heading: section?.heading ?? "", columns, head: columns, start: { ...empty, date: kind === "calendar" ? today : "", days: days.length === 7 ? [] : days, cells: columns.map(() => "") } };
   }
+  const which = ({ line, from, at, of }: Row) => ({ line, from, at, of });
   async function saveRow(f: Form): Promise<boolean> {
-    const { row: r, start, columns } = sheet!, text = columns.length ? tableLine(f.cells) : listLine({ ...f, end: f.time ? f.end : "" });
+    const { row: r, start, columns, head: own } = sheet!, text = columns.length ? tableLine(f.cells) : listLine({ ...f, end: f.time ? f.end : "" });
     const label = columns.length ? f.cells.filter((x) => x.trim()).join(" · ") : text.slice(2), moved = f.days.join() !== start.days.join();
     if (r && !moved) {
+      if (JSON.stringify(f) === JSON.stringify(start)) return true;
       const mark = columns.length ? "" : /^(\s*[-*+]\s+(?:\[[ xX]\]\s+)?)/.exec(r.line)![1], line = columns.length ? text : mark + text.slice(2);
-      return line === r.line || !!(await edit({ do: "edit", line: r.line, at: r.at, text: line }, label));
+      return !!(await edit({ do: "edit", ...which(r), text: line }, label));
     }
     const heading = moved || !r ? (f.days.join() === start.days.join() ? sheet!.heading : headingFor(sections, f.days, shortDays)) : sheet!.heading;
-    const head = columns.length ? { columns: `${tableLine(columns)}\n|${columns.map(() => "---|").join("")}` } : {};
-    const out = await edit(r ? { do: "move", line: r.line, at: r.at, heading, text, ...head } : { do: "add", heading, text, ...head }, label);
+    const head = own.length ? { columns: `${tableLine(own)}\n|${own.map(() => "---|").join("")}` } : {};
+    const out = await edit(r ? { do: "move", ...which(r), heading, text, ...head } : { do: "add", heading, text, ...head }, label);
     if (out) newColumns = "";
     return !!out;
   }
-  const deleteRow = () => { const r = sheet?.row; if (r) edit({ do: "edit", line: r.line, at: r.at, text: "" }, r.key); };
+  const deleteRow = () => { const r = sheet?.row; if (r) edit({ do: "edit", ...which(r), text: "" }, r.key); };
   async function trash() {
     const x = one;
     if (!confirm(t("pan.trashSure", { name: nameOf(x) }))) return;
@@ -139,7 +147,7 @@
         <div class="row dayNav">
           <button class="iconBtn" onclick={() => step(-1)} disabled={shown <= oldest} aria-label={t("pan.before")}>‹</button>
           <button class="which" onclick={() => (day = "")}><strong>{longDays[weekday]}</strong> <span class="muted">{dateText(shown)}{shown === today ? ` · ${t("pan.today")}` : ""}</span></button>
-          <button class="iconBtn" onclick={() => step(1)} aria-label={t("pan.after")}>›</button>
+          <button class="iconBtn" onclick={() => step(1)} disabled={shown >= newest} aria-label={t("pan.after")}>›</button>
         </div>
       {/if}
       {#if countable.length}
@@ -148,31 +156,33 @@
       {/if}
 
       {#if kind === "day"}
-        <ul class="flow">{#each rows as r, n (r.line + r.at)}{@render line(r, true, n === current)}{:else}<li class="muted none">{t("pan.empty")}</li>{/each}</ul>
+        <ul class="flow">{#each rows as r, n (r.from + r.line + r.at)}{@render line(r, true, n === current)}{:else}<li class="muted none">{t("pan.empty")}</li>{/each}</ul>
         {@render plus()}
       {:else if kind === "week"}
         <div class="week">{#each longDays as name, d}
           {@const of = rowsOn(sections, d)}
           <div class="dayCol" class:today={d === weekdayOf(today)} class:bare={!of.length}><h3>{name}{#if d === weekdayOf(today)} <span class="tag ok">{t("pan.today")}</span>{/if}</h3>
-            <ul class="flow">{#each of as r, n (r.line + r.at)}{@render line(r, false, d === weekdayOf(today) && n === currentRow(of, time) && !!r.end)}{/each}</ul></div>{/each}</div>
+            <ul class="flow">{#each of as r, n (r.from + r.line + r.at)}{@render line(r, false, d === weekdayOf(today) && n === currentRow(of, time) && !!r.end)}{/each}</ul></div>{/each}</div>
         {@render plus()}
       {:else if kind === "table"}
-        {#each tables as s (s.heading)}
+        {#each tables as s, i (i)}
           {#if s.title || (s.days && !byDay)}<h3>{s.title}</h3>{/if}
-          <div class="tableWrap"><table><thead><tr><th class="box"></th>{#each s.columns as c}<th>{c}</th>{/each}</tr></thead>
-            <tbody>{#each s.rows.filter((r) => r.cells) as r (r.line + r.at)}<tr>
+          <div class="tableWrap"><table><thead><tr><th class="box"></th>{#each heads(s) as c}<th>{c}</th>{/each}</tr></thead>
+            <tbody>{#each s.rows.filter((r) => r.cells) as r (r.from + r.line + r.at)}<tr>
               <td class="box"><input class="tick" type="checkbox" checked={ticked.has(r.key)} disabled={readOnly} aria-label={r.key} onchange={(e) => tick(r, (e.target as HTMLInputElement).checked)} /></td>
-              {#each s.columns.length ? s.columns : r.cells! as _, n}<td onclick={() => openRow(r, s.heading, s.columns.length ? s.columns : r.cells!)} class:done={ticked.has(r.key) && !n}>{#if n}{r.cells![n] ?? ""}{:else}<button class="cell" disabled={readOnly}>{r.cells![n]}</button>{/if}</td>{/each}</tr>{/each}</tbody></table></div>
+              {#each heads(s) as _, n}<td onclick={() => openRow(r, s.heading, heads(s), s.columns)} class:done={ticked.has(r.key) && !n}>{#if n}{r.cells![n] ?? ""}{:else}<button class="cell" disabled={readOnly}>{r.cells![n] ?? ""}</button>{/if}</td>{/each}</tr>{/each}</tbody></table></div>
           {@render plus(s)}
         {:else}<p class="muted none">{t(byDay ? "pan.empty" : "pan.emptyAll")}</p>
           {#if askColumns || !sections.some((s) => s.columns.length)}{#if !readOnly}<label class="ask"><span class="muted small">{t("pan.columns")}</span><input type="text" bind:value={newColumns} maxlength="300" /></label>{/if}{/if}
           {#if newColumns.trim() || sections.some((s) => s.columns.length)}{@render plus()}{/if}
         {/each}
         {#if tables.length && !tables.some((s) => s.days) && byDay}{@render plus()}{/if}
+        {#if tables.length && askColumns}<label class="ask"><span class="muted small">{t("pan.columns")}</span><input type="text" bind:value={newColumns} maxlength="300" /></label>{/if}
       {:else if kind === "calendar"}
-        <ul class="flow dates">{#each coming as r (r.line + r.at)}{@render line(r, false, false, left(r.date!))}{:else}<li class="muted none">{t("pan.emptyAll")}</li>{/each}</ul>
+        <ul class="flow dates">{#each coming as r (r.from + r.line + r.at)}{@render line(r, false, false, left(r.date!))}{:else}<li class="muted none">{t("pan.emptyAll")}</li>{/each}</ul>
         {@render plus()}
-        {#if past.length}<details><summary>{t("pan.past", { n: past.length })}</summary><ul class="flow dates">{#each past as r (r.line + r.at)}{@render line(r, false)}{/each}</ul></details>{/if}
+        {#if undated.length}<h3>{t("pan.undated")}</h3><ul class="flow dates">{#each undated as r (r.from + r.line + r.at)}{@render line(r, false)}{/each}</ul>{/if}
+        {#if past.length}<details><summary>{t("pan.past", { n: past.length })}</summary><ul class="flow dates">{#each past as r (r.from + r.line + r.at)}{@render line(r, false)}{/each}</ul></details>{/if}
       {:else if kind === "window"}
         {#if !one.window.allowed}<div class="ask row wrap"><span class="grow">{t("pan.reads", { n: one.window.reads.join(", ") })}</span>
           <button class="btn small" disabled={readOnly} onclick={() => p.send("allow", { path: one.path, reads: one.window.reads }, nameOf(one))}>{t("pan.allow")}</button></div>{/if}
@@ -198,7 +208,7 @@
 
 <style>
   .tabs { margin-bottom: 1rem; gap: 0.5rem; }
-  .tabs .pick { padding: 0.4rem 0.9rem; }
+  .tabs .pick { padding: 0.4rem 0.9rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h2 { margin: 0 0 0.3rem; font-size: 1.15rem; overflow-wrap: anywhere; }
   .make { display: grid; gap: 1rem; }
   .make p { margin: 0; }
