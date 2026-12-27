@@ -1537,6 +1537,72 @@
     "text": "- c"
    },
    "# T\nwords\n\n- c\n"
+  ],
+  [
+   "- 07:00 Run\n  ```\n  a\n\nb\n  ```\n  then\n- 08:00 Eat\n- 09:00 Go\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "edit",
+    "line": "- 07:00 Run",
+    "at": 0,
+    "text": ""
+   },
+   "- 08:00 Eat\n- 09:00 Go\n"
+  ],
+  [
+   "- 07:00 Run\n  ```\n  a\n\nb\n  ```\n  then\n- 08:00 Eat\n- 09:00 Go\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "move",
+    "line": "- 07:00 Run",
+    "at": 0,
+    "heading": "## Mon",
+    "text": "- 07:00 Run"
+   },
+   "- 08:00 Eat\n- 09:00 Go\n\n## Mon\n- 07:00 Run\n  ```\n  a\n\nb\n  ```\n  then\n"
+  ],
+  [
+   "- a\n  ```\n- b\n",
+   {
+    "from": "",
+    "of": 1,
+    "do": "edit",
+    "line": "- a",
+    "at": 0,
+    "text": ""
+   },
+   "- b\n"
+  ],
+  [
+   "- a\n  ```\n  x\n  ```\n\nend\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "- b"
+   },
+   "- a\n  ```\n  x\n  ```\n- b\n\nend\n"
+  ],
+  [
+   "```\n| Ex | Kg |\n|---|---|\n```\n| Ex  name | Kg |\n|---|---|\n| a | 1 |\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "| b | 2 |",
+    "columns": "| Ex name | Kg |\n|---|---|"
+   },
+   "```\n| Ex | Kg |\n|---|---|\n```\n| Ex  name | Kg |\n|---|---|\n| a | 1 |\n| b | 2 |\n"
+  ],
+  [
+   "```\n| Ex | Kg |\n|---|---|\n```\n| Ex  name | Kg |\n|---|---|\n| a | 1 |\n",
+   {
+    "do": "add",
+    "heading": "",
+    "text": "| b | 2 |",
+    "columns": "| Ex | Kg |\n|---|---|"
+   },
+   "```\n| Ex | Kg |\n|---|---|\n```\n| Ex  name | Kg |\n|---|---|\n| a | 1 |\n\n| Ex | Kg |\n|---|---|\n| b | 2 |\n"
   ]
  ]
 }

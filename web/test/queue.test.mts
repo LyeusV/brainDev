@@ -554,3 +554,20 @@ test("a change of one row of a panel that is refused does not hold those of the 
   assert.deepEqual(pending().map((x) => [x.text, x.refused]), [["- water 2l", "serverError"], ["- water 3l", undefined]]);  // the second one stands on the first
   wrong = "";
 });
+
+test("changes of a panel that depend on each other keep their order: the same setting twice, a row that gets the words of another one, a held file", async () => {
+  without(true);
+  mode = "down";
+  const edit = (body: any, text: string) => act("panel", "edit", { path: "panels/a.md", ...body }, text);
+  const row = (line: string, text: string) => edit({ do: "edit", line, from: "", at: 0, of: 1, text }, text);
+  await edit({ do: "front", key: "remind", value: "10" }, "10"); await edit({ do: "front", key: "order", value: "2" }, "order"); await edit({ do: "front", key: "remind", value: "30" }, "30");
+  await row("- a", "- x"); await row("- b", "- a"); await row("- c", "- d");
+  const chained = (text: string) => chain(pending().find((x) => x.text === text)!.id).map((x) => x.text);
+  assert.deepEqual([chained("10"), chained("- x"), chained("- d")], [["10", "30"], ["- x", "- a"], ["- d"]]);
+  busy = "- x"; mode = "ok";
+  await flush();  // the file is held: all changes of this panel after it wait, in their order
+  assert.deepEqual(pending().map((x) => x.text), ["- x", "- a", "- d"]);
+  busy = "";
+  await flush();
+  assert.deepEqual(pending(), []);
+});

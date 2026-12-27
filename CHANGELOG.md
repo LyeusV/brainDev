@@ -2,7 +2,7 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
-## 0.34.0 (2026-12-27)
+## 0.34.0 (2026-12-28)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
 

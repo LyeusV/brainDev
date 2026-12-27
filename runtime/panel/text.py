@@ -212,11 +212,21 @@ def nth(lines: list[str], begin: int, op: dict) -> int:
     return found[op["at"]]
 
 
-def table(lines: list[str], columns: str) -> int | None:
+def below(lines: list[str], n: int) -> int:
+    """The first line after a row that does not belong to it. A block of code goes whole, or its last fence would hide what comes after."""
+    n += 1
+    while n < len(lines) and under(lines[n]):
+        n = 1 + (next((k for k in range(n + 1, len(lines)) if FENCE.match(lines[k])), n) if FENCE.match(lines[n]) else n)
+    return n
+
+
+def table(lines: list[str], code: list[bool], columns: str) -> int | None:
     """The last line of the table with this head."""
-    want = cells(columns.split("\n")[0])
+    def head(line: str) -> list[str]:
+        return [" ".join(c.split()) for c in cells(line)]
+    want = head(columns.split("\n")[0])
     for n in range(len(lines) - 1):
-        if lines[n].strip().startswith("|") and not (n and lines[n - 1].strip().startswith("|")) and rule(lines[n + 1]) and cells(lines[n]) == want:
+        if not code[n] and lines[n].strip().startswith("|") and not (n and lines[n - 1].strip().startswith("|")) and rule(lines[n + 1]) and head(lines[n]) == want:
             n += 1
             while n + 1 < len(lines) and lines[n + 1].strip().startswith("|"):
                 n += 1
@@ -246,9 +256,7 @@ def apply(text: str, op: dict) -> str:
         if op["text"] and op["do"] == "edit":
             lines[n] = op["text"]
             return "\n".join(lines)
-        end = n + 1
-        while end < len(lines) and under(lines[end]) and not op["line"].lstrip().startswith("|"):
-            end += 1
+        end = n + 1 if op["line"].lstrip().startswith("|") else below(lines, n)
         more, lines = lines[n + 1:end], lines[:n] + lines[end:]
         text = "\n".join(lines)
         if op["do"] == "edit":
@@ -264,12 +272,13 @@ def apply(text: str, op: dict) -> str:
     else:
         start = next((n for n in range(begin, heads[0] if heads else len(lines)) if lines[n].startswith("# ")), begin - 1)
     end = next((n for n in heads if n > start), len(lines))
-    if columns and (found := table(lines[start + 1:end], columns)) is not None:
+    if columns and (found := table(lines[start + 1:end], code[start + 1:end], columns)) is not None:
         found += start + 2
         return "\n".join([*lines[:found], op["text"], *lines[found:]])
     last = None
     for n in range(start + 1, end):
-        if not code[n] and (lines[n].strip().startswith("|") or ITEM.match(lines[n].rstrip()) or last is not None and last == n - 1 and under(lines[n])):
+        follows = last is not None and last == n - 1
+        if follows and (code[n - 1] or under(lines[n])) if code[n] else lines[n].strip().startswith("|") or ITEM.match(lines[n].rstrip()) or follows and under(lines[n]):
             last = n
     new = [*([""] if last is not None else []), columns, op["text"]] if columns else [op["text"]]
     if last is not None:
