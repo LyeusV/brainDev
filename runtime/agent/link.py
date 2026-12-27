@@ -120,7 +120,8 @@ def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
     else:
         kind = "done" if x["how"] == "done" else "failed"
         last = [e for e in h.log(ident).read(max(0, x["n"] - 400), 1_000_000) if e["n"] < x["n"]]
-        text = devices.text(x.get("error"), 300) if kind == "failed" else plain(next((e.get("add") for e in reversed(last) if e["t"] == "text"), ""))
+        why = devices.text(x.get("error"), 300)
+        text = ("" if re.fullmatch(r"[a-zA-Z]+", why) else why) if kind == "failed" else plain(next((e.get("add") for e in reversed(last) if e["t"] == "text"), ""))
     watching = {d: t for d, t in h.watching.get(ident, {}).items() if time.monotonic() - t < WATCHED}
     title = f"{NAMES.get(s['agent'], s['agent'])} · {re.split(r'[/\\]', s['cwd'].rstrip('/' + chr(92)))[-1]}"
     return kind, title, devices.text(text, 300), max(watching, key=watching.get, default=""), f"agent-{ident}-{x['n']}", at
