@@ -685,6 +685,11 @@ def afterNewCode(brain: Path) -> list[str]:
     """Sync brought a new version of brain from the machine that was updated: what deploy does there outside git, here. The
     brain's own hook files only when this machine has them and they name this place (in a container the same folder has
     another path)."""
+    return ownFiles(brain) + refresh(brain)
+
+
+def ownFiles(brain: Path) -> list[str]:
+    """The brain's own hook files in today's form, those that this machine has and that name this place."""
     out, damaged = [], agents.unreadable(brain)
     for rel in agents.fresh(brain):
         if rel not in damaged and (brain / rel).is_file():
@@ -692,7 +697,7 @@ def afterNewCode(brain: Path) -> list[str]:
             found = [b for h in allHandlers(data.get(agents.AGY_KEY if rel == agents.AGY else "hooks")) if (b := hookFile.brainOf(h.get("command")))]
             if found and all(str(b).startswith("$") or samePath(str(b), brain) for b in found):
                 out += agents.writeBrainFiles(brain, [rel])
-    return out + refresh(brain)
+    return out
 
 
 # ---- commands ----

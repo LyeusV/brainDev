@@ -338,7 +338,10 @@ const tr: Record<keyof typeof en, string> = {
 };
 
 export type Key = keyof typeof en;
+export type Texts = Record<string, string>;
 const all = { en, tr };
+/** The texts of a part that lives in a folder of its own (features.ts). */
+export function addTexts(more: { en: Texts; tr: Texts }): void { Object.assign(en, more.en); Object.assign(tr, more.tr); }
 
 export function t(key: Key | string, vars: Record<string, string | number> = {}): string {
   let s: string = (all[settings.lang] as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key;

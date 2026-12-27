@@ -65,6 +65,8 @@ def switch(brain: Path, name: str, value: bool) -> None:
         settings.put(brain, KEY, now or None)
     else:
         fsUtil.atomicWrite(machineFile(brain), json.dumps(now) + "\n")
+        if not now:
+            fsUtil.unlink(machineFile(brain))
     follow(brain)
 
 
@@ -82,10 +84,13 @@ def follow(brain: Path) -> None:
         was = []
     if now == was:
         return
-    fsUtil.atomicWrite(followed(brain), json.dumps(now) + "\n")
     for name in NAMES:
         if (name in now) != (name in was) and there(name) and hasattr(module(name), "switched"):
             module(name).switched(Path(brain), name in now)
+    if now:
+        fsUtil.atomicWrite(followed(brain), json.dumps(now) + "\n")
+    else:
+        fsUtil.unlink(followed(brain))
 
 
 def hooks(brain: Path, agent: str) -> dict:

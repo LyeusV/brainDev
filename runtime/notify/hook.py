@@ -19,7 +19,7 @@ from notify import presence, sender
 MINUTES = 2
 NAMES = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
 TURN_AGE = 7 * 86400
-MARKS = re.compile(r"```.*?```|`([^`]*)`|\*\*|~~|^#{1,6}\s+|^\s*[-*+]\s+|\[([^\]]*)\]\([^)]*\)", re.S | re.M)
+MARKS = re.compile(r"```.*?(?:```|\Z)|`([^`]*)`|(?:\*\*|~~|^#{1,6}\s+|^\s*[-*+]\s+)()|\[([^\]]*)\]\([^)]*\)", re.S | re.M)
 
 
 def minutes(brain: Path) -> float:
@@ -93,7 +93,7 @@ def put(brain: Path, agent: str, data: dict, kind: str, text: str, idle: float |
 
 def plain(text) -> str:
     """The first lines of an answer without Markdown and without code."""
-    return " ".join(MARKS.sub(lambda m: m[1] or m[2] or " ", text[:4000]).split())[:300] if isinstance(text, str) else ""
+    return " ".join(MARKS.sub(lambda m: "" if m[2] is not None else m[1] or m[3] or " ", text[:4000]).split())[:300] if isinstance(text, str) else ""
 
 
 def asksMain() -> None:

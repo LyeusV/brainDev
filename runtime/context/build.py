@@ -649,6 +649,11 @@ def main() -> None:
             index.buildLater(BRAIN)
         except Exception:
             pass
+        try:  # a part was switched on or off, here or (through sync) on another machine
+            from core import features  # noqa: PLC0415
+            features.follow(BRAIN)
+        except Exception:
+            pass
         journal.started(BRAIN, args.agent, data)  # brain undo: the brain as it is before the session's work
     session = cardReminder.session8(args.agent, data)
     card = None

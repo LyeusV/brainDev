@@ -253,6 +253,12 @@ def loop(brain, me, stopFile, stopping, clock, sleep, turn, loops) -> str:
         pid = info(brain).get("pid")
         if isinstance(pid, int) and pid != me:
             return "replaced"  # another service took over (two started at the same moment)
+        try:  # what the switched-on parts need here, and notifications that found no connection
+            from core import features  # noqa: PLC0415
+            features.follow(brain)
+            features.call(brain, "notify", "sendLeft")
+        except Exception:  # never stop the sync for them
+            pass
         try:
             newCode = version(brain)
             if newCode is not None and newCode != code:

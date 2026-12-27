@@ -98,7 +98,7 @@ finishRollback()
 try:
     from capture import capture, hotkey
     from clients import agents, link as links
-    from core import fsUtil, lock, paths, pythonCheck
+    from core import features, fsUtil, lock, paths, pythonCheck
     from doctor import doctor, tokenReport
     from install import deploy, init, obsidian, pathSetup, rollback, update
     from memory import cards

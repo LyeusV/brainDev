@@ -491,6 +491,30 @@ class TestLink(unittest.TestCase):
                     self.assertTrue(link.unlink(self.project, self.brain))
                     self.assertEqual({f.relative_to(self.project).as_posix(): f.read_bytes() for f in self.project.rglob("*") if f.is_file()}, files)
 
+    def testFeatureHooksComeAndGo(self):
+        """brain feature on notify: one more event in the linked project's files; off: as before, the user's own hooks untouched."""
+        from core import features  # noqa: PLC0415
+        for agent, event in (("claude", "Notification"), ("codex", "PermissionRequest")):
+            rel = link.FILES[agent][0]
+            with self.subTest(agent):
+                link.link(self.project, self.brain, None, [agent])
+                f = self.project / rel
+                data = json.loads(f.read_text("utf-8"))
+                data["hooks"][event] = [{"hooks": [{"type": "command", "command": "echo mine"}]}]
+                f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                before = json.loads(f.read_text("utf-8"))
+                (self.brain / "settings.json").write_text('{"features": {"notify": true}}', encoding="utf-8")
+                self.assertEqual(features.on(self.brain), ["notify"])
+                for _ in range(2):
+                    link.followFeatures(self.brain)
+                    now = json.loads(f.read_text("utf-8"))["hooks"][event]
+                    self.assertEqual(sum("asks.py" in h["command"] for g in now for h in g["hooks"]), 1)
+                    self.assertEqual(now[0], before["hooks"][event][0])
+                self.assertEqual([p for p in link.addNewHooks(self.project, self.brain, "x", {agent: []})], [[], []])
+                (self.brain / "settings.json").write_text("{}", encoding="utf-8")
+                link.followFeatures(self.brain)
+                self.assertEqual(json.loads(f.read_text("utf-8")), before)
+
     def testUnlinkKeepsEmptyFoldersOfTheUser(self):
         (self.project / ".claude").mkdir()
         link.link(self.project, self.brain, None)

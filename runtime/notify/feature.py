@@ -40,11 +40,9 @@ def sendLeft(brain: Path) -> None:
 
 def switched(brain: Path, on: bool) -> None:
     """The agents' hook files with or without the Notification event, here and in linked projects."""
-    from clients import agents, link  # noqa: PLC0415
-    from core import paths  # noqa: PLC0415
-    if (brain / paths.RUNTIME_DIR).is_dir():
-        agents.writeBrainFiles(brain)
-        link.followFeatures(brain)
+    from clients import link  # noqa: PLC0415
+    link.ownFiles(brain)
+    link.followFeatures(brain)
     if not on:
         from notify import sender  # noqa: PLC0415
         sender.clear(brain)

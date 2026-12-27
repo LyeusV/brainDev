@@ -1,0 +1,26 @@
+export const texts = {
+  en: {
+    "devices.title": "Devices", "devices.this": "this device", "devices.name": "Name of this device", "devices.seen": "last here {d}", "devices.push": "notifications on",
+    "devices.approvedBy": "may give work to: {n}", "devices.remove": "Remove", "devices.removeSure": "Remove {name}? It gets no notifications any more and can give no computer work. It may open the page again as long as the login lets it.",
+    "devices.machines": "Computers", "devices.noMachine": "No computer is connected. On the computer: brain connect <address of this page>",
+    "devices.approved": "this device is approved here", "devices.askThere": "To let this device give this computer's agents work, type there: brain device add",
+    "devices.code": "Code shown on {name}", "devices.approve": "Approve", "devices.waits": "{name} checks the code ...", "devices.state.ok": "Approved.", "devices.state.wrong": "Wrong code.",
+    "devices.state.locked": "Too many wrong codes: {name} takes none for 15 minutes.", "devices.state.gone": "{name} did not answer. Is brain device add still open there?", "devices.lockedUntil": "takes no code until {d}",
+    "devices.unused": "An approval ends after {n} days without use.", "devices.log": "What happened (the last {n} days)", "devices.noLog": "Nothing yet.",
+    "devices.log.newDevice": "new device", "devices.log.open": "opened the page", "devices.log.newMachine": "computer connected", "devices.log.asksApproval": "typed a code", "devices.log.approved": "approved",
+    "devices.log.wrongCode": "wrong code", "devices.log.locked": "too many wrong codes", "devices.log.removed": "removed", "devices.log.machineRemoved": "computer removed",
+    "error.noCodeThere": "No code is shown there now: type brain device add on that computer first.",
+  },
+  tr: {
+    "devices.title": "Cihazlar", "devices.this": "bu cihaz", "devices.name": "Bu cihazın adı", "devices.seen": "son görülme {d}", "devices.push": "bildirimler açık",
+    "devices.approvedBy": "iş verebildiği yerler: {n}", "devices.remove": "Çıkar", "devices.removeSure": "{name} çıkarılsın mı? Artık bildirim almaz ve hiçbir bilgisayara iş veremez. Giriş izni sürdükçe sayfayı yine açabilir.",
+    "devices.machines": "Bilgisayarlar", "devices.noMachine": "Bağlı bilgisayar yok. Bilgisayarda: brain connect <bu sayfanın adresi>",
+    "devices.approved": "bu cihaz burada onaylı", "devices.askThere": "Bu cihaz oradaki ajanlara iş verebilsin diye o bilgisayarda şunu yaz: brain device add",
+    "devices.code": "{name} ekranındaki kod", "devices.approve": "Onayla", "devices.waits": "{name} kodu kontrol ediyor ...", "devices.state.ok": "Onaylandı.", "devices.state.wrong": "Kod yanlış.",
+    "devices.state.locked": "Çok fazla yanlış kod: {name} 15 dakika kod kabul etmiyor.", "devices.state.gone": "{name} cevap vermedi. brain device add orada hâlâ açık mı?", "devices.lockedUntil": "{d} saatine kadar kod kabul etmiyor",
+    "devices.unused": "{n} gün kullanılmayan onay kendiliğinden biter.", "devices.log": "Olanlar (son {n} gün)", "devices.noLog": "Henüz bir şey yok.",
+    "devices.log.newDevice": "yeni cihaz", "devices.log.open": "sayfayı açtı", "devices.log.newMachine": "bilgisayar bağlandı", "devices.log.asksApproval": "kod yazdı", "devices.log.approved": "onaylandı",
+    "devices.log.wrongCode": "yanlış kod", "devices.log.locked": "çok fazla yanlış kod", "devices.log.removed": "çıkarıldı", "devices.log.machineRemoved": "bilgisayar çıkarıldı",
+    "error.noCodeThere": "Orada şu an kod gösterilmiyor: önce o bilgisayarda brain device add yaz.",
+  },
+};
