@@ -166,7 +166,10 @@ def allow(store, body: dict) -> dict:
 
 def page(store, query: dict) -> tuple[bytes, str, dict]:
     """The frame of a window (web/app.py serves it with these headers)."""
-    html, csp = window.build(store.read(panelPath(store, query.get("path"))))
+    text = store.read(panelPath(store, query.get("path")))
+    if panelText.parse(text)["type"] != "window":
+        raise PanelError(404, "notFound")
+    html, csp = window.build(text)
     return html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": csp, "X-Frame-Options": "SAMEORIGIN", "X-DNS-Prefetch-Control": "off"}
 
 
