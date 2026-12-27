@@ -44,6 +44,7 @@ class Base(unittest.TestCase):
         (self.brain / "notes").mkdir(parents=True)
         for part in ("web", "connect", "notify", "features"):
             shutil.rmtree(Path(DATA.name) / "brain" / part, ignore_errors=True)
+        link._told.clear(); panel.RUNS.clear(); panel.TRIES.clear()
         self.posts = []
         patch = mock.patch.object(push, "post", lambda url, key: self.posts.append(url) or self.status)
         patch.start(); self.addCleanup(patch.stop)
@@ -66,8 +67,8 @@ class Base(unittest.TestCase):
     def hello(self, key=None, name="Chrome · Android"):
         key = key or p256.newKey()
         csrf = self.web.csrfFor("me@example.com")
-        status, out = self.ask("POST", "/api/devices/hello", {"pub": p256.publicOf(key), "name": name, "lang": "tr", "csrf": csrf,
-                                                             "sig": p256.b64(p256.sign(key, f"brain-hello|{csrf}".encode()))})
+        status, out = self.ask("POST", "/api/devices/hello", {"pub": p256.publicOf(key), "name": name, "lang": "tr",
+                                                             "sig": p256.b64(p256.sign(key, f"brain-hello|{csrf}|tr|{name}".encode()))})
         self.assertEqual(status, 200, out)
         return key, out["id"]
 
@@ -163,8 +164,9 @@ class TestDevices(Base):
         self.assertEqual(self.notices(), [("device", "Safari · iPhone")])
         self.assertEqual([(x["what"], x["country"], x["ip"]) for x in store.logged(self.brain)], [("newDevice", "TR", "9.9.9.9")] * 2)
         csrf = self.web.csrfFor("me@example.com")
-        for bad in ({"sig": p256.b64(b"1" * 64)}, {"csrf": "x"}, {"pub": "AAAA"}, {"pub": 5}):
-            body = {"pub": p256.publicOf(key), "csrf": csrf, "sig": p256.b64(p256.sign(key, f"brain-hello|{csrf}".encode())), "name": "x", **bad}
+        old = p256.b64(p256.sign(key, b"brain-hello|the token of another session|tr|x"))
+        for bad in ({"sig": p256.b64(b"1" * 64)}, {"sig": old}, {"name": "another"}, {"pub": "AAAA"}, {"pub": 5}):
+            body = {"pub": p256.publicOf(key), "lang": "tr", "sig": p256.b64(p256.sign(key, f"brain-hello|{csrf}|tr|x".encode())), "name": "x", **bad}
             self.assertEqual(self.ask("POST", "/api/devices/hello", body)[0], 400, bad)
 
     def testApproval(self):
@@ -172,9 +174,9 @@ class TestDevices(Base):
         self.serve()
         key, ident = self.hello()
         pub = p256.publicOf(key)
-        self.assertEqual(self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "proof": "0" * 64})[0], 400)  # not known yet
+        self.assertEqual(self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "proof": "0" * 64, "nonce": "0" * 32})[0], 400)  # not known yet
         connect.hello(self.brain, self.conn)
-        self.assertEqual(self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "proof": "0" * 64})[1], {"error": "noCodeThere"})
+        self.assertEqual(self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "proof": "0" * 64, "nonce": "0" * 32})[1], {"error": "noCodeThere"})
         said, result = [], []
         with mock.patch.object(codes, "newCode", lambda: "ABCDEFGH"), mock.patch("builtins.print", lambda *a, **k: said.append(" ".join(map(str, a)))):
             def terminal():
@@ -182,7 +184,8 @@ class TestDevices(Base):
 
             def typed(code):
                 for _ in range(100):
-                    status, out = self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "proof": codes.proof(code, "ab" * 8, pub)})
+                    status, out = self.ask("POST", "/api/devices/approve", {"machine": "ab" * 8, "device": ident, "nonce": "ab" * 16,
+                                                                                    "proof": codes.proof(code, "ab" * 8, pub, "ab" * 16)})
                     if status == 200:
                         break
                     time.sleep(0.05)
@@ -211,6 +214,81 @@ class TestDevices(Base):
             self.assertEqual((result[1], codes.add(self.brain)), (1, 1))
         self.assertIn("locked", said[-1])
         self.assertNotIn("ABCDEFGH", json.dumps(store.read(self.brain)) + json.dumps(store.logged(self.brain)))
+
+    def testARemovedDeviceIsApprovedNowhere(self):
+        """Taken away on the page, its approval ends at whatever the computer sends next; also when the computer was removed too, or the server lost its data."""
+        self.serve()
+        _, ident = self.hello()
+        yes = {ident: {"pub": "x", "name": "x", "since": 1, "used": time.time()}}
+        connect.write(self.brain, {**self.conn, "approved": yes})
+        connect.hello(self.brain, self.conn)
+        self.ask("POST", "/api/devices/remove", {"id": ident})
+        self.assertEqual(connect.told(self.brain, connect.ask(self.conn, "event", {"id": "1" * 8, "kind": "done"}))["revoked"], [ident])
+        self.assertEqual(codes.approved(self.brain), {})
+        for what in ("removeMachine", "lost"):
+            _, ident = self.hello()
+            connect.write(self.brain, {**self.conn, "approved": {ident: yes[next(iter(yes))]}})
+            connect.hello(self.brain, self.conn)
+            self.assertEqual(list(codes.approved(self.brain)), [ident])
+            self.ask("POST", "/api/devices/remove", {"id": ident})
+            if what == "lost":
+                (store.folder(self.brain) / store.FILE).unlink()
+            else:
+                self.ask("POST", "/api/devices/removeMachine", {"id": "ab" * 8})
+            connect.hello(self.brain, self.conn)
+            self.assertEqual(codes.approved(self.brain), {}, what)
+
+    def testTwoTerminals(self):
+        """`brain device add` opened again: the new one counts, the old one ends."""
+        self.serve()
+        said = []
+        with mock.patch("devices.link.WAIT", 0.1), mock.patch("builtins.print", lambda *a, **k: said.append(a[0])):
+            t = threading.Thread(target=lambda: said.append(codes.add(self.brain))); t.start()
+            for _ in range(100):
+                if panel.RUNS.get("ab" * 8) and any("Code:" in str(x) for x in said):
+                    break
+                time.sleep(0.05)
+            connect.ask(self.conn, "codes", {"run": "second", "new": True})
+            t.join(10)
+            self.assertIn("started again", said[-2])
+            self.assertEqual(said[-1], 1)
+            self.assertEqual(connect.ask(self.conn, "codes", {"run": "second"})["attempts"], [])
+
+    def testBadToken(self):
+        for typed in (["a b", "s"], ["", ""], ["id", "gizliş"]):
+            with mock.patch("builtins.input", lambda _: typed[0]), mock.patch("getpass.getpass", lambda _: typed[1]):
+                self.assertEqual(connect.run(self.brain, "https://brain.example.com", None), 1)
+        for address in ("https://[bad", "https://host:abc", "http://brain.example.com", "https://"):
+            self.assertEqual(connect.run(self.brain, address, None), 1)
+
+    def testOneVerdictForOneTry(self):
+        self.serve()
+        _, ident = self.hello()
+        with mock.patch("devices.link.WAIT", 0):
+            connect.ask(self.conn, "codes", {"run": "one"})
+            body = {"machine": "ab" * 8, "device": ident, "proof": "0" * 64, "nonce": "0" * 32}
+            first = self.ask("POST", "/api/devices/approve", body)[1]["attempt"]
+            self.assertEqual([a["attempt"] for a in connect.ask(self.conn, "codes", {"run": "one"})["attempts"]], [first])
+            self.assertEqual(connect.ask(self.conn, "codes", {"run": "two", "new": True})["attempts"], [])  # typed for the terminal before this one
+            second = self.ask("POST", "/api/devices/approve", body)[1]["attempt"]
+            connect.ask(self.conn, "verdict", {"attempt": second, "state": "locked", "until": 9e99})
+            connect.ask(self.conn, "verdict", {"attempt": second, "state": "locked"})  # sent again
+            for attempt, state in ((second, "ok"), (first, "ok")):
+                with self.assertRaises(connect.LinkError) as e:
+                    connect.ask(self.conn, "verdict", {"attempt": attempt, "state": state})
+                self.assertEqual(e.exception.code, "gone")
+            self.assertEqual(sum(x["what"] == "locked" for x in store.logged(self.brain)), 1)
+            until = self.ask("GET", "/api/devices")[1]["machines"][0]["lockedUntil"]
+            self.assertLess(until, time.time() + 4000)
+            with self.assertRaises(connect.LinkError):
+                connect.ask(self.conn, "hello", {"x": float("nan")})
+            codes_ = []
+            for n in range(40):
+                try:
+                    connect.ask(self.conn, "event", {"id": f"{n:08d}", "kind": "done"})
+                except connect.LinkError as e:
+                    codes_.append(e.code)
+        self.assertTrue(codes_ and set(codes_) == {"offline"}, codes_)  # too many at once: the sender tries later
 
     def testApprovalEndsUnused(self):
         connect.write(self.brain, {"url": "u", "id": "i", "secret": "s", "machine": "m", "approved": {"a": {"used": 1000}, "b": {"used": 1000 + codes.UNUSED}}})
@@ -247,7 +325,7 @@ class TestPush(Base):
         self.assertTrue(all(push.isService(u) for u in (self.URL, "https://web.push.apple.com/x", "https://wns2-by3p.notify.windows.com/w/?token=a%2f",
                                                         "https://updates.push.services.mozilla.com/wpush/v2/x")))
         for bad in ("http://fcm.googleapis.com/x", "https://127.0.0.1/", "https://fcm.googleapis.com.evil.com/", "https://a@fcm.googleapis.com/", "https://evilpush.apple.com/",
-                    "https://fcm.googleapis.com:8443/", "https://fcm.googleapis.com/a b", "https://fcm.googleapis.com/\r\nX: y", "", None, 5):
+                    "https://fcm.googleapis.com:8443/", "https://fcm.googleapis.com/a b", "https://fcm.googleapis.com/\r\nX: y", "https://a%20.push.apple.com/x", "", None, 5):
             self.assertFalse(push.isService(bad), bad)
         _, ident = self.hello()
         self.assertEqual(self.ask("POST", "/api/notify/on", {"device": ident, "endpoint": "https://127.0.0.1/"})[0], 400)

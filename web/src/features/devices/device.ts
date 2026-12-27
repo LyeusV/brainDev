@@ -27,11 +27,6 @@ export async function change(now: Partial<Me>): Promise<void> {
   const was = await me();
   if (was) await within("readwrite", (s) => s.put({ ...was, ...now }, "me"));
 }
-export const forgetMe = (): Promise<void> => new Promise((done) => {
-  if (!possible()) { done(); return; }
-  const gone = indexedDB.deleteDatabase(DB);
-  gone.onsuccess = gone.onerror = gone.onblocked = () => done();
-});
 
 async function made(): Promise<Me> {
   const there = await me();
@@ -55,17 +50,17 @@ export function nameOf(agent: string): string {
 }
 
 /** What the page sends the server at its start: signed over the session's token, so it is worth nothing elsewhere. */
-export async function greeting(csrf: string, lang: string): Promise<{ pub: string; name: string; lang: string; csrf: string; sig: string }> {
+export async function greeting(csrf: string, lang: string): Promise<{ pub: string; name: string; lang: string; sig: string }> {
   const { pub, name } = await made();
-  return { pub, name, lang, csrf, sig: await sign(`brain-hello|${csrf}`) };
+  return { pub, name, lang, sig: await sign(`brain-hello|${csrf}|${lang}|${name}`) };
 }
 
 /** What stands for the code that a computer shows; the code itself never leaves this device (the same as codes.proof). */
-export async function proof(code: string, machine: string): Promise<string> {
+export async function proof(code: string, machine: string): Promise<{ proof: string; nonce: string }> {
   const plain = code.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  const hex = (bytes: Uint8Array) => [...bytes].map((x) => x.toString(16).padStart(2, "0")).join(""), nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
   const base = await crypto.subtle.importKey("raw", utf8(plain), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`brain-device|${machine}`), iterations: 200_000 }, base, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`brain-device|${machine}|${nonce}`), iterations: 200_000 }, base, 256);
   const key = await crypto.subtle.importKey("raw", bits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const out = new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8((await made()).pub)));
-  return [...out].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return { proof: hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8((await made()).pub)))), nonce };
 }

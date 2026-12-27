@@ -6,7 +6,7 @@ from pathlib import Path
 
 SCOPE = "brain"
 HELP = "notifications on your phone when an agent is done or asks (needs the web page on a server)"
-NEXT = ("Next: on each computer `brain connect <address of your page>` (README, notifications), then on the phone Settings > Devices.\n"
+NEXT = ("Next: on each computer `brain connect <address of your page>` (README, notifications), then on the phone Settings > Notifications.\n"
         "Agents that are open now: start them again, so they have the new hook.")
 PANELS = {"devices": "devices.panel", "notify": "notify.panel"}
 # clients/agents.py: agent -> {hook event: matcher}, the hook hooks/asks.py. Antigravity has no such event.
@@ -38,11 +38,16 @@ def sendLeft(brain: Path) -> None:
     sender.start(brain, onlyIfWaiting=True)
 
 
-def switched(brain: Path, on: bool) -> None:
+def switched(brain: Path, on: bool) -> list[str]:
     """The agents' hook files with or without the Notification event, here and in linked projects."""
     from clients import link  # noqa: PLC0415
-    link.ownFiles(brain)
-    link.followFeatures(brain)
+    left = []
+    try:
+        link.ownFiles(brain)
+    except OSError:
+        left.append(str(brain))
+    left += link.followFeatures(brain)
     if not on:
         from notify import sender  # noqa: PLC0415
         sender.clear(brain)
+    return left

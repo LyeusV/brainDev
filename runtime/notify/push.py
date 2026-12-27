@@ -2,7 +2,9 @@
 something; the page's service worker then asks this server for the text (panel.py). So no text leaves the user's own server
 and no payload encryption is needed. Each push is signed with this server's key (VAPID, RFC 8292)."""
 
+import http.client
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -27,7 +29,7 @@ def isService(url) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
     host = (u.hostname or "").lower()
-    return (u.scheme == "https" and port in (None, 443) and not u.username and len(url) < 2000 and url.isascii() and url.isprintable() and " " not in url
+    return bool(u.scheme == "https" and port in (None, 443) and not u.username and re.fullmatch(r"[a-z0-9.-]+", host) and len(url) < 2000 and url.isascii() and url.isprintable() and " " not in url
             and any(host == s or s.startswith(".") and host.endswith(s) for s in SERVICES))
 
 
@@ -62,7 +64,7 @@ def post(endpoint: str, private: str) -> int:
     except urllib.error.HTTPError as e:
         e.close()
         return e.code
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return 0
 
 

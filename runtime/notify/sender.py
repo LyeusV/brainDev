@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import host
@@ -16,6 +17,7 @@ from notify import presence
 
 AWAY = 60
 OLD = 12 * 3600
+AGAIN = 600  # seconds between two starts for what an earlier one could not send
 WAITS = (10, 30, 120, 300, 600)  # seconds between two tries without a connection
 
 
@@ -29,21 +31,30 @@ def waiting(brain: Path) -> list[Path]:
 
 
 def start(brain: Path, onlyIfWaiting: bool = False) -> None:
+    """onlyIfWaiting: for what is left from before (each message to an agent, and the sync service every few seconds, ask for it)."""
     if os.environ.get("BRAIN_NO_BACKGROUND") or onlyIfWaiting and not waiting(brain):
         return
+    stamp = home(brain) / "startedAt"
+    with suppress(OSError):
+        if onlyIfWaiting and 0 <= time.time() - stamp.stat().st_mtime < AGAIN:
+            return
+    with suppress(OSError):
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text("", encoding="utf-8")
     host.detach(["-I", str(Path(brain) / paths.RUNTIME_DIR / "brain.py"), "notify", "send", "--brain", str(brain)])
 
 
 def clear(brain: Path) -> None:
     """Switched off: nothing of it stays."""
-    for f in [*waiting(brain), *(home(brain) / "turns").glob("*.json")]:
-        fsUtil.unlink(f)
+    for f in [*waiting(brain), *(home(brain) / "turns").glob("*.json"), home(brain) / "startedAt"]:
+        with suppress(FileNotFoundError):
+            fsUtil.unlink(f)
 
 
 def ready(entry: dict, now: float) -> bool | None:
     """True: send it, None: wait a little, False: the user is here."""
     idle = presence.idle(entry.get("tty") or None)
-    if idle is None:
+    if idle is None or entry["at"] > now + 60:  # not known, or the clock was set back since
         return True
     if now - idle > entry["at"] + 1:
         return False
@@ -72,7 +83,7 @@ def send(brain: Path, pause=time.sleep, clock=time.time) -> int:
                         continue
                     if what:
                         try:
-                            connect.ask(conn, "event", {k: entry.get(k) for k in ("id", "kind", "title", "text", "at")}, 20)
+                            connect.told(brain, connect.ask(conn, "event", {k: entry.get(k) for k in ("id", "kind", "title", "text", "at")}, 20))
                             sent += 1
                         except connect.LinkError as e:
                             if e.code != "badInput":  # not taken now: it stays

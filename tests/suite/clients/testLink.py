@@ -500,7 +500,8 @@ class TestLink(unittest.TestCase):
                 link.link(self.project, self.brain, None, [agent])
                 f = self.project / rel
                 data = json.loads(f.read_text("utf-8"))
-                data["hooks"][event] = [{"hooks": [{"type": "command", "command": "echo mine"}]}]
+                own = f'python "{self.brain.as_posix()}/.brain/brain.py" sync now'  # the user's own, with a script of this brain
+                data["hooks"][event] = [{"hooks": [{"type": "command", "command": "echo mine"}, {"type": "command", "command": own}]}, {"matcher": "x"}]
                 f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
                 before = json.loads(f.read_text("utf-8"))
                 (self.brain / "settings.json").write_text('{"features": {"notify": true}}', encoding="utf-8")
@@ -508,12 +509,39 @@ class TestLink(unittest.TestCase):
                 for _ in range(2):
                     link.followFeatures(self.brain)
                     now = json.loads(f.read_text("utf-8"))["hooks"][event]
-                    self.assertEqual(sum("asks.py" in h["command"] for g in now for h in g["hooks"]), 1)
-                    self.assertEqual(now[0], before["hooks"][event][0])
+                    self.assertEqual(sum("asks.py" in h["command"] for g in now for h in g.get("hooks", [])), 1)
+                    self.assertEqual(now[:2], before["hooks"][event])
                 self.assertEqual([p for p in link.addNewHooks(self.project, self.brain, "x", {agent: []})], [[], []])
                 (self.brain / "settings.json").write_text("{}", encoding="utf-8")
                 link.followFeatures(self.brain)
                 self.assertEqual(json.loads(f.read_text("utf-8")), before)
+
+    def testFeaturesFollowWhatCanBeRead(self):
+        """settings.json held by another program is not "off"; a project that cannot be changed is tried again, and the others go on."""
+        from core import features, settings  # noqa: PLC0415
+        link.link(self.project, self.brain, None, ["claude"])
+        gone = self.project.parent / "gone"
+        gone.mkdir()
+        link.link(gone, self.brain, None, ["claude"])
+        gone.rename(gone.with_name("away"))
+        asks = lambda p: "asks.py" in (p / link.FILES["claude"][0]).read_text("utf-8")  # noqa: E731
+        self.assertEqual(features.switch(self.brain, "notify", True), [str(gone)])
+        self.assertTrue(asks(self.project))
+        whole = (self.brain / "settings.json").read_bytes()
+        (self.brain / "settings.json").write_bytes(b"<<<<<<< x\n" + whole)
+        features.follow(self.brain)
+        self.assertTrue(asks(self.project))
+        with self.assertRaises(settings.SettingsError):
+            settings.put(self.brain, "title", "x")
+        (self.brain / "settings.json").write_bytes(whole)
+        gone.with_name("away").rename(gone)
+        features.follow(self.brain)
+        self.assertFalse(asks(gone))  # not looked at again at once
+        with unittest.mock.patch.object(features, "AGAIN", 0):
+            self.assertEqual(features.follow(self.brain), [])
+        self.assertTrue(asks(gone))
+        self.assertEqual(features.switch(self.brain, "notify", False), [])
+        self.assertFalse(asks(self.project) or asks(gone) or features.followed(self.brain).exists())
 
     def testUnlinkKeepsEmptyFoldersOfTheUser(self):
         (self.project / ".claude").mkdir()

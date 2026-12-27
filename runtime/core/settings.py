@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from core import fsUtil
+from core import fsUtil, lock
 
 FILE = "settings.json"
 DEFAULT_TITLE = "Brain"
@@ -17,12 +17,19 @@ class SettingsError(Exception):
     pass
 
 
-def read(brain: Path) -> dict:
+def load(brain: Path) -> dict | None:
+    """None: it is there and cannot be read now (another program holds it, or it is damaged)."""
     try:
-        data = json.loads(fsUtil.readText(Path(brain) / FILE))
-    except (OSError, ValueError):
+        data = json.loads(fsUtil.readText(Path(brain) / FILE).strip() or "{}")
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read(brain: Path) -> dict:
+    return load(brain) or {}
 
 
 def cleanTitle(text) -> str:
@@ -57,11 +64,18 @@ def setTitle(brain: Path, text: str) -> str:
 
 def put(brain: Path, key: str, value) -> None:
     """Write one key, the others stay; None takes it out."""
-    path = Path(brain) / FILE
-    data = read(brain)
-    if path.is_file() and not data and fsUtil.readText(path).strip() not in ("", "{}"):
-        raise SettingsError(f"{FILE} is not a JSON object; fix or move it first")
-    data = {**data, key: value}
-    if value is None:
-        del data[key]
-    fsUtil.atomicWrite(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", root=Path(brain))
+    def change(text: str) -> str:
+        try:
+            data = json.loads(text.strip() or "{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise SettingsError(f"{FILE} is not a JSON object; fix or move it first")
+        if data.get(key) == value and (key in data) == (value is not None):
+            return text
+        data = {**data, key: value}
+        if value is None:
+            del data[key]
+        return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    with lock.held(Path(brain), "settings"):  # the page and a command at the same moment: both stay
+        fsUtil.rewrite(Path(brain) / FILE, change, Path(brain), "")

@@ -75,6 +75,11 @@ def ourHandler(h, brain: Path) -> bool:
     return isinstance(h, dict) and isOurs(h.get("command"), brain)
 
 
+def featureHandler(h, brain: Path) -> bool:
+    """The handler that a switched-on feature adds (hooks/asks.py); not a command of the user that runs another script of this brain."""
+    return ourHandler(h, brain) and str(hookFile.script(h.get("command"))).endswith("/hooks/asks.py")
+
+
 def brainHook(brain: Path):
     """For link: a hook of brain, whichever brain put it there, or anything that runs a script of this one."""
     return lambda command: hookFile.isHook(command) or isOurs(command, brain)
@@ -632,7 +637,8 @@ def addEvents(data: dict, brain: Path, name: str, agent: str, events: list[str])
         before = data.get("permissions")
         changed = agents.withAsk(data, askRule(brain), askRule(brain)).get("permissions") != before
     for event in events:
-        if event in groups and not any(ourHandler(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
+        ours = featureHandler if event in features.hookEvents(agent) else ourHandler
+        if event in groups and not any(ours(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):
             hooks.setdefault(event, []).extend(copy.deepcopy(groups[event]))
             changed = True
     return changed
@@ -646,10 +652,13 @@ def addNewHooks(project: Path, brain: Path, name: str, pending: dict, dry: bool 
     return [a for a, r in found.items() if r == "changed"], [a for a, r in found.items() if r == "blocked"]
 
 
-def followFeatures(brain: Path) -> None:
-    """The hook events of the features (core/features.py) in every linked project: there while the feature is on, gone when not."""
+def followFeatures(brain: Path) -> list[str]:
+    """The hook events of the features (core/features.py) in every linked project: there while the feature is on, gone when not. Returns
+    the projects where that could not be done now (the folder is not there, the file is read-only, tracked by git or damaged)."""
+    left = []
     for project, info in linksOf(brain).items():
         if not Path(project).is_dir():
+            left.append(project)
             continue
         name = linkName(project, info)
         for agent in ("claude", "codex"):
@@ -660,11 +669,17 @@ def followFeatures(brain: Path) -> None:
                 addEvents(data, brain, name, agent, want)
                 hooks = data.get("hooks") or {}
                 for event in gone & set(hooks):
-                    left = [{**g, "hooks": [h for h in g["hooks"] if not ourHandler(h, brain)]} for g in hooks[event]]
-                    hooks[event] = [g for g, was in zip(left, hooks[event]) if g["hooks"] or not was["hooks"]]
+                    hooks[event] = [now for g in hooks[event] for mine in [[h for h in g.get("hooks", []) if featureHandler(h, brain)]]
+                                    for now in [{**g, "hooks": [h for h in g["hooks"] if h not in mine]} if mine else g] if not mine or now["hooks"]]
                     if not hooks[event]:
                         del hooks[event]
-            editLinked(Path(project), brain, agent, change, False)
+            try:
+                done = editLinked(Path(project), brain, agent, change, False)
+            except Exception:  # noqa: BLE001  one odd file does not stop the other projects
+                done = "blocked"
+            if done == "blocked" and project not in left:
+                left.append(project)
+    return left
 
 
 def linkName(project: str, info: dict) -> str:

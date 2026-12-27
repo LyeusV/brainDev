@@ -43,5 +43,6 @@ export async function follow(on: boolean): Promise<void> {
   if (!possible()) return;
   const device = await me();
   if (!on) { await gone(); if (device?.push) await change({ push: false }); }
-  else if (device?.push && Notification.permission === "granted") await tell();
+  else if (!device?.push) await gone();
+  else if (Notification.permission === "granted") await tell();
 }

@@ -27,7 +27,12 @@
   async function act(action: string, body: any) {
     try { d = await api.act("devices", action, body); } catch (e) { show(errorText(e), "error"); }
   }
-  async function remove(x: any) { if (confirm(t("devices.removeSure", { name: x.name }))) await act("remove", { id: x.id }); }
+  let agents = $derived(!!nav.status?.panels.includes("agent"));  // what an approval is for
+  async function remove(x: any) {
+    if (!confirm(t("devices.removeSure", { name: x.name }))) return;
+    await act("remove", { id: x.id });
+    if (x.id === mine?.id) location.reload();  // this one begins anew
+  }
   async function rename(e: Event) {
     e.preventDefault();
     if (!name.trim() || !nav.status) return;
@@ -40,7 +45,7 @@
     busy = m.id; said[m.id] = t("devices.waits", { name: m.name });
     let state = "gone";
     try {
-      const { attempt } = await api.act("devices", "approve", { machine: m.id, device: mine!.id, proof: await proof(code[m.id] ?? "", m.id) });
+      const { attempt } = await api.act("devices", "approve", { machine: m.id, device: mine!.id, ...(await proof(code[m.id] ?? "", m.id)) });
       for (let n = 0; n < 45; n++) {
         await new Promise((done) => setTimeout(done, 1000));
         const now = (await api.panel("devices", { attempt })).state;
@@ -80,11 +85,11 @@
             <input type="text" class="code" bind:value={code[m.id]} autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" aria-label={t("devices.code", { name: m.name })} />
             <button class="btn small" type="submit" disabled={!!busy || nav.offline || (code[m.id] ?? "").replace(/[^0-9a-z]/gi, "").length !== 8}>{t("devices.approve")}</button>
           </form>
-        {:else if !approved(m)}<p class="muted small">{t("devices.askThere")}</p>{/if}
+        {:else if agents && !approved(m)}<p class="muted small">{t("devices.askThere")}</p>{/if}
         {#if said[m.id]}<p class="small" role="status">{said[m.id]}</p>{/if}</div>
-        <button class="btn ghost small" disabled={nav.offline} onclick={() => confirm(t("devices.removeSure", { name: m.name })) && act("removeMachine", { id: m.id })}>{t("devices.remove")}</button></li>
+        <button class="btn ghost small" disabled={nav.offline} onclick={() => confirm(t("devices.removeMachineSure", { name: m.name })) && act("removeMachine", { id: m.id })}>{t("devices.remove")}</button></li>
     {/each}</ul>
-    <p class="muted small">{t("devices.unused", { n: d.unusedDays })}</p>
+    {#if agents}<p class="muted small">{t("devices.unused", { n: d.unusedDays })}</p>{/if}
     <details><summary>{t("devices.log", { n: d.logDays })}</summary>
       <ul class="list small">{#each d.log as x}
         <li>{when(x.at)} · {t(`devices.log.${x.what}`)} · {[x.name, x.machine, x.text, x.country, x.ip].filter(Boolean).join(" · ")}</li>

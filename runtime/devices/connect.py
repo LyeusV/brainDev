@@ -2,17 +2,11 @@
 <data>/connect/<brain key>.json (this user's, outside the brain, not synced): the address, the Cloudflare service token, this
 computer's id and name, the devices approved here."""
 
-import getpass
 import hashlib
 import json
-import platform
 import re
 import secrets
-import socket
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from core import fsUtil, paths
@@ -51,13 +45,16 @@ def write(brain: Path, data: dict) -> None:
         pass
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_):  # the login page: the token was not taken, and it must not be sent anywhere else
-        return None
-
-
 def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) -> dict:
     """POST /api/link/<action>; LinkError when it did not work."""
+    import http.client  # noqa: PLC0415  here: the hooks of every message read this file, and these take long to load
+    import platform  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):  # the login page: the token was not taken, and it must not be sent anywhere else
+            return None
     text = json.dumps({"machine": conn["machine"], "name": conn.get("name", ""), "os": platform.system(), **(body or {})}).encode("utf-8")
     r = urllib.request.Request(f"{conn['url']}/api/link/{action}", data=text, method="POST", headers={
         "Content-Type": "application/json", "User-Agent": "brain", "CF-Access-Client-Id": conn["id"], "CF-Access-Client-Secret": conn["secret"]})
@@ -75,7 +72,7 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
         if e.code == 404:
             raise LinkError("off") from None
         raise LinkError(code if code and e.code < 500 and e.code != 429 else "offline", str(e.code)) from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         raise LinkError("offline") from None
     if not isinstance(data, dict):
         raise LinkError("offline")
@@ -93,16 +90,23 @@ WHY = {
 
 
 def why(e: LinkError, conn: dict) -> str:
-    return WHY.get(e.code, f"the server refused: {e}").format(url=conn["url"])
+    return WHY[e.code].format(url=conn["url"]) if e.code in WHY else f"the server refused: {str(e)[:80]!r}"
+
+
+def told(brain: Path, answer: dict) -> dict:
+    """The user took a device away on the page: it is no longer approved here."""
+    from devices import codes  # noqa: PLC0415
+    gone = answer.get("revoked")
+    for ident in gone if isinstance(gone, list) else []:
+        if isinstance(ident, str) and ident in codes.approved(brain):
+            codes.forget(brain, ident)
+    return answer
 
 
 def hello(brain: Path, conn: dict) -> dict:
     """Tells the server which devices are approved here; one the user took away on the page is no longer approved."""
     from devices import codes  # noqa: PLC0415
-    answer = ask(conn, "hello", {"approved": list(codes.approved(brain))})
-    for ident in answer.get("revoked", []):
-        codes.forget(brain, ident)
-    return answer
+    return told(brain, ask(conn, "hello", {"approved": list(codes.approved(brain))}))
 
 
 def run(brain: Path, action: str | None, value: str | None) -> int:
@@ -126,9 +130,15 @@ def run(brain: Path, action: str | None, value: str | None) -> int:
         print("connection removed from this computer. The page still lists it: Settings > Devices > Remove."
               if conn else "not connected")
         return 0
-    address = urllib.parse.urlsplit(action if "://" in action else f"https://{action}")
-    local = address.hostname in ("127.0.0.1", "localhost")
-    if address.scheme != "https" and not local or not address.hostname:
+    import getpass  # noqa: PLC0415
+    import socket  # noqa: PLC0415
+    from urllib.parse import urlsplit  # noqa: PLC0415
+    try:
+        address = urlsplit(action if "://" in action else f"https://{action}")
+        good = address.hostname and address.port != 0 and (address.scheme == "https" or address.hostname in ("127.0.0.1", "localhost"))
+    except ValueError:
+        good = False
+    if not good:
         print("error: give the https address of the page, e.g. https://brain.example.com", file=sys.stderr)
         return 1
     url = f"{address.scheme}://{address.netloc}"
@@ -140,6 +150,9 @@ def run(brain: Path, action: str | None, value: str | None) -> int:
         print("\nnothing changed")
         return 1
     ident, secret = (re.sub(r"(?i)^CF-Access-Client-(?:Id|Secret):\s*", "", x) for x in (ident, secret))  # copied with the header's name
+    if not all(re.fullmatch(r"[!-~]+", x) for x in (ident, secret)):
+        print("error: that is no service token: copy Client ID and Client Secret whole, without spaces. Nothing changed.", file=sys.stderr)
+        return 1
     new = {"url": url, "id": ident, "secret": secret, "machine": (conn or {}).get("machine") or secrets.token_hex(8),
            "name": value or (conn or {}).get("name") or socket.gethostname()[:40], **{k: conn[k] for k in ("approved",) if conn and k in conn}}
     try:

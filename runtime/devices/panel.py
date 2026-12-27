@@ -19,6 +19,8 @@ from web.panels.base import PanelError
 NAME = "devices"
 ALIVE = 45  # seconds since a computer asked: `brain device add` is still open there
 TRIES: dict = {}  # attempt id -> {machine, device, proof, at, state}; memory only
+RUNS: dict = {}  # computer -> which `brain device add` is open there
+WAITS = 60  # seconds a proof waits for the computer
 CHANGED = threading.Condition()
 OPEN_AGAIN = 12 * 3600  # one line in the log for each half day a device is used
 
@@ -27,17 +29,22 @@ def idOf(pub: str) -> str:
     return p256.b64(hashlib.sha256(p256.unb64(pub)).digest()[:16])
 
 
+def asked(t: dict) -> bool:
+    return t["state"] == "asked" and time.time() - t["at"] < WAITS
+
+
 def text(value, limit: int = 80) -> str:
     return re.sub(r"\s+", " ", "".join(c for c in value if c.isprintable()))[:limit].strip() if isinstance(value, str) else ""
 
 
 def hello(st, body: dict) -> dict:
-    """The page was opened on a device. sig: over "brain-hello|<csrf token>", so nobody sends another device's hello again."""
-    pub, sig = body.get("pub"), body.get("sig")
-    if not isinstance(pub, str) or not isinstance(body.get("csrf"), str) or not p256.verify(pub, f"brain-hello|{body['csrf']}".encode(), sig):
-        raise PanelError(400, "badInput")
+    """The page was opened on a device. sig: over "brain-hello|<csrf token>|<lang>|<name>"; the token is the one of this session, so
+    nobody sends another device's hello again."""
     from web import caller  # noqa: PLC0415
-    ident, now, c = idOf(pub), int(time.time()), caller.now()
+    pub, sig, c = body.get("pub"), body.get("sig"), caller.now()
+    if not isinstance(pub, str) or not c["csrf"] or not p256.verify(pub, f"brain-hello|{c['csrf']}|{body.get('lang')}|{body.get('name')}".encode(), sig):
+        raise PanelError(400, "badInput")
+    ident, now = idOf(pub), int(time.time())
     with store.edit(st.brain) as data:
         for old in [k for k, d in data["devices"].items() if now - d.get("seen", 0) > store.FORGET_DAYS * 86400]:
             forget(data, old)
@@ -70,7 +77,8 @@ def forget(data: dict, ident: str) -> None:
 def data(st, query: dict) -> dict:
     now, d = time.time(), store.read(st.brain)
     if query.get("attempt"):
-        return {"state": TRIES.get(query["attempt"], {}).get("state", "gone")}
+        t = TRIES.get(query["attempt"])
+        return {"state": "gone" if not t or t["state"] == "asked" and not asked(t) else t["state"]}
     return {
         "devices": sorted(({"id": k, **{x: v.get(x) for x in ("name", "first", "seen", "ip", "country", "detail")}, "push": bool(v.get("push")),
                             "approved": [m for m, x in d["machines"].items() if k in x.get("approved", [])]} for k, v in d["devices"].items()),
@@ -81,22 +89,23 @@ def data(st, query: dict) -> dict:
 
 
 def approve(st, body: dict) -> dict:
-    """A code was typed on the device: {machine, device, proof}. The answer comes from the computer: ask data(attempt)."""
+    """A code was typed on the device: {machine, device, proof, nonce}. The answer comes from the computer: ask data(attempt)."""
     d, ident, where = store.read(st.brain), body.get("device"), body.get("machine")
     machine = d["machines"].get(where) if isinstance(where, str) else None
     device = d["devices"].get(ident) if isinstance(ident, str) else None
-    if not machine or not device or not isinstance(body.get("proof"), str) or not re.fullmatch(r"[0-9a-f]{64}", body["proof"]):
+    if not machine or not device or not isinstance(body.get("proof"), str) or not re.fullmatch(r"[0-9a-f]{64}", body["proof"]) \
+            or not isinstance(body.get("nonce"), str) or not re.fullmatch(r"[0-9a-f]{32}", body["nonce"]):
         raise PanelError(400, "badInput")
     if machine.get("codesUntil", 0) < time.time():
         raise PanelError(409, "noCodeThere")
-    store.log(st.brain, "asksApproval", device["name"], machine=machine.get("name", ""))
     attempt = secrets.token_hex(8)
     with CHANGED:
         for old in [k for k, t in TRIES.items() if time.time() - t["at"] > 900]:
             del TRIES[old]
-        if sum(t["state"] == "asked" for t in TRIES.values()) >= 5:
+        if sum(asked(t) and t["machine"] == where for t in TRIES.values()) >= 5:
             raise PanelError(429, "busy")
         TRIES[attempt] = {"machine": where, "device": ident, "pub": device["pub"], "name": device["name"], "proof": body["proof"],
+                          "nonce": body["nonce"], "run": RUNS.get(where, ""),
                           "at": time.time(), "state": "asked"}
         CHANGED.notify_all()
     return {"attempt": attempt}

@@ -79,6 +79,10 @@ class Request:
     read: object = None
 
 
+def noNumber(word: str):
+    raise ValueError(word)  # NaN and Infinity: Python reads them, no browser does
+
+
 def wellFormed(data):
     """The JSON of a page with half characters (an emoji cut in two) replaced: they fit in no file."""
     if isinstance(data, str):
@@ -220,7 +224,7 @@ class Web:
             return self.fail(404, "notFound")
         from devices import link  # noqa: PLC0415
         try:
-            data = wellFormed(json.loads(body.decode("utf-8") or "{}"))
+            data = wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
         if not isinstance(data, dict) or action not in link.ACTIONS:
@@ -331,7 +335,7 @@ class Web:
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = {**query, "bytes": body} if path in UPLOADS else wellFormed(json.loads(body.decode("utf-8") or "{}"))
+            data = {**query, "bytes": body} if path in UPLOADS else wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):

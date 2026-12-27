@@ -16,6 +16,7 @@ from web import caller, control
 
 FILE, LOG = "devices.json", "deviceLog.jsonl"
 LOG_DAYS = 90
+LOG_BYTES = 6_000_000  # trimmed then, also when nobody looks at it
 LOG_MAX = 20_000  # lines: somebody who knocks all day cannot fill the disk
 FORGET_DAYS = 90  # a device not seen for so long is no device any more
 UNUSED_DAYS = 30  # its approval ends (the computer decides: devices/codes.py)
@@ -75,6 +76,10 @@ def log(brain: Path, what: str, name: str = "", **more) -> None:
     path = folder(brain) / LOG
     with _lock:
         path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.touch(mode=0o600)
+        elif path.stat().st_size > LOG_BYTES:
+            logged(brain)
         with open(path, "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({k: v for k, v in line.items() if v != ""}, ensure_ascii=False) + "\n")
         private(path)

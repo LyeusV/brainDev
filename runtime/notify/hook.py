@@ -68,9 +68,11 @@ def end(brain: Path, agent: str, data: dict) -> None:
             return
         took = idle if idle is not None else float("inf")
     else:
-        at = started(turnFile(brain, agent, data))
+        path = turnFile(brain, agent, data)
+        at = started(path)
         if at is None:
             return
+        fsUtil.unlink(path)  # one notice for one message of the user, also when the turn goes on after a hook
         took = now - at
     if took >= minutes(brain) * 60:
         put(brain, agent, data, "done", plain(data.get("last_assistant_message")), idle)

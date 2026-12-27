@@ -46,7 +46,7 @@ ALLOW = {
     "web/once.py": (1, "its own list of answered requests in the old form, once it is written in the new one (%LOCALAPPDATA%)"),
     "core/features.py": (2, "its own two small files in %LOCALAPPDATA% that say which parts are on, once none is"),
     "devices/connect.py": (1, "brain connect off: its own file with the service token in %LOCALAPPDATA%"),
-    "notify/hook.py": (1, "its own old turn times in %LOCALAPPDATA%"),
+    "notify/hook.py": (2, "its own old turn times in %LOCALAPPDATA%"),
     "notify/sender.py": (2, "its own notices in %LOCALAPPDATA% once sent, too old or switched off"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "context/planNews.py": (1, "old session state files in the data folder"),
