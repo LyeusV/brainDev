@@ -529,3 +529,15 @@ test("one whose file is held there waits; the others go on", async () => {
   busy = "";
   assert.equal(await flush(), 1);
 });
+
+test("what is added to a day waits behind \"all open to the next day\" when its file is held there; also when nothing else may wait", async () => {
+  busy = "held";
+  assert.equal((await act("plans", "moveOpen", { day: "2026-12-27", newDay: "2026-12-28", text: "held" }, "all open")).busy, true);  // a part of it may be done
+  await capture({ kind: "plan", text: "for today", note: "", target: "2026-12-27" });
+  await capture({ kind: "plan", text: "for later", note: "", target: "2026-12-30" });
+  assert.deepEqual(pending().map((x) => x.text), ["all open", "for today"]);
+  busy = "";
+  calls = [];
+  mode = "ok"; await flush();
+  assert.deepEqual(calls.map((c) => c.path), ["/api/plans/moveOpen", "/api/plans/add"]);
+});
