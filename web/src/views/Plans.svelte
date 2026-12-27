@@ -57,7 +57,7 @@
 
   // --- plan items ---
   /** Which item a change is about; of: the change of this page it stands on (lib/queue.ts). */
-  const about = (day: any, i: any) => ({ day: day.day, line: i.line, text: i.text, ...(i.op ? { of: i.op } : {}) });
+  const about = (day: any, i: any) => ({ day: day.day, line: i.line, text: i.text, seen: i.notes ?? "", ...(i.op ? { of: i.op } : {}) });
   const toggle = (day: any, i: any, done: boolean) => send("setDone", { ...about(day, i), done }, i.text);
   async function removeItem(day: any, i: any) {
     const out = await send("deleteItem", { ...about(day, i), wasNotes: i.notes ?? "" }, i.text);

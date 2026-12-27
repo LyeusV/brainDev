@@ -1,6 +1,7 @@
 // Encrypted rows in this browser's database (AES-GCM). The key lies beside them and cannot be taken out of the browser:
 // whoever looks at the files finds no plain text. A database holds the rows of one brain: another brain's (it may have had
-// this address before) go when this one first writes. Used by offline.ts (what the device keeps to read), queue.ts (files
+// this address before) go when this one first writes; the line has a database for each brain, what waits there is lost for
+// nobody. Used by offline.ts (what the device keeps to read), queue.ts (files
 // that wait to be sent) and the service worker (sw.ts); no Svelte and no localStorage here.
 type Key = { id: string; key: CryptoKey };
 type Row = { keyId: string; iv: Uint8Array<ArrayBuffer>; box: ArrayBuffer };
@@ -11,10 +12,11 @@ export const possible = (): boolean => typeof indexedDB !== "undefined" && typeo
 const bytes = (value: string | Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => (typeof value === "string" ? new TextEncoder().encode(value) : value);
 
 export class Box {
-  readonly name: string; private owner: () => string; private wanted: () => boolean;
+  private named: string | (() => string); private owner: () => string; private wanted: () => boolean;
   /** owner: the brain the rows belong to ("": whichever is there, to read only). wanted: false stops a write that is under
    *  way (switched off in another tab). */
-  constructor(name: string, owner: () => string, wanted: () => boolean = () => true) { this.name = name; this.owner = owner; this.wanted = wanted; }
+  get name(): string { return typeof this.named === "string" ? this.named : this.named(); }
+  constructor(name: string | (() => string), owner: () => string, wanted: () => boolean = () => true) { this.named = name; this.owner = owner; this.wanted = wanted; }
 
   /** One transaction; step may ask further requests until it calls done. */
   private within<T>(mode: IDBTransactionMode, step: (s: Stores, done: (v: T) => void) => void): Promise<T> {

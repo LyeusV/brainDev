@@ -5,7 +5,8 @@ import { folderOf, isStillThere, waitingPath, type Item } from "./queue";
 import { isPrivate, lateOn, plansOn } from "./kept";
 
 export type Op = Item & { fresh?: boolean };  // fresh: on its way for a moment only
-const mark = (x: Op) => ({ op: x.id, waits: !x.fresh, ...(x.refused ? { refused: x.refused } : {}) });
+// group: it cannot be changed before it is sent (moved with others; too long for the line, so only a part of it is here).
+const mark = (x: Op) => ({ op: x.id, waits: !x.fresh, ...(x.refused ? { refused: x.refused } : {}), ...(x.big && x.kind !== "note" ? { group: true } : {}) });
 const isAct = (x: Op, panel: string, ...actions: string[]) => x.kind === "act" && x.panel === panel && actions.includes(x.action!);
 
 function plans(data: any, ops: Op[]): any {
@@ -42,7 +43,7 @@ function plans(data: any, ops: Op[]): any {
       const from = [...d.days, ...d.older].find((y: any) => y.day === b.day), open = from?.items.filter((i: any) => !i.done) ?? [];
       if (!open.length) continue;
       from.items = from.items.filter((i: any) => i.done);
-      day(b.newDay).items.push(...open.map((i: any) => ({ ...i, line: -1, ...mark(x), group: true })));  // group: moved with others, it cannot be changed before they are there
+      day(b.newDay).items.push(...open.map((i: any) => ({ ...i, line: -1, ...mark(x), group: true })));
     }
   }
   d.older = d.older.filter((x: any) => x.items.length);

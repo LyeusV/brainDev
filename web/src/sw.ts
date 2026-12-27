@@ -46,17 +46,22 @@ async function page(request: Request): Promise<Response> {
 
 const there = async (name: string): Promise<boolean> => (await indexedDB.databases?.())?.some((d) => d.name === name) ?? true;  // do not make one by looking
 
-async function picture(url: URL): Promise<Response | null> {
+/** gone: the server says it has none: only one that waits to be sent is meant. */
+async function picture(url: URL, gone: boolean): Promise<Response | null> {
   const name = url.searchParams.get("name"), answer = (row: Uint8Array<ArrayBuffer> | undefined, path: string) => (row
-    ? new Response(row, { headers: { "Content-Type": SHOWN[suffix(path)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Brain-Kept": "1" } }) : null);
-  if (await there("brainOffline")) {
+    ? new Response(row, { headers: { "Content-Type": SHOWN[suffix(path)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "Cross-Origin-Resource-Policy": "same-origin", "X-Brain-Kept": "1" } }) : null);
+  if (!gone && await there("brainOffline")) {
     const box = new Box("brainOffline", () => ""), text = await box.text("list"), list: Copy | null = text ? JSON.parse(text) : null;
     const f = list && (name ? embedded(list, name, url.searchParams.get("from") ?? "") : fileAt(list, url.searchParams.get("path") ?? ""));
     const found = f && SHOWN[suffix(f[0])] ? answer((await box.get([rowOf(f)])).get(rowOf(f)), f[0]) : null;
     if (found) return found;
   }
   const id = name && SHOWN[suffix(name)] ? name.slice(0, name.lastIndexOf(".")) : "";
-  return id && await there("brainLine") ? answer((await new Box("brainLine", () => "").get([id])).get(id), name!) : null;
+  if (id) for (const db of (await indexedDB.databases?.()) ?? []) {  // the line of each brain (queue.ts); the name is this page's own
+    const row = db.name?.startsWith("brainLine@") ? (await new Box(db.name, () => "").get([id])).get(id) : undefined;
+    if (row) return answer(row, name!);
+  }
+  return null;
 }
 
 async function raw(request: Request, url: URL): Promise<Response> {
@@ -64,7 +69,7 @@ async function raw(request: Request, url: URL): Promise<Response> {
   net.catch(() => {});
   const r = await Promise.race([net, late()]).catch(() => undefined);
   if (r && r.type !== "opaqueredirect" && r.status < 500 && r.status !== 404) return r;
-  return (await picture(url).catch(() => null)) ?? r ?? net;
+  return (await picture(url, r?.status === 404).catch(() => null)) ?? r ?? net;
 }
 
 sw.addEventListener("fetch", (e: any) => {

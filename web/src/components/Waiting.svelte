@@ -1,7 +1,7 @@
 <script lang="ts">
   // What of this screen waits on this device (lib/queue.ts), with the server's reason when it refused one. Each can be
   // sent now, changed, or taken back; one that was refused because the thing changed elsewhere can be done all the same.
-  import { waiting, onQueue, take, again, chain, type Item } from "../lib/queue";
+  import { waiting, onQueue, take, again, chain, forgetText, type Item } from "../lib/queue";
   import { api } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { show } from "../lib/toast.svelte";
@@ -54,7 +54,7 @@
           {:else}<button class="btn ghost small" disabled={!!busy} onclick={() => again(w.id)}>{t("retry")}</button>{/if}
           {#if w.form && onForm}<button class="btn ghost small" disabled={!!busy} onclick={() => out(w, chain(w.id).length > 1 ? dropText(w) : "", onForm)}>{t("edit")}</button>
           {:else if onEdit && w.kind !== "act" && w.kind !== "file"}<button class="btn ghost small" disabled={!!busy} onclick={() => out(w, formFull() ? t("capture.replaceForm") : "", onEdit)}>{t("edit")}</button>{/if}
-          <button class="btn ghost small" disabled={!!busy} onclick={() => out(w, dropText(w), () => {})}>{t("waiting.takeBack")}</button></div></li>
+          <button class="btn ghost small" disabled={!!busy} onclick={() => out(w, dropText(w), forgetText)}>{t("waiting.takeBack")}</button></div></li>
     {/each}</ul></details>
 {/if}
 

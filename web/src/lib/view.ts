@@ -3,7 +3,7 @@
 import { api, ApiError } from "./api";
 import { answer } from "./offline";
 import { nav } from "./nav.svelte";
-import { isFresh, isWaiting, landedAt, pending, waitingPath } from "./queue";
+import { isFresh, isWaiting, landedAt, pending, waitingPath, whole } from "./queue";
 import { waitingNote, type Op } from "./overlay";
 
 /** The line, for overlay(). */
@@ -12,7 +12,11 @@ export const ops = (): Op[] => pending().map((x) => (isFresh(x.id) ? { ...x, fre
 export async function view<T = any>(name: string, query: Record<string, string> = {}, limit?: number): Promise<T & { kept?: number }> {
   if (name === "notes" && isWaiting(query.path ?? "")) {
     const x = ops().find((y) => y.kind === "note" && waitingPath(y.target, y.id) === query.path);
-    if (x) return waitingNote(x);
+    if (x) {
+      const all = await whole(x);  // a long one: the line holds only its beginning
+      if (!all) throw new ApiError("lostHere");
+      return waitingNote({ ...x, ...all.item });
+    }
     const now = landedAt(query.path);
     if (!now) throw new ApiError("notFound");
     query = { ...query, path: now.path };

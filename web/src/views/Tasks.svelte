@@ -119,10 +119,10 @@
         <h2><span class="dot"></span>{t("board." + status)} <span class="muted">{tasks.length}</span></h2>
         <p class="muted small about">{t("board.about." + status)}</p>
         {#each tasks as task (task.path)}
-          <div class="task" role="listitem" draggable={!readOnly} ondragstart={() => (dragging = task)} ondragend={() => (dragging = null)}>
-            <input class="tick" type="checkbox" checked={task.status === "done"} disabled={readOnly} aria-label={task.title}
+          <div class="task" role="listitem" draggable={!readOnly && !task.group} ondragstart={() => (dragging = task)} ondragend={() => (dragging = null)}>
+            <input class="tick" type="checkbox" checked={task.status === "done"} disabled={readOnly || task.group} aria-label={task.title}
               onchange={(e) => { const on = (e.target as HTMLInputElement).checked; (e.target as HTMLInputElement).checked = task.status === "done"; moveTo(task, on ? "done" : "active"); }} />
-            <button class="rowMain" onclick={() => openTask(task)}>
+            <button class="rowMain" disabled={task.group} onclick={() => openTask(task)}>
               <span class="rowText" class:done={task.status === "done"}>{task.title}</span>
               {#if task.description}<span class="rowNotes">{task.description}</span>{/if}
               {#if task.waits}<span class="rowNotes notSent">{t("waiting.notSent")}</span>{/if}

@@ -12,7 +12,7 @@ const onlyWoff2 = {
 
 // sw.js: src/sw.ts as one script, with the names of this build's files (they change with every version, so the kept page does too).
 const serviceWorker = {
-  name: "brainServiceWorker",
+  name: "brainServiceWorker", enforce: "post" as const,  // after Vite's own plugins: they add the styles last
   async generateBundle(this: any, _: unknown, bundle: Record<string, unknown>) {
     const files = [...Object.keys(bundle).filter((f) => !f.endsWith(".html") && !f.endsWith(".woff")).map((f) => "/" + f).sort(), "/icon.svg"];
     const built = await rolldown({ input: "src/sw.ts" }), { output } = await built.generate({ format: "iife", minify: true });

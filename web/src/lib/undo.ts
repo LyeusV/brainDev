@@ -10,8 +10,10 @@ export function undoable(text: string, out: { trashed?: string; queued?: string;
   if (!out.trashed && !out.queued && !out.dropped) return;
   show(text, "info", { label: t("undo"), run: async () => {
     if (out.dropped) putBack(out.dropped);
-    else if (out.trashed || !(await take(out.queued!))) {  // gone meanwhile: the Trash screen has it
-      if (out.trashed) await change("trash", "restore", { id: out.trashed }, text); else show(t("trash.sentAlready"));
+    else if (out.trashed) await change("trash", "restore", { id: out.trashed }, text);
+    else {
+      const x = await take(out.queued!);
+      if (!x || x.tried) show(t(x ? "trash.maybeSent" : "trash.sentAlready"));  // gone meanwhile (or maybe: its answer was lost): the Trash screen has it
     }
     after();
   } });

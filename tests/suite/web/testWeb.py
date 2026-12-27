@@ -1298,6 +1298,17 @@ class TestLater(Brain):
             self.assertRegex(files.attach(self.store, {"name": "x.png", "bytes": b"3", "as": bad})["name"], r"^image-2026-12-16-103000(-\d)?\.png$")
 
 
+class TestKeptPage(unittest.TestCase):
+    def testTheWorkerKeepsAllThatThePageNeeds(self):
+        """Without a connection the page opens from what sw.js kept; the styles were missing there once."""
+        static = Path(plans.__file__).resolve().parents[1] / "static"
+        page, worker = (static / "index.html").read_text("utf-8"), (static / "sw.js").read_text("utf-8")
+        kept = json.loads(re.search(r"FILES=(\[.*?\]);", worker)[1])
+        needs = re.findall(r'(?:src|href)="(/assets/[^"]+)"', page)
+        self.assertTrue(any(f.endswith(".css") for f in needs))
+        self.assertEqual([f for f in needs if f not in kept], [])
+
+
 class TestPlanTrees(Brain):
     """Items under items, code blocks, other sections, files written on Windows."""
     DAY, NEXT = "2026-12-16", "2026-12-17"
@@ -1313,6 +1324,31 @@ class TestPlanTrees(Brain):
 
     def moveRest(self):
         return plans.moveOpen(self.store, {"day": self.DAY, "newDay": self.NEXT})["moved"]
+
+    def testMovedOnceAlthoughTheOldDayWasHeld(self):
+        """The new day is written, the old one is held by another program: sent again, it is only taken out there."""
+        update = self.store.update
+        for action, body, left in ((plans.editItem, {"line": 1, "text": "milk"}, ["bread", "tea"]), (plans.moveOpen, {}, ["tea"])):
+            self.plan("## Plan\n- [ ] milk\n  2 l\n- [ ] bread\n")
+            self.plan("## Plan\n", self.NEXT)
+            sent = {"id": f"abababab-{len(left)}", "day": self.DAY, "newDay": self.NEXT, **body}
+
+            def held(rel, *rest):
+                if self.DAY in rel:
+                    raise PanelError(503, "busy")
+                return update(rel, *rest)
+            for _ in range(3):
+                with mock.patch.object(self.store, "update", held), self.assertRaises(PanelError):
+                    action(self.store, dict(sent))
+            self.plan(self.text() + "- [ ] tea\n")  # added meanwhile: it was not moved, so it stays
+            action(self.store, dict(sent))
+            self.assertEqual([i[0] for i in self.items()], left)
+            self.assertEqual(self.text(self.NEXT).count("milk"), 1)
+
+    def testSameTextToldApartByItsNotes(self):
+        self.plan("## Plan\n- [ ] call\n  Ali\n- [ ] call\n  Veli\n")
+        plans.setDone(self.store, {"day": self.DAY, "line": 3, "text": "call", "seen": "Ali", "done": True})
+        self.assertEqual(self.items(), [("call", True, "Ali"), ("call", False, "Veli")])
 
     def testRestToTomorrow(self):
         self.plan("# d\n\n- [ ] above\n\n## Plan\n- [ ] trip\n  by train\n  - [x] ticket\n  - [ ] hotel\n    - [ ] call\n- [x] house\n  - [x] roof\n"
