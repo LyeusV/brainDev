@@ -11,11 +11,12 @@
   import Picture from "./components/Picture.svelte";
   import { toast, show, act } from "./lib/toast.svelte";
   import { ApiError } from "./lib/api";
-  import { flush, capture, pending } from "./lib/queue";
+  import { flush, capture, hold, pending, sweepLine } from "./lib/queue";
   import { allKept, forgetEntry, free, keep, lookAround, tabLives } from "./lib/drafts";
   import { resend } from "./lib/resend";
   import { SHOWN } from "./lib/load.svelte";
   import * as offline from "./lib/offline";
+  import { asked } from "./lib/asked";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
   import Tasks from "./views/Tasks.svelte";
@@ -61,7 +62,7 @@
 
   /** What this device keeps to read without a connection, when that is switched on (Settings). */
   function keepForLater() {
-    if (nav.status?.mode === "server" && !nav.offline) offline.refresh((query, limit) => api.panel("offline", query, limit)).catch(() => {});
+    if (nav.status?.mode === "server" && !nav.offline) offline.refresh(asked).catch(() => {});
   }
 
   // What waits in this browser goes out: at start, when the connection or the tab comes back, and every half minute.
@@ -82,7 +83,9 @@
     else if (saved) show(t("drafts.sent", { n: saved }), "ok");
   }
 
+  let triedAt = 0;
   async function connect(): Promise<boolean> {
+    triedAt = Date.now();
     try {
       const status = await api.get("/api/status");
       if (isOther(status.brainId)) { location.reload(); return false; }
@@ -91,7 +94,7 @@
       const { csrf: _csrf, user: _user, ...known } = status;
       remember("status", JSON.stringify(known));
       const was = nav.offline;
-      nav.status = status; nav.offline = false; nav.kept = 0; error = "";
+      nav.status = status; nav.offline = false; nav.kept = 0; error = ""; hold(false);
       offline.letGo();
       if (status.mode === "server") offline.sweep();
       if (was) window.dispatchEvent(new Event(SHOWN));
@@ -104,6 +107,7 @@
         if (!nav.offline) {
           if (await offline.load()) nav.kept = offline.keptAt();
           nav.offline = true;
+          hold(true, () => { if (Date.now() - triedAt > 5000) sendWaiting(); });
           if (nav.status && nav.kept) window.dispatchEvent(new Event(SHOWN));  // a screen that got no answer shows what is kept
         }
         if (!nav.status) nav.status = { ...known, user: "", csrf: "" };
@@ -129,13 +133,14 @@
       if (!nav.status) return;
       if (!location.hash) {
         const before = recall("panel");
-        const last = !nav.offline ? before : !nav.kept ? "capture" : before && ["plans", "tasks", "notes", "search"].includes(before) ? before : "plans";
+        const last = !nav.offline ? before : !nav.kept ? "capture" : before ?? "plans";
         if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
       firstStep();
       fromHash();
       started = true;
       if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+      sweepLine();
       sendWaiting();
     })();
     let hiddenAt = 0, day = new Date().toDateString();

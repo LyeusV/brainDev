@@ -1,9 +1,8 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { rolldown } from "rolldown";
 
-// sw.js with the names of this build's files (they change with every version, so the kept page does too).
 // Every browser that runs the page reads woff2: the fonts' older .woff copies stay out of the build.
 const onlyWoff2 = {
   name: "brainOnlyWoff2", enforce: "pre" as const,
@@ -11,14 +10,15 @@ const onlyWoff2 = {
     ? code.replace(/,\s*url\([^)]*\.woff\)\s*format\((['"])woff\1\)/g, "") : null),
 };
 
+// sw.js: src/sw.ts as one script, with the names of this build's files (they change with every version, so the kept page does too).
 const serviceWorker = {
   name: "brainServiceWorker",
-  generateBundle(this: any, _: unknown, bundle: Record<string, unknown>) {
+  async generateBundle(this: any, _: unknown, bundle: Record<string, unknown>) {
     const files = [...Object.keys(bundle).filter((f) => !f.endsWith(".html") && !f.endsWith(".woff")).map((f) => "/" + f).sort(), "/icon.svg"];
-    const source = readFileSync("src/sw.js", "utf8");
-    const version = createHash("sha256").update(source + files.join()).digest("hex").slice(0, 12);
-    this.emitFile({ type: "asset", fileName: "sw.js",
-      source: source.replace("__VERSION__", version).replace("__FILES__", JSON.stringify(files)) });
+    const built = await rolldown({ input: "src/sw.ts" }), { output } = await built.generate({ format: "iife", minify: true });
+    await built.close();
+    const version = createHash("sha256").update(output[0].code + files.join()).digest("hex").slice(0, 12);
+    this.emitFile({ type: "asset", fileName: "sw.js", source: `const VERSION=${JSON.stringify(version)},FILES=${JSON.stringify(files)};\n${output[0].code}` });
   },
 };
 

@@ -90,6 +90,17 @@ export function adopt(name: string): Draft | null {
   return left.draft;
 }
 
+/** The note has another name now by a change of this device (queue.ts): every tab's text for it goes there. hash: the
+ *  version these texts were written on, when it had none before. */
+export function rename(from: string, to: string, hash: string | null): void {
+  const all = from === to ? [] : allKept(from).filter((x) => x.name === from);
+  for (const e of all) {
+    drop(e.key);  // first: there may be room for only one of them
+    set(`${ours("draft.")}${to}${e.tab ? "\n" + e.tab : ""}`, JSON.stringify({ ...e.draft, ...(hash === null ? {} : { hash }) }));
+  }
+  if (all.length) changed();
+}
+
 export function newId(): string {
   return typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;

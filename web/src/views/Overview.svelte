@@ -1,6 +1,6 @@
 <script lang="ts">
   import Head from "../components/Head.svelte";
-  import { api } from "../lib/api";
+  import { view } from "../lib/view";
   import { panel } from "../lib/load.svelte";
   import { t, errorText } from "../lib/i18n";
   import { go } from "../lib/nav.svelte";
@@ -10,7 +10,7 @@
   async function check() {  // it reads every note (seconds in a big brain): the page does not wait for it
     const now = asked;
     asked = false;
-    try { health = await api.panel("overview", { health: now ? "now" : "1" }, 120_000); healthError = ""; } catch (e) { healthError = errorText(e); }
+    try { health = await view("overview", { health: now ? "now" : "1" }, 120_000); healthError = ""; } catch (e) { healthError = errorText(e); }
   }
   $effect(() => { if (p.data) check(); });
   let open = $derived(p.data ? p.data.today.items.filter((i: any) => !i.done).length : 0);

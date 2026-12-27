@@ -5,8 +5,12 @@
   import { nav } from "../lib/nav.svelte";
   import { settings, setTheme, setLang } from "../lib/settings.svelte";
   import { show } from "../lib/toast.svelte";
-  import { t, errorText, when } from "../lib/i18n";
+  import { t, errorText, fmt, when } from "../lib/i18n";
   import * as offline from "../lib/offline";
+  import { asked } from "../lib/asked";
+  import { clearLine, flush, pending } from "../lib/queue";
+  import { resend } from "../lib/resend";
+  import { allKept } from "../lib/drafts";
   const p = panel("settings", undefined, false);
   let title = $state("");
   let saving = $state(false);
@@ -15,12 +19,17 @@
   // reading without a connection (lib/offline.ts): only on a server; this device's own choice
   let keeps = $state(offline.wanted()), busy = $state(false), there = $state<offline.Info>(null);
   const look = async () => { keeps = offline.wanted(); there = await offline.info(); };
+  const size = (n: number) => (n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`);
   look();
   async function keepHere(on: boolean) {
     busy = true;
     try {
-      if (on) await offline.switchOn((query, limit) => api.panel("offline", query, limit));
-      else { nav.kept = 0; await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
+      if (on) await offline.switchOn(asked);
+      else {
+        const left = () => pending().length + allKept("notes:").length + allKept("files:").length;
+        if (left() && !nav.offline) { await flush(); await resend(); }
+        if (left() && !confirm(t("settings.offlineWaits", { n: left() }))) return;  // they stay in the line; the user chose to keep all as it is
+        nav.kept = 0; await offline.switchOff(); show(t("settings.offlineDeleted"), "ok"); }
     } catch (err) { show(errorText(err), "error"); }
     await look();
     busy = false;
@@ -48,8 +57,8 @@
     <h2>{t("settings.title")}</h2>
     <form class="row wrap" onsubmit={save}>
       <input type="text" class="grow" bind:value={title} maxlength={p.data.maxTitle} placeholder={p.data.defaultTitle}
-             aria-label={t("settings.title")} disabled={nav.status?.readOnly} />
-      <button class="btn" type="submit" disabled={saving || nav.status?.readOnly}>{t("settings.save")}</button>
+             aria-label={t("settings.title")} disabled={nav.status?.readOnly || nav.offline} />
+      <button class="btn" type="submit" disabled={saving || nav.status?.readOnly || nav.offline}>{t("settings.save")}</button>
     </form>
     <p class="muted small">{t("settings.titleHelp", { d: p.data.defaultTitle })}{#if !p.data.titleSet} · {t("settings.notSet")}{/if}</p>
   </section>
@@ -75,7 +84,7 @@
     </div>
     <p class="muted small">{t("settings.offlineHelp")}</p>
     {#if there}
-      <div class="row wrap"><span class="muted small">{t("settings.offlineLast", { d: when(there.at / 1000), n: Math.max(1, Math.round(there.size / 1024)) })}</span>
+      <div class="row wrap"><span class="muted small">{t("settings.offlineLast", { d: when(there.at / 1000), n: size(there.size), f: fmt(there.files) })}{#if there.missing}{" · " + t("settings.offlineMissing", { n: fmt(there.missing) })}{/if}</span>
         <button class="btn ghost small" disabled={busy} onclick={() => keepHere(false)}>{t("settings.offlineDelete")}</button></div>
     {/if}
   {/if}

@@ -1,18 +1,19 @@
 // A picture pasted into a note is sent first, then its text (![[name]]) goes where it was pasted. The editor may be
 // closed by then, or another note open: the text still goes into the note it was pasted into.
-import { api, later } from "./api";
-import { capture } from "./queue";
+import { api } from "./api";
+import { capture, drop } from "./queue";
 import { keep, kept, newId } from "./drafts";
 import { settled, type Panel, type Version } from "./saver";
 
-/** Sent again by itself on a weak connection; throws when it cannot be sent. */
-export async function sendPicture(file: File, isPrivate: boolean, waits = [2000, 6000]): Promise<string> {
-  const id = newId();
-  for (const wait of waits) {
-    try { return await api.attach(file, isPrivate, id); } catch (e) { if (!later(e)) throw e; }
-    await new Promise((r) => setTimeout(r, wait));
-  }
-  return api.attach(file, isPrivate, id);
+/** The text that shows it in the note. Its name is made here: without a connection the picture waits in the line (queue.ts)
+ *  and the note already names it. Throws when it is refused, or can be neither sent nor kept. */
+export async function sendPicture(file: File, isPrivate: boolean): Promise<string> {
+  const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
+  const end = /\.(\w{3,4})$/.exec(file.name)?.[1].toLowerCase() ?? (file.type.split("/")[1]?.replace("jpeg", "jpg") || "png");
+  const id = `image-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}-${newId().replace(/[^0-9a-z]/g, "").slice(-6)}`;
+  const name = `${id}.${end}`, r = await capture({ id, kind: "file", panel: "files", text: name, note: "", target: isPrivate ? "private" : "attachments" }, file);
+  if (r.refused) { drop(id); throw { code: r.refused }; }
+  return `![[${r.out?.name ?? name}]]`;
 }
 
 /** insert into text at the place `at` of the text it was pasted into (was); that text is another one now: at its end. */

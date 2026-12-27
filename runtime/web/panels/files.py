@@ -200,6 +200,17 @@ def save(store, body: dict) -> dict:
     return file(store, path)
 
 
+def changedSince(path, body: dict) -> None:
+    """Sent later (web/src/lib/queue.ts): a file that changed after the user chose to delete it stays; the page asks.
+    hash: the version of a text; content: contentHash (what a device's copy knows of a picture)."""
+    if body.get("hash") and path.suffix.lower() in TEXT and path.stat().st_size <= MAX_TEXT:
+        changed = digest(fsUtil.readNote(path)) != body["hash"]
+    else:
+        changed = bool(body.get("content")) and contentHash(path.read_bytes()) != body["content"]
+    if changed:
+        raise PanelError(409, "changedMeanwhile")
+
+
 def trashFile(store, body: dict) -> dict:
     rel = body.get("path")
     if not isinstance(rel, str) or not rel.strip("/"):
@@ -212,8 +223,7 @@ def trashFile(store, body: dict) -> dict:
         if not path.is_file():
             raise PanelError(404, "notFound")
         with lock.held(store.brain, LOCK):
-            if body.get("content") not in (None, "", contentHash(path.read_bytes())):  # sent later: it changed meanwhile
-                raise PanelError(409, "changedMeanwhile")
+            changedSince(path, body)
             store.journal([store.rel(path)])
             dst = trash.moveOne(store.brain, path)
     except NotAllowed:

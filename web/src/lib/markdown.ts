@@ -65,10 +65,11 @@ function link(a: Element): void {
 
 /** What a click on a link with data-wiki opens: the note's path; else that of another file of that name (a table, a text),
  *  asked from the server; "" when there is none. */
-export async function wikiTarget(notes: { path: string }[], name: string, from: string): Promise<{ note?: string; file?: string }> {
+export async function wikiTarget(notes: { path: string }[], name: string, from: string,
+  ask: (panel: string, query: Record<string, string>) => Promise<any> = api.panel): Promise<{ note?: string; file?: string }> {
   const note = linked(notes, name)?.path;
   if (note || !/\.\w{1,8}$/.test(name)) return { note };
-  try { return { file: (await api.panel("files", { name, from })).path }; }
+  try { return { file: (await ask("files", { name, from })).path }; }
   catch (e) { if ((e as { code?: string }).code === "notFound") return {}; throw e; }
 }
 

@@ -1,16 +1,30 @@
-// New texts on their way to the server: captures, quick notes, plan items, tasks. Each is written to this browser first
-// and leaves it only when the server has answered that it is saved: no signal, a server that restarts or a login that
-// ran out loses nothing. Each has an id: one that arrives twice (its answer was lost) is saved once. One the server
-// refuses stays here, marked, until the user tries again, takes the text back or deletes it; the ones behind it go on.
+// Everything the user writes or changes here on its way to the server: captures, files, quick notes, plan items, tasks, and
+// every other change (kind "act": a panel's action with its body). Each is written to this browser first and leaves it only
+// when the server has answered that it is done: no signal, a server that restarts or a login that ran out loses nothing. Each
+// has an id: one that arrives twice (its answer was lost) is done once. They go in the order they were made. A change made on
+// another one that still waits stands on it (its note's path, or `of`): it gets the new path and version when that one has
+// arrived, and waits while that one is refused. One the server refuses stays here, marked, until the user tries again, takes
+// it back or deletes it; those that do not stand on it go on. The screens show what waits as if it were done (overlay.ts).
+// Edited texts of notes and files do not go through here: they are drafts (drafts.ts, resend.ts).
 import { api, ApiError, later } from "./api";
-import { newId } from "./drafts";
-import { ours } from "./browser";
+import { newId, rename } from "./drafts";
+import { get, ours, set } from "./browser";
+import { Box } from "./box";
 
-export type Item = { id: string; kind: "capture" | "note" | "plan" | "task"; text: string; note: string;
-  target: string;  // capture: inbox or private; note: its folder; plan: the day
-  at: string; refused?: string };
-export type Result = { saved?: string; out?: any; queued?: boolean; refused?: string };
-const KEY = () => ours("captureQueue");
+export type Kind = "capture" | "note" | "plan" | "task" | "file" | "act";
+export type Item = { id: string; kind: Kind; text: string; note: string;
+  target: string;  // capture, file: inbox or private; note: its folder; plan: the day; a picture for a note (panel files): private or attachments
+  at: string; refused?: string;
+  tried?: boolean;  // it was sent once: it may have arrived
+  sent?: string[];  // note: other texts that were sent under this id before (the quick note's popup)
+  panel?: string; action?: string; body?: any;  // act; text is what the user reads of it
+  form?: { name: string; was: string; mine: string };  // act: the fields of the form it came from, to write on in it
+  big?: boolean;  // its content is in the browser's database (file: its bytes; else the whole item, there was no room here)
+};
+export type New = Omit<Item, "id" | "at" | "refused" | "tried" | "big"> & { id?: string };
+export type Result = { saved?: string; out?: any; queued?: boolean; refused?: string; dropped?: Item[] };  // dropped: it took back what was never sent
+const KEY = () => ours("line"), OLD = () => ours("captureQueue");  // OLD: up to 0.31; a page of that version, still open, may write there
+const box = new Box("brainLine", () => ours(""));
 
 let watchers: (() => void)[] = [];
 export function onQueue(run: () => void): () => void {
@@ -20,12 +34,22 @@ export function onQueue(run: () => void): () => void {
 if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => { if (e.key === KEY()) changed(); });  // another tab
 function changed(): void { watchers.forEach((w) => w()); }
 
-export function pending(): Item[] {
+function read(key: string): Item[] {
   try {
-    const items = JSON.parse(localStorage.getItem(KEY()) || "[]");
+    const items = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(items) ? items.filter((x) => x && typeof x.text === "string")
       .map((x) => ({ ...x, id: x.id ?? `old-${x.at}`.replace(/[^0-9A-Za-z-]/g, "-"), kind: x.kind ?? "capture" })) : [];
   } catch { return []; }
+}
+export function pending(): Item[] {
+  const old = read(OLD());
+  if (old.length) {  // into the new line, before what is there
+    const was = localStorage.getItem(OLD())!, now = read(KEY()), known = new Set(now.map((x) => x.id));
+    localStorage.removeItem(OLD());  // first: there may be room for only one of them
+    try { localStorage.setItem(KEY(), JSON.stringify([...old.filter((x) => !known.has(x.id)), ...now])); }
+    catch { localStorage.setItem(OLD(), was); return [...old, ...now]; }
+  }
+  return read(KEY());
 }
 function save(items: Item[]): void { localStorage.setItem(KEY(), JSON.stringify(items)); changed(); }
 
@@ -34,93 +58,263 @@ function put(item: Item): boolean {
   const items = pending(), there = items.some((x) => x.id === item.id);
   try { save(there ? items.map((x) => (x.id === item.id ? item : x)) : [...items, item]); return true; } catch { return false; }
 }
+/** Into the browser's database when it is a file, or the line has no room for its text. */
+async function putBig(item: Item, file?: Blob): Promise<boolean> {
+  try {
+    await box.put([[item.id, file ? new Uint8Array(await file.arrayBuffer()) : JSON.stringify(item)]]);
+    const { id, kind, note, target, at, panel, action, text } = item;
+    if (put(file ? { ...item, big: true } : { id, kind, note, target, at, panel, action, text: text.slice(0, 200), big: true,
+      ...(item.body ? { body: Object.fromEntries(Object.entries(item.body).filter(([, v]) => JSON.stringify(v ?? null).length < 300)) } : {}) })) return true;
+    await box.remove([id]);
+  } catch { /* no room there either, or a private window */ }
+  return false;
+}
+/** The item with its content; null: that is gone (the browser cleared it). */
+async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array<ArrayBuffer> } | null> {
+  if (!item.big) return { item };
+  const bytes = (await box.get([item.id])).get(item.id);
+  if (!bytes) return null;
+  if (item.kind === "file") return { item, file: bytes };
+  const kept = JSON.parse(new TextDecoder().decode(bytes)) as Item;
+  return { item: { ...kept, tried: item.tried, ...(kept.body ? { body: { ...kept.body, ...item.body } } : {}) } };  // path and version may be newer
+}
 export function drop(id: string): void {
-  try { save(pending().filter((x) => x.id !== id)); } catch { /* storage is off: nothing was kept */ }
+  try {
+    const items = pending(), big = items.find((x) => x.id === id)?.big;
+    save(items.filter((x) => x.id !== id));
+    if (big) box.remove([id]).catch(() => {});
+  } catch { /* storage is off: nothing was kept */ }
 }
 
-async function send(item: Item): Promise<Result> {
+// ---- notes that have no name yet ----
+// A note or task made here has its place in the lists before the server has given it a name: <folder>/~<id>.md.
+export const waitingPath = (folder: string, id: string): string => `${folder ? folder + "/" : ""}~${id}.md`;
+export const isWaiting = (path: string): boolean => /(^|\/)~[0-9A-Za-z-]{8,64}\.md$/.test(path);
+const idOf = (path: string) => path.slice(path.lastIndexOf("~") + 1, -3);
+export const folderOf = (x: Item): string => (x.kind === "note" ? x.target : "tasks");
+/** The path an item makes a note at, for those that stand on it. */
+const makes = (x: Item): string => (x.kind === "note" || x.kind === "task" || (x.kind === "act" && ["addTask", "promote"].includes(x.action!))
+  ? waitingPath(folderOf(x), x.id) : "");
+
+export type Made = { path: string; hash: string };
+let arrivals: ((item: Item, out: any, made?: Made) => void)[] = [];
+/** run: a change of this page has arrived; out: the server's answer (the panel's new data). */
+export function onArrived(run: (item: Item, out: any, made?: Made) => void): () => void {
+  arrivals.push(run);
+  return () => { arrivals = arrivals.filter((w) => w !== run); };
+}
+
+// The names notes got that were made here: for a text or a change of another tab that still says the first name.
+const NAMES = () => ours("named");
+type Named = Record<string, Made & { was: string }>;
+const named = (): Named => { try { return JSON.parse(get(NAMES()) ?? "{}"); } catch { return {}; } };
+function nameKept(from: string, made: Made): void {
+  const all = Object.entries(named()).filter(([id, x]) => id !== idOf(from) && x.path !== from).slice(-99);
+  set(NAMES(), JSON.stringify(Object.fromEntries([...all, [idOf(from), { ...made, was: from }]])));
+}
+/** What the server made of a note that waited here; undefined: it still waits, or was taken back. */
+export const landedAt = (path: string): Made | undefined => (isWaiting(path) ? named()[idOf(path)] : undefined);
+/** Texts typed on a note while it had no name yet go to the note it became (all tabs; also when the page went away in between). */
+export function settleNames(): void {
+  for (const x of Object.values(named())) rename("notes:" + x.was, "notes:" + x.path, x.hash);
+}
+
+/** It has arrived: out of the line, and those that stand on it get what it made, all in one write. */
+function arrived(item: Item, out: any, made?: Made): void {
+  const isNew = !!makes(item), from = makes(item) || item.body?.path || "", items = pending().filter((x) => x.id !== item.id);
+  if (made && isNew) nameKept(from, made);  // first: the page may go away between the two writes
+  if (made && from) for (const x of items) if (x.body?.path === from) x.body = { ...x.body, path: made.path, ...("hash" in x.body ? { hash: made.hash } : {}) };
+  try { save(items); } catch { /* storage is off */ }
+  if (item.big) box.remove([item.id]).catch(() => {});
+  if (made && from) rename("notes:" + from, "notes:" + made.path, isNew ? made.hash : null);  // a text on an older note: it stays the one it was written on, the page asks
+  arrivals.forEach((run) => run(item, out, made));
+}
+
+// ---- sending ----
+type Sent = Result & { made?: Made };
+async function send(item: Item, file?: Uint8Array<ArrayBuffer>): Promise<Sent> {
   const { id, text, note, target } = item;
   if (item.kind === "capture") return { saved: (await api.act("capture", "add", { id, text, note, target })).saved ?? "" };
+  if (item.kind === "file" && item.panel === "files") return { out: await api.attach(new File([file!], text), target === "private", id) };
+  if (item.kind === "file") return { saved: (await api.upload(new File([file!], text), { id, target, note })).saved };
   if (item.kind === "plan") return { out: await api.act("plans", "add", { id, text, day: target }) };
-  if (item.kind === "task") return { out: await api.act("tasks", "addTask", { id, title: text }) };
-  const n = await api.act("notes", "create", { id, folder: target, text });
-  if (n.text === text || n.text.startsWith(text)) return { saved: n.path };
-  if (text.startsWith(n.text)) return { saved: (await api.act("notes", "save", { path: n.path, text, hash: n.hash })).path };  // made before, with less text
-  return { saved: (await api.act("notes", "create", { id: id + "-2", folder: target, text })).path };  // made before and changed since: both stay
+  if (item.kind === "task") { const out = await api.act("tasks", "addTask", { id, title: text }); return { out, made: out.made }; }
+  if (item.kind === "act") {
+    const own = item.panel === "plans" || item.action === "addTask";  // these know their change by its id too
+    const out = await api.act(item.panel!, item.action!, { ...item.body, op: id, ...(own ? { id } : {}) }, item.panel === "sync" ? 600_000 : undefined);
+    return { out, made: out?.made ?? (out?.path && out.hash ? { path: out.path, hash: out.hash } : undefined) };
+  }
+  const n = await api.act("notes", "create", { id, folder: target, text }), done = (x: any): Sent => ({ saved: x.path, made: { path: x.path, hash: x.hash } });
+  if (n.text === text || (!item.sent && n.text.startsWith(text))) return done(n);
+  if (item.sent ? item.sent.includes(n.text) : text.startsWith(n.text)) return done(await api.act("notes", "save", { path: n.path, text, hash: n.hash }));  // made before, with less text
+  if (item.tried && !item.sent) return done(n);  // it did arrive, and somebody has written on it since
+  return done(await api.act("notes", "create", { id: id + "-2", folder: target, text }));  // made before and changed since: both stay
 }
 
-// One sender at a time, over all tabs where the browser can (navigator.locks).
-let running: Promise<unknown> = Promise.resolve();
-function alone<T>(job: () => Promise<T>): Promise<T> {
+// Lines of their own for what takes long (files and captures with a link; "Sync now"): they do not hold up the others. One
+// sender at a time in each, over all tabs where the browser can (navigator.locks).
+type Lane = "slow" | "fast" | "sync";
+const LANES: Lane[] = ["fast", "slow", "sync"];
+const laneOf = (x: { kind: Kind; panel?: string }): Lane => (x.panel === "sync" ? "sync" : x.kind === "file" || x.kind === "capture" ? "slow" : "fast");
+const running: Record<Lane, Promise<unknown>> = { slow: Promise.resolve(), fast: Promise.resolve(), sync: Promise.resolve() };
+function alone<T>(lane: Lane, job: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  const next = running.then(() => (locks ? locks.request(KEY(), job) as Promise<T> : job()));
-  running = next.catch(() => {});
+  const next = running[lane].then(() => (locks ? locks.request(lane === "slow" ? OLD() : `${KEY()}.${lane}`, job) as Promise<T> : job()));
+  running[lane] = next.catch(() => {});
   return next;
 }
 
 // A new item is on its way for a moment: the waiting list shows it only when that takes long (or did not work).
 const fresh = new Set<string>();
 export const waiting = (): Item[] => pending().filter((x) => !fresh.has(x.id));
+// While the page knows that the server does not answer, nothing is tried: what was never sent can still be taken back whole.
+let held = false, onHeld = (): void => {};
+/** run: something new waits (the page looks whether the server is there again). */
+export function hold(on: boolean, run = onHeld): void { held = on; onHeld = run; }
+export const isFresh = (id: string): boolean => fresh.has(id);
+
+/** What an item stands on: the ids of those before it in the line. */
+function under(item: Item, before: Item[]): string[] {
+  const path = item.body?.path, of = item.body?.of ?? item.body?.itemId;
+  return before.filter((x) => x.id === of || (!!path && (makes(x) === path || x.body?.path === path))).map((x) => x.id);
+}
+/** The item and all that stand on it. */
+export function chain(id: string): Item[] {
+  const items = pending(), out: Item[] = items.filter((x) => x.id === id);
+  items.forEach((x, n) => { if (!out.includes(x) && under(x, items.slice(0, n)).some((u) => out.some((o) => o.id === u))) out.push(x); });
+  return out;
+}
+
+/** Send one, as it is in the line now. */
+async function go(item: Item): Promise<Result> {
+  const there = landedAt(item.body?.path ?? "");  // another tab's note has its name now
+  if (there) item = { ...item, body: { ...item.body, path: there.path, ...("hash" in item.body ? { hash: there.hash } : {}) } };
+  const full = await whole(item);
+  if (!full) { change(item.id, { refused: "lostHere" }); return { refused: "lostHere" }; }
+  if (isWaiting(item.body?.path ?? "")) { change(item.id, { refused: "notFound" }); return { refused: "notFound" }; }  // the note it is about was taken back
+  change(item.id, { tried: true });
+  try {
+    const { made, ...out } = await send(full.item, full.file);
+    arrived(item, out.out, made);
+    return out;
+  } catch (e) {
+    if (later(e)) return { queued: true };
+    const refused = e instanceof ApiError ? e.code : "other";
+    change(item.id, { tried: item.tried, refused });  // the server answered: this time nothing was done
+    return { refused };
+  }
+}
+/** In the line, when it is still there. */
+function change(id: string, now: Partial<Item>): void {
+  try { save(pending().map((x) => (x.id === id ? { ...x, ...now } : x))); } catch { /* no room for a few letters: it is sent all the same */ }
+}
+
+/** A delete of something that was made here and never sent: what makes it. */
+function neverSent(item: Item, items: Item[]): Item | undefined {
+  if (item.kind !== "act" || !["deleteItem", "trashTask", "trash"].includes(item.action!)) return undefined;
+  let of = item.body.of, path = item.body.path;
+  for (const x of [...items].reverse()) {
+    if (x.id !== of && !(path && makes(x) === path)) continue;
+    if (x.action === "promote" || x.tried) return undefined;
+    if (["note", "plan", "task"].includes(x.kind) || ["add", "addTask"].includes(x.action!)) return x;
+    of = x.body?.of; path = undefined;
+  }
+  return undefined;
+}
+/** What was taken out of the line, into it again (Undo). */
+export function putBack(items: Item[]): void {
+  const now = pending();
+  try { save([...now, ...items.filter((x) => !now.some((y) => y.id === x.id))]); } catch { /* no room */ }
+}
 
 /** Send one new item. saved, out: the server's answer; queued: it waits here; refused: it stays here, marked. Throws when
  *  it was not sent and this browser cannot keep it: the text is only with the caller. */
-export async function capture(item: Omit<Item, "id" | "at" | "refused"> & { id?: string }): Promise<Result> {
-  const whole: Item = { ...item, id: item.id ?? newId(), at: new Date().toISOString() };
-  fresh.add(whole.id);
-  const here = put(whole), slow = setTimeout(() => { if (fresh.delete(whole.id)) changed(); }, 4000);
+export async function capture(item: New, file?: Blob): Promise<Result> {
+  const all: Item = { ...item, id: item.id ?? newId(), at: new Date().toISOString() };
+  const before = pending().find((x) => x.id === all.id);
+  if (before && before.text !== all.text) all.sent = [...new Set([...(before.sent ?? []), before.text, ...(all.sent ?? [])])];
+  if (neverSent(all, pending())) {
+    const dropped = await alone(laneOf(all), async () => {  // not while it is on its way
+      const maker = neverSent(all, pending()), gone = maker && !maker.big ? chain(maker.id) : [];
+      for (const x of gone) drop(x.id);
+      return gone;
+    });
+    if (dropped.length) return { dropped };
+  }
+  fresh.add(all.id);
+  const slow = setTimeout(() => { if (fresh.delete(all.id)) changed(); }, 4000);
   try {
-    return await alone(async () => {
-      if (here && !pending().some((x) => x.id === whole.id)) return { saved: "" };  // another tab sent it while it stood in line
-      try {
-        const out = await send(whole);
-        drop(whole.id);
-        return out;
-      } catch (e) {
-        if (!here) throw e;
-        if (later(e)) return { queued: true };
-        const refused = e instanceof ApiError ? e.code : "other";
-        put({ ...whole, refused });
-        return { refused };
-      }
+    const here = (!file && put(all)) || (await putBig(all, file));
+    if (here && held) { onHeld(); return { queued: true }; }
+    return await alone(laneOf(all), async () => {
+      if (!here) return sendOnly(all, file);
+      const items = pending(), now = items.find((x) => x.id === all.id);
+      if (!now) return { saved: "" };  // another tab sent it while it stood in line
+      const before = items.slice(0, items.indexOf(now)).filter((x) => laneOf(x) === laneOf(now));
+      if (now.kind === "act" && before.length) return (await round(laneOf(now), now.id)) ?? { queued: true };  // in their order
+      return go(now);
     });
   } finally {
     clearTimeout(slow);
-    if (fresh.delete(whole.id)) changed();
+    if (fresh.delete(all.id)) changed();
   }
 }
-
-/** Send what waits, oldest first; how many arrived. The first one the server cannot take now ends the round. */
-export function flush(): Promise<number> {
-  return alone(async () => {
-    let sent = 0;
-    for (const { id } of pending()) {
-      const item = pending().find((x) => x.id === id);
-      if (!item || item.refused) continue;
-      try {
-        await send(item);
-        drop(id);
-        sent++;
-      } catch (e) {
-        if (later(e)) break;
-        put({ ...item, refused: e instanceof ApiError ? e.code : "other" });
-      }
-    }
-    return sent;
-  });
+async function sendOnly(item: Item, file?: Blob): Promise<Result> {
+  const { made, ...out } = await send(item, file && new Uint8Array(await file.arrayBuffer()));
+  arrivals.forEach((run) => run(item, out.out, made));
+  return out;
 }
 
-/** Out of the line, to change or delete it: null when it was sent meanwhile (a send that is running ends first). */
-export function take(id: string): Promise<Item | null> {
-  return alone(async () => {
-    const item = pending().find((x) => x.id === id) ?? null;
-    drop(id);
+/** What waits in one line, oldest first, up to the item `until`: its result. The first one the server cannot take now ends the round. */
+async function round(lane: Lane, until?: string, count = { sent: 0 }): Promise<Result | undefined> {
+  const stuck = new Set<string>();
+  for (const { id } of pending().filter((x) => laneOf(x) === lane)) {
+    const items = pending(), at = items.findIndex((x) => x.id === id), item = items[at];
+    if (!item) continue;
+    if (item.refused || under(item, items.slice(0, at)).some((u) => stuck.has(u))) { stuck.add(id); if (id === until) return { queued: true }; continue; }
+    const r = await go(item);
+    if (r.queued) return r;
+    if (r.refused) stuck.add(id); else count.sent++;
+    if (id === until) return r;
+  }
+  return undefined;
+}
+
+/** Send what waits; how many arrived. */
+export async function flush(): Promise<number> {
+  const count = { sent: 0 };
+  await Promise.all(LANES.map((lane) => pending().some((x) => laneOf(x) === lane) && alone(lane, () => round(lane, undefined, count))));
+  return count.sent;
+}
+
+/** Out of the line, to change or delete it, with all that stand on it: null when it was sent meanwhile (a send that is
+ *  running ends first). */
+export async function take(id: string): Promise<Item | null> {
+  const found = pending().find((x) => x.id === id);
+  if (!found) return null;
+  return alone(laneOf(found), async () => {
+    const now = pending().find((x) => x.id === id), item = now ? (await whole(now))?.item ?? now : null;
+    if (now) for (const x of chain(id)) drop(x.id);
     return item;
   });
 }
 
-/** The user asks for one that was refused to be sent again. */
-export function again(id: string): Promise<number> {
+/** The user asks for one that was refused to be sent again; body: with this changed in it. */
+export function again(id: string, body?: any): Promise<number> {
   const item = pending().find((x) => x.id === id);
-  if (item?.refused) put({ ...item, refused: undefined });
+  if (item?.refused) change(id, { refused: undefined, ...(body && item.body ? { body: { ...item.body, ...body } } : {}) });
   return flush();
+}
+
+/** Contents in the database that no item of the line names (the page went away between the two writes). */
+export async function sweepLine(): Promise<void> {
+  try {
+    const known = new Set(pending().map((x) => x.id)), left = (await box.ids()).filter((id) => !known.has(id) && !fresh.has(id));
+    await box.remove(left);
+  } catch { /* the next time */ }
+}
+/** Everything that waits, for good (the user chose it). */
+export async function clearLine(): Promise<void> {
+  try { save([]); } catch { /* storage is off */ }
+  await box.clear();
 }

@@ -1,19 +1,7 @@
 // The way of a typed text to the server: it leaves this browser only when it has arrived, and arrives once.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-
-registerHooks({ resolve: (name, context, next) => next(/^\.\.?\//.test(name) && !/\.m?[jt]s$/.test(name) ? name + ".ts" : name, context) });
-
-const store = new Map<string, string>();
-let full = false;
-(globalThis as any).localStorage = {
-  getItem: (k: string) => store.get(k) ?? null,
-  setItem: (k: string, v: string) => { if (full) throw new Error("QuotaExceededError"); store.set(k, String(v)); },
-  removeItem: (k: string) => { store.delete(k); },
-  key: (i: number) => [...store.keys()][i] ?? null,
-  get length() { return store.size; },
-};
+import { disks, local as store, state } from "./fakeBrowser.mts";
 
 // A small server: answers as told, does a create or capture once per id, checks the hash of a save.
 type Call = { path: string; body: any };
@@ -51,7 +39,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
   return answer(200, { path: body.path, text: body.text, hash: "h:" + body.text });
 };
 
-const { capture, flush, pending, again, take } = await import("../src/lib/queue.ts");
+const { capture, chain, flush, hold, isWaiting, landedAt, onArrived, pending, putBack, again, take, waitingPath } = await import("../src/lib/queue.ts");
 const drafts = await import("../src/lib/drafts.ts");
 const browser = await import("../src/lib/browser.ts");
 let brains = 0;
@@ -64,7 +52,7 @@ const { putIn, addLater, sendPicture } = await import("../src/lib/pictures.ts");
 const { onScreen } = drafts;
 const item = (text: string) => ({ kind: "capture" as const, text, note: "", target: "inbox" });
 
-beforeEach(() => { store.clear(); full = false; wrong = ""; calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
+beforeEach(() => { store.clear(); disks.clear(); state.full = state.noRoom = false; wrong = ""; calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
 
 test("offline captures wait and go once when the server is there", async () => {
   mode = "down";
@@ -169,7 +157,7 @@ test("two flushes at once send each text once", async () => {
 });
 
 test("no room in the browser: the caller hears it", async () => {
-  mode = "down"; full = true;
+  mode = "down"; state.full = true;
   await assert.rejects(capture(item("x")));
 });
 
@@ -202,13 +190,13 @@ test("two brains at one address: neither gets the other's texts", async () => {
 
 test("no room in the browser: a draft lives in this tab, is sent, and the page knows it is only here", async () => {
   notes.set("notes/full.md", "old");
-  full = true;
+  state.full = true;
   assert.equal(drafts.keep("notes:notes/full.md", { text: "typed", hash: "h:old" }), false);
   assert.deepEqual([drafts.stored("notes:notes/full.md"), browser.onlyHere(), drafts.kept("notes:notes/full.md")?.text], [false, true, "typed"]);
   assert.equal(await resend(), 1);
   assert.deepEqual([notes.get("notes/full.md"), browser.onlyHere(), drafts.allKept("").length], ["typed", false, 0]);
   drafts.keep("notes:notes/full.md", { text: "again", hash: "" });
-  full = false;
+  state.full = false;
   drafts.keep("notes:notes/full.md", { text: "again, with room", hash: "" });
   assert.deepEqual([drafts.stored("notes:notes/full.md"), browser.onlyHere()], [true, false]);
 });
@@ -323,7 +311,19 @@ test("a picture that arrives late goes where it was pasted, also into a note tha
   assert.equal(calls.at(-1)!.body.text, "![[p.png]]\n[[gone]]\n");
   mode = "lost";
   setTimeout(() => { mode = "ok"; }, 5);
-  assert.equal(await sendPicture(new File(["x"], "p.png", { type: "image/png" }), false, [20, 20]), "![[p.png]]");
+});
+
+test("a picture pasted without a connection: the note names it at once, it is sent later under that name", async () => {
+  mode = "down";
+  const text = await sendPicture(new File(["x"], "p.jpeg", { type: "image/jpeg" }), true), name = text.slice(3, -2);
+  assert.match(name, /^image-\d{4}-\d\d-\d\d-\d{6}-[0-9a-z]{6}\.jpeg$/);
+  assert.equal(await flush(), 0);
+  mode = "ok";
+  assert.equal(await flush(), 1);
+  const sent = new URL(calls.at(-1)!.path, "http://x").searchParams;
+  assert.deepEqual([sent.get("as"), sent.get("private"), sent.get("id") + ".jpeg"], [name, "1", name]);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal([...disks.values()].reduce((n, d) => n + d.stores.get("rows")!.size, 0), 0);  // its content is gone from here
 });
 
 test("a form typed on an older version: only what the user changed, both notes stay", () => {
@@ -339,4 +339,132 @@ test("a kept text goes on, asks, or is done", () => {
   assert.equal(drafts.compare(d, "mine", "2"), "none");
   assert.equal(drafts.compare(d, "old", "1"), "goOn");
   assert.equal(drafts.compare(d, "newer", "2"), "ask");
+});
+
+// ---- changes on changes ----
+const act = (panel: string, action: string, body: any, text = "x") => capture({ kind: "act", panel, action, body, text, note: "", target: "" });
+const real = globalThis.fetch;
+/** A server with tasks that have versions and a plan; each op is done once. */
+function board() {
+  const tasks = new Map<string, any>(), done = new Map<string, any>(), log: string[] = [];
+  let version = 0;
+  (globalThis as any).fetch = async (path: string, init: any) => {
+    if (mode === "down") throw new TypeError("no network");
+    const body = JSON.parse(init.body), answer = (status: number, data: any) => { if (mode === "lost") throw new TypeError("lost"); return new Response(JSON.stringify(data), { status }); };
+    if (path === "/api/files/attach") return answer(200, {});
+    if (done.has(body.op)) return answer(200, { ...done.get(body.op), again: true });
+    log.push(path.slice(5));
+    if (path === "/api/notes/create") { const made = { path: `notes/n${++version}.md`, text: body.text, hash: "h" + version }; done.set(body.op ?? body.id, made); return answer(200, made); }
+    if (path === "/api/tasks/addTask") { const t = { path: `tasks/t${++version}.md`, hash: "h" + version, title: body.title }; tasks.set(t.path, t); done.set(body.op, { made: { ...t } }); return answer(200, { made: t }); }
+    const t = tasks.get(body.path);
+    if (!t) return answer(404, { error: "notFound" });
+    if (t.hash !== body.hash) return answer(409, { error: "changedMeanwhile" });
+    Object.assign(t, body, { hash: "h" + ++version });
+    delete (t as any).op;
+    if (path === "/api/tasks/trashTask") tasks.delete(t.path);
+    done.set(body.op, { made: { path: t.path, hash: t.hash } });
+    return answer(200, { made: { path: t.path, hash: t.hash } });
+  };
+  return { tasks, log, end: () => { globalThis.fetch = real; } };
+}
+
+test("a task made here and changed twice before the server has seen it: the changes go to the task it became", async () => {
+  const b = board();
+  try {
+    mode = "down";
+    await act("tasks", "addTask", { title: "job" });
+    const path = waitingPath("tasks", pending()[0].id);
+    assert.ok(isWaiting(path));
+    await act("tasks", "editTask", { path, hash: "", due: "2026-12-30" });
+    await act("tasks", "moveTask", { path, hash: "", status: "active" });
+    mode = "lost";
+    await flush(); await flush();
+    mode = "ok";
+    await flush();
+    assert.equal(pending().length, 0);
+    assert.deepEqual([...b.tasks.values()].map((t) => [t.title, t.due, t.status]), [["job", "2026-12-30", "active"]]);
+    assert.equal(b.log.filter((x) => x === "tasks/addTask").length, 1);
+  } finally { b.end(); }
+});
+
+test("a change of a thing that changed elsewhere is refused, holds back what stands on it, and nothing else", async () => {
+  const b = board();
+  try {
+    await act("tasks", "addTask", { title: "a" }); await act("tasks", "addTask", { title: "b" });
+    const [one, two] = [...b.tasks.values()].map((t) => ({ path: t.path, hash: t.hash }));
+    b.tasks.get(one.path).hash = "agent";
+    mode = "down";
+    await act("tasks", "moveTask", { ...one, status: "done" }); await act("tasks", "trashTask", { ...one });
+    await act("tasks", "moveTask", { ...two, status: "done" });
+    mode = "ok";
+    assert.equal(await flush(), 1);
+    assert.deepEqual(pending().map((x) => [x.action, x.refused]), [["moveTask", "changedMeanwhile"], ["trashTask", undefined]]);
+    assert.equal(chain(pending()[0].id).length, 2);
+    assert.equal(await again(pending()[0].id, { hash: "agent" }), 2);  // the user wants it all the same
+    assert.deepEqual([...b.tasks.keys()], [two.path]);
+  } finally { b.end(); }
+});
+
+test("made here and deleted again before it was sent: nothing goes out; Undo brings it back", async () => {
+  hold(true);
+  await act("tasks", "addTask", { title: "never" }, "never");
+  await act("plans", "add", { text: "milk", day: "2026-12-27" });
+  const [task, item] = pending(), path = waitingPath("tasks", task.id);
+  await act("tasks", "editTask", { path, hash: "", due: "2026-12-30" });
+  const r = await act("tasks", "trashTask", { path, hash: "" });
+  assert.deepEqual(r.dropped?.map((x) => x.action), ["addTask", "editTask"]);
+  await act("plans", "setDone", { of: item.id, day: "2026-12-27", line: -1, text: "milk", done: true });
+  assert.equal((await act("plans", "deleteItem", { of: pending().at(-1)!.id, day: "2026-12-27", line: -1, text: "milk" })).dropped?.length, 2);
+  assert.deepEqual([pending().length, calls.length], [0, 0]);
+  putBack(r.dropped!);
+  assert.equal(pending().length, 2);
+  hold(false); mode = "lost";
+  await flush();  // it may have arrived: a delete has to go too
+  mode = "down";
+  assert.equal((await act("tasks", "trashTask", { path, hash: "" })).queued, true);
+});
+
+test("a note typed on while it waits: the text goes to the note it became, also from another tab", async () => {
+  mode = "down";
+  await capture({ kind: "note", text: "first", note: "", target: "notes", id: "aaaaaaaa-1" });
+  const path = waitingPath("notes", "aaaaaaaa-1");
+  drafts.keep("notes:" + path, { text: "first and second", hash: "" });
+  store.set(`${browser.ours("draft.")}notes:${path}\nT`, JSON.stringify({ text: "of T", hash: "", at: 1 }));
+  assert.equal(await resend(), 0);
+  let told: any = null;
+  const stop = onArrived((x, _, made) => { told = [x.id, made]; });
+  mode = "ok";
+  await flush();
+  stop();
+  const made = landedAt(path)!;
+  assert.deepEqual(told, ["aaaaaaaa-1", { path: "notes/0.md", hash: "h:first" }]);
+  assert.deepEqual([made.path, drafts.kept("notes:notes/0.md")], ["notes/0.md", { ...drafts.kept("notes:notes/0.md"), text: "first and second", hash: "h:first" }]);
+  assert.equal(drafts.allKept("notes:notes/0.md").length, 2);
+  store.delete(`${browser.ours("draft.")}notes:notes/0.md\nT`);
+  drafts.keep("notes:" + path, { text: "typed late in a tab that did not know", hash: "" });
+  drafts.forget("notes:notes/0.md");
+  await resend();
+  assert.equal(notes.get("notes/0.md"), "typed late in a tab that did not know");
+});
+
+test("files and long texts wait in the browser's database; one it lost says so", async () => {
+  mode = "down";
+  await capture({ kind: "file", text: "a.pdf", note: "", target: "inbox", id: "file-0001" }, new File(["PDF bytes"], "a.pdf"));
+  state.full = true;
+  await assert.rejects(act("plans", "add", { text: "x" }));  // no room at all
+  state.full = false;
+  assert.deepEqual(pending().map((x) => [x.text, x.big]), [["a.pdf", true]]);
+  disks.get("brainLine")!.stores.get("rows")!.clear();
+  mode = "ok";
+  assert.equal(await flush(), 0);
+  assert.equal(pending()[0].refused, "lostHere");
+});
+
+test("the line of 0.31 is taken over, once, before what is new", async () => {
+  mode = "down";
+  await capture(item("new"));
+  store.set(browser.ours("captureQueue"), JSON.stringify([{ id: "bbbbbbbb-1", kind: "plan", text: "old", note: "", target: "2026-12-27", at: "2026-12-27T10:00:00Z" }]));
+  assert.deepEqual(pending().map((x) => x.text), ["old", "new"]);
+  assert.equal(store.has(browser.ours("captureQueue")), false);
+  assert.equal(pending().length, 2);
 });

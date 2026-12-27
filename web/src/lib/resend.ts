@@ -4,17 +4,18 @@
 import { later } from "./api";
 import { allKept, forgetEntry, free, lookAround } from "./drafts";
 import { put, settled } from "./saver";
-import { capture } from "./queue";
+import { capture, isWaiting, settleNames } from "./queue";
 
 const refused = new Set<string>();  // not asked again until the text changes
 
 export async function resend(): Promise<number> {
   await lookAround();
+  settleNames();
   let sent = 0;
   for (const panel of ["notes", "files"] as const) {
     for (const entry of allKept(panel + ":")) {
       const { name, draft, key } = entry, mark = key + draft.at;
-      if (refused.has(mark)) continue;
+      if (refused.has(mark) || isWaiting(name)) continue;  // its note is in the line first
       await settled(name);
       if (!free(entry)) continue;  // looked at now: opened meanwhile, it is its screen's
       try {

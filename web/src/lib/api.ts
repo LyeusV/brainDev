@@ -68,13 +68,9 @@ export const api = {
   panel: <T = any>(name: string, query: Record<string, string> = {}, limit?: number) =>
     call<T>("GET", `/api/${name}` + (Object.keys(query).length ? "?" + new URLSearchParams(query) : ""), undefined, limit),
   act: <T = any>(panel: string, action: string, body: unknown = {}, limit?: number) => call<T>("POST", `/api/${panel}/${action}`, body, limit),
-  /** A picture for a note; the answer is the text that shows it there. id: sent again, it is kept once. */
-  attach: async (file: File, isPrivate: boolean, id: string): Promise<string> => {
-    const type = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
-    const name = /\.\w+$/.test(file.name) ? file.name : `image.${type}`;
-    const out = await call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name, id, private: isPrivate ? "1" : "" }), file, fileMs(file));
-    return `![[${out.name}]]`;
-  },
+  /** A picture for a note, under the name this page gave it (file.name). id: sent again, it is kept once. */
+  attach: (file: File, isPrivate: boolean, id: string) =>
+    call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name: file.name, as: file.name, id, private: isPrivate ? "1" : "" }), file, fileMs(file)),
   upload: <T = any>(file: File, query: Record<string, string>) =>
     call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file, fileMs(file)),
 };

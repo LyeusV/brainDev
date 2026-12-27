@@ -3,7 +3,6 @@
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
-  import { api } from "../lib/api";
   import Waiting from "../components/Waiting.svelte";
   import { t, errorText, fmt } from "../lib/i18n";
   import { capture, drop, type Item } from "../lib/queue";
@@ -53,15 +52,17 @@
     busy = true;
     try {
       sent = 0;
-      let last = "";
+      let last = "", waits = 0;
       while (files.length) {  // one by one: what is already sent leaves the list, a failure keeps the rest
         const f = files[0];
         if (!ids.has(f)) ids.set(f, newId());
-        last = (await api.upload(f, { target, note: text.trim() ? "" : note.trim(), id: ids.get(f)! })).saved;
+        const id = ids.get(f)!, r = await capture({ id, kind: "file", text: f.name, note: text.trim() ? "" : note.trim(), target }, f);
+        if (r.refused) { drop(id); throw { code: r.refused }; }
         files = files.slice(1);
-        sent++;
+        if (r.queued) waits++; else { last = r.saved ?? ""; sent++; }
       }
-      if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); p.reload(); }
+      if (waits) show(t("capture.queued"));
+      else if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); }
     } catch (err) { show(errorText(err), "error"); return; } finally { busy = false; }
     if (!text.trim()) { note = ""; return; }
     const id = newId(), mine = { text: text.trim(), note: note.trim() };
@@ -73,7 +74,7 @@
       else if (r.refused) {
         if (!text.trim() && !note.trim()) { drop(id); ({ text, note } = mine); }  // else it stays in the list below, marked
         show(errorText({ code: r.refused }), "error");
-      } else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); p.reload(); }
+      } else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); }
     } catch (err) {  // not kept here either: back into the form, before what was typed meanwhile
       text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note;
       show(errorText(err), "error");
@@ -106,7 +107,7 @@
   <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
     </div>
 </form>
-<Waiting kinds={["capture"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
+<Waiting kinds={["capture", "file"]} formFull={() => !!text.trim()} onEdit={takeBack} />
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>

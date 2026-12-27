@@ -1,15 +1,14 @@
 <script lang="ts">
   // Plans: a quick add line with the week under it (Enter adds to the chosen day), what is late, and the days' plan
   // items (plans/plan-<day>.md). A click on an item opens it in TaskSheet; there it can become a task (Tasks screen).
-  import { panel, SHOWN } from "../lib/load.svelte";
-  import { api } from "../lib/api";
-  import { t, errorText, lang } from "../lib/i18n";
+  import { panel, change, SHOWN } from "../lib/load.svelte";
+  import { t, lang } from "../lib/i18n";
   import { nav, go } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
-  import { keep, adopt, forget, newId } from "../lib/drafts";
+  import { keep, adopt, forget } from "../lib/drafts";
   import { toHash } from "../lib/hash";
-  import { capture, drop, type Item } from "../lib/queue";
+  import type { Item } from "../lib/queue";
   import Waiting from "../components/Waiting.svelte";
   import TaskSheet, { type Draft } from "../components/TaskSheet.svelte";
 
@@ -20,7 +19,6 @@
   let when = $state("");
   let shownDay = "";
   let readOnly = $derived(!!nav.status?.readOnly);
-  let locked = $derived(readOnly || !!p.data?.kept);  // kept on this device: to read; new items still go into the line
   // The add line is there at once, also without a connection: until the server has answered, today is this device's.
   const deviceDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   let here = $state(deviceDay());
@@ -47,22 +45,10 @@
     e.preventDefault();
     if (!text.trim() || !when) return;
     const entry = text.trim(), day = when;
-    const id = newId(), row = { line: -1, text: entry, done: false, notes: "", pending: id };
-    p.data?.days.find((d: any) => d.day === day)?.items.push(row);
-    const take = p.ask(), going = capture({ id, kind: "plan", text: entry, note: "", target: day });
-    text = "";  // the queue has it (lib/queue.ts): the box is free for the next one
-    try {
-      const r = await going;
-      if (r.out) take(r.out);
-      else for (const d of p.data?.days ?? []) d.items = d.items.filter((x: any) => x.pending !== id);  // it is in the waiting list now
-      if (r.queued) show(t("capture.queued"));
-      else if (r.refused) { if (!text.trim()) { drop(id); text = entry; } show(errorText({ code: r.refused }), "error"); }
-      else if (day !== today) show(t("tasks.added", { day: `${dayName(day)} · ${day}` }), "ok");
-    } catch (err) {  // not kept here either: back into the box, before what was typed meanwhile
-      text = [entry, text].filter((x) => x.trim()).join(" ");
-      show(errorText(err), "error");
-      p.reload();
-    }
+    text = "";  // the line has it (lib/queue.ts): the box is free for the next one
+    const out = await send("add", { text: entry, day }, entry);
+    if (!out) text = [entry, text].filter((x) => x.trim()).join(" ");  // refused, or not kept here either: before what was typed meanwhile
+    else if (day !== today) show(t("tasks.added", { day: `${dayName(day)} · ${day}` }), "ok");
   }
   function takeBack(item: Item) { text = item.text; when = item.target; }
   function addKeys(e: KeyboardEvent) {  // Alt + up/down: day after/before without leaving the text
@@ -70,65 +56,69 @@
   }
 
   // --- plan items ---
-  async function toggle(day: string, i: any, done: boolean) {
-    i.done = done;
-    await send("setDone", { day, line: i.line, text: i.text, done }, () => { i.done = !done; });
-  }
-  /** Off the list at once. Returns what puts it back when the server refuses or cannot be reached. */
-  function hide(day: any, i: any): () => void {
-    day.items = day.items.filter((x: any) => x !== i);
-    return () => { day.items = [...day.items, i].sort((a: any, b: any) => a.line - b.line); };
-  }
+  /** Which item a change is about; of: the change of this page it stands on (lib/queue.ts). */
+  const about = (day: any, i: any) => ({ day: day.day, line: i.line, text: i.text, ...(i.op ? { of: i.op } : {}) });
+  const toggle = (day: any, i: any, done: boolean) => send("setDone", { ...about(day, i), done }, i.text);
   async function removeItem(day: any, i: any) {
-    const out = await send("deleteItem", { day: day.day, line: i.line, text: i.text }, hide(day, i));
-    if (out?.trashed) undoable(t("tasks.deleted"), out.trashed, p.reload);
+    const out = await send("deleteItem", about(day, i), i.text);
+    if (out) undoable(t("tasks.deleted"), out, p.reload);
   }
 
   // --- the panel ---
-  // lost: what a save without an answer changed; it may have arrived. All that is then sent again under the same id (ids),
-  // and the server changes what the first one made (web/panels/plans.py asMade).
-  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean; lost?: string[]; ids: Record<string, string> };
+  type Open = { name: string; start: Draft; day: any; item: any; gone?: boolean };
   let sheet = $state<Open | null>(null);
   const startOf = (day: any, i: any): Draft => ({ kind: "item", title: i.text, notes: i.notes ?? "", date: day.day, status: i.done ? "done" : "open",
     project: "", doneWhen: "", proof: "" });
   function openItem(day: any, i: any) {
-    if (i.pending) return;
-    sheet = { name: day.day + ":" + i.text, day, item: i, start: startOf(day, i), ids: { item: newId(), task: newId() } };
+    if (!i.group) sheet = { name: day.day + ":" + i.text, day, item: i, start: startOf(day, i) };
   }
   async function saveSheet(d: Draft): Promise<boolean> {
-    const { day, item: i, start, gone, lost, ids } = sheet!;
-    const id = ids[JSON.stringify(d)] ??= newId();  // of a new one: the same text sent again is added once
-    if (gone && d.kind === "item") return !!(await send("add", { id, text: d.title, notes: d.notes, done: d.status === "done", day: d.date || today }));
-    if (gone) {  // deleted elsewhere: a new task note
-      try { await api.act("tasks", "addTask", { id, title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }); return true; }
-      catch (err) { show(errorText(err), "error"); return false; }
-    }
+    const { name, day, item: i, start, gone } = sheet!;
+    const form = { name: "form:" + name, was: JSON.stringify(start), mine: JSON.stringify(d) };
+    if (gone && d.kind === "item") return !!(await send("add", { text: d.title, notes: d.notes, done: d.status === "done", day: d.date || today }, d.title));
+    if (gone) return !!(await change("tasks", "addTask", { title: d.title, notes: d.notes, due: d.date, project: d.project, doneWhen: d.doneWhen }, d.title));  // deleted elsewhere: a new task note
     if (d.kind === "task") {
-      const out = await send("promote", { id: ids.task, itemId: ids.item, day: day.day, line: i.line, text: i.text, title: d.title, notes: d.notes,
-        due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, wasNotes: start.notes });
+      const { of, ...where } = about(day, i);
+      const out = await send("promote", { ...where, ...(of ? { itemId: of } : {}), title: d.title, notes: d.notes,
+        due: d.date, status: d.status, project: d.project, doneWhen: d.doneWhen, proof: d.proof, wasNotes: start.notes }, d.title);
       if (!out) findAgain();
       if (out) show(t("taskSheet.promoted"), "ok", { label: t("open"), run: () => go("tasks") });
       return !!out;
     }
-    const body: any = { id: ids.item, day: day.day, line: i.line, text: i.text };
-    const sent = (key: string) => !!lost?.includes(key);
-    if (sent("newText") || d.title !== start.title) body.newText = d.title;  // only what was changed here
-    if (sent("done") || d.status !== start.status) body.done = d.status === "done";
-    if (sent("notes") || d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
-    if (d.date && (sent("newDay") || d.date !== day.day)) body.newDay = d.date;
-    if (Object.keys(body).length === 4) return true;
-    const out = await send("editItem", body);
-    if (!out) findAgain(Object.keys(body));
-    if (out && body.newDay && body.newDay !== day.day) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
+    const body: any = about(day, i), same = Object.keys(body).length;
+    if (d.title !== start.title) body.newText = d.title;  // only what was changed here
+    if (d.status !== start.status) body.done = d.status === "done";
+    if (d.notes !== start.notes) Object.assign(body, { notes: d.notes, wasNotes: start.notes });
+    if (d.date && d.date !== day.day) body.newDay = d.date;
+    if (Object.keys(body).length === same) return true;
+    const out = await send("editItem", body, d.title, { form });
+    if (!out) findAgain();
+    if (out && body.newDay) show(t("tasks.moved", { day: `${dayName(body.newDay)} · ${body.newDay}` }), "ok");
     return !!out;
   }
-  function findAgain(sent: string[] = []) {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
-    if (sheet && p.lost) sheet.lost = [...(sheet.lost ?? []), ...sent];
-    if (!sheet || p.lost || p.error) return;
-    const { day, item } = sheet;
-    const now = [...(p.data?.days ?? []), ...(p.data?.older ?? [])].find((x: any) => x.day === day.day), found = now?.items.find((x: any) => x.text === item.text);
-    if (found) Object.assign(sheet, { day: now, item: found, start: startOf(now, found), lost: undefined, ids: { ...sheet.ids, item: newId() } });
+  function find(name: string): Open | null {
+    for (const day of [...(p.data?.days ?? []), ...(p.data?.older ?? [])]) {
+      const item = day.items.find((x: any) => day.day + ":" + x.text === name);
+      if (item) return { name, day, item, start: startOf(day, item) };
+    }
+    return null;
+  }
+  function findAgain() {  // refused, the data is new: the item may stand on another line or have other notes now; the next Save goes there
+    if (!sheet || p.error) return;
+    const now = find(sheet.day.day + ":" + sheet.item.text);
+    if (now) Object.assign(sheet, now, { name: sheet.name });
     else { sheet.gone = true; show(t("taskSheet.gone"), "error"); }
+  }
+  /** A change that waited, into its form again: on what is there now; both notes stay when both were changed. */
+  async function formAgain(x: Item) {
+    const { name, was, mine } = x.form!;
+    keep(name, { text: mine, hash: was });
+    await p.reload();
+    const now = find(name.slice(5));
+    if (now) { sheet = now; return; }
+    const start = JSON.parse(was) as Draft;
+    sheet = { name: name.slice(5), day: { day: start.date }, item: { text: start.title, line: -1 }, start, gone: true };
+    show(t("taskSheet.gone"), "error");
   }
   function deleteSheet() {
     const { day, item } = sheet!;
@@ -151,26 +141,27 @@
     document.getElementById("day-" + d)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   async function toTomorrow(day: any) {  // the evening's button: what is not done goes to the next day
-    const out = await send("moveOpen", { day: day.day, newDay: shift(today, 1) });
-    if (out) show(t("tasks.movedTomorrow", { n: out.moved }), "ok");
+    const out = await send("moveOpen", { day: day.day, newDay: shift(today, 1) }, day.day);
+    if (out?.moved) show(t("tasks.movedTomorrow", { n: out.moved }), "ok");
   }
   async function toToday(day: any, i: any) {
-    const out = await send("editItem", { day: day.day, line: i.line, text: i.text, newDay: today }, hide(day, i));
+    const out = await send("editItem", { ...about(day, i), newDay: today }, i.text);
     if (out) show(t("tasks.movedToday"), "ok");
   }
 </script>
 
 {#snippet row(day: any, i: any, fromPast: boolean)}
-  <li class="row" class:pending={i.pending}>
-    <input class="tick" type="checkbox" checked={i.done} disabled={locked || i.pending} aria-label={i.text}
-      onchange={(e) => toggle(day.day, i, (e.target as HTMLInputElement).checked)} />
-    <button class="rowMain" onclick={() => openItem(day, i)} disabled={i.pending}>
+  <li class="row" class:pending={i.group}>
+    <input class="tick" type="checkbox" checked={i.done} disabled={readOnly || i.group} aria-label={i.text}
+      onchange={(e) => toggle(day, i, (e.target as HTMLInputElement).checked)} />
+    <button class="rowMain" onclick={() => openItem(day, i)} disabled={i.group}>
       <span class="rowText" class:done={i.done}>{i.text}</span>
       {#if i.notes}<span class="rowNotes">{i.notes}</span>{/if}
+      {#if i.waits}<span class="rowNotes notSent">{t("waiting.notSent")}</span>{/if}
       {#if fromPast}<span class="rowNotes">{dayName(day.day)} · {name(day)}</span>{/if}
     </button>
-    {#if fromPast && !locked}<button class="pick toToday" onclick={() => toToday(day, i)}>{t("tasks.toToday")}</button>{/if}
-    {#if !locked && !i.pending && !fromPast}
+    {#if fromPast && !readOnly && !i.group}<button class="pick toToday" onclick={() => toToday(day, i)}>{t("tasks.toToday")}</button>{/if}
+    {#if !readOnly && !i.group && !fromPast}
       <button class="iconBtn del" title={t("tasks.delete")} aria-label={t("tasks.delete")} onclick={() => removeItem(day, i)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg>
       </button>
@@ -185,11 +176,11 @@
       <h2>{dayName(day.day)}</h2>
       <a class="dayFile" href={toHash("notes", day.path)} title={t("taskSheet.openNote")} onclick={(e) => { e.preventDefault(); go("notes", day.path); }}>{name(day)}</a>
       {#if day.items.length}<span class="muted small count">{done}/{day.items.length}</span>{/if}
-      {#if day.today && !locked && day.rest}<button class="pick toTomorrow" title={t("tasks.toTomorrowHelp")} onclick={() => toTomorrow(day)}>{t("tasks.toTomorrow")}</button>{/if}
+      {#if day.today && !readOnly && day.rest}<button class="pick toTomorrow" title={t("tasks.toTomorrowHelp")} onclick={() => toTomorrow(day)}>{t("tasks.toTomorrow")}</button>{/if}
     </header>
     {#if day.today && day.items.length}<div class="progress" aria-hidden="true"><span style:width={`${(100 * done) / day.items.length}%`}></span></div>{/if}
     {#if day.items.length}
-      <ul class="rows">{#each day.items as i (i.pending ?? i.line + ":" + i.text)}{@render row(day, i, false)}{/each}</ul>
+      <ul class="rows">{#each day.items as i ((i.line < 0 ? i.op : i.line) + ":" + i.text)}{@render row(day, i, false)}{/each}</ul>
     {:else}<p class="muted small none">{t(day.busy ? "error.busy" : "tasks.none")}</p>{/if}
   </section>
 {/snippet}
@@ -204,7 +195,7 @@
     </button>
   </div>
 
-  <Waiting kinds={["plan"]} formFull={() => !!text.trim()} onEdit={takeBack} onSent={p.reload} />
+  <Waiting kinds={["plan"]} panels={["plans"]} formFull={() => !!text.trim()} onEdit={takeBack} onForm={formAgain} />
   <div class="days">
     {#if !readOnly}
       <form class="quick" onsubmit={add}>
@@ -234,11 +225,11 @@
       {#if late.length || older.length}
         <section class="day late">
           <header class="dayHead"><h2>{t("tasks.late")}</h2><span class="muted small count">{late.length + older.length}</span></header>
-          {#if late.length}<ul class="rows">{#each late as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>{/if}
+          {#if late.length}<ul class="rows">{#each late as x (x.day.day + ":" + (x.i.line < 0 ? x.i.op : x.i.line) + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>{/if}
           {#if older.length}
             <details class="settled older">
               <summary>{t("tasks.older", { n: older.length })}</summary>
-              <ul class="rows">{#each older as x (x.day.day + ":" + x.i.line + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
+              <ul class="rows">{#each older as x (x.day.day + ":" + (x.i.line < 0 ? x.i.op : x.i.line) + ":" + x.i.text)}{@render row(x.day, x.i, true)}{/each}</ul>
             </details>
           {/if}
         </section>
@@ -255,7 +246,7 @@
 </div>
 
 {#if sheet}
-  <TaskSheet name={sheet.name} start={sheet.start} projects={p.data?.projects ?? []} {today} readOnly={locked} onSave={saveSheet} onDelete={deleteSheet}
+  <TaskSheet name={sheet.name} start={sheet.start} projects={p.data?.projects ?? []} {today} {readOnly} onSave={saveSheet} onDelete={deleteSheet}
     onClose={() => (sheet = null)}
 openNote={() => { const path = sheet!.day.path; sheet = null; go("notes", path); }} />
 {/if}
@@ -307,6 +298,7 @@ openNote={() => { const path = sheet!.day.path; sheet = null; go("notes", path);
   .late .row { border-color: color-mix(in srgb, var(--c-warning) 30%, transparent); }
   .row > .tick { margin-top: 0.72rem; }
   .row.pending { opacity: 0.55; }
+  .notSent { color: var(--c-warningText, var(--c-textMuted)); font-style: italic; }
   .rowMain { flex: 1; min-width: 0; display: grid; gap: 0.1rem; text-align: left; background: none; border: none; padding: 0.65rem 0;
     color: var(--c-text); font: inherit; cursor: pointer; }
   .rowMain:hover .rowText { color: var(--c-primary); }

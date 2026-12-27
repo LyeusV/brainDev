@@ -5,6 +5,8 @@
   import { api } from "../lib/api";
   import { t, errorText, when } from "../lib/i18n";
   import { show } from "../lib/toast.svelte";
+  import { nav } from "../lib/nav.svelte";
+  import Waiting from "../components/Waiting.svelte";
   const p = panel("sync");
   let busy = $state(false);
   let running = $derived(!!p.data && (p.data.driveRunning || p.data.driveTestRunning));
@@ -31,18 +33,24 @@
                     : t("sync.warnDriveOld", { m: w.machine, time: w.time ?? t("never") });
   }
 
+  async function syncNow() {  // a first sync of a big brain takes minutes; without a connection it waits here
+    busy = true;
+    const r = await p.send("now", {}, t("sync.now"));
+    if (r?.queued) show(t("capture.queued"));
+    else if (r?.result) show(t("sync.done", { pulled: r.result.pulled, pushed: r.result.pushed ? t("sync.pushedYes") : t("sync.pushedNo") }), "ok");
+    busy = false;
+  }
   async function act(action: string) {
     busy = true;
     try {
-      const r = await api.act("sync", action, {}, 600_000);  // a first sync of a big brain takes minutes
-      p.data = r;
-      if (action === "now") show(t("sync.done", { pulled: r.result.pulled, pushed: r.result.pushed ? t("sync.pushedYes") : t("sync.pushedNo") }), "ok");
+      p.data = await api.act("sync", action, {}, 600_000);
     } catch (e) { show(errorText(e), "error"); p.reload(); }
     busy = false;
   }
 </script>
 
 <Head title={t("panel.sync")} onRefresh={p.reload} />
+<Waiting panels={["sync"]} />
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
   {@const d = p.data}
@@ -65,7 +73,7 @@
         <div class="muted small">{t("sync.lastPush")}: {when(d.lastPush)}</div></div>
     </div>
     <section class="card">
-      <div class="row wrap"><h2 class="grow">{t("sync.others")}</h2><button class="btn" disabled={busy} onclick={() => act("now")}>{t("sync.now")}</button></div>
+      <div class="row wrap"><h2 class="grow">{t("sync.others")}</h2><button class="btn" disabled={busy} onclick={syncNow}>{t("sync.now")}</button></div>
       {#if d.others?.length}
         <ul class="list">{#each d.others as o}
           <li class="row"><strong>{o.machine}</strong><span class="tag">{o.mode}</span>
@@ -97,8 +105,8 @@
       {#if d.lastDriveTest && !d.driveTestRunning}<p class="small">{d.lastDriveTest.time}: {t("sync.testResult", { copy: d.lastDriveTest.wouldChange.copy, delete: d.lastDriveTest.wouldChange.delete })}</p>{/if}
       {#if d.driveTestError && !d.driveTestRunning}<p class="small"><span class="tag error">{t("sync.failed")}</span> {d.driveTestError}</p>{/if}
       <div class="row wrap">
-        <button class="btn ghost" disabled={busy || running} onclick={() => act("driveTest")}>{d.driveTestRunning ? t("sync.driveTesting") : t("sync.driveTest")}</button>
-        <button class="btn" disabled={busy || running} onclick={() => act("driveNow")}>{d.driveRunning ? t("sync.driveRunning") : t("sync.driveNow")}</button>
+        <button class="btn ghost" disabled={busy || running || nav.offline} onclick={() => act("driveTest")}>{d.driveTestRunning ? t("sync.driveTesting") : t("sync.driveTest")}</button>
+        <button class="btn" disabled={busy || running || nav.offline} onclick={() => act("driveNow")}>{d.driveRunning ? t("sync.driveRunning") : t("sync.driveNow")}</button>
       </div>
     {/if}
   </section>

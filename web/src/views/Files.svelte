@@ -14,11 +14,16 @@
   import { keep, kept, stored, forget, adopt, compare, onScreen } from "../lib/drafts";
   import { Writer, settled, isOurs } from "../lib/saver";
   import { putIn, addLater } from "../lib/pictures";
+  import { SHOWN, change } from "../lib/load.svelte";
+  import { ops, view as ask } from "../lib/view";
+  import { overlay } from "../lib/overlay";
+  import { onArrived, onQueue } from "../lib/queue";
+  import Waiting from "../components/Waiting.svelte";
 
   type Entry = { name: string; path: string; dir: boolean; size: number; modified: number; text: boolean; shown: string; count: number };
-  type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[] };
+  type Dir = { kind: "dir"; path: string; entries: Entry[]; tree: string[]; kept?: number };
   type File = { kind: "file"; path: string; name: string; size: number; modified: number; private: boolean; text: string | null; hash: string;
-    notUtf8?: boolean; shown: string };
+    notUtf8?: boolean; shown: string; content?: string; kept?: number };
 
   let view = $state<Dir | File | null>(null);
   let tree = $state<string[]>([]);
@@ -32,7 +37,10 @@
   let broken = $state<string[] | null>(null);
   let readOnly = $derived(!!nav.status?.readOnly);
   let file = $derived(view?.kind === "file" ? (view as File) : null);
-  let dir = $derived(view?.kind === "dir" ? (view as Dir) : null);
+  let line = $state.raw(ops());  // what waits to be sent (lib/queue.ts)
+  $effect(() => onQueue(() => (line = ops())));
+  $effect(() => onArrived((x) => { if ((x.panel === "files" || x.panel === "trash") && !file) load(nav.arg); }));
+  let dir = $derived(view?.kind === "dir" ? (overlay("files", view, line) as Dir) : null);
   let dirty = $derived(!!file && file.text !== null && draft !== file.text);
   let isMd = $derived(!!file && file.path.toLowerCase().endsWith(".md"));
   let crumbs = $derived.by(() => {
@@ -44,6 +52,7 @@
   function flush() {
     if (!file || !writer || readOnly || conflict || file.text === null || draft === file.text) return;
     const name = "files:" + file.path, text = draft;
+    if (nav.offline) { show(stored(name) ? t("drafts.kept") : t("drafts.noRoom")); return; }
     writer.save(text).then(() => { if (kept(name)?.text === text) forget(name); show(t("saved"), "ok"); },
       () => (stored(name) ? show(t("drafts.kept")) : show(t("drafts.noRoom"), "error")));
   }
@@ -67,7 +76,7 @@
     flush();
     try {
       await settled("files:" + path);  // its own last save first
-      const v = await api.panel<Dir | File>("files", path ? { path } : {});
+      const v = await ask<Dir | File>("files", path ? { path } : {});
       if (mine !== turn) return;  // another place was chosen meanwhile
       if (file && file.path !== path) flush();  // the old one was still open for writing
       const d = v.kind === "file" && v.text !== null && !readOnly ? adopt("files:" + v.path) : null;
@@ -77,16 +86,16 @@
       saving = false;
       draft = what !== "none" ? d!.text : v.kind === "file" ? v.text ?? "" : "";
       view = v; error = ""; editing = what !== "none"; conflict = what === "ask";
-      if (what === "goOn") show(t("drafts.restored"));
+      if (what === "goOn" && !nav.offline) show(t("drafts.restored"));
       if (v.kind === "dir") tree = v.tree;
       const parts = (v.kind === "dir" ? v.path : v.path.split("/").slice(0, -1).join("/")).split("/").filter(Boolean);
       for (let i = 1; i <= parts.length; i++) opened[parts.slice(0, i).join("/")] = true;
       if (v.kind === "dir" && !v.path) loadBroken();
-      if (!tree.length) { const root = await api.panel<Dir>("files"); tree = root.tree; }
+      if (!tree.length) { const root = await ask<Dir>("files"); tree = root.tree; }
     } catch (e) { if (mine === turn) { if (view) flush(); error = errorText(e); view = null; } }
   }
   async function loadBroken() {  // every note is read for it: the page does not wait
-    try { broken = (await api.panel("files", { broken: "1" }, 120_000)).brokenLinks; } catch { broken = null; }
+    try { broken = (await ask("files", { broken: "1" }, 120_000)).brokenLinks; } catch { broken = null; }
   }
   function openPath(path: string) { go("files", path); }
   $effect(() => { const p = nav.arg; untrack(() => load(p)); });  // only the address reruns it, not the draft
@@ -99,6 +108,7 @@
 
   async function save() {
     if (!file || !writer || !dirty || saving || conflict) return;
+    if (nav.offline) { show(stored("files:" + file.path) ? t("drafts.kept") : t("drafts.noRoom")); return; }  // sent when the server is there
     saving = true;
     const path = file.path, text = draft, mine = writer;
     try {
@@ -138,7 +148,7 @@
     e.preventDefault();
     if (!a.dataset.wiki) return;  // [text](#part)
     try {
-      const to = await wikiTarget((await api.panel("notes")).notes, a.dataset.wiki, file?.path ?? ""), path = to.note ?? to.file;
+      const to = await wikiTarget((await ask("notes")).notes, a.dataset.wiki, file?.path ?? "", ask), path = to.note ?? to.file;
       if (path) go("files", path); else show(t("notes.missingLink", { name: a.dataset.wiki }));
     } catch (err) { show(errorText(err), "error"); }
   }
@@ -148,17 +158,17 @@
     if (!closed && file?.path === path) { draft = change(draft); if (!editing) save(); }  // Done was pressed before it arrived
     else addLater("files", path, insert, change);
   };
-  async function stopEdit() { if (dirty) await save(); if (!dirty) editing = false; }
+  async function stopEdit() { if (dirty) await save(); if (!dirty || nav.offline) editing = false; }
   async function trash() {
     if (!file || readOnly) return;
     if (dirty && !confirm(t("drafts.discard"))) return;
     draft = file.text ?? ""; conflict = false;
     const path = file.path, parent = path.split("/").slice(0, -1).join("/");
-    try {
-      const out = await api.act("files", "trash", { path });
-      go("files", parent);
-      undoable(t("notes.trashed", { name: path }), out.trashed, () => go("files", path));
-    } catch (e) { show(errorText(e), "error"); }
+    const out = await change("files", "trash", { path, hash: file.hash, content: file.content ?? "" }, path);  // one that changed elsewhere meanwhile is not deleted
+    if (!out) { load(path); return; }
+    forget("files:" + path);
+    go("files", parent);
+    undoable(t("notes.trashed", { name: path }), out, () => go("files", path));
   }
   function raw(f: File): string { return `/api/files/raw?path=${encodeURIComponent(f.path)}&v=${f.modified}`; }
   function size(n: number): string {
@@ -169,9 +179,16 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && editing && !isMd) { e.preventDefault(); save(); }
     if (e.key === "Escape" && editing && !(e.target as HTMLElement).closest(".cm-editor, textarea")) stopEdit();
   }
+  async function shownAgain() {  // the server is there again: what was typed meanwhile goes to it
+    if (dirty && !nav.offline && !view?.kept) { await save(); return; }
+    if (dirty && nav.offline) return;
+    const was = editing;
+    if (view?.kept || error || dir) { await load(nav.arg); if (dirty && !conflict && !nav.offline) { editing = was; await save(); } }
+  }
   $effect(() => {
     window.addEventListener("keydown", keys);
-    return () => { window.removeEventListener("keydown", keys); flush(); closed = true; };
+    window.addEventListener(SHOWN, shownAgain);
+    return () => { window.removeEventListener("keydown", keys); window.removeEventListener(SHOWN, shownAgain); flush(); closed = true; };
   });
 </script>
 
@@ -212,6 +229,7 @@
       {/each}
     </nav>
 
+    <Waiting panels={["files"]} onOpen={openPath} />
     {#if error}<div class="card"><p>{error}</p><button class="btn small" onclick={() => load(nav.arg)}>{t("retry")}</button></div>
     {:else if dir}
       {#if dir.path}

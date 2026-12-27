@@ -1,16 +1,12 @@
 <script lang="ts">
   import Head from "../components/Head.svelte";
   import { api } from "../lib/api";
+  import Waiting from "../components/Waiting.svelte";
   import { panel } from "../lib/load.svelte";
   import { nav } from "../lib/nav.svelte";
   import { show } from "../lib/toast.svelte";
   import { t, errorText, fmt } from "../lib/i18n";
-  import { RESTORED } from "../lib/undo";
   const p = panel("trash");
-  $effect(() => {  // an Undo pressed while this screen is open
-    window.addEventListener(RESTORED, p.reload);
-    return () => window.removeEventListener(RESTORED, p.reload);
-  });
   let readOnly = $derived(!!nav.status?.readOnly);
   let busy = $state(false);
   const PART = 1000;  // ids in one request
@@ -22,35 +18,34 @@
     const m = /^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})/.exec(stamp);
     return m ? `${m[1]} ${m[2]}:${m[3]}` : stamp;
   }
-  async function act(action: string, body: any, done: (out: any) => void, undo: () => void) {
-    try { const out = await api.act("trash", action, body); p.data = out; done(out); }
-    catch (err) { undo(); show(errorText(err), "error"); p.reload(); }
+  async function restore(item: any) {
+    const out = await p.send("restore", { id: item.id }, item.item || item.path);
+    if (out?.restored) show(t("trash.restored", { path: out.restored }), "ok");
   }
-  function restore(item: any) {
-    const before = p.data.items;
-    p.data.items = before.filter((x: any) => x !== item);
-    act("restore", { id: item.id }, (out) => show(t("trash.restored", { path: out.restored }), "ok"), () => (p.data.items = before));
+  // For good: only with the server there, never later from the line.
+  async function deleteNow(ids: string[]): Promise<boolean> {
+    try { const out = await api.act("trash", "deleteForever", { ids, confirm: true }); p.data = out; gone(out); return true; }
+    catch (err) { show(errorText(err), "error"); p.reload(); return false; }
   }
   function forever(item: any) {
     if (!confirm(t("trash.confirmOne", { path: item.item || item.path }))) return;
-    const before = p.data.items;
-    p.data.items = before.filter((x: any) => x !== item);
-    act("deleteForever", { ids: [item.id], confirm: true }, gone, () => (p.data.items = before));
+    deleteNow([item.id]);
   }
   async function emptyAll() {  // exactly the files shown here: one that came meanwhile stays
     const ids: string[] = p.data.items.map((x: any) => x.id);
     if (!confirm(t("trash.confirmAll", { n: ids.length }))) return;
     busy = true;
-    for (let i = 0; i < ids.length; i += PART) await act("deleteForever", { ids: ids.slice(i, i + PART), confirm: true }, gone, () => { i = ids.length; });
+    for (let i = 0; i < ids.length; i += PART) if (!(await deleteNow(ids.slice(i, i + PART)))) break;
     busy = false;
   }
   const gone = (out: any) => out.left ? show(t("trash.left", { n: out.left }), "error") : show(t("trash.deleted"), "ok");
 </script>
 
 <Head title={t("panel.trash")} onRefresh={p.reload}>
-  {#if p.data?.items.length && !readOnly}<button class="btn danger small" disabled={busy} onclick={emptyAll}>{t("trash.emptyAll")}</button>{/if}
+  {#if p.data?.items.length && !readOnly}<button class="btn danger small" disabled={busy || nav.offline} onclick={emptyAll}>{t("trash.emptyAll")}</button>{/if}
 </Head>
 <p class="muted small help">{t("trash.help")}</p>
+<Waiting panels={["trash"]} />
 {#if p.error}<div class="card">{p.error}</div>
 {:else if p.data}
   {#if !p.data.items.length}<div class="card"><p class="muted">{t("trash.empty")}</p></div>
@@ -65,7 +60,7 @@
           </div>
           {#if !readOnly}
             <button class="btn small" onclick={() => restore(item)}>{t("trash.restore")}</button>
-            <button class="btn danger small" onclick={() => forever(item)}>{t("trash.forever")}</button>
+            <button class="btn danger small" disabled={nav.offline} onclick={() => forever(item)}>{t("trash.forever")}</button>
           {/if}
         </li>
       {/each}

@@ -1,0 +1,76 @@
+// Service worker (server mode only). The page itself opens without a connection: it keeps the built page (html, scripts,
+// styles, fonts). The network goes first, so a new version and the login page are always seen; the kept page is used when
+// there is no answer. Pictures and PDFs in notes: when the server does not answer they come from what this device keeps
+// (lib/offline.ts, only when that is switched on; encrypted, lib/box.ts) or from those that wait to be sent (lib/queue.ts).
+// Nothing else under /api/ goes through here. Built into one file by vite.config.ts.
+import { Box } from "./lib/box";
+import { embedded, fileAt, rowOf, SHOWN, suffix, type Copy } from "./lib/kept";
+
+declare const VERSION: string, FILES: string[];  // put in by vite.config.ts
+const sw = self as any;
+const CACHE = "brainPage-" + VERSION;
+
+sw.addEventListener("install", (e: any) => {
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const page = await fetch("/", { cache: "reload" });
+    if (!page.ok || page.redirected) throw new Error("no page");
+    await cache.put("/", page);
+    await cache.addAll(FILES);
+    await sw.skipWaiting();
+  })());
+});
+
+sw.addEventListener("activate", (e: any) => {
+  e.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith("brainPage-") && name !== CACHE) await caches.delete(name);
+    await sw.clients.claim();
+  })());
+});
+
+const late = () => new Promise<undefined>((done) => setTimeout(done, 6000));
+
+async function page(request: Request): Promise<Response> {
+  const kept = await (await caches.open(CACHE)).match("/");
+  const net = fetch(request);
+  net.catch(() => {});
+  try {
+    const r = await (kept ? Promise.race([net, late()]) : net);
+    if (r && r.status < 500) return r;  // also a redirect to the login page
+    return kept ?? (await net);
+  } catch (err) {
+    if (kept) return kept;
+    throw err;
+  }
+}
+
+const there = async (name: string): Promise<boolean> => (await indexedDB.databases?.())?.some((d) => d.name === name) ?? true;  // do not make one by looking
+
+async function picture(url: URL): Promise<Response | null> {
+  const name = url.searchParams.get("name"), answer = (row: Uint8Array<ArrayBuffer> | undefined, path: string) => (row
+    ? new Response(row, { headers: { "Content-Type": SHOWN[suffix(path)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Brain-Kept": "1" } }) : null);
+  if (await there("brainOffline")) {
+    const box = new Box("brainOffline", () => ""), text = await box.text("list"), list: Copy | null = text ? JSON.parse(text) : null;
+    const f = list && (name ? embedded(list, name, url.searchParams.get("from") ?? "") : fileAt(list, url.searchParams.get("path") ?? ""));
+    const found = f && SHOWN[suffix(f[0])] ? answer((await box.get([rowOf(f)])).get(rowOf(f)), f[0]) : null;
+    if (found) return found;
+  }
+  const id = name && SHOWN[suffix(name)] ? name.slice(0, name.lastIndexOf(".")) : "";
+  return id && await there("brainLine") ? answer((await new Box("brainLine", () => "").get([id])).get(id), name!) : null;
+}
+
+async function raw(request: Request, url: URL): Promise<Response> {
+  const net = fetch(request.mode === "navigate" ? request.url : request, { credentials: "same-origin", redirect: "manual" });
+  net.catch(() => {});
+  const r = await Promise.race([net, late()]).catch(() => undefined);
+  if (r && r.type !== "opaqueredirect" && r.status < 500 && r.status !== 404) return r;
+  return (await picture(url).catch(() => null)) ?? r ?? net;
+}
+
+sw.addEventListener("fetch", (e: any) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (e.request.mode === "navigate" && url.pathname === "/") e.respondWith(page(e.request));
+  else if (url.pathname === "/api/files/raw") e.respondWith(raw(e.request, url));
+  else if (FILES.includes(url.pathname)) e.respondWith((async () => (await (await caches.open(CACHE)).match(url.pathname)) ?? fetch(e.request))());
+});

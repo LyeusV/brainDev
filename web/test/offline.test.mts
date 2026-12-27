@@ -1,134 +1,142 @@
-// What a device keeps to read without a connection: off by default, encrypted, gone when switched off, and shown like the
-// server's own answers.
+// What a device keeps to use without a connection: off by default, encrypted, gone when switched off, everything the page can
+// show, only what is new fetched, and shown like the server's own answers.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-
-registerHooks({ resolve: (name, context, next) => next(/^\.\.?\//.test(name) && !/\.m?[jt]s$/.test(name) ? name + ".ts" : name, context) });
-
-const local = new Map<string, string>();
-(globalThis as any).localStorage = {
-  getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, String(v)); },
-  removeItem: (k: string) => { local.delete(k); }, key: (i: number) => [...local.keys()][i] ?? null, get length() { return local.size; },
-};
-
-// As much of the browser's database as lib/offline.ts uses: two stores, a transaction that ends when nothing is asked any more.
-let disk: Map<string, Map<string, any>> | null = null, noRoom = false, beforeWrite: (() => void) | null = null;
-const later = (run: () => void) => setTimeout(run, 0);
-(globalThis as any).indexedDB = {
-  open() {
-    const r: any = {};
-    later(() => {
-      const fresh = !disk;
-      disk ??= new Map();
-      r.result = { createObjectStore: (n: string) => disk!.set(n, new Map()), close() {}, transaction(_: string[], mode: string) {
-        const tx: any = {}, undo = new Map([...disk!].map(([n, m]) => [n, new Map(m)]));
-        let open = 0;
-        const step = (run: () => any) => { const q: any = {}; open++; later(() => { q.result = run(); q.onsuccess?.(); open--; end(); }); return q; };
-        const end = () => { if (!open) later(() => { if (!open && !tx.over) { tx.over = true;
-          if (tx.failed) { disk = undo; tx.error = new Error("QuotaExceededError"); tx.onabort?.(); } else tx.oncomplete?.(); } }); };
-        tx.objectStore = (n: string) => ({ get: (k: string) => step(() => disk!.get(n)!.get(k)),
-          put: (v: any, k: string) => { assert.equal(mode, "readwrite"); if (n === "data" && noRoom) tx.failed = true; return step(() => disk!.get(n)!.set(k, v)); },
-          clear: () => step(() => disk!.get(n)!.clear()) });
-        end();
-        return tx;
-      } };
-      if (fresh) r.onupgradeneeded?.();
-      r.onsuccess?.();
-    });
-    return r;
-  },
-  deleteDatabase() { const r: any = {}; later(() => { disk = null; r.onsuccess?.(); }); return r; },
-};
+import { createHash } from "node:crypto";
+import { disks, local, state } from "./fakeBrowser.mts";
 
 const { setBrain } = await import("../src/lib/browser.ts");
 const offline = await import("../src/lib/offline.ts");
+const kept = await import("../src/lib/kept.ts");
+const { ApiError } = await import("../src/lib/api.ts");
 
-const note = (path: string, text: string, modified = 1) => ({ path, folder: path.split("/")[0], name: path, title: path, text, hash: "h", modified, private: path.startsWith("private/") });
+const sha = (data: string) => createHash("sha256").update(data).digest("hex").slice(0, 32);
 const day = (d: string, today: string) => ({ day: d, path: `plans/plan-${d}.md`, items: [{ line: 3, text: "item of " + d, done: false, notes: "" }], today: d === today, later: d > today, open: 1 });
-const sample = () => ({ digest: "d1", plans: { today: "2026-12-26", days: [day("2026-12-26", "2026-12-26"), day("2026-12-27", "2026-12-26"), day("2026-12-25", "2026-12-26")], older: [], openCount: 3, projects: [] },
-  tasks: { today: "2026-12-26", statuses: ["inbox", "active"], openCount: 2, projects: [], tasks: [{ path: "tasks/a.md", title: "a", status: "active", due: "2026-12-26", late: "today" }, { path: "tasks/b.md", title: "b", status: "inbox", due: "", late: "" }] },
-  notes: { folders: ["notes", "private"], notes: [note("notes/a.md", "x"), note("private/b.md", "y")] },
-  texts: { "notes/a.md": note("notes/a.md", "Işık giraffe text"), "private/b.md": note("private/b.md", "secret zebra", 2) } });
 
-let asked: any[];
-const server = async (query: any) => { asked.push(query); beforeWrite?.(); const s = sample(); return query.have === s.digest ? { digest: s.digest, same: true } : s; };
-beforeEach(async () => { local.clear(); disk = null; noRoom = false; beforeWrite = null; asked = []; offline.letGo(); setBrain("brainA"); await offline.switchOff(); });
+// A small server: files, the screens' answers.
+let files: Record<string, string>, asked: string[], down = "", part = 2;
+const screens: Record<string, any> = {
+  plans: { today: "2026-12-26", days: [day("2026-12-26", "2026-12-26"), day("2026-12-27", "2026-12-26"), day("2026-12-25", "2026-12-26")], older: [], openCount: 3, projects: [] },
+  tasks: { today: "2026-12-26", statuses: ["inbox", "active"], openCount: 2, projects: [], tasks: [{ path: "tasks/a.md", title: "a", status: "active", due: "2026-12-26", late: "today" }, { path: "tasks/b.md", title: "b", status: "inbox", due: "", late: "" }] },
+  usage: { sessionStart: { chars: 5 } }, graph: { nodes: ["giraffe"] } };
+const listed = () => Object.entries(files).map(([path, text], n) => [path, text.length, n + 1, /exe$/.test(path) ? "" : sha(text), text.split("\n")[0]]);
+const server = {
+  panel: async (name: string, query: Record<string, string>) => {
+    asked.push(name + (query.have ? "?have" : ""));
+    if (down === name) throw new ApiError("network");
+    if (name !== "offline") { if (!screens[name]) throw new ApiError("notFound", "", 404); return screens[name]; }
+    const digest = sha(JSON.stringify(files));
+    return query.have === digest ? { digest, same: true } : { digest, files: listed(), folders: ["attachments", "notes", "notes/deep", "private"] };
+  },
+  texts: async (paths: string[]) => {
+    asked.push("texts:" + paths.length);
+    if (down === "texts" && asked.filter((x) => x.startsWith("texts")).length > 1) throw new ApiError("network");
+    return { texts: Object.fromEntries(paths.slice(0, part).filter((p) => files[p] !== undefined).map((p) => [p, { text: files[p], hash: "h" + files[p].length, content: sha(files[p]) }])), left: paths.slice(part) };
+  },
+  raw: async (path: string) => { asked.push("raw:" + path); if (down === "raw") throw new ApiError("network"); return new TextEncoder().encode(files[path]) as Uint8Array<ArrayBuffer>; },
+};
+const rows = () => [...(disks.get(offline.DB)?.stores.get("rows") ?? new Map()).entries()];
+beforeEach(async () => {
+  local.clear(); Object.assign(state, { full: false, noRoom: false, beforeWrite: null }); asked = []; down = ""; offline.letGo(); setBrain("brainA");
+  files = { "notes/a.md": "Işık giraffe text", "notes/deep/b.md": "see ![[shot.png]]", "private/c.md": "secret zebra", "attachments/shot.png": "PNG", "notes/deep/shot.png": "other", "resources/setup.exe": "MZ" };
+  await offline.switchOff();
+});
 
 test("off by default: nothing is asked for, nothing is written", async () => {
   await offline.refresh(server, true);
-  assert.equal(offline.wanted(), false);
-  assert.equal(asked.length, 0);
-  assert.equal(await offline.load(), false);
-  assert.equal(await offline.info(), null);
+  assert.deepEqual([offline.wanted(), asked.length, await offline.load(), await offline.info(), disks.size], [false, 0, false, null, 0]);
 });
 
-test("on: kept without a readable text, read back without the server", async () => {
+test("on: everything is here, without a readable text, and read back without the server", async () => {
   await offline.switchOn(server);
-  const row = disk!.get("data")!.values().next().value, key = disk!.get("keys")!.values().next().value;
+  const key = [...disks.get(offline.DB)!.stores.get("keys")!.values()][0];
   assert.equal(key.key.extractable, false);
   await assert.rejects(crypto.subtle.exportKey("raw", key.key));
-  const bytes = Buffer.from(row.box).toString("latin1") + JSON.stringify({ ...row, box: 0 }) + JSON.stringify([...local]);
+  const bytes = rows().map(([id, r]) => id + Buffer.from(r.box).toString("latin1") + JSON.stringify({ ...r, box: 0 })).join() + JSON.stringify([...local]);
   for (const word of ["giraffe", "zebra", "notes/a.md", "item of"]) assert.ok(!bytes.includes(word), word);
-  assert.ok((await offline.info())!.size > 100);
+  assert.deepEqual([(await offline.info())!.files, (await offline.info())!.missing], [5, 0]);
   assert.equal(await offline.load(), true);
-  assert.equal(offline.answer("notes", { path: "private/b.md" }).text, "secret zebra");
-  assert.ok(offline.answer("notes", { path: "private/b.md" }).kept > 0);
-  assert.equal(offline.answer("notes", { path: "notes/other.md" }), undefined);
-  assert.equal(offline.answer("notes", { path: "constructor" }), undefined);
-  assert.equal(offline.answer("overview"), undefined);
+  const c = await offline.answer("notes", { path: "private/c.md" });
+  assert.deepEqual([c.text, c.title, c.private, c.kept > 0], ["secret zebra", "c", true, true]);
+  assert.deepEqual((await offline.answer("notes")).notes.map((n: any) => [n.path, n.folder, n.preview]).at(1), ["notes/deep/b.md", "notes/deep", "see ![[shot.png]]"]);
+  assert.equal(await offline.answer("notes", { path: "constructor" }), undefined);
+  assert.equal((await offline.answer("usage")).sessionStart.chars, 5);
+  assert.equal(await offline.answer("memory"), undefined);
+  const deep = await offline.answer("files", { path: "notes" });
+  assert.deepEqual(deep.entries.map((e: any) => [e.name, e.dir, e.count]), [["deep", true, 2], ["a.md", false, 0]]);
+  assert.equal((await offline.answer("files", { path: "notes/a.md" })).text, "Işık giraffe text");
+  assert.equal((await offline.answer("files", { name: "shot.png", from: "notes/deep/b.md" })).path, "notes/deep/shot.png");
+  assert.equal((await offline.answer("files", { name: "shot.png", from: "notes/a.md" })).path, "attachments/shot.png");
+  assert.equal(await offline.answer("files", { path: "nowhere" }), undefined);
 });
 
-test("nothing new: only the time is written; a changed brain is written whole, with another iv", async () => {
+test("only what is new is fetched; what is gone goes; a renamed file is not fetched again", async () => {
   await offline.switchOn(server);
-  const first = disk!.get("data")!.values().next().value;
-  await new Promise((r) => setTimeout(r, 5));
+  asked = [];
   await offline.refresh(server, true);
-  const second = disk!.get("data")!.values().next().value;
-  assert.deepEqual(asked, [{}, { have: "d1" }]);
-  assert.ok(second.at > first.at);
-  assert.equal(second.box, first.box);
+  assert.deepEqual(asked, ["offline?have"]);
   await offline.refresh(server);  // not again so soon
-  assert.equal(asked.length, 2);
-  await offline.refresh(async () => ({ ...sample(), digest: "d2" }), true);
-  const third = disk!.get("data")!.values().next().value;
-  assert.equal(third.digest, "d2");
-  assert.notDeepEqual([...third.iv], [...first.iv]);
+  assert.equal(asked.length, 1);
+  files = { ...files, "notes/new.md": "new", "notes/renamed.md": files["notes/a.md"] };
+  delete files["notes/a.md"]; delete files["private/c.md"];
+  asked = [];
+  await offline.refresh(server, true);
+  assert.deepEqual(asked.filter((x) => /texts|raw/.test(x)), ["texts:1"]);
+  await offline.load();
+  assert.equal((await offline.answer("notes", { path: "notes/renamed.md" })).text, "Işık giraffe text");
+  assert.ok(!rows().some(([id]) => id.includes(sha("secret zebra"))));
+});
+
+test("cut off in the middle: the old copy still answers, the next look goes on where it stopped", async () => {
+  await offline.switchOn(server);
+  for (let n = 0; n < 6; n++) files[`notes/n${n}.md`] = "text " + n;
+  down = "texts"; asked = [];
+  await assert.rejects(offline.refresh(server, true));
+  await offline.load();
+  assert.equal((await offline.answer("notes")).notes.length, 3);
+  down = ""; asked = [];
+  await offline.refresh(server, true);
+  assert.equal(asked.find((x) => x.startsWith("texts")), "texts:4");
+  await offline.load();
+  assert.equal((await offline.answer("notes", { path: "notes/n5.md" })).text, "text 5");
+  files["attachments/late.png"] = "late"; down = "raw";
+  await assert.rejects(offline.refresh(server, true));
+  assert.equal((await offline.info())!.missing, 1);
+  down = "";
+  await offline.refresh(server, true);
+  assert.equal((await offline.info())!.missing, 0);
 });
 
 test("switched off: all is deleted, also when an answer is on its way", async () => {
   await offline.switchOn(server);
   await offline.load();
   await offline.switchOff();
-  assert.equal(disk, null);
-  assert.equal(offline.wanted(), false);
-  assert.equal(offline.answer("plans"), undefined);
+  assert.deepEqual([disks.size, offline.wanted(), await offline.answer("plans")], [0, false, undefined]);
   await offline.switchOn(server);
+  files["notes/x.md"] = "x";
   let off: Promise<void> | null = null;
-  beforeWrite = () => { off = offline.switchOff(); };
-  await offline.refresh(async (q) => { await server(q); return { ...sample(), digest: "new" }; }, true);
+  state.beforeWrite = () => { off ??= offline.switchOff(); };
+  await offline.refresh(server, true);
   await off;
   assert.equal(await offline.info(), null);
+  assert.equal(rows().length, 0);
 });
 
 test("no room: it says so, and is off again without a trace", async () => {
-  noRoom = true;
+  state.noRoom = true;
   await assert.rejects(offline.switchOn(server), (e: any) => e.code === "offlineNoRoom");
-  assert.equal(offline.wanted(), false);
-  noRoom = false;
-  assert.equal(await offline.info(), null);
+  assert.deepEqual([offline.wanted(), disks.size], [false, 0]);
 });
 
 test("another brain at this address never gets it", async () => {
   await offline.switchOn(server);
   setBrain("brainB");
-  assert.equal(offline.wanted(), false);
-  assert.equal(await offline.load(), false);
+  assert.deepEqual([offline.wanted(), await offline.load()], [false, false]);
   setBrain("brainA");
   assert.equal(await offline.load(), true);
   setBrain("brainB");
   await offline.switchOn(server);  // the brain at this address now: nothing of the other one stays
-  assert.deepEqual([disk!.get("data")!.size, disk!.get("keys")!.size], [1, 1]);
+  assert.equal(disks.get(offline.DB)!.stores.get("keys")!.size, 1);
   setBrain("brainA");
   assert.equal(await offline.load(), false);
 });
@@ -137,27 +145,25 @@ test("off: what lies here of a brain that had this address goes", async () => {
   await offline.switchOn(server);
   offline.sweep();
   await new Promise((r) => setTimeout(r, 5));
-  assert.ok(disk);
+  assert.equal(disks.size, 1);
   setBrain("brainB");
   offline.sweep();
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(disk, null);
+  assert.equal(disks.size, 0);
 });
 
 test("a day later: the plans and what is late are told as of today", () => {
-  const plans = offline.from(sample() as any, "plans", {}, "2026-12-27", 5);
+  const plans = kept.plansOn(screens.plans, "2026-12-27");
   assert.deepEqual(plans.days.map((d: any) => [d.day, d.today, d.later]), [["2026-12-27", true, false], ["2026-12-26", false, false], ["2026-12-25", false, false]]);
   assert.equal(plans.today, "2026-12-27");
-  const empty = offline.from(sample() as any, "plans", {}, "2026-12-30", 5);
+  const empty = kept.plansOn(screens.plans, "2026-12-30");
   assert.deepEqual([empty.days[0].day, empty.days[0].items.length, empty.days.length], ["2026-12-30", 0, 4]);
-  const tasks = offline.from(sample() as any, "tasks", {}, "2026-12-27", 5).tasks;
-  assert.deepEqual(tasks.map((x: any) => x.late), ["late", ""]);
+  assert.deepEqual(kept.tasksOn(screens.tasks, "2026-12-27").tasks.map((x: any) => x.late), ["late", ""]);
 });
 
-test("search in what is kept, Turkish letters either way", () => {
-  const find = (q: string) => offline.from(sample() as any, "search", { q }, "2026-12-27", 5).results.map((r: any) => r.path);
-  assert.deepEqual(find("isik giraffe"), ["notes/a.md"]);
-  assert.deepEqual(find("ZEBRA"), ["private/b.md"]);
-  assert.deepEqual(find("nothing"), []);
-  assert.deepEqual(find("x"), []);
+test("search in what is kept, Turkish letters either way", async () => {
+  await offline.switchOn(server);
+  await offline.load();
+  const find = async (q: string) => (await offline.answer("search", { q })).results.map((r: any) => r.path);
+  assert.deepEqual([await find("isik giraffe"), await find("ZEBRA"), await find("nothing"), await find("x")], [["notes/a.md"], ["private/c.md"], [], []]);
 });

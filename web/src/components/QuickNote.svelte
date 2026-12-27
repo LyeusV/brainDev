@@ -28,6 +28,7 @@
   let path = $state("");
   let writer: Writer<Version> | null = null;
   let sent = "";  // the text the server has
+  let tried: string[] = [];  // texts sent to make it: one of them may have arrived
   let busy = $state(false);
   let failed = $state(false);
   const id = newId();  // a create that is sent twice makes one note
@@ -62,6 +63,7 @@
     const now = text;
     if (now === sent || (!path && !now.trim())) return;
     busy = true;
+    if (!writer) tried = [...tried, now];
     try {
       const n = writer ? await writer.save(now) : await api.act("notes", "create", { folder: place, text: now, id });
       const early = !path && n.text !== now;  // the first try did arrive, with less text
@@ -92,7 +94,7 @@
       let here: boolean;
       if (path) here = keep("notes:" + path, { text, hash: writer!.hash });
       else {
-        capture({ id, kind: "note", text, note: "", target: place }).then((r) => { if (r.refused) show(errorText({ code: r.refused }), "error"); }, () => {});
+        capture({ id, kind: "note", text, note: "", target: place, ...(tried.length ? { sent: tried } : {}) }).then((r) => { if (r.refused) show(errorText({ code: r.refused }), "error"); }, () => {});
         here = pending().some((x) => x.id === id);
         if (here) forget("quick:" + id);
       }

@@ -1,113 +1,109 @@
-// Reading without a connection (server mode): off until the user switches it on for this device; off, no note is ever
-// written here for it. On, the plans of the last and the coming days, the open tasks and the newest notes are fetched now
-// and then (runtime/web/panels/offline.py) and kept in this browser's database, encrypted (AES-GCM). The key lies beside
-// them and cannot be taken out of the browser: whoever looks at the files finds no plain text, but who opens the page on
-// the unlocked device can read. When the server does not answer, the screens get their data from here, to read only.
-// Switching it off deletes everything.
+// The whole brain without a connection (server mode): off until the user switches it on for this device; off, no note is
+// ever written here for it. On, the device keeps every file the page can show and the last answer of every other screen,
+// encrypted (box.ts). What changed is fetched now and then: first the list of files with a hash of each, then only the
+// contents that are new, part by part; one that was cut off goes on where it stopped. When the server does not answer, the
+// screens get their data from here; what is changed meanwhile waits in line (queue.ts). Who opens the page on the unlocked
+// device can read it all. Switching it off deletes everything.
 import { get, ours, remove, set } from "./browser";
+import { Box, possible } from "./box";
+import * as kept from "./kept";
+import type { Copy, FileRow, Text } from "./kept";
 
-export type Kept = { digest: string; plans: any; tasks: any; notes: { folders: string[]; notes: any[] }; texts: Record<string, any> };
-export type Info = { at: number; size: number } | null;
+export { possible };
+export type Info = { at: number; size: number; files: number; missing: number } | null;
+/** The way to the server: a GET of a panel, a POST, a file's bytes. */
+export type Ask = { panel: (name: string, query: Record<string, string>, limit: number) => Promise<any>;
+  texts: (paths: string[], limit: number) => Promise<any>; raw: (path: string) => Promise<Uint8Array<ArrayBuffer>> };
 
-const DB = "brainOffline", EVERY = 5 * 60_000;
+export const DB = "brainOffline";
+const EVERY = 5 * 60_000, SCREENS_EVERY = 60 * 60_000, LIMIT = 180_000;  // ms; LIMIT: a phone's connection may be slow
 const FLAG = () => ours("offlineRead");
-const LIMIT = 180_000;  // ms for the whole answer: it is big, a phone's connection may be slow
-type Ask = (query: Record<string, string>, limit: number) => Promise<any>;
-export const possible = (): boolean => typeof indexedDB !== "undefined" && typeof crypto !== "undefined" && !!crypto.subtle;
 export const wanted = (): boolean => get(FLAG()) === "1" && possible();
+const box = new Box(DB, () => ours(""), wanted);
 
-type Key = { id: string; key: CryptoKey };
-type Row = { at: number; size: number; digest: string; keyId: string; iv: Uint8Array<ArrayBuffer>; box: ArrayBuffer };
+const LIST = "list", SCREEN = "screen:";
+/** Screens that are worked out by the server: their last answer is kept, with its time. Notes, Files and Search come from the files. */
+const SCREENS: [string, Record<string, string>][] = [["plans", {}], ["tasks", {}], ["overview", {}], ["capture", {}], ["review", {}], ["sessions", {}],
+  ["sync", {}], ["memory", {}], ["trash", {}], ["settings", {}], ["graph", {}], ["usage", {}], ["overview", { health: "1" }], ["files", { broken: "1" }]];
+const screenId = (panel: string, query: Record<string, string>) => SCREEN + panel + Object.keys(query).filter((k) => query[k]).sort().map((k) => `?${k}`).join("");
 
-/** One transaction; step gets the two stores and may ask further requests. */
-function within<T>(mode: IDBTransactionMode, step: (keys: IDBObjectStore, data: IDBObjectStore, done: (v: T) => void) => void): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const opening = indexedDB.open(DB, 1);
-    opening.onupgradeneeded = () => { opening.result.createObjectStore("keys"); opening.result.createObjectStore("data"); };
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const db = opening.result;
-      let value: T;
-      db.onversionchange = () => db.close();
-      try {
-        const tx = db.transaction(["keys", "data"], mode);
-        tx.oncomplete = () => { db.close(); resolve(value); };
-        tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); };
-        step(tx.objectStore("keys"), tx.objectStore("data"), (v) => { value = v; });
-      } catch (e) { db.close(); reject(e); }
-    };
-  });
-}
-function read<T>(store: "keys" | "data"): Promise<T | undefined> {
-  return within("readonly", (keys, data, done) => {
-    const asked = (store === "keys" ? keys : data).get(ours(""));
-    asked.onsuccess = () => done(asked.result);
-  });
-}
-
-async function keyOf(): Promise<Key> {
-  const there = await read<Key>("keys");
-  if (there) return there;
-  const made: Key = { id: crypto.randomUUID(), key: await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]) };
-  return within("readwrite", (keys, _, done) => {  // another tab may have made one meanwhile
-    const asked = keys.get(ours(""));
-    asked.onsuccess = () => { if (asked.result) done(asked.result); else { keys.put(made, ours("")); done(made); } };
-  });
-}
-
-const bound = () => new TextEncoder().encode(ours(""));  // another brain's record is no record of this one
-
-/** false: switched off meanwhile (its key is gone), nothing was written. */
-async function write(kept: Kept, k: Key): Promise<boolean> {
-  const plain = new TextEncoder().encode(JSON.stringify(kept)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bound() }, k.key, plain);
-  const row: Row = { at: Date.now(), size: box.byteLength, digest: kept.digest, keyId: k.id, iv, box };
-  return within("readwrite", (keys, data, done) => {
-    const asked = keys.get(ours(""));
-    asked.onsuccess = () => {
-      const mine = asked.result?.id === k.id && wanted();
-      if (mine) { keys.clear(); data.clear(); keys.put(k, ours("")); data.put(row, ours("")); }  // nothing of a brain that was here before
-      done(mine);
-    };
-  });
-}
+type List = Copy & { at: number; screensAt: number; day: string };
+const readList = async (): Promise<List | null> => { const t = await box.text(LIST); try { return t ? JSON.parse(t) : null; } catch { return null; } };
 
 export async function info(): Promise<Info> {
-  const row = wanted() ? await read<Row>("data").catch(() => undefined) : undefined;
-  return row ? { at: row.at, size: row.size } : null;
+  if (!wanted()) return null;
+  try {
+    const list = await readList();
+    if (!list) return null;
+    const here = new Set(await box.ids()), all = list.files.filter((f) => f[3]);
+    const missing = all.filter((f) => !here.has(kept.rowOf(f)));
+    return { at: list.at, size: all.reduce((n, f) => n + f[1], 0) - missing.reduce((n, f) => n + f[1], 0), files: all.length - missing.length, missing: missing.length };
+  } catch { return null; }
+}
+
+/** One tab at a time where the browser can; busy: another one is at it. */
+async function alone(job: () => Promise<void>): Promise<void> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks) return job();
+  await locks.request(DB, { ifAvailable: true }, async (lock) => { if (lock) await job(); });
 }
 
 let last = 0, running: Promise<void> | null = null;
-/** Fetch what is new, at most every few minutes (now: at once). ask: the way to the server (api.panel). */
+/** Fetch what is new, at most every few minutes (now: at once). */
 export function refresh(ask: Ask, now = false): Promise<void> {
   if (!wanted() || (!now && Date.now() - last < EVERY)) return Promise.resolve();
-  return running ??= (async () => {
-    try {
-      const k = await keyOf(), row = await read<Row>("data"), mine = row?.keyId === k.id ? row : undefined;
-      const got = await ask(mine ? { have: mine.digest } : {}, LIMIT);
-      if (!wanted()) return;
-      if (got.same && mine) await within("readwrite", (keys, data, done: (v: void) => void) => {
-        const asked = keys.get(ours(""));
-        asked.onsuccess = () => { if (asked.result?.id === k.id && wanted()) data.put({ ...mine, at: Date.now() }, ours("")); done(); };
-      });
-      else if (!got.same) await write(got, k);
-    } finally { last = Date.now(); running = null; }  // failed too: not again at once
-  })();
+  return running ??= (async () => { try { await alone(() => fetchNew(ask)); } finally { last = Date.now(); running = null; } })();  // failed too: not again at once
+}
+
+const sha = async (data: Uint8Array<ArrayBuffer>) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+
+async function fetchNew(ask: Ask): Promise<void> {
+  const old = await readList(), got = await ask.panel("offline", { v: "2", ...(old ? { have: old.digest } : {}) }, LIMIT);
+  if (!wanted()) return;
+  const same = !!(got.same && old), day = today();
+  let list: List = same ? { ...old, at: Date.now() } : { digest: got.digest, files: got.files, folders: got.folders, at: Date.now(), screensAt: 0, day };
+  const here = new Set(await box.ids()), need = new Map<string, FileRow>();
+  for (const f of list.files) if (f[3] && !here.has(kept.rowOf(f))) need.set(kept.rowOf(f), f);
+
+  // Texts first: with the list they are what the screens need. The new list counts when they are all here.
+  let paths = [...need.values()].filter((f) => kept.isText(f[0])).map((f) => f[0]);
+  while (paths.length) {
+    const part = await ask.texts(paths.slice(0, 2000), LIMIT), rest = paths.slice(2000);
+    const rows = part.texts as Record<string, Text>;
+    if (!(await box.put(Object.values(rows).map((t) => [kept.TEXT_ROW + t.content, JSON.stringify(t)])))) return;
+    for (const f of list.files) if (Object.hasOwn(rows, f[0]) && rows[f[0]].content !== f[3]) { f[3] = rows[f[0]].content; list.digest = ""; }  // it changed just now
+    paths = [...part.left, ...rest];
+  }
+  if (!(await box.put([[LIST, JSON.stringify(list)]]))) return;
+
+  // The other screens: when something changed, on a new day, and once an hour (sync, usage, sessions change without a file).
+  if (!same || list.day !== day || Date.now() - list.screensAt > SCREENS_EVERY) {
+    for (const [panel, query] of SCREENS) {
+      let data: any;
+      try { data = await ask.panel(panel, query, LIMIT); } catch (e: any) { if (e?.code === "network") throw e; continue; }  // a panel that is switched off, or fails
+      if (!(await box.put([[screenId(panel, query), JSON.stringify({ at: Date.now(), data })]]))) return;
+    }
+    list = { ...list, screensAt: Date.now(), day };
+    if (!(await box.put([[LIST, JSON.stringify(list)]]))) return;
+  }
+
+  // Pictures and PDFs, the newest first. No room for all: what fits stays (info says how many are missing).
+  for (const f of [...need.values()].filter((x) => !kept.isText(x[0])).sort((a, b) => b[2] - a[2])) {
+    let data: Uint8Array<ArrayBuffer>;
+    try { data = await ask.raw(f[0]); } catch (e: any) { if (e?.code === "network") throw e; continue; }
+    if (await sha(data) !== f[3]) continue;  // it changed just now: the next look has it
+    try { if (!(await box.put([[kept.rowOf(f), data]]))) return; } catch { break; }
+  }
+  const used = new Set(list.files.map(kept.rowOf));
+  await box.remove((await box.ids()).filter((id) => id !== LIST && !id.startsWith(SCREEN) && !used.has(id)));
 }
 
 /** Off, and everything kept is deleted, of every brain that was opened at this address. */
 export async function switchOff(): Promise<void> {
   remove(FLAG());
-  held = null;
+  letGo();
   last = 0;
-  if (!possible()) return;
-  const cleared = await within<boolean>("readwrite", (keys, data, done) => { keys.clear(); data.clear(); done(true); }).catch(() => false);
-  const dropped = await new Promise<boolean>((done) => {  // the empty database too; another tab that has it open keeps it, empty
-    const gone = indexedDB.deleteDatabase(DB);
-    gone.onsuccess = () => done(true);
-    gone.onerror = gone.onblocked = () => done(false);
-  });
-  if (!cleared && !dropped) throw { code: "offlineNotDeleted" };
+  if (possible() && !(await box.clear())) throw { code: "offlineNotDeleted" };
 }
 
 /** Off for this brain: nothing may lie here, also not of a brain that had this address before (its switch is not shown). */
@@ -118,8 +114,13 @@ export const isSwitch = (key: string | null): boolean => key === FLAG();
 /** On, with a first copy. Not possible here (no room, a private window): off again, and the error for the user. */
 export async function switchOn(ask: Ask): Promise<void> {
   if (!possible() || !set(FLAG(), "1")) { remove(FLAG()); throw { code: "offlineNoRoom" }; }
-  try { await running?.catch(() => {}); await refresh(ask, true); }
-  catch (e: any) {
+  try {
+    await (typeof navigator !== "undefined" ? navigator.storage?.persist?.() : null)?.catch?.(() => false);  // the browser does not clear it when room gets short
+    await running?.catch(() => {});
+    await refresh(ask, true);
+    if (!(await readList())) throw { code: "offlineNoRoom" };
+  } catch (e: any) {
+    if (await readList().catch(() => null)) return;  // the connection went after the texts were here: the rest comes later
     await switchOff().catch(() => {});
     throw typeof e?.code === "string" ? e : { code: "offlineNoRoom" };
   }
@@ -127,62 +128,54 @@ export async function switchOn(ask: Ask): Promise<void> {
 
 // ---- reading what is kept ----
 
-let held: { kept: Kept; at: number } | null = null;
-/** Into memory, when the server does not answer; false: nothing is kept here. */
+let held: List | null = null;
+let texts: { path: string; modified: number; text: string }[] | null = null;  // for Search, read once
+/** Ready to answer, when the server does not; false: nothing is kept here. */
 export async function load(): Promise<boolean> {
-  held = null;
+  letGo();
   if (!wanted()) return false;
-  try {
-    const row = await read<Row>("data"), k = await read<Key>("keys");
-    if (!row || !k || row.keyId !== k.id) return false;
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv, additionalData: bound() }, k.key, row.box);
-    held = { kept: JSON.parse(new TextDecoder().decode(plain)), at: row.at / 1000 };
-    return true;
-  } catch { return false; }
+  held = await readList().catch(() => null);
+  return !!held;
 }
-export function letGo(): void { held = null; }
-export const keptAt = (): number => held?.at ?? 0;
-
-/** The answer of a panel out of what is kept, marked `kept`; undefined: that is not kept. */
-export function answer(panel: string, query: Record<string, string> = {}, day = today()): any {
-  return held ? from(held.kept, panel, query, day, held.at) : undefined;
-}
+export function letGo(): void { held = null; texts = null; }
+export const keptAt = (): number => (held?.at ?? 0) / 1000;
 
 function today(): string {
   const d = new Date(), two = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
+async function textOf(f: FileRow | undefined): Promise<Text | undefined> {
+  const t = f && kept.isText(f[0]) && f[3] ? await box.text(kept.rowOf(f)) : undefined;
+  return t ? JSON.parse(t) : undefined;
+}
 
-export function from(k: Kept, panel: string, query: Record<string, string>, day: string, at: number): any {
-  if (panel === "plans") return { ...plansOn(k.plans, day), kept: at };
-  if (panel === "tasks") return { ...k.tasks, today: day, tasks: k.tasks.tasks.map((x: any) => ({ ...x, late: lateOn(x, day) })), kept: at };
+/** The answer of a panel out of what is kept, marked `kept` (when it was fetched); undefined: that is not kept. */
+export async function answer(panel: string, query: Record<string, string> = {}, day = today()): Promise<any> {
+  const list = held;
+  if (!list) return undefined;
+  const at = list.at / 1000;
   if (panel === "notes") {
-    if (!query.path) return { ...k.notes, kept: at };
-    return Object.hasOwn(k.texts, query.path) ? { ...k.texts[query.path], kept: at } : undefined;
+    if (!query.path) return { ...kept.tree(list), kept: at };
+    const f = kept.fileAt(list, query.path), t = await textOf(f);
+    return f && t ? { ...kept.note(f, t), kept: at } : undefined;
   }
-  if (panel === "search") return query.path ? undefined : { ...search(k, query.q ?? ""), kept: at };
-  return undefined;
-}
-
-/** The plans as the server would tell them on this day: they may have been kept yesterday. */
-function plansOn(plans: any, day: string): any {
-  const all = new Map<string, any>(plans.days.map((d: any) => [d.day, d]));
-  if (!all.has(day)) all.set(day, { day, path: `plans/plan-${day}.md`, items: [], open: 0 });
-  const days = [...all.values()].map((d) => ({ ...d, today: d.day === day, later: d.day > day }));
-  const up = (a: any, b: any) => (a.day < b.day ? -1 : 1);
-  return { ...plans, today: day, days: [...days.filter((d) => d.today), ...days.filter((d) => d.later).sort(up),
-    ...days.filter((d) => !d.today && !d.later).sort(up).reverse()] };
-}
-const lateOn = (x: any, day: string): string => (!/^\d{4}-\d\d-\d\d$/.test(x.due ?? "") ? "" : x.due < day ? "late" : x.due === day ? "today" : "");
-
-const folded = (s: string) => s.toLocaleLowerCase("tr").replace(/[ıi̇]/g, "i").normalize("NFKD").replace(/\p{M}/gu, "");
-function search(k: Kept, q: string): any {
-  const words = folded(q).split(/\s+/).filter(Boolean);
-  if (q.trim().length < 2) return { q: q.trim(), results: [], more: false };
-  const found = Object.values(k.texts).filter((n) => { const hay = folded(n.path + "\n" + n.text); return words.every((w) => hay.includes(w)); })
-    .sort((a, b) => b.modified - a.modified);
-  return { q: q.trim(), more: found.length > 30, results: found.slice(0, 30).map((n) => {
-    const at = folded(n.text).indexOf(words[0]), start = Math.max(0, at - 70);
-    return { path: n.path, hits: 1, snippet: (start ? "..." : "") + n.text.slice(start, start + 220).split(/\s+/).join(" ") };
-  }) };
+  if (panel === "files" && !query.broken) {
+    const f = query.name ? kept.embedded(list, query.name, query.from ?? "") : kept.fileAt(list, query.path ?? "");
+    if (f) return { ...kept.file(f, await textOf(f)), kept: at };
+    const found = query.name ? undefined : kept.folder(list, query.path ?? "");
+    return found && { ...found, kept: at };
+  }
+  if (panel === "search") {
+    if (query.path) return undefined;
+    if (!texts) {
+      const notes = list.files.filter((f) => f[3] && kept.suffix(f[0]) === ".md"), rows = await box.get([...new Set(notes.map(kept.rowOf))]);
+      const read = new Map([...rows].map(([id, row]) => [id, JSON.parse(new TextDecoder().decode(row)).text as string]));
+      texts = notes.filter((f) => read.has(kept.rowOf(f))).map((f) => ({ path: f[0], modified: f[2], text: read.get(kept.rowOf(f))! }));
+    }
+    return { ...kept.search(texts, query.q ?? ""), kept: at };
+  }
+  const row = await box.text(screenId(panel, query));
+  if (!row) return undefined;
+  const { at: then, data } = JSON.parse(row);
+  return { ...(panel === "plans" ? kept.plansOn(data, day) : panel === "tasks" ? kept.tasksOn(data, day) : data), kept: then / 1000 };
 }
