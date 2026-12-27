@@ -12,11 +12,11 @@ from core import fsUtil, names
 from core.sections import closed
 from tasks import planItems
 from tasks import tasks as taskNotes
-from tasks.planItems import addItem, addLines
+from tasks.planItems import addLines
 from trash import trash
 from web import once
 from web.panels.base import PanelError, day, oneLine
-from web.panels.tasks import MAX_NOTES, optional, taskCall
+from web.panels.tasks import MAX_NOTES, made as madeOf, optional, taskCall
 from web.store import NotAllowed
 
 NAME = "plans"
@@ -108,15 +108,15 @@ def add(store, body: dict) -> dict:
         raise PanelError(400, "badInput")
     when = f"{day(when):%Y-%m-%d}"
     if once.before(store, body.get("id")) is None:
-        store.update(names.dayRel("plans", when), lambda t: addItem(t, entry, mark, under), LOCK, store.fromTemplate("plans", when))
-        once.done(store, body.get("id"))
+        line = put(store, names.dayRel("plans", when), [f"- [{mark}] {entry}", *under])
+        once.done(store, body.get("id"), json.dumps({"day": when, "text": entry, "notes": markOf([f"- [{mark}] {entry}", *under]), "line": line}))
     return data(store, {})
 
 
 def setDone(store, body: dict) -> dict:
     if not isinstance(body.get("done"), bool):
         raise PanelError(400, "badInput")
-    return editItem(store, {k: body.get(k) for k in ("day", "line", "text", "done")})
+    return editItem(store, {k: body.get(k) for k in ("day", "line", "text", "done", "id", "of")})
 
 
 def itemAt(text: str, body: dict):
@@ -139,7 +139,12 @@ def dayRel(store, value, must: bool = True) -> str:
     return rel
 
 
-def mark(notes: str) -> str:
+def markOf(new: list[str]) -> str:
+    """The notes of an item (its lines, not indented), to see later whether somebody changed them."""
+    return markOfNotes(notesOf(new, planItems.items("\n".join(new))[0]))
+
+
+def markOfNotes(notes: str) -> str:
     return hashlib.sha256(notes.encode("utf-8")).hexdigest()[:16]
 
 
@@ -155,8 +160,12 @@ def asMade(store, body: dict, sent) -> tuple[dict, dict | None]:
 
 def editItem(store, body: dict) -> dict:
     """Change one plan item: newText, done, notes (lines under it), newDay (moves it with all that is under it to the end of
-    that day's Plan). id: the same when it is sent again (asMade)."""
+    that day's Plan). id: the same when it is sent again (asMade). of: the id of the change before it, made on the page while
+    that one was still on its way."""
     body, made = asMade(store, body, body.get("id"))
+    again = made is not None
+    if not again:
+        body, made = asMade(store, body, body.get("of"))
     rel, text, done, notes = dayRel(store, body.get("day")), body.get("text"), body.get("done"), body.get("notes")
     if not isinstance(text, str) or type(body.get("line")) is not int or done is not None and not isinstance(done, bool):
         raise PanelError(400, "badInput")
@@ -166,7 +175,7 @@ def editItem(store, body: dict) -> dict:
     def changed(old: str) -> tuple[list[str], int, list[str], int]:
         """(all lines, where the item's tree begins, its new lines, where it ends)"""
         lines, item = old.split("\n"), itemAt(old, body)
-        if made and mark(notesOf(lines, item)) != made["notes"]:
+        if made and markOfNotes(notesOf(lines, item)) != made["notes"] and (again or notes is not None):
             raise PanelError(409, "changedMeanwhile")
         m = planItems.ITEM.match(lines[item.start])
         head = m.group(1) + (m.group(2) if done is None else "x" if done else " ") + m.group(3) + newText
@@ -178,7 +187,7 @@ def editItem(store, body: dict) -> dict:
         lines, start, new, end = changed(old)
         now = planItems.shifted(new)
         out["made"] = {"day": names.dayOf(target.rpartition("/")[2], "plans"), "text": newText,
-                       "notes": mark(notesOf(now, planItems.items("\n".join(now))[0])), "line": start if target == rel else out["line"]}
+                       "notes": markOf(now), "line": start if target == rel else out["line"]}
         return "\n".join(lines[:start] + ([] if target != rel else new) + lines[end:])
 
     if target != rel:  # write the target first: a failure leaves the item in both days, never in neither
@@ -258,7 +267,7 @@ def promote(store, body: dict) -> dict:
             with contextlib.suppress(PanelError):
                 takeItem(store, body, keep=False)
                 once.done(store, taken)
-        return {**data(store, {}), "task": out["path"]}
+        return {**data(store, {}), "task": out["path"], **madeTask(store, out["path"])}
 
     def make():  # done goes through taskNotes.done: the done date and the proof line, like on the board
         out["path"] = taskNotes.add(store.brain, title, project=project, due=due, doneWhen=doneWhen,
@@ -270,7 +279,12 @@ def promote(store, body: dict) -> dict:
     takeItem(store, body, keep=False)  # it lives on as the task note
     if body.get("id"):
         once.done(store, taken)
-    return {**data(store, {}), "task": out.get("path", "")}
+    return {**data(store, {}), "task": out.get("path", ""), **madeTask(store, out.get("path"))}
+
+
+def madeTask(store, rel) -> dict:
+    t = taskNotes.load(store.brain, store.path(rel)) if rel else None
+    return {"made": madeOf(t)} if t else {}
 
 
 def takeItem(store, body: dict, keep: bool) -> str:
@@ -289,7 +303,12 @@ def takeItem(store, body: dict, keep: bool) -> str:
 
 
 def deleteItem(store, body: dict) -> dict:
-    """Move one plan item to the trash; the answer has its Trash id (`trashed`): the page offers Undo."""
+    """Move one plan item to the trash; the answer has its Trash id (`trashed`): the page offers Undo. of: as in editItem."""
+    body, made = asMade(store, body, body.get("of"))
+    if made:
+        text = store.read(dayRel(store, body.get("day")))
+        if markOfNotes(notesOf(text.split("\n"), itemAt(text, body))) != made["notes"]:
+            raise PanelError(409, "changedMeanwhile")
     trashed = takeItem(store, body, keep=True)
     return {**data(store, {}), "trashed": trashed}
 

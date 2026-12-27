@@ -10,7 +10,8 @@ Two modes, one app:
   to the user (HMAC). The CLI bearer still works from inside the container (127.0.0.1).
 Requests run at the same time (serve.py: a thread each). Reading never waits: files are replaced whole, so a reader sees
 the old or the new one. Panel writes run one at a time (Web.writing), but for a panel's SLOW actions (network); those
-take their own locks.
+take their own locks. A write that carries an `op` (the page's id of that change, web/src/lib/queue.ts) is done once: sent
+again because its answer was lost, it gets what the first one made (MADE) and the data as it is now.
 """
 
 import errno
@@ -27,7 +28,7 @@ from pathlib import Path
 
 from core import fsUtil, lock, settings
 from search import index
-from web import security
+from web import once, security
 from web.panels import PANELS, files
 from web.panels.base import PanelError
 from web.store import NotAllowed
@@ -48,6 +49,7 @@ LOCKED_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{tit
                "<p>Kilitli: yeni oturum için <code>brain web</code> komutunu yeniden çalıştırın.</p></body></html>\n")
 HOP_PAGE = ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\">"
             "<title>{title}</title></head><body><p><a href=\"/\">{title}</a></p></body></html>\n")
+MADE = ("path", "hash", "made", "trashed", "task", "restored", "moved")  # of a write's answer: kept for the same one sent again
 PAGE_TITLE = b"<title>Brain</title>"  # in the built index.html; the brain's title (core/settings.py) goes there
 MANIFEST = "manifest.webmanifest"
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
@@ -323,10 +325,28 @@ class Web:
         action = getattr(panel, "ACTIONS", {}).get(parts[1]) if panel else None
         if action is None:
             return self.fail(404, "notFound")
+        if parts[1] in getattr(panel, "READS", ()):  # asks for more than fits in an address; writes nothing
+            return self.route(lambda: action(self.store, data))
         if self.readOnly:
             return self.fail(403, "readOnly")
         if parts[1] in getattr(panel, "SLOW", ()):
             return self.route(lambda: action(self.store, data))
         with self.writing:
-            return self.route(lambda: action(self.store, data))
+            return self.route(lambda: self.doneOnce(panel, action, data))
+
+    def doneOnce(self, panel, action, data: dict):
+        op = data.pop("op", None)
+        if not isinstance(op, str) or not once.ID.match(op):
+            return action(self.store, data)
+        made = once.before(self.store, f"op.{op}")
+        if made is None:
+            out = action(self.store, data)
+            once.done(self.store, f"op.{op}", json.dumps({k: out[k] for k in MADE if k in out}))
+            return out
+        try:
+            made = json.loads(made)
+            now = panel.data(self.store, {"path": made["path"]} if made.get("path") else {})
+        except (ValueError, PanelError, NotAllowed, OSError):  # what it made is gone again
+            now = {}
+        return {**now, **(made if isinstance(made, dict) else {}), "again": True}
 

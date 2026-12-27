@@ -119,6 +119,12 @@ def fresh(store, folder: str, text: str) -> str:
     return rel
 
 
+def sameStill(store, rel: str, base) -> None:
+    """Sent later (web/src/lib/queue.ts): a note that changed after the user chose to delete it stays; the page asks."""
+    if isinstance(base, str) and base and store.path(rel).is_file() and digest(store.read(rel)) != base:
+        raise PanelError(409, "changedMeanwhile")
+
+
 def trashNote(store, body: dict) -> dict:
     rel = body.get("path")
     if not isinstance(rel, str):
@@ -126,6 +132,7 @@ def trashNote(store, body: dict) -> dict:
     from trash import trash  # noqa: PLC0415
     from web.panels.trash import refusal  # noqa: PLC0415
     try:
+        sameStill(store, rel, body.get("hash"))
         dst = store.trash(rel, LOCK)
     except NotAllowed:
         raise PanelError(403, "notAllowed")

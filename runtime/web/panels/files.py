@@ -4,8 +4,10 @@ is (raw); other files are only listed. With ?broken: the broken links of the who
 every note, so the page asks for it apart). Move to trash = brain trash (K17).
 """
 
+import hashlib
 import json
 import posixpath
+import re
 from urllib.parse import quote
 
 from core import fsUtil, names
@@ -22,6 +24,7 @@ MAX_TEXT = 1_000_000  # bytes of a text file shown or saved
 SHOWN = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
          ".bmp": "image/bmp", ".avif": "image/avif", ".pdf": "application/pdf"}  # never svg or html: they can run scripts
 MAX_SHOWN = 50 * 1024 * 1024
+NAMED = re.compile(r"^image-\d{4}-\d\d-\d\d-\d{6}-[0-9a-z]{4,8}\.[a-z]{3,4}$")  # a name the page may give (lib/pictures.ts)
 
 
 def brokenLinks(store) -> list[str]:
@@ -58,9 +61,10 @@ def embedded(store, name: str, note: str):
 
 def attach(store, body: dict) -> dict:
     """A picture pasted into a note (the request's raw body): into attachments/, for a private note private/attachments/
-    (agents never read it there). Answer: its name for ![[name]]."""
-    data, name = body.get("bytes"), body.get("name")
-    if not isinstance(data, bytes) or not data or not isinstance(name, str) or len(name) > 255:
+    (agents never read it there). Answer: its name for ![[name]]. as: the name the page gave it already (pasted without a
+    connection: the note's text names it)."""
+    data, name, wanted = body.get("bytes"), body.get("name"), body.get("as") or ""
+    if not isinstance(data, bytes) or not data or not isinstance(name, str) or len(name) > 255 or not isinstance(wanted, str):
         raise PanelError(400, "badInput")
     suffix = posixpath.splitext(name)[1].lower()
     if not SHOWN.get(suffix, "").startswith("image/"):
@@ -72,6 +76,8 @@ def attach(store, body: dict) -> dict:
     with lock.held(store.brain, LOCK):
         folder.mkdir(parents=True, exist_ok=True)
         stem, n, there = f"image-{store.now():%Y-%m-%d-%H%M%S}", 1, names.used(store.brain)
+        if NAMED.match(wanted) and wanted.endswith(suffix):
+            stem = wanted[:-len(suffix)]
         while (free := stem + (f"-{n}" if n > 1 else "")) + suffix in there:  # ![[name]] must mean one file
             n += 1
         path = folder / (free + suffix)
@@ -114,6 +120,11 @@ def entry(store, path) -> dict:
 
 def visible(path) -> bool:
     return not path.name.startswith(".") and path.name not in HIDDEN and not fsUtil.isLink(path)
+
+
+def contentHash(data: bytes) -> str:
+    """Of the bytes as they are (a device's copy: panels/offline.py); a note's version is notes.digest."""
+    return hashlib.sha256(data).hexdigest()[:32]
 
 
 def listing(store, path) -> list[dict]:
@@ -201,6 +212,8 @@ def trashFile(store, body: dict) -> dict:
         if not path.is_file():
             raise PanelError(404, "notFound")
         with lock.held(store.brain, LOCK):
+            if body.get("content") not in (None, "", contentHash(path.read_bytes())):  # sent later: it changed meanwhile
+                raise PanelError(409, "changedMeanwhile")
             store.journal([store.rel(path)])
             dst = trash.moveOne(store.brain, path)
     except NotAllowed:

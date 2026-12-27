@@ -563,38 +563,47 @@ class TestReadPanels(Brain):
         self.assertNotIn("private/s.md", {n["id"] for n in hidden["nodes"]})
 
     def testOfflineCopy(self):
-        """What a device keeps to read without a connection: the screens' own answers, only what is new."""
-        day = lambda n: f"{NOW + timedelta(days=n):%Y-%m-%d}"  # noqa: E731
-        for n in (-40, -3, 0, 2):
-            self.write(f"plans/plan-{day(n)}.md", f"# x\n\n## Plan\n- [ ] item {n}\n")
-        for n in range(offline.NOTES + 5):
-            p = self.write(f"notes/note{n:03}.md", f"text {n}\n")
-            os.utime(p, (1_700_000_000 + n, 1_700_000_000 + n))
+        """What a device keeps: every file the page can show, only what is new, never what the page does not show."""
+        for n in range(300):
+            self.write(f"notes/note{n:03}.md", f"# note{n:03}\n\ntext {n}\n")
         self.write("private/s.md", "my secret\n")
         self.write("trash/t.md", "thrown away\n")
-        self.write("tasks/open.md", "---\ntype: task\nstatus: active\n---\n# Open one\n")
-        self.write("tasks/done.md", f"---\ntype: task\nstatus: done\ndone: {day(0)}\n---\n# Done one\n")
-        got = offline.data(self.store, {})
-        self.assertEqual([d["day"] for d in got["plans"]["days"]], [day(0), day(2), day(-3)])
-        self.assertEqual((got["plans"]["older"], got["plans"]["openCount"]), ([], 3))
-        self.assertEqual([t["title"] for t in got["tasks"]["tasks"]], ["Open one"])
-        paths = [n["path"] for n in got["notes"]["notes"]]
-        self.assertEqual((len(paths), set(paths)), (offline.NOTES, set(got["texts"])))
-        self.assertIn("private/s.md", paths)
-        self.assertNotIn("notes/note000.md", paths)
-        self.assertFalse([p for p in paths if "trash" in p])
-        self.assertEqual(got["texts"]["private/s.md"], notes.data(self.store, {"path": "private/s.md"}))
-        self.assertEqual(offline.data(self.store, {"have": got["digest"]}), {"digest": got["digest"], "same": True})
+        self.write("inbox/.raw/r.md", "raw\n")
+        self.write("notes/.hidden.md", "hidden\n")
+        self.write("resources/table.csv", "a;b\r\n")
+        self.write("resources/setup.exe", "MZ")
+        (self.brain / "attachments/a.png").write_bytes(b"\x89PNG")
+        (self.brain / "notes/tr.md").write_bytes("ış\n".encode("cp1254"))
+        ask = {"v": "2"}
+        got = offline.data(self.store, ask)
+        known = {f[0]: f for f in got["files"]}
+        self.assertEqual(sum(p.startswith("notes/note") for p in known), 300)
+        self.assertEqual((known["notes/note007.md"][4], known["private/s.md"][4]), ("text 7", "my secret"))
+        self.assertFalse([p for p in known if "trash" in p or "raw" in p or "hidden" in p])
+        self.assertEqual((known["resources/setup.exe"][3], known["attachments/a.png"][3]), ("", files.contentHash(b"\x89PNG")))
+        self.assertIn("knowledge", got["folders"])
+        self.assertEqual(offline.data(self.store, {**ask, "have": got["digest"]}), {"digest": got["digest"], "same": True})
+        texts = offline.texts(self.store, {"paths": ["private/s.md", "resources/table.csv", "notes/tr.md", "gone.md", "trash/t.md", "../x.md",
+                                                     "resources/setup.exe", "attachments/a.png"]})
+        self.assertEqual((list(texts["texts"]), texts["left"]), (["private/s.md", "resources/table.csv", "notes/tr.md"], []))
+        for rel, text in texts["texts"].items():
+            self.assertEqual(text["content"], known[rel][3])
+        note = notes.data(self.store, {"path": "private/s.md"})
+        self.assertEqual((texts["texts"]["private/s.md"]["text"], texts["texts"]["private/s.md"]["hash"]), (note["text"], note["hash"]))
+        self.assertEqual((texts["texts"]["notes/tr.md"]["text"], texts["texts"]["notes/tr.md"]["exact"]), ("ış\n", False))
         self.write("private/s.md", "my other secret\n")
-        new = offline.data(self.store, {"have": got["digest"]})
-        self.assertNotEqual(new["digest"], got["digest"])
-        self.assertEqual(new["texts"]["private/s.md"]["text"], "my other secret\n")
-        hidden = offline.data(Store(self.brain, clock=lambda: NOW, showPrivate=False), {})
-        self.assertNotIn("secret", json.dumps(hidden))
-        with mock.patch.object(offline, "MAX_TEXT", 40):  # too much text: listed, without it
-            small = offline.data(self.store, {})
-        self.assertEqual(len(small["notes"]["notes"]), offline.NOTES)
-        self.assertLessEqual(sum(len(t["text"]) for t in small["texts"].values()), 40)
+        new = offline.data(self.store, {**ask, "have": got["digest"]})
+        self.assertEqual([f[0] for f in new["files"] if f[3] != known.get(f[0], [""] * 4)[3]], ["private/s.md"])
+        hidden = Store(self.brain, clock=lambda: NOW, showPrivate=False)
+        self.assertNotIn("secret", json.dumps([offline.data(hidden, ask), offline.texts(hidden, {"paths": ["private/s.md"]})]))
+        asked, seen = [f"notes/note{n:03}.md" for n in range(300)], []
+        with mock.patch.object(offline, "MAX_ANSWER", 1000):  # part by part
+            while asked:
+                part = offline.texts(self.store, {"paths": asked})
+                seen, asked = seen + list(part["texts"]), part["left"]
+        self.assertEqual(len(seen), 300)
+        with self.assertRaises(PanelError):  # an older page: it keeps what it has
+            offline.data(self.store, {"have": "x"})
 
     def testRegistry(self):
         self.assertEqual(list(PANELS), ["overview", "plans", "tasks", "notes", "capture", "review", "search", "sessions", "sync", "usage",
@@ -727,7 +736,7 @@ class TestServer(Brain):
         for name in PANELS:
             if name == "usage":
                 continue  # reads ~/.claude logs; tested in-process with fixed data
-            status, _, body = self.call("GET", f"/api/{name}", Cookie=cookie)
+            status, _, body = self.call("GET", f"/api/{name}?v=2", Cookie=cookie)
             self.assertEqual(status, 200, (name, body))
         origin = f"http://127.0.0.1:{self.port}"
         ok = {"Cookie": cookie, "Origin": origin, "X-Brain-CSRF": csrf}
@@ -922,7 +931,7 @@ class TestServerMode(Brain):
         self.assertTrue(self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["readOnly"])
         ok = {"Cf_Access_Jwt_Assertion": "good", "Origin": "https://brain.example.com", "X_Brain_CSRF": self.web.csrfFor("me@example.com")}
         for name, panel in PANELS.items():
-            for action in panel.ACTIONS:
+            for action in set(panel.ACTIONS) - getattr(panel, "READS", set()):
                 with mock.patch.dict(panel.ACTIONS, {action: lambda store, body: self.fail("it ran")}):
                     raw = {"Content-Type": "application/octet-stream"} if action in ("upload", "attach") else {}
                     status, body = self.call("POST", f"/api/{name}/{action}", {}, **ok, **raw)
@@ -1078,6 +1087,25 @@ class TestSentTwice(Brain):
         [j.start() for j in jobs], [j.join() for j in jobs]
         self.assertEqual(sorted(once.read(self.store)), ids)
 
+    def testKeptForWeeks(self):
+        """A device away for days, while the others write: its last id is still known; so are the ids of an older version."""
+        folder = control.stateDir(self.brain)
+        folder.mkdir(parents=True)
+        (folder / once.OLD).write_text(json.dumps({"00000000-old": "notes/a.md"}), encoding="utf-8")
+        self.assertEqual(once.before(self.store, "00000000-old"), "notes/a.md")
+        once.done(self.store, "00000000-new", "x")
+        self.assertFalse((folder / once.OLD).exists())
+        with open(folder / once.FILE, "a", encoding="utf-8") as f:
+            f.write('["11111111", "cut sho')  # the power went
+        for n in range(1500):
+            once.done(self.store, f"{n:08d}-more", "")
+        once.KNOWN.clear()  # the server started again
+        self.assertEqual([once.before(self.store, i) for i in ("00000000-old", "00000000-new", "00001499-more", "11111111")], ["notes/a.md", "x", "", None])
+        with mock.patch.object(once, "KEEP", 100):
+            once.done(self.store, "00000000-last", "y")
+            once.KNOWN.clear()
+            self.assertEqual((len(once.read(self.store)), once.before(self.store, "00000000-last")), (100, "y"))
+
     def setUp(self):
         super().setUp()
         self.addCleanup(shutil.rmtree, control.stateDir(self.brain.resolve()), True)
@@ -1179,6 +1207,78 @@ class TestSentTwice(Brain):
         self.assertEqual(days["2026-12-17"], [("zero", ""), ("one", "note"), ("two", ""), ("two", "")])
         with self.assertRaises(PanelError):
             plans.moveOpen(self.store, {"day": "2026-12-16", "newDay": "2026-12-16"})
+
+
+class TestLater(Brain):
+    """Changes made on a page without a connection, sent hours later: done once, on the version they were made on."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(shutil.rmtree, control.stateDir(self.brain.resolve()), True)
+        from web.app import Web  # noqa: PLC0415
+        self.web = Web(self.store, "0", access=FakeAccess(), port=7373)
+
+    def post(self, where, body):
+        from web.app import Request  # noqa: PLC0415
+        data = json.dumps(body).encode()
+        r = self.web.handle(Request("POST", f"/api/{where}", headers(Host="brain.example.com", Content_Type="application/json", Content_Length=str(len(data)),
+            Cf_Access_Jwt_Assertion="good", Origin="https://brain.example.com", X_Brain_CSRF=self.web.csrfFor("me@example.com")), lambda n: data[:n]))
+        return r.status, json.loads(r.body)
+
+    def testTaskChangedTwice(self):
+        _, first = self.post("tasks/addTask", {"op": "aaaaaaaa-1", "id": "aaaaaaaa-1", "title": "job"})
+        made = first["made"]
+        _, second = self.post("tasks/editTask", {"op": "aaaaaaaa-2", **made, "due": "2026-12-20"})
+        self.assertNotEqual(second["made"]["hash"], made["hash"])
+        status, lost = self.post("tasks/editTask", {"op": "aaaaaaaa-2", **made, "due": "2026-12-20"})  # its answer was lost
+        self.assertEqual((status, lost["made"], lost["again"]), (200, second["made"], True))
+        self.assertEqual(self.post("tasks/moveTask", {"op": "aaaaaaaa-3", **made, "status": "done"})[0], 409)  # made on another version
+        status, third = self.post("tasks/moveTask", {"op": "aaaaaaaa-3", **second["made"], "status": "done"})
+        self.assertEqual((status, third["tasks"][0]["status"]), (200, "done"))
+        _, gone = self.post("tasks/trashTask", {"op": "aaaaaaaa-4", **third["made"]})
+        self.assertEqual(self.post("tasks/trashTask", {"op": "aaaaaaaa-4", **third["made"]})[1]["trashed"], gone["trashed"])
+
+    def testPlanItemChangedBeforeItWasSent(self):
+        day = f"{NOW:%Y-%m-%d}"
+        self.write(f"plans/plan-{day}.md", "## Plan\n- [ ] milk\n")
+        self.post("plans/add", {"op": "bbbbbbbb-1", "id": "bbbbbbbb-1", "text": "milk", "day": day})  # a twin
+        change = {"day": day, "line": -1, "text": "milk"}
+        for _ in range(2):
+            self.assertEqual(self.post("plans/setDone", {"op": "bbbbbbbb-2", "id": "bbbbbbbb-2", "of": "bbbbbbbb-1", **change, "done": True})[0], 200)
+        self.assertEqual(self.post("plans/editItem", {"op": "bbbbbbbb-3", "id": "bbbbbbbb-3", "of": "bbbbbbbb-2", **change, "newText": "oat milk", "notes": "2 l"})[0], 200)
+        self.assertEqual(self.store.read(f"plans/plan-{day}.md"), "## Plan\n- [ ] milk\n- [x] oat milk\n  2 l\n")
+        self.write(f"plans/plan-{day}.md", "## Plan\n- [x] oat milk\n  3 l, and bread\n")
+        gone = {"op": "bbbbbbbb-4", "id": "bbbbbbbb-4", "of": "bbbbbbbb-3", **change, "text": "oat milk"}
+        self.assertEqual(self.post("plans/deleteItem", gone)[0], 409)  # somebody wrote under it
+        self.assertEqual(self.post("plans/setDone", {**gone, "op": "bbbbbbbb-5", "id": "bbbbbbbb-5", "done": False})[0], 200)
+        self.assertIn("- [ ] oat milk\n  3 l, and bread", self.store.read(f"plans/plan-{day}.md"))
+
+    def testItemMadeATaskAndEdited(self):
+        day = f"{NOW:%Y-%m-%d}"
+        self.post("plans/add", {"op": "cccccccc-1", "id": "cccccccc-1", "text": "site", "day": day})
+        _, out = self.post("plans/promote", {"op": "cccccccc-2", "id": "cccccccc-2", "itemId": "cccccccc-1", "day": day, "line": -1, "text": "site"})
+        self.assertEqual(self.post("tasks/editTask", {"op": "cccccccc-3", **out["made"], "notes": "n"})[1]["tasks"][0]["description"], "n")
+
+    def testDeletedLaterOnlyIfUnchanged(self):
+        self.write("notes/a.md", "one\n")
+        old = notes.data(self.store, {"path": "notes/a.md"})["hash"]
+        self.write("notes/a.md", "two\n")
+        self.assertEqual(self.post("notes/trash", {"op": "dddddddd-1", "path": "notes/a.md", "hash": old})[0], 409)
+        self.assertEqual(self.post("files/trash", {"op": "dddddddd-2", "path": "notes/a.md", "content": files.contentHash(b"one\n")})[0], 409)
+        self.assertTrue((self.brain / "notes/a.md").is_file())
+        now = notes.data(self.store, {"path": "notes/a.md"})["hash"]
+        _, out = self.post("notes/trash", {"op": "dddddddd-3", "path": "notes/a.md", "hash": now})
+        status, again = self.post("notes/trash", {"op": "dddddddd-3", "path": "notes/a.md", "hash": now})
+        self.assertEqual((status, again["trashed"]), (200, out["trashed"]))
+        for _ in range(2):
+            self.assertEqual(self.post("trash/restore", {"op": "dddddddd-4", "id": out["trashed"]})[1]["restored"], "notes/a.md")
+
+    def testPictureKeepsTheNameTheNoteHas(self):
+        name = "image-2026-12-16-101010-ab12.png"
+        self.assertEqual(files.attach(self.store, {"name": "x.png", "bytes": b"1", "as": name})["name"], name)
+        self.assertEqual(files.attach(self.store, {"name": "x.png", "bytes": b"2", "as": name})["name"], name[:-4] + "-2.png")
+        for bad in ("../../AGENTS.md", "image.png", "image-2026-12-16-101010-ab12.pdf"):
+            self.assertRegex(files.attach(self.store, {"name": "x.png", "bytes": b"3", "as": bad})["name"], r"^image-2026-12-16-103000(-\d)?\.png$")
 
 
 class TestPlanTrees(Brain):

@@ -44,8 +44,14 @@ def taskCall(fn) -> None:
 
 
 def boardCall(store, fn) -> dict:
-    taskCall(fn)
-    return data(store, {})
+    out = {}
+    taskCall(lambda: out.update(fn()))
+    return {**data(store, {}), "made": made(out)}
+
+
+def made(t: dict) -> dict:
+    """Where the task is now and in which version: what was changed on it later goes there (web/src/lib/queue.ts)."""
+    return {"path": t["path"], "hash": t["hash"]}
 
 
 def addTask(store, body: dict) -> dict:
@@ -56,10 +62,15 @@ def addTask(store, body: dict) -> dict:
     notes = body.get("notes") or ""
     if not isinstance(project, str) or not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise PanelError(400, "badInput")
-    if once.before(store, body.get("id")) is None:
-        taskCall(lambda: taskNotes.add(store.brain, title, due=due, doneWhen=doneWhen, notes=notes, project=project))
-        once.done(store, body.get("id"))
-    return data(store, {})
+    status = body.get("status") or "inbox"
+    if status not in taskNotes.OPEN:
+        raise PanelError(400, "badInput")
+    out = {"rel": once.before(store, body.get("id"))}
+    if out["rel"] is None:
+        taskCall(lambda: out.update(rel=taskNotes.add(store.brain, title, due=due, doneWhen=doneWhen, notes=notes, project=project, status=status)))
+        once.done(store, body.get("id"), out["rel"])
+    t = taskNotes.load(store.brain, store.brain / out["rel"]) if out["rel"] else None
+    return {**data(store, {}), **({"made": made(t)} if t else {})}
 
 
 def moveTask(store, body: dict) -> dict:

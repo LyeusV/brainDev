@@ -34,6 +34,7 @@ class Store:
         self.clock = clock
         self.hidden = HIDDEN if showPrivate else HIDDEN | {PRIVATE}
         self.previews: dict = {}  # rel -> (mtime, size, first line): the list of notes reads only what changed
+        self.hashes: dict = {}  # rel -> ((mtime, size), hash of its bytes, first line): panels/offline.py
         self.checks: dict = {}  # name -> (mark, time, answer) of checked()
         self.checking: dict = defaultdict(threading.Lock)  # name -> who works it out now
 
