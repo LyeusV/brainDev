@@ -1,10 +1,12 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
 hotkey), a file (upload), or a private note into private/inbox/ (never read by agents unless the user asks)."""
 
+import posixpath
+import re
 import threading
 
 from web import once
-from web.panels.base import PanelError, firstLine
+from web.panels.base import PanelError, firstLine, head
 from web.panels.notes import fresh
 
 NAME = "capture"
@@ -13,6 +15,20 @@ MAX_TEXT = 100_000
 SLOW = {"add"}  # may fetch a page's title: other requests do not wait for it (web/app.py)
 ADDING = threading.Lock()  # one capture at a time: the same one sent twice waits for the first
 SHOW = 20  # newest notes listed
+MAX_SMALL = 1024 * 1024  # bytes: a list on a phone must not load whole photos; the card shows them
+NAMED = re.compile(r"^file: (.+)$|!\[\[([^\]|\n]+)", re.M)
+
+
+def picture(path) -> str:
+    """The name of the picture next to a card (a photo sent from the phone), "" without one or when it is too big for a list."""
+    from capture.capture import PICTURES  # noqa: PLC0415
+    found = NAMED.search(head(path))
+    name = (found.group(1) or found.group(2)).strip().strip('"') if found else ""
+    try:
+        return name if name and "/" not in name and "\\" not in name and posixpath.splitext(name)[1].lower() in PICTURES \
+            and (path.parent / name).stat().st_size <= MAX_SMALL else ""
+    except OSError:
+        return ""
 
 
 def newest(store, folder: str) -> list[dict]:
@@ -22,7 +38,7 @@ def newest(store, folder: str) -> list[dict]:
             found.append((path.stat().st_mtime, rel, path))
         except OSError:
             pass
-    return [{"path": rel, "first": firstLine(path)} for _, rel, path in sorted(found, reverse=True)[:SHOW]]
+    return [{"path": rel, "first": firstLine(path), "picture": picture(path)} for _, rel, path in sorted(found, reverse=True)[:SHOW]]
 
 
 def data(store, query: dict) -> dict:
@@ -77,7 +93,8 @@ def upload(store, body: dict) -> dict:
     folder = store.brain / "private" / "inbox"
     folder.mkdir(parents=True, exist_ok=True)
     copy = capture.saveBytes(store.brain, folder, name, raw)
-    text = f"{copy.name}\n\ndate: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note}\n" if note else "")
+    shown = f"![[{copy.name}]]" if copy.suffix.lower() in capture.PICTURES else copy.name
+    text = f"{shown}\n\ndate: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note}\n" if note else "")
     fresh(store, "private/inbox", text)
     once.done(store, body.get("id"), store.rel(copy))
     return {"saved": store.rel(copy), **data(store, {})}

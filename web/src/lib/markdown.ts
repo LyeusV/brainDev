@@ -4,7 +4,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api } from "./api";
 import { prepare, keepGaps, fileUrl } from "./mdTasks";
-export { taskLines, flipTask, pageOf } from "./mdTasks";
+export { taskLines, flipTask, pageOf, withPicture } from "./mdTasks";
 
 marked.setOptions({ gfm: true, breaks: true });
 

@@ -371,6 +371,23 @@ class TestUpload(Brain):
         self.assertEqual(len(list((self.brain / "inbox").iterdir())), 2 + (self.brain / "inbox/.gitkeep").exists() + (self.brain / "inbox/.raw").exists())
         self.assertIn(Path(twice["saved"]).name, [n["first"] for n in twice["privateInbox"]])
 
+    def testAPhotoShowsInItsCardAndTheList(self):
+        from web.panels import capture as panel  # noqa: PLC0415
+        out = panel.upload(self.store, {"name": "Photo 1.JPG", "bytes": b"x"})
+        self.assertIn("![[photo1.jpg]]", (self.brain / out["saved"]).read_text(encoding="utf-8"))
+        self.assertEqual(out["inbox"][0]["picture"], "photo1.jpg")
+        out = panel.upload(self.store, {"name": "Photo 1.JPG", "bytes": b"x", "target": "private"})
+        self.assertIn(Path(out["saved"]).name, [n["picture"] for n in out["privateInbox"]])
+        inbox = self.brain / "inbox"
+        (inbox / "old.jpg").write_bytes(b"x")
+        (inbox / "big.jpg").write_bytes(b"x" * (panel.MAX_SMALL + 1))
+        for name, line in (("a", "file: old.jpg"), ("b", "file: big.jpg"), ("c", "file: gone.jpg"), ("d", "file: x.pdf"), ("e", "file: ../../x.jpg"), ("f", "x: y")):
+            (inbox / f"{name}.md").write_text(f"---\n{line}\n---\n# t\n", encoding="utf-8")
+        shown = {Path(n["path"]).stem: n["picture"] for n in panel.data(self.store, {})["inbox"]}
+        self.assertEqual([shown[k] for k in "abcdef"], ["old.jpg", "", "", "", "", ""])
+        saved = self.brain / panel.upload(self.store, {"name": "a.pdf", "bytes": b"x"})["saved"]
+        self.assertNotIn("![[", saved.read_text(encoding="utf-8"))
+
     def testNamesAndRefusals(self):
         from web.panels import capture as panel  # noqa: PLC0415
         for name in ("../../evil.md", "..", ".env", "con.txt", "a.b/../c.<x>", "\u202egnp.exe"):

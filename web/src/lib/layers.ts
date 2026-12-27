@@ -6,11 +6,17 @@ type Layer = { close: Close };
 const layers: Layer[] = [];
 let ownBacks = 0;  // Back steps this code made itself: their popstate means nothing
 
+// pos: its place in the history (steps.ts)
+const step = () => history.pushState({ layer: layers.length, pos: (history.state?.pos ?? 0) + 1 }, "");
+
+/** Back steps asked for that have not come yet. */
+export const owed = (): number => ownBacks;
+
 /** A popup opened. The returned function is called when it closed by itself (its button, Esc, a tap outside). */
 export function openLayer(close: Close): () => void {
   const layer = { close };
   layers.push(layer);
-  history.pushState({ layer: layers.length }, "");
+  step();
   return () => {
     const at = layers.indexOf(layer);
     if (at < 0) return;  // Back or a page change took its step already
@@ -28,7 +34,7 @@ export function backPressed(): boolean {
   Promise.resolve(top.close()).then((r) => {
     if (r !== false) return;
     layers.push(top);
-    history.pushState({ layer: layers.length }, "");
+    step();
   });
   return true;
 }

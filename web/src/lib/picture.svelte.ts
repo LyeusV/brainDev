@@ -1,0 +1,13 @@
+// The enlarged picture (components/Picture.svelte): one for the whole page.
+export const picture = $state({ src: "", alt: "" });
+
+export function enlarge(src: string, alt = ""): void { picture.src = src; picture.alt = alt; }
+
+/** A click anywhere: on a picture of a note, or one marked data-large, that is no link. True: it opens. */
+export function clicked(e: MouseEvent): boolean {
+  const img = e.target as HTMLElement;
+  if (!(img instanceof HTMLImageElement) || !img.naturalWidth || !img.closest(".md, [data-large]") || img.closest(".md a, .cm-editor")) return false;
+  e.preventDefault();
+  enlarge(img.currentSrc || img.src, img.alt);
+  return true;
+}

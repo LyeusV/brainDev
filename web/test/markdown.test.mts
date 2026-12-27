@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { marked } from "marked";
-import { taskLines, flipTask, prepare, pageOf, keepGaps, fileUrl } from "../src/lib/mdTasks.ts";
+import { taskLines, flipTask, prepare, pageOf, keepGaps, fileUrl, withPicture } from "../src/lib/mdTasks.ts";
 
 test("three tasks in a row", () => {
   assert.deepEqual(taskLines("# t\n\n- [ ] a\n- [ ] b\n- [ ] c\n"), [2, 3, 4]);
@@ -88,4 +88,11 @@ test("a picture is drawn as a picture, with its width; other embeds stay links; 
   assert.equal(prepare("`![[a.png]]`"), "`![[a.png]]`");
   const html = marked.parse(prepare("![[a.png|300]]\n**next** line")) as string;
   assert.ok(html.includes('src="a.png"') && html.includes('alt="a.png|300"') && html.includes("<strong>next</strong>"));
+});
+
+test("an older card shows the picture its frontmatter names, once", () => {
+  assert.equal(withPicture("# t\n", "a.jpg"), "# t\n\n![[a.jpg]]\n");
+  assert.equal(withPicture("# t\n![[a.jpg]]\n", "a.jpg"), "# t\n![[a.jpg]]\n");
+  assert.equal(withPicture("# t\n![[a.jpg|300]]\n", "a.jpg"), "# t\n![[a.jpg|300]]\n");
+  for (const file of ["", "a.pdf", "a.svg"]) assert.equal(withPicture("# t\n", file), "# t\n");
 });

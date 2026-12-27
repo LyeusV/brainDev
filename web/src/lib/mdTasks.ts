@@ -85,6 +85,11 @@ export function pageOf(text: string, title: string): { props: [string, string][]
   return { props, body: heading ? p.rest : p.blank + p.first + p.rest, heading };
 }
 
+/** The text of a captured file's card with its picture: cards made before 0.31.0 name it only in the frontmatter (file:). */
+export function withPicture(body: string, file: string): string {
+  return /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(file) && !body.includes(`![[${file}`) ? `${body.trimEnd()}\n\n![[${file}]]\n` : body;
+}
+
 /** Markdown closes up empty lines; here every empty line after the first between two blocks is drawn, as written. */
 export function keepGaps(tokens: any): any {
   const out: any[] = [];

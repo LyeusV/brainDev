@@ -8,7 +8,7 @@
   import { t, errorText, when } from "../lib/i18n";
   import { nav, go, backCloses } from "../lib/nav.svelte";
   import { toHash } from "../lib/hash";
-  import { render, taskLines, flipTask, pageOf, wikiTarget } from "../lib/markdown";
+  import { render, taskLines, flipTask, pageOf, wikiTarget, withPicture } from "../lib/markdown";
   import { show } from "../lib/toast.svelte";
   import { undoable } from "../lib/undo";
   import { remember, recall } from "../lib/settings.svelte";
@@ -100,6 +100,7 @@
   });
   let quickTops = $derived(tops.filter(([f]) => DEFAULT_FILTER.includes(f) || chosen.includes(f)));
   let page = $derived(note ? pageOf(draft, note.title) : null);
+  let shownBody = $derived(withPicture(page?.body ?? "", page?.props.find(([k]) => k === "file")?.[1] ?? ""));
   let inText = $derived.by(() => {  // full-text hits (in the filter) the list does not show already
     const shown = new Set(list.map((n) => n.path));
     const byPath = new Map(inFilter.map((n) => [n.path, n]));
@@ -515,7 +516,7 @@
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <article class="md paper" onclick={previewClick}>
-          {#if page?.body.trim()}{@html render(page.body, note.path, false)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
+          {#if shownBody.trim()}{@html render(shownBody, note.path, false)}{:else}<p class="muted">{t("notes.emptyNote")}</p>{/if}
         </article>
       {/if}
       </div>

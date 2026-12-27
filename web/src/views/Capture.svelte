@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
@@ -34,6 +35,16 @@
     }
     box.value = "";  // the same file can be chosen again
   }
+  // A small picture of each chosen photo, made here, not sent anywhere; let go when the file leaves the list.
+  const shots = new Map<File, string>();
+  function shot(f: File): string {
+    if (!/^image\/(png|jpeg|gif|webp|bmp|avif)$/.test(f.type)) return "";
+    if (!shots.has(f)) shots.set(f, URL.createObjectURL(f));
+    return shots.get(f)!;
+  }
+  function letGo(keep: File[]) { for (const [f, url] of shots) if (!keep.includes(f)) { URL.revokeObjectURL(url); shots.delete(f); } }
+  $effect(() => letGo(files));
+  onDestroy(() => letGo([]));
   const size = (n: number) => n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
 
   async function send(e: Event) {
@@ -81,7 +92,7 @@
   {#if files.length}
     <ul class="chosen">
       {#each files as f (f)}
-        <li><span class="grow">{f.name}</span><span class="muted small">{size(f.size)}</span>
+        <li>{#if shot(f)}<img class="shot" data-large src={shot(f)} alt={f.name} />{/if}<span class="grow">{f.name}</span><span class="muted small">{size(f.size)}</span>
           <button type="button" class="iconBtn" disabled={busy} aria-label={t("capture.removeFile", { name: f.name })} onclick={() => (files = files.filter((x) => x !== f))}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></li>
       {/each}
@@ -99,10 +110,10 @@
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>
-      {#if p.data.inbox.length}<ul class="list">{#each p.data.inbox as n}<li><NoteLink path={n.path} first={n.first} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
+      {#if p.data.inbox.length}<ul class="list">{#each p.data.inbox as n}<li><NoteLink path={n.path} first={n.first} picture={n.picture} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
     </section>
     <section class="card"><h2>{t("capture.recentPrivate")}</h2>
-      {#if p.data.privateInbox.length}<ul class="list">{#each p.data.privateInbox as n}<li><NoteLink path={n.path} first={n.first} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
+      {#if p.data.privateInbox.length}<ul class="list">{#each p.data.privateInbox as n}<li><NoteLink path={n.path} first={n.first} picture={n.picture} /></li>{/each}</ul>{:else}<p class="muted">{t("empty")}</p>{/if}
     </section>
   </div>
 {/if}
@@ -114,7 +125,8 @@
   .pickFile input { position: absolute; inset: 0; opacity: 0; width: 100%; padding: 0; cursor: pointer; }  /* a file can be dropped on it too */
   .pickFile:focus-within { outline: 2px solid var(--c-primary); outline-offset: 2px; }
   .chosen { list-style: none; margin: 0; padding: 0; }
-  .chosen li { display: flex; align-items: center; gap: 0.6rem; border-bottom: 1px solid var(--c-divider); overflow-wrap: anywhere; }
+  .shot { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; border-radius: 8px; cursor: zoom-in; }
+  .chosen li { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; border-bottom: 1px solid var(--c-divider); overflow-wrap: anywhere; }
   .targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0.6rem; }
   .targets label { display: flex; gap: 0.5rem; align-items: center; padding: 0.65rem 0.8rem; border: 1px solid var(--c-border);
     border-radius: 10px; cursor: pointer; font-size: 0.92rem; }

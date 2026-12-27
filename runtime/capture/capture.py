@@ -46,6 +46,7 @@ TRACKING = {"fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", 
 LOCAL_NAMES = ("localhost", ".localhost", ".local", ".lan", ".internal", ".home", ".corp", ".intranet")
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 BIG_FILE = 20 * 1024 * 1024  # asked about before it is copied
+PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}  # what the page shows (web/panels/files.py SHOWN)
 BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
 AGENT_FILES = {"claude.md", "agents.md", "gemini.md", "skill.md"}  # agents load these as instructions
 SCANNED_FILE = 1024 * 1024  # a copied text file up to this size is checked for secrets
@@ -597,7 +598,8 @@ def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
     inbox.mkdir(exist_ok=True)
     copy = saveBytes(brain, inbox, name, data)
     title = oneLine(textClean.clean(name)) or copy.name
-    return fillText(brain, cardPath(inbox, copy.stem), card("web upload", title, why, f"file: {copy.name}"))
+    return fillText(brain, cardPath(inbox, copy.stem), card("web upload", title, why, f"file: {copy.name}",
+                                                                f"![[{copy.name}]]\n" if copy.suffix.lower() in PICTURES else ""))
 
 
 def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:

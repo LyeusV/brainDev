@@ -4,8 +4,11 @@
   import { isOther, onlyHere, setBrain } from "./lib/browser";
   import { t, errorText, when } from "./lib/i18n";
   import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
-  import { nav, go, fromHash, backCloses } from "./lib/nav.svelte";
+  import { nav, go, fromHash, firstStep, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
+  import { landed } from "./lib/steps";
+  import { clicked } from "./lib/picture.svelte";
+  import Picture from "./components/Picture.svelte";
   import { toast, show, act } from "./lib/toast.svelte";
   import { ApiError } from "./lib/api";
   import { flush, capture, pending } from "./lib/queue";
@@ -129,6 +132,7 @@
         const last = !nav.offline ? before : !nav.kept ? "capture" : before && ["plans", "tasks", "notes", "search"].includes(before) ? before : "plans";
         if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
+      firstStep();
       fromHash();
       started = true;
       if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -149,7 +153,7 @@
     }, 30000);
     document.addEventListener("visibilitychange", onShow);
     const onHash = () => { fromHash(); moreOpen = false; };
-    const onPop = () => { if (!backPressed()) onHash(); };
+    const onPop = () => { if (!backPressed() && !landed()) onHash(); };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onPop);
     window.addEventListener("online", sendWaiting);
@@ -185,6 +189,8 @@
 
 <svelte:head><title>{nav.status ? `${t("panel." + nav.panel)} · ${brainTitle}` : brainTitle}</title></svelte:head>
 
+<svelte:window onclick={clicked} />
+<Picture />
 <div class="shell">
   <header class="top" bind:offsetHeight={headH}>
     <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={() => (moreOpen = !moreOpen)}>
