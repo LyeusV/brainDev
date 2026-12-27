@@ -29,7 +29,7 @@ class Job:
     def __init__(self, book: journal.Journal, meta: dict, prompt: str, files: list[str]):
         self.book, self.id, self.prompt, self.files = book, meta["id"], prompt, files
         self.cwd, self.native = meta["cwd"], meta.get("native", "")
-        self.device = meta.get("device", "")
+        self.device, self.turn, self.due = meta.get("device", ""), meta.get("turn", ""), False
         self.model, self.effort, self.mode = (meta.get(k) or "" for k in ("model", "effort", "mode"))
         self.stopped = threading.Event()
         self.answers, self.changed = {}, threading.Condition()
@@ -53,6 +53,15 @@ class Job:
             self.text[(t, ident)] = self.text.get((t, ident), "") + add
             if time.monotonic() - self.flushed > FLUSH:
                 self.flush()
+            elif not self.due:  # nothing may come after it for a while
+                self.due, timer = True, threading.Timer(FLUSH, self.late)
+                timer.daemon = True
+                timer.start()
+
+    def late(self) -> None:
+        with self.lock:
+            self.due = False
+            self.flush()
 
     def flush(self) -> None:
         with self.lock:

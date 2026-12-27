@@ -27,7 +27,7 @@ from devices import codes, connect
 
 DRIVERS = {"claude": "claude", "codex": "codex", "agy": "agy"}  # agent: its command; runtime/agent/<agent>.py
 OPTIONS_LIFE = 86400
-PART = 400_000  # characters of entries in one request
+PART = 400_000  # bytes of entries in one request
 PIECE = 2_000_000  # bytes of a file in one request
 FULL_AGAIN = 600
 WAITS = (2, 4, 8, 15, 30, 60)
@@ -49,12 +49,18 @@ def installed() -> list[str]:
 class Connector:
     def __init__(self, brain: Path):
         self.brain, self.news, self.ending = Path(brain), threading.Event(), threading.Event()
-        self.book = journal.Journal(brain, self.news.set)
+        self.book = journal.Journal(brain, self.news.set, 600)
         self.dir, self.lock, self.since = self.book.dir, threading.RLock(), self.book.since()
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.server, self.options = {}, {}, 0.0, "", {}
-        for m in list(self.book.meta.values()):  # it was ended in the middle of the work
-            if m["state"] in ("running", "asks"):
+        self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
+        self.right = False  # this computer's clock is about the server's
+        for m in list(self.book.meta.values()):
+            said = self.book.read(m["id"])
+            begun = {e["order"] for e in said if e["t"] == "user" and "order" in e}
+            left = [q for q in m.get("queue", []) if q["id"] not in begun]
+            if m["state"] in ("running", "asks") or len(left) < len(m.get("queue", [])):  # it was ended in the middle of the work
+                self.book.set(m["id"], queue=left)
                 self.close(m["id"])
                 self.book.add(m["id"], "end", how="failed", error="connectorEnded")
                 self.book.set(m["id"], state="failed")
@@ -76,8 +82,8 @@ class Connector:
         ident = sent.get("id") if isinstance(sent, dict) else None
         if not isinstance(ident, str) or ident in self.done:
             return
-        if self.book.taken(ident):
-            self.done[ident] = ""
+        if (was := self.book.taken(ident)) is not None:
+            self.done[ident] = was
             return
         try:
             order, name = orders.check(self.brain, conn["machine"], self.since, sent)
@@ -95,7 +101,7 @@ class Connector:
         except Exception as e:  # noqa: BLE001  one order must not end the connector
             hookSafe.record("agent.order", e)
             self.done[ident] = "failed"
-        self.book.take(ident)
+        self.book.take(ident, self.done[ident])
 
     def session(self, order: dict) -> dict:
         m = self.book.meta.get(order.get("session"))
@@ -157,7 +163,8 @@ class Connector:
             raise orders.Refused("tooLate")
 
     def do_stop(self, order: dict, name: str) -> None:
-        if job := self.jobs.get(self.session(order)["id"]):
+        job = self.jobs.get(self.session(order)["id"])
+        if job and order.get("turn") in (None, "", job.turn):  # not the next one, when it comes late
             job.stop()
 
     def do_forget(self, order: dict, name: str) -> None:
@@ -216,7 +223,7 @@ class Connector:
                     self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"])
                     self.book.add(m["id"], "end", how="failed", error="notApproved")
                     continue
-                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}}, q["text"], [])
+                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
                 self.book.set(m["id"], queue=m["queue"][1:], state="running", **{k: q[k] for k in ("model", "effort", "mode")})
@@ -241,13 +248,15 @@ class Connector:
             hookSafe.record("agent.work", e)
             how, error = "failed", f"{type(e).__name__}: {e}"[:500]
         finally:
-            job.kill()
-            if job.stopped.is_set():
-                how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
-            job.add("end", how=how, **({"error": error} if error else {}))
-            with self.lock:
-                self.book.set(m["id"], state={"done": "idle"}.get(how, how))
-                del self.jobs[m["id"]]
+            try:
+                job.kill()
+                if job.stopped.is_set():
+                    how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
+                job.add("end", how=how, **({"error": error} if error else {}))
+            finally:
+                with self.lock:
+                    self.book.set(m["id"], state={"done": "idle"}.get(how, how))
+                    del self.jobs[m["id"]]
 
     def fetch(self, session: str, order: str, f: dict, job: Job) -> str:
         """A file that came with a message, from the server; what the device signed is its hash."""
@@ -291,8 +300,14 @@ class Connector:
                     hookSafe.record(f"agent.{agent}", e)
                     return {}
                 self.options[agent] = found
-                journal.save(self.dir / "options.json", self.options)
+                self.keepOptions()
             return found
+
+    def keepOptions(self) -> None:
+        try:
+            journal.save(self.dir / "options.json", self.options)
+        except OSError:
+            pass  # only a copy, so the next start need not ask the agents
 
     def refresh(self) -> None:
         """Models change: once a day, asked in the background."""
@@ -305,7 +320,7 @@ class Connector:
                     found = {**self.optionsOf(agent), "at": int(time.time())}
                 with self.lock:
                     self.options[agent] = found
-                    journal.save(self.dir / "options.json", self.options)
+                    self.keepOptions()
         self.fullAt = 0
         self.news.set()
 
@@ -320,10 +335,13 @@ class Connector:
 
     def askOnce(self, conn: dict) -> None:
         """Orders. The results of the ones before go with it, until the server has them."""
-        results = dict(self.done)
+        if not self.book.settle():  # not on the disk yet: the server keeps its orders until they are
+            self.ending.wait(1)
+        results = dict(self.done) if self.book.settle() else {}
         answer = connect.told(self.brain, connect.ask(conn, "agent", {"done": results}))
         for k in results:
             self.done.pop(k, None)
+        self.right = abs(answer.get("now", 0) - time.time()) < 86400
         if answer.get("server") != self.server:  # another one, or it lost what it had
             self.server, self.fullAt = answer.get("server"), 0
             self.news.set()
@@ -334,13 +352,13 @@ class Connector:
 
     def tellOnce(self, conn: dict) -> bool:
         """True: there is more to tell."""
-        now = time.time()
-        full = now - self.fullAt > FULL_AGAIN
+        now, meet = time.time(), bool(self.began)
+        full = meet or now - self.fullAt > FULL_AGAIN
         metas = {i: self.public(m) for i, m in list(self.book.meta.items())}
         changed = metas if full else {i: p for i, p in metas.items() if self.said.get(i) != p}
         gone = [i for i in self.said if i not in metas]
         body, room, more = {"sessions": [{**p, "at": self.book.meta[i]["at"]} for i, p in changed.items() if i in self.book.meta], "gone": gone, "events": {}}, PART, False
-        for i in metas:
+        for i in metas if not meet else ():  # first which numbers the server has
             last = self.book.meta[i]["last"] if i in self.book.meta else 0
             if self.sent.get(i, 0) >= last:
                 continue
@@ -350,7 +368,7 @@ class Connector:
             entries = self.book.read(i, self.sent.get(i, 0), room)
             if entries:
                 body["events"][i] = {"after": self.sent.get(i, 0), "entries": entries}
-                room -= sum(len(json.dumps(e, ensure_ascii=False)) for e in entries)
+                room -= sum(len(json.dumps(e, ensure_ascii=False).encode("utf-8", "replace")) for e in entries)
                 more = more or entries[-1]["n"] < last
         looks = dict(self.looks)
         if not (body["sessions"] or gone or body["events"] or looks or full):
@@ -365,11 +383,14 @@ class Connector:
             self.looks.pop(k, None)
         for i, n in (answer.get("last") or {}).items():
             if i in self.book.meta and isinstance(n, int):
+                if n > self.began.get(i, n) and not self.book.shift(i, self.began[i], n - self.began[i]):  # lines lost here (a power cut) that the server has
+                    self.ending.wait(1)
+                    return True
+                self.began.pop(i, None)
                 self.sent[i] = n
-                with self.book.lock:
-                    if n > self.book.meta[i]["last"]:  # lines lost here (a power cut) that the server has: go on after them
-                        self.book.meta[i]["last"] = n
-        return more
+        if meet:
+            self.began = {}
+        return more or meet
 
     def loop(self, once, pause) -> None:
         """once(conn) for ever; no connection: later again."""
@@ -395,8 +416,11 @@ class Connector:
 
     def say(self, error: str) -> None:
         if error != self.__dict__.get("error"):
-            self.error = error
-            journal.save(self.dir / service.INFO, {"pid": os.getpid(), "error": error})
+            try:
+                journal.save(self.dir / service.INFO, {"pid": os.getpid(), "error": error})
+                self.error = error
+            except OSError:
+                pass  # at the next turn
 
     def afterTold(self) -> None:
         if not self.news.is_set():
@@ -411,7 +435,7 @@ class Connector:
     # ---- the clock ----
     def run(self, step: float = 1) -> str:
         """Until it is stopped; returns why."""
-        code, tidied = version(self.brain), 0.0
+        code, tidied, cleaned = version(self.brain), 0.0, 0.0
         for once, pause in ((self.askOnce, lambda: None), (self.tellAll, self.afterTold)):
             threading.Thread(target=self.loop, args=(once, pause), daemon=True).start()
         try:
@@ -419,16 +443,19 @@ class Connector:
                 try:
                     if (self.dir / service.STOP).exists() or self.ending.is_set():
                         return "stopped"
-                    if not self.dir.exists() or not features.isOn(self.brain, "agent"):
+                    if not self.dir.exists() or features.isOff(self.brain, "agent"):
                         return "off"
                     if not self.jobs and version(self.brain) not in (None, code):
                         return "new code"
+                    self.book.settle()
                     self.begin()
                     keep.awake(bool(self.jobs))
                     if time.time() - tidied > 6 * 3600:
                         tidied = time.time()
-                        self.book.tidy(tidied)
                         threading.Thread(target=self.refresh, daemon=True).start()
+                    if self.right and tidied > cleaned:
+                        cleaned = tidied
+                        self.book.tidy(time.time())
                 except Exception as e:  # noqa: BLE001  a file not to be read for a moment
                     hookSafe.record("agent.clock", e)
                 self.ending.wait(step)

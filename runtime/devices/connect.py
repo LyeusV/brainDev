@@ -57,12 +57,12 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
         def redirect_request(self, *_):  # the login page: the token was not taken, and it must not be sent anywhere else
             return None
     asked = time.time()
-    text = json.dumps({"machine": conn["machine"], "name": conn.get("name", ""), "os": platform.system(), **(body or {})}).encode("utf-8")
+    text = json.dumps({"machine": conn["machine"], "name": conn.get("name", ""), "os": platform.system(), **(body or {})}, ensure_ascii=False).encode("utf-8", "replace")
     r = urllib.request.Request(f"{conn['url']}/api/link/{action}", data=text, method="POST", headers={
         "Content-Type": "application/json", "User-Agent": "brain", "CF-Access-Client-Id": conn["id"], "CF-Access-Client-Secret": conn["secret"]})
     try:
         with urllib.request.build_opener(NoRedirect).open(r, timeout=timeout) as answer:
-            data = json.loads(answer.read(5_000_000))
+            data = json.loads(answer.read(16_000_000))
     except urllib.error.HTTPError as e:
         with e:
             try:

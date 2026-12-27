@@ -41,6 +41,7 @@ MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
 UPLOAD = re.compile(r"/api/(?:[a-z]+/upload|files/attach)")  # the only POSTs whose body is a file, not JSON; its name ...: the query
 RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
+MAX_LINK = 8_000_000  # what a computer of the user sends at once
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; "
@@ -61,6 +62,8 @@ TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf
 
 
 def maxBody(target: str) -> int:
+    if target.startswith(LINK):
+        return MAX_LINK
     return MAX_UPLOAD if UPLOAD.fullmatch(target.partition("?")[0]) else MAX_BODY
 
 

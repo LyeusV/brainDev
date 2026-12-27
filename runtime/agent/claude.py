@@ -20,6 +20,7 @@ EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 MODES = [{"id": "manual", "name": "Manual"}, {"id": "acceptEdits", "name": "Accept edits"}, {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"},
          {"id": "dontAsk", "name": "Don't ask"}, {"id": "bypassPermissions", "name": "Skip all permissions", "danger": True}]
 WEEK = 7 * 86400
+ENDS = 60  # seconds after the result until its program is ended
 SHELLS = ("Bash", "PowerShell")
 
 
@@ -139,6 +140,9 @@ def listen(job: Job, proc) -> str | None:
             job.flush()
             error = "" if not d.get("is_error") else str(d.get("result") or d.get("subtype") or "error") if d.get("result") else job.said() or str(d.get("subtype"))
             proc.stdin.close()  # nothing more: it ends
+            last = threading.Timer(ENDS, end, (proc,))  # or it is ended, so the next message can begin
+            last.daemon = True
+            last.start()
     return error
 
 

@@ -70,7 +70,7 @@ class Base(D.Base):
 
     def order(self, kind, key=None, device=None, **more):
         o = {"id": str(uuid.uuid4()), "machine": self.machine, "since": journal.Journal(self.brain).since(), "at": int(time.time()), "kind": kind, **more}
-        text = json.dumps(o)
+        text = json.dumps(o, ensure_ascii=False)  # like the page
         return {"device": device or self.device, "order": text, "sig": p256.b64(p256.sign(key or self.key, f"brain-agent|{text}".encode()))}
 
     def give(self, kind, **more):
@@ -468,6 +468,134 @@ class TestCuts(Base):
             self.until(lambda: any(e["t"] == "end" for e in self.seen(s, last)))
             self.assertEqual(self.text(self.seen(s, last)).strip(), "more")
 
+    def testNewEntriesBeforeTheServerSaidItsNumbers(self):
+        """As above, and a message that waited here ran before the server answered."""
+        with mock.patch("agent.link.WAIT", 0.3):
+            self.run_()
+            s = self.say("say one two;tool")
+            was = self.ended(s)
+            self.end()
+            path = self.c.book.file(s, "jsonl")
+            path.write_text("".join(path.read_text("utf-8").splitlines(keepends=True)[:1] + ['{"n": 2, "at": 1, "t": "end", "how": "done"}\n']), encoding="utf-8")
+            book = journal.Journal(self.brain)
+            book.set(s, queue=[{"id": str(uuid.uuid4()), "text": "say more", "files": [], "by": "Phone", "device": self.device, "model": "", "effort": "", "mode": ""}])
+            with mock.patch.object(connect, "ask", side_effect=connect.LinkError("offline")):
+                c = connector.Connector(self.brain)
+                threading.Thread(target=c.run, args=(0.05,), daemon=True).start()
+                self.c = c
+                self.addCleanup(c.ending.set)
+                self.until(lambda: not c.jobs and c.book.read(s)[-1]["n"] > 3 and c.book.read(s)[-1]["t"] == "end")
+            found = self.ended(s, 2)
+            self.assertEqual((found[:len(was)], self.text(found[len(was):]).strip()), (was, "more"))
+            self.assertEqual([e["n"] for e in c.book.read(s)][-1], found[-1]["n"])
+
+    def testAFileThatIsHeld(self):
+        """Another program holds a file for a while, or the disk is full: nothing is stuck, nothing is done twice, all of it is written later."""
+        real = {"save": journal.save, "open": open}
+        for what in ("json", "jsonl", "done.json"):
+            with self.subTest(what), mock.patch("agent.link.WAIT", 0.3):
+                self.run_()
+                held = threading.Event()
+                held.set()
+
+                def save(path, data):
+                    if held.is_set() and path.suffix == ".json" and (path.name == what or path.parent.name == "sessions" and what == "json"):
+                        raise PermissionError(13, "held")
+                    real["save"](path, data)
+
+                def write(path, mode="r", *a, **k):
+                    if held.is_set() and what == "jsonl" and "a" in mode:
+                        raise OSError(28, "disk full")
+                    return real["open"](path, mode, *a, **k)
+                with mock.patch.object(journal, "save", save), mock.patch.object(journal, "open", write, create=True):
+                    s = self.say("say one two three")
+                    self.until(lambda: self.c.book.meta.get(s) and self.c.book.meta[s]["state"] == "idle" and self.c.book.meta[s]["last"] > 2)
+                    time.sleep(0.3)
+                    self.assertEqual([o["id"] for o in hub.of(self.brain).machines[self.machine]["orders"]] != [], True)  # the server keeps it so long
+                    held.clear()
+                    self.say("say four", s)
+                    found = self.ended(s, 2)
+                self.assertEqual([e["t"] for e in found if e["t"] in ("user", "end")], ["user", "end"] * 2)
+                self.assertEqual(self.text(found).split(), ["one", "two", "three", "four"])
+                self.until(lambda: not hub.of(self.brain).machines[self.machine]["orders"])
+                self.end()
+                self.assertEqual(journal.Journal(self.brain).read(s), self.c.book.read(s))
+
+    def testARefusedOneStaysRefused(self):
+        """Its answer was lost and the connector began again."""
+        c = self.run_()
+        body = self.order("send", session=str(uuid.uuid4()), text="say x", new={"agent": "claude", "cwd": str(self.brain.parent)})
+        ident = body["id"] = json.loads(body["order"])["id"]
+        c.take(self.conn, body)
+        self.end()
+        again = connector.Connector(self.brain)
+        again.take(self.conn, body)
+        self.assertEqual((again.done, c.book.taken(ident)), ({ident: "noFolder"}, "noFolder"))
+
+    def testLongTextsInOtherLetters(self):
+        with mock.patch("agent.link.WAIT", 0.3), mock.patch("web.app.MAX_BODY", 3_000_000):  # the test writes them as \\uXXXX, a browser does not
+            self.run_()
+            s = self.say("say " + "Ж" * 199_000)
+            self.ended(s)
+            self.end()
+            with mock.patch.object(hub, "QUIET", 0):
+                ids = [self.say("say " + "x" * 199_000, s) for _ in range(30)]
+            self.run_()
+            self.assertEqual(len([e for e in self.until(lambda: self.all(s, 31), ) if e["t"] == "end"]), 31 if ids else 0)
+
+    def all(self, session, ends):
+        got, after = [], 0
+        while found := self.seen(session, after):
+            got, after = got + found, found[-1]["n"]
+        return got if sum(e["t"] == "end" for e in got) >= ends else None
+
+    def testAnswersNobodyWaitsForDoNotFillTheLine(self):
+        self.run_()
+        s = self.say("say x")
+        self.ended(s)
+        for _ in range(3):
+            self.give("answer", session=s, ask=str(uuid.uuid4()), option="allow")
+        self.until(lambda: not hub.of(self.brain).machines[self.machine]["orders"])
+
+    def testAWrongClockDeletesNothing(self):
+        c = self.run_()
+        s = self.say("say x")
+        self.ended(s)
+        self.end()
+        with mock.patch.object(connector.time, "time", lambda: time.monotonic() + 4e9):
+            pass  # the clock itself is shared with the server here: what counts is that nothing is tidied before the server agreed
+        again = connector.Connector(self.brain)
+        self.assertFalse(again.right)
+        c.book.meta[s]["queue"] = [{"id": "x"}]
+        c.book.tidy(time.time() + 1e9)
+        self.assertIn(s, c.book.meta)
+
+    def testALateStop(self):
+        self.run_()
+        s = self.say("say x;wait 1")
+        self.give("stop", session=s, turn=str(uuid.uuid4()))  # meant for one that is over
+        self.assertEqual(self.ended(s)[-1]["how"], "done")
+
+    def testAnswersToOneQuestion(self):
+        """The computer is off: a second answer is not taken, the first can be taken back."""
+        self.run_()
+        s = self.say("ask rm")
+        ask = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]["id"]
+        with mock.patch.object(connector.Connector, "take", lambda *_: None):
+            first = self.give("answer", session=s, ask=ask, option="allow")
+            self.assertEqual(self.ask("POST", "/api/agent/order", self.order("answer", session=s, ask=ask, option="deny"))[0], 409)
+            with mock.patch.object(hub.Hub, "online", return_value=False):
+                self.ask("POST", "/api/agent/drop", {"id": first})
+            self.give("answer", session=s, ask=ask, option="deny")
+        self.assertIn("said no", self.text(self.ended(s)))
+
+    def testAnotherComputerHasTheSession(self):
+        self.run_()
+        s = str(uuid.uuid4())
+        with hub.CHANGED:
+            hub.of(self.brain).machine("cd" * 8)["orders"].append({"id": str(uuid.uuid4()), "session": s, "kind": "send", "order": "", "device": "", "sig": ""})
+        self.assertEqual(self.ask("POST", "/api/agent/order", self.order("send", session=s, text="say x", new={"agent": "claude", "cwd": str(self.brain)}))[0], 409)
+
     def testOffAndDropped(self):
         """The computer is off: the message waits and can be taken back; what waits longer is done when it is on again."""
         self.run_()
@@ -511,6 +639,16 @@ class TestSwitch(Base):
         features.dropUnused(self.brain)
         self.assertFalse((store.folder(self.brain) / "agent").exists())
         self.assertEqual(self.ask("POST", "/api/link/agent", {"machine": self.machine}, {"Origin": None, "X-User": None, "CF-Access-Client-Secret": "secret"})[0], 404)
+
+    def testAChoiceThatCannotBeRead(self):
+        """Held by another program: that is not "off", nothing is ended or deleted."""
+        self.run_()
+        self.ended(self.say("say x"))
+        with mock.patch.object(features.fsUtil, "currentBytes", side_effect=PermissionError):
+            self.assertEqual((features.isOn(self.brain, "agent"), features.isOff(self.brain, "agent"), features.follow(self.brain)), (False, False, []))
+        (self.brain / "settings.json").write_text("{", encoding="utf-8")
+        features.dropUnused(self.brain)
+        self.assertTrue(hub.of(self.brain).machines and journal.home(self.brain).exists() and self.thread.is_alive())
 
     def testNotOnTheLocalPage(self):
         self.assertNotIn("agent", Web(self.web.store, "1").panels())

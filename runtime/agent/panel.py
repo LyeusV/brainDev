@@ -58,7 +58,7 @@ def one(h: hub.Hub, ident: str, m: dict, approved: dict, device: str) -> dict:
     a = approved[ident]
     return {"id": ident, "name": a.get("name", "?"), "os": a.get("os", ""), "seen": a.get("seen", 0), "online": h.online(ident), "approved": device in a.get("approved", []),
             "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
-            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode")} for o in m["orders"]]}
+            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode", "ask", "say")} for o in m["orders"]]}
 
 
 def order(st, body: dict) -> dict:
@@ -86,11 +86,20 @@ def order(st, body: dict) -> dict:
             return {"ok": True}  # sent again, its answer was lost
         if len(m["orders"]) >= hub.WAITING:
             raise PanelError(429, "busy")
+        if o.get("session") and (h.owner(o["session"]) not in (None, o["machine"]) or any(x["session"] == o["session"] for i, y in h.machines.items() if i != o["machine"] for x in y["orders"])):
+            raise PanelError(409, "noSession")  # it belongs to another computer
+        if o["kind"] == "answer" and any(x["kind"] == "answer" and x.get("ask") == o.get("ask") for x in m["orders"]):
+            raise PanelError(409, "answered")
         new = o.get("new") if isinstance(o.get("new"), dict) else None
         m["orders"].append({"id": o["id"], "device": device, "order": text, "sig": sig, "at": int(time.time()), "kind": o["kind"], "session": o.get("session", ""),
                             "text": str(o.get("text") or "")[:300], "new": {k: str(new.get(k))[:500] for k in ("agent", "cwd")} if new else None,
-                            "mode": str(o.get("mode") or "")[:40], "given": False})
-        h.save(o["machine"])
+                            "mode": str(o.get("mode") or "")[:40], "given": False,
+                            **({"ask": str(o.get("ask"))[:40], "say": str(o.get("option") or "")[:80]} if o["kind"] == "answer" else {})})
+        try:
+            h.save(o["machine"])
+        except OSError:
+            m["orders"].pop()  # the page sends it again
+            raise
         h.changed()
     if o["kind"] in LOGGED:
         store.log(st.brain, "agentSkip" if o.get("mode") in DANGER else LOGGED[o["kind"]], d["name"], machine=machine.get("name", ""))
@@ -104,7 +113,7 @@ def drop(st, body: dict) -> dict:
         for ident, m in h.machines.items():
             for o in m["orders"]:
                 if o["id"] == body.get("id"):
-                    if o.get("given") and "refused" not in o:
+                    if o.get("given") and "refused" not in o and h.online(ident):  # given to one that is off now: it may never have got it
                         raise PanelError(409, "tooLate")
                     m["orders"].remove(o)
                     h.save(ident)

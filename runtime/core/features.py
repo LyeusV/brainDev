@@ -31,6 +31,10 @@ NEEDS = {"notify": ("devices",), "agent": ("devices",)}  # folders a part cannot
 AGAIN = 3600  # seconds until a project that could not be changed is tried again
 
 
+class Unsure(Exception):
+    """The file with the choice is there and cannot be read now: that is not "off"."""
+
+
 def there(name: str) -> bool:
     return name in NAMES and all((paths.RUNTIME / f).is_file() for f in (f"{name}/feature.py", *(f"{n}/__init__.py" for n in NEEDS.get(name, ()))))
 
@@ -50,9 +54,9 @@ def chosen(brain: Path, scope: str, now: dict | None = None) -> dict:
         found = (settings.read(brain) if now is None else now).get(KEY)
     else:
         try:
-            found = json.loads(fsUtil.readText(machineFile(brain)))
+            found = json.loads(fsUtil.currentBytes(machineFile(brain)) or b"null")
         except (OSError, ValueError):
-            found = None
+            raise Unsure(str(machineFile(brain))) from None
     return found if isinstance(found, dict) else {}
 
 
@@ -63,13 +67,28 @@ def isOn(brain: Path, name: str, now: dict | None = None) -> bool:
         return False
 
 
+def isOff(brain: Path, name: str) -> bool:
+    """For who stops or deletes something: False when the choice cannot be read now."""
+    now = settings.load(brain)
+    if now is None:
+        return False
+    try:
+        return not there(name) or chosen(brain, module(name).SCOPE, now).get(name) is not True
+    except Unsure:
+        return False
+
+
 def on(brain: Path) -> list[str]:
     return [n for n in NAMES if isOn(brain, n)]
 
 
 def switch(brain: Path, name: str, value: bool) -> list[str]:
     scope = module(name).SCOPE
-    now = {**chosen(brain, scope), name: value}
+    try:
+        was = chosen(brain, scope)
+    except Unsure:  # damaged: made new; held: the write below says so
+        was = {}
+    now = {**was, name: value}
     now = {k: v for k, v in now.items() if v}
     if scope == "brain":
         settings.put(brain, KEY, now or None)
@@ -89,6 +108,10 @@ def follow(brain: Path) -> list[str]:
     start and in the sync service. A look at two small files when nothing changed. Returns the projects that are left: tried again
     every hour."""
     read = settings.load(brain)
+    try:
+        chosen(brain, "machine")
+    except Unsure:
+        read = None
     if read is None:  # not to be read now is not "off"
         return []
     now, file = [n for n in NAMES if isOn(brain, n, read)], followed(brain)
@@ -142,6 +165,8 @@ def shown(brain: Path) -> list[str]:
 
 def dropUnused(brain: Path) -> None:
     """On the server, now and then: what it kept for a part that is off everywhere."""
+    if settings.load(brain) is None or any(isOn(brain, n) == isOff(brain, n) for n in NAMES):  # not to be read now
+        return
     there_ = shown(brain)
     for name in NAMES:
         if name not in there_ and there(name) and hasattr(module(name), "unused"):

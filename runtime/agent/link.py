@@ -14,6 +14,7 @@ from devices.link import WAIT, heard, known
 from web.panels.base import PanelError
 
 SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error")
+PART = 2_000_000  # characters of orders in one answer
 WATCHED = 10  # seconds: a page that shows this session needs no notification
 
 
@@ -30,7 +31,7 @@ def agent(st, body: dict) -> dict:
                 if not isinstance(done, dict) or o["id"] not in done:
                     continue
                 news, why = True, devices.text(done[o["id"]], 40)
-                if why and o["kind"] in ("send", "open", "answer", "unsend"):  # the page says so, until the user takes it away
+                if why and o["kind"] == "send":  # the page says so, until the user takes it away
                     o.update(refused=why, given=True)
                 else:
                     m["orders"].remove(o)
@@ -46,12 +47,18 @@ def agent(st, body: dict) -> dict:
                 hub.CHANGED.wait(min(left, 5))
                 if h.machines.get(machine) is not m:
                     break
+            size = 0
+            for n, o in enumerate(found):
+                size += len(o["order"])
+                if n and size > PART:  # the rest with the next answer
+                    found = found[:n]
+                    break
             if any(not o.get("given") for o in found):
                 for o in found:
                     o["given"] = True
                 h.save(machine)
                 h.changed()
-            out = {"server": h.id, "orders": [{k: o[k] for k in ("id", "device", "order", "sig")} for o in found]}
+            out = {"server": h.id, "now": int(time.time()), "orders": [{k: o[k] for k in ("id", "device", "order", "sig")} for o in found]}
         finally:
             h.open[machine] -= 1
             h.heard[machine] = time.monotonic()
