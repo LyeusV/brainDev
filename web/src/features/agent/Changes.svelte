@@ -23,7 +23,7 @@
   summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.45rem 0; cursor: pointer; }
   .path { flex: 1; min-width: 0; overflow-wrap: anywhere; } .gone { text-decoration: line-through; }
   .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .plusN + .minusN { margin-left: 0.4rem; } .plusN { color: var(--c-success); } .minusN { color: var(--c-danger); }
+  .muted + .plusN, .muted + .minusN, .plusN + .minusN { margin-left: 0.4rem; } .plusN { color: var(--c-success); } .minusN { color: var(--c-danger); }
   pre { overflow-x: auto; white-space: pre; font-size: 0.78rem; line-height: 1.45; max-height: 60vh; overflow-y: auto; }
   pre span { display: block; width: max-content; min-width: 100%; }
   .plus { background: color-mix(in srgb, var(--c-success) 16%, transparent); } .minus { background: color-mix(in srgb, var(--c-danger) 14%, transparent); }
