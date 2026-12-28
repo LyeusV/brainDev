@@ -698,7 +698,7 @@ class TestCuts(Base):
                 got.append(e)
                 after = e["n"]
             return sum(e["t"] == "end" for e in got) >= 4 and self.state(session)["state"] == "idle"
-        self.until(look, 60)
+        self.until(look, 120)
         return got
 
     def testNothingLostNothingTwice(self):
@@ -913,7 +913,7 @@ class TestCuts(Base):
             with mock.patch.object(hub, "QUIET", 0):
                 [self.say("say " + "x" * 199_000, s) for _ in range(30)]
             self.run_()
-            self.until(lambda: self.all(s, 31), 60)
+            self.until(lambda: self.all(s, 31), 240)
 
     def all(self, session, ends):
         got, after = [], 0

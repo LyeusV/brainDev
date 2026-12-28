@@ -49,7 +49,6 @@ class Changes:
 
     def tree(self) -> str:
         rest = [f":(exclude){name}" for name in LEFT] if paths.isBrain(self.cwd) else []
-        self.noLinks()
         for name in self.git("ls-files", "-z", "-o", "-m", "--exclude-standard").decode("utf-8", "surrogateescape").split("\0"):
             if name and self.size(name) > BIG:
                 rest.append(f":(exclude,literal){name}")
@@ -87,6 +86,8 @@ class Changes:
                 shutil.copyfile(exclude, own / "info/exclude")
             for f in (Path(index), *Path(index).parent.glob("sharedindex.*")) if os.path.isfile(index) else ():
                 shutil.copyfile(f, own / f.name)  # what did not change is not read again
+            if os.path.isfile(index):
+                self.noLinks()
             self.before = self.tree()
         except (git.GitError, OSError, ValueError):
             self.before = ""
