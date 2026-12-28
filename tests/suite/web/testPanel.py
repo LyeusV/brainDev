@@ -187,6 +187,26 @@ class TestPanel(unittest.TestCase):
             at(28, 18, 40)
             self.assertEqual(len(told), 4)
 
+    def testTicksFollowTheirRow(self):
+        """Other words for a row: it stays ticked, with its time. Another time for a reminder: it is open again."""
+        note = "---\ntype: reminders\n---\n- 2026-12-28 18:00 Cal mum\n- 2026-12-28 19:00 Bins\n"
+        self.write("r", note); self.write("r-2", note)
+        for key in ("2026-12-28 18:00 Cal mum", "2026-12-28 19:00 Bins"):
+            panel.tick(self.store, {"name": "r", "day": "2026-12-28", "key": key, "on": True, "at": "18:05"})
+            panel.tick(self.store, {"name": "r-2", "day": "2026-12-28", "key": key, "on": True})
+        change = lambda **b: next(p for p in panel.edit(self.store, {"path": "panels/r.md", "do": "edit", "from": "", "at": 0, "of": 1, **b})["panels"] if p["name"] == "r")  # noqa: E731
+        now = change(line="- 2026-12-28 18:00 Cal mum", text="- 2026-12-28 18:00 Call mum")
+        self.assertEqual((now["done"], now["at"]["2026-12-28"]["2026-12-28 18:00 Call mum"]), ({"2026-12-28": ["2026-12-28 18:00 Call mum", "2026-12-28 19:00 Bins"]}, "18:05"))
+        now = change(line="- 2026-12-28 19:00 Bins", text="- 2026-12-28 20:00 Bins")
+        self.assertNotIn("2026-12-28 20:00 Bins", now["done"]["2026-12-28"])
+        change(line="- 2026-12-28 18:00 Call mum", text="")
+        self.assertIn("18:00 Cal mum\n", (self.brain / "panels/done/r-2-2026-12.md").read_text("utf-8"))  # another panel with a like name
+        self.write("d", "---\ntype: day\n---\n## Weekdays\n- 08:00 Gym\n## Weekend\n- 08:00 Gym\n- 09:00 Rest\n")
+        panel.tick(self.store, {"name": "d", "day": "2026-12-27", "key": "09:00 Rest", "on": True, "at": "09:01"})
+        panel.edit(self.store, {"path": "panels/d.md", "do": "move", "line": "- 09:00 Rest", "from": "## Weekend", "at": 0, "of": 1, "heading": "", "text": "- 09:30 Rest"})
+        panel.edit(self.store, {"path": "panels/d.md", "do": "edit", "line": "- 08:00 Gym", "from": "## Weekend", "at": 0, "of": 1, "text": "- 08:00 Swim"})  # the other one is still there
+        self.assertEqual((self.brain / "panels/done/d-2026-12.md").read_text("utf-8").splitlines()[2:], ["- 2026-12-27 09:30 Rest (done 09:01)"])
+
     def testWhenItWasTicked(self):
         body = {"name": "myDay", "day": "2026-12-27", "key": "07:30 Up", "on": True}
         f = self.brain / "panels/done/myDay-2026-12.md"

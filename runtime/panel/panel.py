@@ -154,12 +154,39 @@ def edit(store, body: dict) -> dict:
             raise PanelError(400, "badInput")
     if not op:
         raise PanelError(400, "badInput")
+    was = []
+
+    def change(text: str) -> str:
+        was[:] = [text, panelText.apply(text, op)]
+        return was[1]
     try:
-        store.update(rel, lambda text: panelText.apply(text, op), LOCK, None)
+        store.update(rel, change, LOCK, None)
     except panelText.Gone:
         raise PanelError(409, "changedMeanwhile") from None
+    if do in ("edit", "move") and op["text"] and (keys := renamed(*was)):
+        carry(store, nameOf(rel), *keys)
     out = data(store, {})
     return {**out, "path": rel, "hash": next((x["hash"] for x in out["panels"] if x["path"] == rel), "")}
+
+
+def renamed(before: str, now: str) -> tuple[str, str] | None:
+    """(key before, key now) of the one row a change gave other words: its ticks go with it. A reminder for another time is a new one."""
+    def rows(text: str) -> dict:
+        p = panelText.parse(text)
+        return {r["key"]: (p["type"], r.get("date"), r.get("time")) for s in p["sections"] for r in s["rows"]}
+    a, b = rows(before), rows(now)
+    gone, made = [k for k in a if k not in b], [k for k in b if k not in a]
+    if len(gone) != 1 or len(made) != 1 or a[gone[0]][0] == "reminders" and a[gone[0]] != b[made[0]]:
+        return None
+    return gone[0], made[0]
+
+
+def carry(store, name: str, old: str, new: str) -> None:
+    def change(text: str) -> str:
+        return "\n".join(f"- {m[0]} {new}" + (f" (done {m[2]})" if m[2] else "") if (m := mark(x)) and m[1] == old else x for x in text.split("\n"))
+    for path in sorted((store.brain / DONE).glob(f"{name}-*.md")):
+        if re.fullmatch(re.escape(name) + r"-\d{4}-\d{2}\.md", path.name) and f" {old}" in fsUtil.readNote(path):
+            store.update(f"{DONE}/{path.name}", change, LOCK, None)
 
 
 def create(store, body: dict) -> dict:

@@ -205,6 +205,13 @@ export function apply(text: string, op: Op): string | null {
   return [...lines.slice(0, keep), ...gap, ...fresh, ...(rest.length && rest[0].trim() ? ["", ...rest] : rest)].join("\n");
 }
 
+/** [key before, key now] of the one row a change gave other words: its ticks go with it. A reminder for another time is a new one. */
+export function renamed(before: string, now: string): [string, string] | null {
+  const rows = (text: string) => { const p = parse(text); return new Map(p.sections.flatMap((s) => s.rows.map((r) => [r.key, [p.type, r.date, r.time].join()] as const))); };
+  const a = rows(before), b = rows(now), gone = [...a.keys()].filter((k) => !b.has(k)), made = [...b.keys()].filter((k) => !a.has(k));
+  return gone.length === 1 && made.length === 1 && (!a.get(gone[0])!.startsWith("reminders") || a.get(gone[0]) === b.get(made[0])) ? [gone[0], made[0]] : null;
+}
+
 /** What waits to be sent, on the server's answer (lib/overlay.ts). */
 export function overlay(data: any, ops: { action?: string; body?: any; refused?: string }[]): any {
   const panels = data.panels.map((p: any) => ({ ...p, done: { ...p.done } }));
@@ -218,7 +225,14 @@ export function overlay(data: any, ops: { action?: string; body?: any; refused?:
       const { [b.key]: before, ...at } = p.at?.[b.day] ?? {};
       p.at = { ...p.at, [b.day]: b.on && (b.at || before) ? { ...at, [b.key]: b.at || before } : at };
     }
-    else if (action === "edit") p.text = apply(p.text, b) ?? p.text;
+    else if (action === "edit") {
+      const before = p.text, moved = (p.text = apply(p.text, b) ?? p.text) !== before && b.text ? renamed(before, p.text) : null;
+      for (const day of moved ? Object.keys(p.done) : []) if (p.done[day].includes(moved![0])) {
+        p.done[day] = p.done[day].map((k: string) => (k === moved![0] ? moved![1] : k));
+        const { [moved![0]]: when, ...at } = p.at?.[day] ?? {};
+        if (when) p.at = { ...p.at, [day]: { ...at, [moved![1]]: when } };
+      }
+    }
     else if (action === "trash") gone = [...gone, b.path];
   }
   return { ...data, panels: panels.filter((p: any) => !gone.includes(p.path)) };

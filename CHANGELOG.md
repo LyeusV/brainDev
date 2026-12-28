@@ -2,6 +2,20 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.42.0 (2026-12-28)
+
+Update with `brain update`.
+
+New:
+- **Ready messages:** what you write to agents often, sent with one touch. They stand above the empty text box; the lightning button beside it adds and removes them. A long one, or one beside a text you began, goes into the box first. All devices of the brain have the same ones.
+
+Fixed:
+- On a phone, typing a message no longer leads out of the session (since 0.37.0).
+- "Stop" works after "Send now" too.
+- A panel row whose words you correct keeps its tick and the time of it. A reminder moved to another time is open again.
+- On low screens the button for sending is never under the bottom menu: computer, agent, folder and model are behind their button there.
+- A new name of a session shows at once.
+
 ## 0.41.0 (2026-12-28)
 
 Update with `brain update`.

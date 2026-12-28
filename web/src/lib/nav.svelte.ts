@@ -29,5 +29,6 @@ export function fromHash(): void {
 
 // In a component: while isOpen(), the browser's Back button calls close() instead of leaving the page.
 export function backCloses(isOpen: () => boolean, close: Close): void {
-  $effect(() => { if (isOpen()) return untrack(() => openLayer(close)); });
+  const open = $derived(isOpen());  // only the change counts: a step anew at each letter would walk back through the pages
+  $effect(() => { if (open) return untrack(() => openLayer(close)); });
 }

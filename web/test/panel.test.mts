@@ -19,7 +19,7 @@ test("what waits is shown", () => {
   const data = { panels: [{ path: "panels/a.md", name: "a", text: "- 08:00 x\n", done: { "2026-12-27": ["y"] } }, { path: "panels/b.md", name: "b", text: "", done: {} }] };
   const now = overlay(data, [{ action: "tick", body: { name: "a", day: "2026-12-27", key: "08:00 x", on: true } }, { action: "edit", body: { path: "panels/a.md", do: "edit", line: "- 08:00 x", from: "", at: 0, of: 1, text: "- 09:00 x" } },
     { action: "edit", refused: "x", body: { path: "panels/a.md", do: "add", heading: "", text: "- no" } }, { action: "trash", body: { path: "panels/b.md" } }]);
-  assert.deepEqual(now.panels.map((p: any) => [p.text, p.done]), [["- 09:00 x\n", { "2026-12-27": ["y", "08:00 x"] }]]);
+  assert.deepEqual(now.panels.map((p: any) => [p.text, p.done]), [["- 09:00 x\n", { "2026-12-27": ["y", "09:00 x"] }]]);
   assert.equal(data.panels[0].done["2026-12-27"].length, 1);
 });
 test("small things", () => {
@@ -56,4 +56,11 @@ test("a tick that waits has its time", () => {
   const data = { panels: [{ path: "panels/a.md", name: "a", text: "", done: { d: ["x"] }, at: { d: { x: "08:00" } } }] }, send = (...bodies: any[]) => overlay(data, bodies.map((b) => ({ action: "tick", body: { name: "a", day: "d", ...b } }))).panels[0].at.d;
   assert.deepEqual([send({ key: "y", on: true, at: "09:00" }), send({ key: "x", on: true, at: "07:00" }), send({ key: "x", on: false }), send({ key: "x", on: true })], [{ x: "08:00", y: "09:00" }, { x: "07:00" }, {}, { x: "08:00" }]);
   assert.deepEqual(overlay({ panels: [{ name: "a", done: {} }] }, [{ action: "tick", body: { name: "a", day: "d", key: "y", on: true } }]).panels[0].at, { d: {} });
+});
+test("ticks follow a row whose words change, also before it is sent", () => {
+  const go = (type: string, from: string, to: string) => { const data = { panels: [{ path: "panels/a.md", name: "a", text: `---\ntype: ${type}\n---\n- ${from}\n- 10:00 y\n`, done: { d: [from, "10:00 y"] }, at: { d: { [from]: "08:03" } } }] };
+    const p = overlay(data, [{ action: "edit", body: { path: "panels/a.md", do: "edit", line: `- ${from}`, from: "", at: 0, of: 1, text: `- ${to}` } }]).panels[0]; return [p.done.d[0], p.at.d[to]]; };
+  assert.deepEqual(go("day", "08:00 x", "09:00 z"), ["09:00 z", "08:03"]);
+  assert.deepEqual(go("reminders", "2026-12-28 08:00 x", "2026-12-28 08:00 z"), ["2026-12-28 08:00 z", "08:03"]);
+  assert.deepEqual(go("reminders", "2026-12-28 08:00 x", "2026-12-28 09:00 x"), ["2026-12-28 08:00 x", undefined]);
 });

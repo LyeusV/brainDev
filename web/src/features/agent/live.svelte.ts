@@ -18,6 +18,7 @@ type Out = { id: string; machine: string; kind: string; session: string; text: s
   gone?: boolean };  // taken back: the server has to hear it before anything else goes
 
 class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error = $state(""); device = ""; out = $state.raw<Out[]>([]);
+  ready = $state.raw<string[]>([]);  // ready messages, of the brain
   expects = $state("");  // a session that was opened a moment ago: its computer has yet to tell of it
 }
 export const live = new Live();
@@ -53,6 +54,7 @@ async function loop(mine: number, id: string): Promise<void> {
       const out = await api.panel("agent", { device: live.device, rev, ...(id ? { session: id, after: String(last) } : {}), ...(first ? {} : { wait: "1" }) }, 40_000);
       if (mine !== run) return;
       if (out.machines) live.machines = out.machines;
+      if (out.ready) live.ready = out.ready;
       rev = out.rev; live.known = true; live.error = ""; tries = 0; first = false;
       if (id) {
         const now = had.get(id) ?? { last: 0, items: [] };
@@ -92,7 +94,7 @@ const stored = (id: string): Out | undefined => { try { return JSON.parse(get(KE
 function keep(x: Out): void { set(KEY(x.id), JSON.stringify(x)); load(); }
 export function forgetOut(id: string): void { remove(KEY(id)); load(); }
 window.addEventListener("storage", (e) => { if (loaded && (e.key === null || e.key.startsWith(KEY()))) load(); });
-export function forgetAll(): void { for (const key of keys()) if (key.startsWith(ours("agent"))) remove(key); live.out = []; live.machines = []; had.clear(); rev = ""; }
+export function forgetAll(): void { for (const key of keys()) if (key.startsWith(ours("agent"))) remove(key); live.out = []; live.machines = []; live.ready = []; had.clear(); rev = ""; }
 
 /** Signs an order and keeps it here until the server has it; it is sent right away when there is a connection. Returns its id, "" when this browser cannot sign. */
 export async function order(machine: string, kind: string, more: Record<string, any>): Promise<string> {

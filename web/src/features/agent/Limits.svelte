@@ -10,7 +10,7 @@
     limitsOf(machine, agent, cwd).then((x) => { if (on) found = x; });
     return () => { on = false; };
   });
-  const until = (at: number) => { const text = when(at), today = when(Date.now() / 1000).slice(0, 10); return text.startsWith(today) ? text.slice(11) : text; };
+  const until = (at: number) => { const text = when(at); return at * 1000 - Date.now() < 20 * 3_600_000 ? text.slice(11) : text; };
 </script>
 
 {#if found.length}<div class="limits">{#each found as x}

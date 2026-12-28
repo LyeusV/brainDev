@@ -43,7 +43,7 @@ const en = {
   save: "Save", saved: "Saved", cancel: "Cancel", edit: "Edit", preview: "Preview", delete: "Move to trash",
   back: "Back", menu: "Menu", yes: "Yes", no: "No", never: "never", minutesAgo: "{n} min ago",
   "overview.version": "Version", "overview.brain": "Brain", "overview.health": "Health",
-  "overview.allFine": "All fine", "overview.needYou": "{n} items need you", "overview.today": "Today's plan",
+  "overview.allFine": "All fine", "overview.needYou": "Waiting for you: {n}", "overview.today": "Today's plan",
   "overview.cards": "Latest sessions", "overview.inbox": "Inbox", "overview.inboxCount": "{n} notes waiting",
   "overview.doctorHint": "Details: brain doctor --all",
   "tasks.add": "Add", "tasks.placeholder": "Add to the day's plan...", "tasks.today": "Today",

@@ -274,7 +274,7 @@
   .more { display: block; font-size: 0.84rem; color: var(--c-textMuted); }
   .at { flex: 0 0 auto; align-self: center; background: none; border: none; padding: 0.35rem 0.1rem; font-size: 0.8rem; color: var(--c-textMuted); font-variant-numeric: tabular-nums; cursor: pointer; }
   input.at { border: 1px solid var(--c-border); border-radius: 8px; width: auto; padding: 0.2rem 0.4rem; }
-  .flow li { flex-wrap: wrap; } .flow li > .at { flex: 1 0 calc(100% - 2.1rem); margin: -0.45rem 0 0.35rem 2.1rem; padding: 0; text-align: left; } .flow li > input.at { flex: 0 0 auto; padding: 0.2rem 0.4rem; } .box .at { display: block; max-width: 5.5rem; text-align: left; line-height: 1.25; padding: 0.2rem 0 0; }
+  .flow li { flex-wrap: wrap; } .flow li > .at { flex: 1 0 calc(100% - 2.1rem); margin: -0.45rem 0 0.35rem 2.1rem; padding: 0; text-align: left; } .flow li > input.at { flex: 0 0 auto; padding: 0.2rem 0.4rem; } .box .at { display: block; min-width: 2.9rem; max-width: 5.5rem; overflow-wrap: normal; text-align: left; line-height: 1.25; padding: 0.2rem 0 0; }
   .link { background: none; border: none; padding: 0; color: var(--c-primaryText); text-decoration: underline; cursor: pointer; }
   .add { background: none; border: none; cursor: pointer; color: var(--c-primaryText); padding: 0.7rem 0.4rem; font-weight: 500; }
   .week { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.8rem; margin-top: 0.8rem; }

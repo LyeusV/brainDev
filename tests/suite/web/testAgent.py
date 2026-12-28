@@ -372,6 +372,26 @@ class TestWork(Base):
             found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])
             self.assertEqual([(x["name"], x["about"]) for x in found["commands"]], want)
 
+    def testReadyMessages(self):
+        """One list for all devices, in the brain's settings; the other settings stay."""
+        ready = lambda **b: self.ask("POST", "/api/agent/ready", b)  # noqa: E731
+        self.assertEqual(self.ask("GET", "/api/agent")[1]["ready"], [])
+        self.assertEqual(ready(add=" Read it all \n"), (200, {"ready": ["Read it all"]}))
+        ready(add="Read it all"); ready(add="Close the day\nand plan")
+        self.assertEqual(self.ask("GET", "/api/agent")[1]["ready"], ["Read it all", "Close the day\nand plan"])
+        self.assertEqual(ready(remove="Read it all")[1]["ready"], ["Close the day\nand plan"])
+        self.assertTrue(settings.read(self.brain)["features"])
+        self.assertEqual([ready(**b)[0] for b in ({}, {"add": " "}, {"add": 5}, {"add": "x" * 5000})], [400] * 4)
+        for n in range(29):
+            ready(add=str(n))
+        self.assertEqual(ready(add="one more")[1]["error"], "tooMany")
+        settings.put(self.brain, "readyMessages", [1, "", "a", None])  # changed by hand
+        self.assertEqual(ready(remove="b")[1]["ready"], ["a"])
+        ready(remove="a")
+        self.assertNotIn("readyMessages", settings.read(self.brain))
+        self.web.readOnly = True
+        self.assertEqual(ready(add="x")[0], 403)
+
     def testLimits(self):
         """How much of the subscription is used; asked at most once a minute."""
         said = "You are ...\n\nCurrent session: 75% used · 3h 29m of 5h · resets Dec 29, 12:40am (Europe/Istanbul)\nCurrent week (all models): 61% used · day 7 of 7 · resets Dec 29, 9am (Europe/Istanbul)\nCurrent week (Opus): 7% used\n\nLast 24h\n  76%  Start fresh"

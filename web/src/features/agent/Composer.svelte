@@ -8,6 +8,7 @@
   import { backCloses, go, nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
   import Limits from "./Limits.svelte";
+  import Ready from "./Ready.svelte";
   import Pictures from "./Pictures.svelte";
   import { commandsOf, live, order, sendFile, type Command, type Machine, type Session } from "./live.svelte";
   let { session, machine, place, id, works, turn, put = $bindable(), nameOf, onSent }: { onSent: () => void; session?: Session; machine?: Machine; place?: { agent: string; cwd: string }; id: string; works: boolean; turn: string; put: { text: string; files: any[] } | null; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
@@ -72,7 +73,7 @@
   const moved = () => { caret = input?.selectionStart ?? 0; };
 
   // Low (a phone on its side, the keyboard open): what a new session begins with is behind the button too.
-  const flat = matchMedia("(max-height: 560px)");
+  const flat = matchMedia("(max-height: 560px), (max-width: 860px) and (max-height: 740px)");
   // Back with a text in the box: it says so first (on a phone it comes by accident). The text itself is kept in any case.
   let warned = $state(false), leaving = 0;
   $effect(() => { text; untrack(() => { warned = false; }); });
@@ -83,6 +84,17 @@
     leaving = window.setTimeout(() => { warned = false; }, 4000);
   });
   onMount(() => () => clearTimeout(leaving));
+
+  // Ready messages: beside an empty box in reach of one touch, all of them behind their button.
+  let ready = $state(false);
+  let near = $derived(!text.trim() && !files.length && !up && !works && !!who && !!m ? live.ready : []);
+  backCloses(() => ready, () => { ready = false; });
+  function use(x: string) {
+    ready = false;
+    const empty = !text.trim() && !files.length && !up;
+    text = empty ? x : `${text.trimEnd()}\n${x}`;
+    if (empty && x.length <= 80 && !x.includes("\n") && !works) send(); else input?.focus();
+  }
 
   let sheet = $state(false), low = $state(flat.matches), begins = $derived(!session && !place);
   onMount(() => { const look = () => { low = flat.matches; }; flat.addEventListener("change", look); return () => flat.removeEventListener("change", look); });
@@ -155,7 +167,7 @@
   {#if m?.online && who?.limits && where}<Limits machine={m.id} agent={who.id} cwd={where} />{/if}
 {/snippet}
 
-<svelte:window onresize={fit} onkeydown={(e) => { if (e.key === "Escape" && sheet) sheet = false; }} />
+<svelte:window onresize={fit} onkeydown={(e) => { if (e.key === "Escape") sheet = ready = false; }} />
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="composer" class:danger ondragover={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); add(e.dataTransfer.files); } }}>
   {#if fits.length}
@@ -165,6 +177,7 @@
   {/if}
   {#if m && !m.online}<p class="muted small">{t("agent.offNote", { name: m.name })}</p>{/if}
   {#if m && !m.agents.length}<p class="muted small">{t("agent.noAgents", { name: m.name })}</p>{/if}
+  {#if near.length}<div class="near">{#each near as x (x)}<button class="chip" title={x} disabled={busy} onclick={() => use(x)}>{x.length > 80 || x.includes("\n") ? x.slice(0, 40).split("\n")[0] + " …" : x}</button>{/each}</div>{/if}
   {#if begins && !low}<div class="choices">{@render choices()}</div>{/if}
   {#if files.length || up}<div class="with"><Pictures {files} onRemove={(n) => files.splice(n, 1)} />{#if up}<span class="muted small">{t("agent.uploading")}</span>{/if}</div>{/if}
   <textarea rows="1" bind:this={input} bind:value={text} onkeydown={keys} onkeyup={moved} onclick={moved} oninput={moved} onpaste={paste} maxlength="200000" placeholder={t("agent.write", { name: nameOf(m, who?.id) })} aria-label={t("agent.write", { name: nameOf(m, who?.id) })}></textarea>
@@ -173,11 +186,16 @@
     <button class="iconBtn round" title={t("agent.attach")} aria-label={t("agent.attach")} disabled={nav.offline} onclick={() => chooser?.click()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     <input type="file" multiple hidden bind:this={chooser} onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
     {#if (low || !begins) && (begins || models.length || efforts.length || modes.length)}<button class="set" aria-expanded={sheet} title={t("agent.choices")} onclick={() => (sheet = !sheet)}>{said}</button>{/if}
+    <button class="iconBtn round" title={t("agent.ready")} aria-label={t("agent.ready")} aria-expanded={ready} onclick={() => { ready = !ready; sheet = false; }}><svg viewBox="0 0 24 24" width="20" height="20"><path d="M13 3L5 14h6l-1 7 8-11h-6z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg></button>
     {#if danger}<span class="tag error">{t("agent.skips")}</span>{/if}
     <span class="grow"></span>
     {#if works}<button class="round stop" title={t(stopping ? "agent.stopping" : "agent.stop")} aria-label={t(stopping ? "agent.stopping" : "agent.stop")} disabled={stopping} onclick={() => order(machine!.id, "stop", { session: session!.id, turn })}><svg viewBox="0 0 24 24" width="20" height="20"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg></button>{/if}
     {#if !works || text.trim() || files.length}<button class="round send" title={t(works && who?.now ? "agent.sendKeys" : "agent.send")} aria-label={t("agent.send")} disabled={!who || busy || !!up || (!text.trim() && !files.length)} onpointerdown={(e) => e.preventDefault()} onclick={() => send()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
   </div>
+  {#if ready}
+    <button class="scrim" aria-label={t("close")} onclick={() => (ready = false)}></button>
+    <div class="sheet" role="dialog" aria-label={t("agent.ready")}><Ready {text} {use} /></div>
+  {/if}
   {#if sheet && (low || !begins)}
     <button class="scrim" aria-label={t("close")} onclick={() => (sheet = false)}></button>
     <div class="sheet" role="dialog" aria-label={t("agent.choices")}>{@render choices()}<p class="muted small">{t("agent.choicesNote")}</p></div>
@@ -191,6 +209,9 @@
   p { margin: 0.1rem 0.4rem 0.3rem; }
   textarea { display: block; width: 100%; min-height: 0; border: none; background: none; resize: none; padding: 7px 0.6rem; line-height: 1.45; overflow-y: auto; }
   textarea:focus { box-shadow: none; }
+  .near { display: flex; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; padding: 0.15rem 0.3rem 0.25rem; }
+  .chip { flex-shrink: 0; max-width: 80vw; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; }
+  .chip:hover { border-color: var(--c-primary); }
   .with { padding: 0.2rem 0.3rem; }
   .line { display: flex; align-items: center; gap: 0.35rem; }
   .round { flex-shrink: 0; display: inline-grid; place-items: center; width: 2.3rem; height: 2.3rem; padding: 0; border: none; border-radius: 50%; cursor: pointer; }

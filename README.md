@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.41.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.42.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -536,6 +536,7 @@ brain agent status                 # does it run, who may give work, where
 
 - **Writing:** a message sent while the agent works waits in line, or reaches it at once ("Send now", `Ctrl+Enter`; not with Antigravity). "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. Model, effort and permissions are chosen for each session; the page shows the exact model it works with.
 - **What it changed:** after each turn "Files changed: 3", with the differences behind a touch; the button at the top lists the files of the whole session. It compares the session's folder before and after (your own changes in the meantime are in it too); what git ignores and a brain's `private/` are left out, a folder without git is watched up to 3000 files and 50 MB.
+- **Ready messages:** what you write often, sent with one touch. They stand above the empty text box; the lightning button adds and removes them. A long one, or one beside a text you began, goes into the box first. Every device of the brain has the same ones (`settings.json`).
 - **How much is used:** next to model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
 - **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
 - **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one.

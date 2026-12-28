@@ -64,8 +64,8 @@
     seen.observe(root.parentElement);
     return () => seen.disconnect();
   });
-  const going = (kind: string, id = "") => [...(one?.machine.orders ?? []), ...live.out].some((o) => o.kind === kind && o.session === id && (!id || o.order === id));
-  let turn = $derived([...open.items].reverse().find((x) => x.k === "user")?.order ?? "");
+  const going = (kind: string, message = "") => [...(one?.machine.orders ?? []), ...live.out].some((o) => o.kind === kind && o.session === id && (!message || o.order === message));
+  let turn = $derived([...open.items].reverse().find((x) => x.k === "user" && !x.now)?.order ?? "");
   let files = $derived(open.id === id ? changedIn(open.items) : []), filesOpen = $state(false);
   $effect(() => { id; filesOpen = false; });
   backCloses(() => filesOpen, () => { filesOpen = false; });
