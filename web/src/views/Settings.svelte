@@ -3,15 +3,17 @@
   import { api } from "../lib/api";
   import { panel } from "../lib/load.svelte";
   import { nav } from "../lib/nav.svelte";
-  import { settings, setTheme, setLang } from "../lib/settings.svelte";
+  import { effectiveTheme, settings, setColors, setTheme, setLang } from "../lib/settings.svelte";
   import { show } from "../lib/toast.svelte";
   import { t, errorText, fmt, when } from "../lib/i18n";
+  import { themes, type Theme } from "../lib/colors";
   import * as offline from "../lib/offline";
   import { asked } from "../lib/asked";
   import { flush, pending } from "../lib/queue";
   import { resend } from "../lib/resend";
   import { allKept } from "../lib/drafts";
   import { FEATURES } from "../lib/features";
+  import Parts from "../components/Parts.svelte";
   const p = panel("settings", undefined, false);
   let title = $state("");
   let saving = $state(false);
@@ -66,6 +68,12 @@
 {:else}<p class="muted">{t("loading")}</p>{/if}
 <section class="card">
   <h2>{t("settings.device")}</h2>
+  <div class="colors" role="radiogroup" aria-label={t("settings.colors")}>
+    {#each Object.keys(themes) as Theme[] as name (name)}{@const c = themes[name][(settings.theme, effectiveTheme())]}
+      <button role="radio" aria-checked={settings.colors === name} class:on={settings.colors === name} onclick={() => setColors(name)}>
+        <span class="show" style="background: {c.bg}; border-color: {c.border}" aria-hidden="true"><i style="background: {c.primary}"></i><i style="background: {c.text}"></i><i style="background: {c.surface}"></i></span>{t("settings.colors." + name)}</button>
+    {/each}
+  </div>
   <div class="row wrap">
     <span class="lbl">{t("settings.theme")}</span>
     {#each ["system", "light", "dark"] as choice}
@@ -92,10 +100,16 @@
 </section>
 {#if !nav.offline}{#each FEATURES.filter((f) => f.settings && nav.status?.panels.includes(f.panel)) as f (f.panel)}{@const Part = f.settings!}<Part />{/each}{/if}
 
+{#if p.data?.parts}<Parts parts={p.data.parts} />{/if}
+
 <style>
   form { gap: 0.6rem; margin: 0.4rem 0 0.5rem; }
   form .grow { min-width: min(12rem, 100%); flex-basis: 12rem; }
   input { min-width: 12rem; }
   .row { gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .lbl { min-width: 5.5rem; }
+  .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }
+  .colors button { display: grid; gap: 0.35rem; justify-items: stretch; text-align: left; background: none; border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.45rem 0.55rem; cursor: pointer; font-size: 0.86rem; }
+  .colors .on { border-color: var(--c-primary); box-shadow: 0 0 0 1px var(--c-primary); }
+  .show { display: flex; gap: 0.3rem; padding: 0.5rem; border: 1px solid; border-radius: 8px; } .show i { flex: 1; height: 0.8rem; border-radius: 4px; }
 </style>

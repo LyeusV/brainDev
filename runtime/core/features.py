@@ -1,10 +1,9 @@
-"""Parts of brain the user switches on: `brain feature on|off|list <name>`. Off (the default): no command of the agents, no
-panel, no /api/ address, nothing in the background, no trace outside the brain (K20).
+"""Parts of brain the user switches on and off: `brain feature on|off|list <name>`. Off (the default, but for DEFAULT_ON): no command of the
+agents, no panel, no /api/ address, nothing in the background, no trace outside the brain (K20). What each is for: core/parts.py.
 
 Each lives in a folder of its own, runtime/<name>/ with feature.py, and the page's part in web/src/features/<name>/. Without the
 folder the feature is not there and the rest works. feature.py names:
   SCOPE    "brain" (the choice is in settings.json, so every machine of the brain has it) or "machine" (this computer only)
-  HELP     one line for the list
   PANELS   {panel name: module}: served by the web page in server mode while the feature is on (web/app.py); LOCAL: by `brain web` too
   LINKS    a module whose ACTIONS a connected computer may ask (devices/link.py)
   elsewhere(brain)             optional, SCOPE "machine": it is on at another computer, so the server shows its panels
@@ -26,6 +25,7 @@ from pathlib import Path
 from core import fsUtil, hookSafe, paths, settings
 
 NAMES = ("notify", "panel", "agent")
+DEFAULT_ON = ("panel",)  # on until the user switches it off
 KEY = "features"
 NEEDS = {"notify": ("devices",), "agent": ("devices",)}  # folders a part cannot do without
 AGAIN = 3600  # seconds until a project that could not be changed is tried again
@@ -51,13 +51,16 @@ def machineFile(brain: Path) -> Path:
 def chosen(brain: Path, scope: str, now: dict | None = None) -> dict:
     """now: settings.json when it is read already."""
     if scope == "brain":
-        found = (settings.read(brain) if now is None else now).get(KEY)
+        read = settings.load(brain) if now is None else now
+        if read is None:
+            raise Unsure(settings.FILE)
+        found = read.get(KEY)
     else:
         try:
             found = json.loads(fsUtil.currentBytes(machineFile(brain)) or b"null")
         except (OSError, ValueError):
             raise Unsure(str(machineFile(brain))) from None
-    return found if isinstance(found, dict) else {}
+    return {**(dict.fromkeys(DEFAULT_ON, True) if scope == "brain" else {}), **(found if isinstance(found, dict) else {})}
 
 
 def isOn(brain: Path, name: str, now: dict | None = None) -> bool:
@@ -89,7 +92,7 @@ def switch(brain: Path, name: str, value: bool) -> list[str]:
     except Unsure:  # damaged: made new; held: the write below says so
         was = {}
     now = {**was, name: value}
-    now = {k: v for k, v in now.items() if v}
+    now = {k: v for k, v in now.items() if v != (k in DEFAULT_ON)}  # only what is not as it comes
     if scope == "brain":
         settings.put(brain, KEY, now or None)
     else:
@@ -114,7 +117,8 @@ def follow(brain: Path) -> list[str]:
         read = None
     if read is None:  # not to be read now is not "off"
         return []
-    now, file = [n for n in NAMES if isOn(brain, n, read)], followed(brain)
+    names = [n for n in NAMES if there(n) and hasattr(module(n), "switched")]
+    now, file = [n for n in names if isOn(brain, n, read)], followed(brain)
     try:
         done = json.loads(fsUtil.readText(file))
         was, left, at = done["on"], done["left"], done["at"]
@@ -126,8 +130,8 @@ def follow(brain: Path) -> list[str]:
         return left
     fsUtil.atomicWrite(file, "{}\n")  # cut off in between: all of it again
     left = []
-    for name in NAMES:
-        if there(name) and hasattr(module(name), "switched") and (now == was or was is None or (name in now) != (name in was)):
+    for name in names:
+        if (now == was or was is None or (name in now) != (name in was)):
             try:
                 left += module(name).switched(Path(brain), name in now) or []
             except Exception as e:  # noqa: BLE001  tried again in an hour, not at every look
@@ -217,10 +221,11 @@ def call(brain: Path, name: str, func: str, *args, **kw):
 def run(brain: Path, action: str, name: str | None) -> int:
     """brain feature list | on <name> | off <name>"""
     if action == "list":
-        for n in NAMES:
-            if there(n):
-                m = module(n)
-                print(f"{n:<8} {'on ' if isOn(brain, n) else 'off'}  {m.HELP} ({'whole brain, synced' if m.SCOPE == 'brain' else 'this computer only'})")
+        from core import parts  # noqa: PLC0415
+        for n, (_, on_, off_, texts) in parts.PARTS.items():
+            if parts.known(n):
+                now = parts.isOn(brain, n)
+                print(f"{n:<7} {'on ' if now else 'off'}  {texts['en'][1]}\n{'':<13}{'the whole brain, synced' if parts.scope(n) == 'brain' else 'this computer only'} · {'off' if now else 'on'}: {off_ if now else on_}")
         return 0
     if not name or not there(name):
         print(f"error: name a feature: {', '.join(n for n in NAMES if there(n))}", file=sys.stderr)

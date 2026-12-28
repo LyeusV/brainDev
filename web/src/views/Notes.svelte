@@ -619,7 +619,7 @@
     .back { display: inline-flex; margin-left: -0.5rem; }
     .keysHint { display: none; }
     /* the new-note button sits where the thumb is */
-    .newBtn { position: fixed; right: 1rem; bottom: calc(5.2rem + env(safe-area-inset-bottom)); z-index: 15; width: 56px; height: 56px; padding: 0;
+    .newBtn { position: fixed; right: 1rem; bottom: calc(var(--bottomH, 58px) + 1rem); z-index: 15; width: 56px; height: 56px; padding: 0;
       justify-content: center; border-radius: 50%; box-shadow: 0 8px 24px color-mix(in srgb, var(--c-primary) 40%, transparent); }
     .newLabel { display: none; }
     .cards { padding-bottom: 4.5rem; }

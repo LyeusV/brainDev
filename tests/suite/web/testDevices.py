@@ -104,7 +104,7 @@ class TestSwitch(Base):
         self.assertNotIn("devices", Web(Store(self.brain), "1").panels())
 
     def testSwitchedOnAndOffLeavesNothing(self):
-        settings.put(self.brain, "features", None)
+        settings.put(self.brain, "features", {"panel": False})
         kept = settings.path(self.brain) if hasattr(settings, "path") else self.brain / "settings.json"
         before = kept.read_bytes() if kept.exists() else None
         self.assertEqual(features.run(self.brain, "on", "notify"), 0)
@@ -119,6 +119,7 @@ class TestSwitch(Base):
         shutil.copytree(RUNTIME, copy, ignore=shutil.ignore_patterns("__pycache__", "static"))
         for part in ("notify", "devices"):
             shutil.rmtree(copy / part)
+        settings.put(self.brain, "features", {"notify": True, "panel": False})
         code = ("import sys; sys.path.insert(0, r'%s')\nfrom pathlib import Path\nfrom core import features\nfrom clients import agents, link\nfrom web.app import Web\n"
                 "b = Path(r'%s')\nprint(features.on(b), features.panels(b), features.call(b, 'notify', 'tell'), sorted(agents.claudeHooks(more=features.hooks(b, 'claude'))))") % (copy, self.brain)
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

@@ -70,6 +70,17 @@
 
   // Low (a phone on its side, the keyboard open): what a new session begins with is behind the button too.
   const flat = matchMedia("(max-height: 560px)");
+  // Back with a text in the box: it says so first (on a phone it comes by accident). The text itself is kept in any case.
+  let warned = $state(false), leaving = 0;
+  $effect(() => { text; untrack(() => { warned = false; }); });
+  backCloses(() => matchMedia("(max-width: 860px)").matches && !!text.trim() && !warned, () => {
+    warned = true;
+    show(t("exitAgain"));
+    clearTimeout(leaving);
+    leaving = window.setTimeout(() => { warned = false; }, 4000);
+  });
+  onMount(() => () => clearTimeout(leaving));
+
   let sheet = $state(false), low = $state(flat.matches), begins = $derived(!session && !place);
   onMount(() => { const look = () => { low = flat.matches; }; flat.addEventListener("change", look); return () => flat.removeEventListener("change", look); });
   backCloses(() => sheet, () => { sheet = false; });

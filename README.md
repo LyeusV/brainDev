@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.35.1` · Windows, Linux · Python 3.10+, no extra packages
+`0.37.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -119,7 +119,7 @@ The downloaded folder is not needed afterwards.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
-  - Also: review, search, sync, link graph, settings (the brain's name, theme, language).
+  - Also: review, search, sync, link graph, settings (the brain's name; six color themes, each light and dark: Purple, Plain, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), all MIT; language; what is on and off).
   - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy.
   - **Use without a connection (server mode, off by default):** switched on in the settings of one device, it keeps all notes, files and pictures there, `private/` too, and the last state of every screen; later only what is new is fetched. When the server does not answer you read, search, tick, edit, delete, restore and send photos as usual: each change shows at once, marked "not sent", waits in one line and is done once when the server is back; until then you can take it back. A change of something that changed elsewhere meanwhile is not done over it: you see both and decide. The copy is encrypted in the browser's storage, but the key is in the same browser: whoever opens the page on the unlocked device can read it. Switching it off deletes the copy; changes not sent yet stay in the line, after a question. A browser may delete a site's storage when the device runs out of space or the site is not opened for weeks.
   - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last. On a phone Back works as in an app: from a note to its screen, from a screen to Overview, from there out.
@@ -326,7 +326,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `web [--port N] [--readOnly] [--noBrowser]` | opens the brain in the browser (127.0.0.1 only, one-time link); `--noBrowser`: prints the link |
 | `web --status` / `web --stop` | running? / stop |
 | `web --server [--host H]` | server mode behind Cloudflare Access (used by the container) |
-| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify`, `panel`, `agent` |
+| `feature list` / `feature on\|off <name>` | everything that goes on and off, and its state; `on\|off` for `panel`, `notify`, `agent` |
 | `connect <address>` / `connect status` / `connect off` | this computer and your page on a server |
 | `device add` / `list` / `remove <name>` | approve a phone or browser for this computer with a code |
 | `notify after <minutes>` / `test` / `status` | from when on an agent's work is told |
@@ -346,27 +346,26 @@ For internal use (the service, its safety task and the hooks run them): `hotkey 
 
 ## Extras
 
-The core (memory, saving, cards, doctor, trash) is always on. The rest goes on and off with one command and leaves no trace when unused.
+The core (memory, saving, cards, doctor, trash) is always on. The rest goes on and off with one command and leaves no trace when unused; `brain feature list` and the page's Settings show the same list with the state here. The install switches the short `brain` command on unless there is a `brain` command already; an update never switches on what you switched off.
 
 <details>
 <summary><b>On / off table</b></summary>
 
-| Feature | On | Off | Default | Writes to |
-|---|---|---|---|---|
-| Short `brain` command | `brain path on` | `brain path off` | off | user PATH and `.brain\brain.exe` / `~/.local/bin/brain` |
-| Capture key (Windows) | `brain hotkey on` | `brain hotkey off` | off | background listener (~30 MB), start-up shortcut |
-| The brain in a project folder | `brain link` | `brain unlink` | - | that folder's agent settings |
-| Recall | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
-| New version notice | `brain update --notice on` | `... off` | on | `%LOCALAPPDATA%\brain\update.json` |
-| Web page (local) | `brain web` | `brain web --stop` | when started | `%LOCALAPPDATA%\brain\web\` |
-| Git sync | `brain sync init <repo>` / `on` | `brain sync off` | off | `.git/` in the brain |
-| Sync service | `brain sync on` (installs it) | `brain sync off` / `mode manual` | on with sync | Task Scheduler / systemd |
-| Drive backup | `brain sync drive set gdrive:brain` | `brain sync drive off` | off | a folder in Drive |
-| Notifications (server mode) | `brain feature on notify`, `brain connect <address>` | `brain feature off notify`, `brain connect off` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\` |
-| Agents from the phone (server mode) | `brain feature on agent`, `brain connect <address>`, `brain device add` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\` |
-| Your own panel (web page) | `brain feature on panel` | `brain feature off panel` | off | - (`panels/` in the brain) |
-| Web server mode | [Server](#sync-and-server) | `docker compose down` | - | the server |
-| Obsidian | [Obsidian](#use) | - | - | `.obsidian/` in the brain |
+| Feature | What it is for | On | Off | Default | Writes to |
+|---|---|---|---|---|---|
+| The short `brain` command | `brain doctor`, `brain update` ... work in every terminal | `brain path on` | `brain path off` | on | user PATH and `.brain\brain.exe` / `~/.local/bin/brain` |
+| Recall | with each message the agent gets up to 3 notes that fit it | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
+| New version notice | once a day a look for a new version; the agent tells you when there is one | `brain update --notice on` | `brain update --notice off` | on | `%LOCALAPPDATA%\brain\update.json` |
+| Your own panel | a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar | `brain feature on panel` | `brain feature off panel` | on | - (`panels/` in the brain) |
+| Notifications | your phone tells you when an agent is done or asks, and of the reminders in your panel; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
+| Agents from the phone | gives Claude Code, Codex and Antigravity on your own computers work from the page; needs the web page on a server | `brain feature on agent` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\`; then `brain connect <address>` and `brain device add` |
+| Sync | keeps your computers and the server the same over your own private GitHub repo | `brain sync init <repo>` | `brain sync off` | off | `.git/` in the brain; a service in Task Scheduler / systemd |
+| Drive backup | a copy of the brain in Google Drive (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | off | a folder in Drive |
+| Capture key | Ctrl+Alt+B keeps a link, a text or a picture from anywhere (Windows) | `brain hotkey on` | `brain hotkey off` | off | a background listener (~30 MB), start-up shortcut |
+| The brain in a project folder | the same brain in another folder | `brain link` | `brain unlink` | - | that folder's agent settings |
+| Web page (local) | the brain in the browser of this computer | `brain web` | `brain web --stop` | when started | `%LOCALAPPDATA%\brain\web\` |
+| Web server mode | the page from anywhere | [Server](#sync-and-server) | `docker compose down` | - | the server |
+| Obsidian | the brain as an Obsidian vault | [Obsidian](#use) | - | - | `.obsidian/` in the brain |
 </details>
 
 ### Written outside the brain

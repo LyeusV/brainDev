@@ -1,0 +1,105 @@
+"""What goes on and off: one list for the command line, the page and the README; the defaults; what an update leaves as the user chose it."""
+
+import contextlib
+import io
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "runtime"))
+from core import features, parts, settings  # noqa: E402
+from install import deploy  # noqa: E402
+from web.panels import settings as page  # noqa: E402
+from web.panels.base import PanelError  # noqa: E402
+from web.store import Store  # noqa: E402
+
+
+class TestParts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.brain = Path(tmp.name) / "brain"
+        self.brain.mkdir()
+        cm = mock.patch.object(features.paths, "DATA_DIR", Path(tmp.name) / "data")
+        cm.start()
+        self.addCleanup(cm.stop)
+
+    def testTheReadmeSaysTheSame(self):
+        for file, lang, yes, no in (("README.md", "en", "on", "off"), ("README.tr.md", "tr", "açık", "kapalı")):
+            text = (ROOT / file).read_text(encoding="utf-8")
+            for name, (default, on, off, texts) in parts.PARTS.items():
+                title, about = texts[lang]
+                row = next((x for x in text.splitlines() if x.startswith(f"| {title} |")), None)
+                self.assertIsNotNone(row, (file, name))
+                cells = [c.strip() for c in row.strip("|").split("|")]
+                self.assertEqual(cells[1:5], [about, f"`{on}`", f"`{off}`", yes if default else no], (file, name))
+
+    def testTheList(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            features.run(self.brain, "list", None)
+        for name, (_, on, off, texts) in parts.PARTS.items():
+            if parts.known(name):
+                self.assertIn(texts["en"][1], out.getvalue())
+                self.assertTrue(on in out.getvalue() or off in out.getvalue(), name)
+
+    def testPanelIsOnUntilSwitchedOff(self):
+        self.assertEqual(features.on(self.brain), ["panel"])
+        self.assertFalse(features.isOff(self.brain, "panel"))
+        features.switch(self.brain, "panel", False)
+        self.assertEqual(settings.read(self.brain), {"features": {"panel": False}})
+        self.assertEqual((features.on(self.brain), features.isOff(self.brain, "panel")), ([], True))
+        features.switch(self.brain, "panel", True)
+        self.assertEqual((settings.read(self.brain), features.on(self.brain)), ({}, ["panel"]))
+        (self.brain / settings.FILE).write_text("{broken", encoding="utf-8")  # it cannot be read: nobody knows, so nothing runs and nothing is deleted
+        self.assertEqual((features.on(self.brain), features.isOff(self.brain, "panel")), ([], False))
+
+    def testAnUpdateKeepsItOff(self):
+        """Until 0.36 off was the default and left no word: panels without a word were switched off by the user."""
+        for have, notes, before, synced, after in (
+                ("0.35.1", True, {}, False, {"features": {"panel": False}}), ("0.35.1", False, {}, False, {}), ("0.35.1", True, {"features": {"panel": True}}, False, None),
+                ("0.35.1", True, {"features": {"notify": True}}, False, {"features": {"notify": True, "panel": False}}), ("0.35.1", False, {}, True, {"features": {"panel": True}}),
+                ("0.37.0", True, {}, True, {}), ("none", True, {}, False, {})):
+            with self.subTest(have=have, notes=notes, before=before, synced=synced):
+                file, folder = self.brain / settings.FILE, self.brain / "panels"
+                folder.mkdir(exist_ok=True)
+                (folder / "day.md").write_text("x", encoding="utf-8") if notes else (folder / "day.md").unlink(missing_ok=True)
+                file.write_text(json.dumps(before), encoding="utf-8")
+                with mock.patch.object(deploy.sync, "enabled", lambda _: synced):
+                    deploy.keepOff(self.brain, have)
+                self.assertEqual(settings.read(self.brain), before if after is None else after)
+
+    def testThePageSwitches(self):
+        st = Store(self.brain)
+        st.server = True
+        shown = {p["name"]: p for p in page.data(st, {})["parts"]}
+        self.assertEqual((shown["panel"]["on"], shown["notify"]["on"], shown["agent"]["on"], shown["recall"]["on"]), (True, False, False, None))  # recall: each computer's own
+        self.assertEqual([n for n, p in shown.items() if p["can"]], ["panel", "notify"])
+        page.ACTIONS["part"](st, {"name": "panel", "on": False})
+        self.assertEqual(features.on(self.brain), [])
+        for body in ({"name": "agent", "on": True}, {"name": "recall", "on": False}, {"name": "panel"}, {"name": "panel", "on": 1}, {"name": "../x", "on": True}, {}):
+            with self.assertRaises(PanelError, msg=body):
+                page.ACTIONS["part"](st, body)
+        self.assertFalse(features.isOn(self.brain, "agent"))
+
+    def testTheScreensThatAreOff(self):
+        """The page names them, so that it can say how they go on; their addresses stay closed."""
+        from web.app import Web  # noqa: PLC0415
+        features.switch(self.brain, "panel", False)
+        web = Web(Store(self.brain), "1", access=object())
+        self.assertNotIn("panel", web.panels())
+        self.assertFalse({"agent", "notify", "devices"} & set(web.panels()))
+
+    def testTexts(self):
+        for name, (_, _, _, texts) in parts.PARTS.items():
+            self.assertEqual(set(texts), {"en", "tr"})
+            self.assertFalse([t for pair in texts.values() for t in pair if re.search(r"[|\n]", t)], name)
+
+
+if __name__ == "__main__":
+    unittest.main()

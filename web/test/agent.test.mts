@@ -48,3 +48,12 @@ test("a command to approve hides nothing", () => {
   assert.equal(plainly("hi" + "\u2800".repeat(6000) + "rm"), "hi[U+2800] × 6000 rm");
   assert.equal(plainly("git commit -m 'ğüş 👍'\n\nls -la\n    x"), "git commit -m 'ğüş 👍'\n\nls -la\n    x");
 });
+
+const { found, grouped, isNew } = await import("../src/features/agent/sessions.ts");
+test("the list of sessions: what works or asks first, then by day", () => {
+  const row = (id: string, state: string, at: number) => ({ id, state, at, made: 0, title: id, agent: "claude", cwd: "" });
+  const all = [row("a", "idle", 5), row("b", "running", 9), row("c", "idle", 12), row("d", "asks", 1), row("e", "failed", 11)];
+  assert.deepEqual(grouped(all, (at) => (at > 10 ? "today" : "old")).map((g) => [g.day, g.rows.map((x) => x.id)]), [["", ["d", "b"]], ["today", ["c", "e"]], ["old", ["a"]]]);
+  assert.deepEqual(all.map((x) => isNew(x, { a: 5, c: 11 }, 10)), [false, false, true, false, true]);
+  assert.deepEqual([found("dün GOAL", "Dünkü goal durumu"), found("goal x", "goal")], [true, false]);
+});

@@ -215,7 +215,7 @@ class TestPanel(unittest.TestCase):
         self.assertTrue(heads["content-security-policy"].startswith("sandbox allow-scripts; default-src 'none'"))
         for bad in ("panels/myDay.md", "notes/x.md", "panels/../w.md", "panels/none.md"):
             self.assertGreaterEqual(get(f"/api/panel/window?path={bad}").status, 400, bad)
-        settings.put(self.brain, "features", None)
+        settings.put(self.brain, "features", {"panel": False})
         self.assertNotIn("panel", web.panels())
         self.assertEqual((get("/api/panel").status, get("/api/panel/window?path=panels/w.md").status), (404, 404))
 

@@ -50,6 +50,25 @@ test("phone: an app that starts on its last screen has Overview below; a reload 
   assert.equal(steps.length, 2);
 });
 
+test("phone: below a session of an agent is always the list", async () => {
+  start("#overview");
+  await open("#agent/a");  // a notification
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/a"]);
+  await open("#agent/b");
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/b"]);
+  openLayer(() => {}); openLayer(() => {});  // the list over it, a text in the box
+  await open("#agent/c");
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/c"]);
+  await open("#notes"); await open("#notes/a.md"); await open("#agent/a");
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/a"]);
+  await open("#plans"); await open("#agent/b");
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/b"]);
+  history.back(); await settle();
+  assert.equal(here(), "#agent");
+  start("#agent/x");
+  assert.deepEqual(below(), ["#overview", "#agent", "#agent/x"]);
+});
+
 test("phone: from a popup and the menu", async () => {
   start("#plans");
   openLayer(() => {});

@@ -118,6 +118,14 @@ def clearStartupMark() -> None:
         pass  # no mark
 
 
+def isOn(brain: Path) -> bool:
+    try:
+        saved = json.loads((paths.DATA_DIR / SETTINGS).read_text(encoding="utf-8"))
+        return STARTUP.is_file() and Path(saved["brain"]).resolve() == Path(brain).resolve()
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def problems(brain: Path) -> list[tuple[str, object]]:
     """For the doctor: (message, repair) when the key is on for this brain but would not work."""
     if sys.platform != "win32":

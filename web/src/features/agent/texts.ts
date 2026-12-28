@@ -1,6 +1,6 @@
 export const texts = {
   en: {
-    "panel.agent": "Agents", "agent.new": "New session", "agent.sessions": "Sessions", "agent.none": "No sessions yet.", "agent.off": "off", "agent.on": "on",
+    "panel.agent": "Agents", "agent.new": "New session", "agent.sessions": "Sessions", "agent.none": "No sessions yet.", "agent.noneFound": "No session fits.", "agent.search": "Search sessions", "agent.now.group": "Now", "agent.today": "Today", "agent.yesterday": "Yesterday", "agent.isNew": "new answer", "agent.off": "off", "agent.on": "on",
     "agent.noMachines": "No computer takes work yet. On the computer, one after the other:", "agent.noMachinesMore": "Then type the code it shows here: Settings > Devices.",
     "agent.notApproved": "This device may not give {name} work yet. Type there: brain device add, then the code here:", "agent.toDevices": "Settings > Devices",
     "agent.offNote": "{name} is off or has no connection. A message waits and is done when it is back (7 days at most).", "agent.noAgents": "No agent found on {name} (Claude Code, Codex, Antigravity).",
@@ -27,7 +27,7 @@ export const texts = {
     "devices.log.agentWork": "gave work", "devices.log.agentSkip": "gave work WITHOUT permission questions", "devices.log.agentAnswer": "answered an agent", "devices.log.agentOpen": "opened a session of the terminal", "devices.log.agentRefused": "order refused by the computer",
   },
   tr: {
-    "panel.agent": "Ajanlar", "agent.new": "Yeni oturum", "agent.sessions": "Oturumlar", "agent.none": "Henüz oturum yok.", "agent.off": "kapalı", "agent.on": "açık",
+    "panel.agent": "Ajanlar", "agent.new": "Yeni oturum", "agent.sessions": "Oturumlar", "agent.none": "Henüz oturum yok.", "agent.noneFound": "Uyan oturum yok.", "agent.search": "Oturumlarda ara", "agent.now.group": "Şimdi", "agent.today": "Bugün", "agent.yesterday": "Dün", "agent.isNew": "yeni cevap", "agent.off": "kapalı", "agent.on": "açık",
     "agent.noMachines": "Henüz iş alan bir bilgisayar yok. Bilgisayarda sırayla:", "agent.noMachinesMore": "Sonra orada çıkan kodu buraya yaz: Ayarlar > Cihazlar.",
     "agent.notApproved": "Bu cihaz henüz {name} bilgisayarına iş veremez. Orada şunu yaz: brain device add, çıkan kodu da burada:", "agent.toDevices": "Ayarlar > Cihazlar",
     "agent.offNote": "{name} kapalı ya da bağlantısı yok. Mesaj sırada bekler, geri gelince yapılır (en çok 7 gün).", "agent.noAgents": "{name} üzerinde ajan bulunamadı (Claude Code, Codex, Antigravity).",

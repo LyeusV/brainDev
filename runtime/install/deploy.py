@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from clients import agents, link as links
-from core import fsUtil, lock, paths
+from core import features, fsUtil, lock, paths, settings
 from doctor import doctor
 from install import manifest, obsidian, pathSetup, swap, update, userBlock
 from sync import sync
@@ -344,6 +344,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
             update.finished(target)  # everything is as it was: not a mix that an earlier try left
         raise
     tidy(target)
+    keepOff(target, have)
     update.finished(target)
     print(f"{len(work.plan)} files changed; deployed {new} to {target}")
     tell(lambda: "\n".join(links.refresh(target)))
@@ -426,6 +427,24 @@ def noSync(target: Path):
             with contextlib.suppress(lock.Busy):
                 stack.enter_context(sync.held(target, 30))
         yield
+
+
+def keepOff(target: Path, have: str) -> None:
+    """Until 0.36 the panel was off unless it was switched on, and off left no word in settings.json. Panels are there and no word: it was
+    switched off by the user, so it stays off. With sync the choice is written in any case: another computer that updates later must not take
+    panels made since for old ones."""
+    try:
+        if have == "none" or update.parse(have) >= update.parse("0.37.0"):
+            return
+        found = settings.load(target)
+        chosen = (found or {}).get(features.KEY)
+        if found is None or isinstance(chosen, dict) and "panel" in chosen:
+            return
+        old = any((target / "panels").glob("*.md"))
+        if old or sync.enabled(target):
+            settings.put(target, features.KEY, {**(chosen if isinstance(chosen, dict) else {}), "panel": not old})
+    except (OSError, ValueError, settings.SettingsError) as e:
+        print(f"note: the panel is on from now on; off: brain feature off panel ({e})")
 
 
 def tidy(target: Path) -> None:

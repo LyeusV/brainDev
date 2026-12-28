@@ -2,6 +2,22 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.37.0 (2026-12-28)
+
+Update with `brain update`.
+
+New:
+- **Six color themes** (Settings), each light and dark: Purple (as before), Plain, Nord, Everforest, Rosé Pine, Gruvbox.
+- **On a phone the agents open with the list of your sessions:** start and last time, grouped by day, busy ones on top, a dot where there is a new answer, search. Swipe right in a session to see the list; Back goes from a session to the list. A text you did not send stays and you are told before you leave it.
+- On a wide screen the menu and the session list can be closed.
+- The header makes way while you read down, and a button takes you back to the top.
+- **Everything that can be on or off in one list,** with what it is for: in Settings, `brain feature list` and the README. Parts that are off stay in the menu, pale; the page says what they do and turns them on.
+- Your own **Panel** is on from the start. A brain that never chose keeps it as it was.
+
+Fixed:
+- Wide tables in notes and answers can be moved sideways; words and dates in them are not broken.
+- Selected text can be read in every theme.
+
 ## 0.36.0 (2026-12-28)
 
 Update with `brain update`.

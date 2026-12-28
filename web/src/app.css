@@ -13,7 +13,7 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.6rem; }
 h3 { font-size: 0.95rem; font-weight: 600; margin: 0.8rem 0 0.4rem; }
 code, pre, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.86em; }
 button, input, textarea, select { font: inherit; color: inherit; }
-::selection { background: var(--c-primarySoft); }
+::selection { background: #6E57E0; color: #fff; }  /* the same in every theme, as on lyeusv.com */
 
 .btn {
   display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid transparent; border-radius: 10px;
@@ -105,7 +105,10 @@ input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 .md pre { background: var(--c-bgAlt); border: 1px solid var(--c-divider); padding: 0.8rem; border-radius: 10px; overflow: auto; }
 .md pre code { background: none; padding: 0; }
 .md blockquote { margin: 0.6rem 0; padding: 0.2rem 0.9rem; border-left: 3px solid var(--c-accent); color: var(--c-textMuted); }
-.md table { margin: 0.6rem 0; }
+.md table { display: block; overflow-x: auto; max-width: 100%; margin: 0.6rem 0; }  /* too wide: it scrolls by itself; no word is cut */
+.md th, .md td { overflow-wrap: normal; word-break: normal; vertical-align: top; }
+.md td:not(.short), .md th:not(.short) { min-width: 8rem; }
+.md .short { white-space: nowrap; }
 .md img { max-width: 100%; height: auto; border-radius: 8px; vertical-align: top; cursor: zoom-in; }
 .md a img { cursor: pointer; }
 .md hr { border: none; border-top: 1px solid var(--c-divider); margin: 1.2rem 0; }
@@ -114,3 +117,4 @@ input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 .md li > input[type="checkbox"] { margin: 0 0.45rem 0 0; vertical-align: -0.12em; }
 .md a[data-wiki] { border-bottom: 1px dashed var(--c-accent); }
 input[type="checkbox"] { accent-color: var(--c-primary); width: 1.05rem; height: 1.05rem; }
+::placeholder { color: var(--c-textMuted); opacity: 0.85; }

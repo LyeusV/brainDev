@@ -138,13 +138,7 @@ def refresh(runtime: Path) -> str:
     if sys.platform != "win32" or (runtime / EXE).is_file():
         heal(runtime)
         return ""
-    import winreg  # noqa: PLC0415
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            on = hasEntry(winreg.QueryValueEx(key, "Path")[0], str(runtime))
-    except OSError:
-        return ""
-    return "the brain command now passes every argument on as typed (brain.exe)" if on and makeExe(runtime) else ""
+    return "the brain command now passes every argument on as typed (brain.exe)" if isOn(runtime) and makeExe(runtime) else ""
 
 
 def heal(runtime: Path) -> None:
@@ -188,6 +182,18 @@ def runPosix(action: str, runtime: Path) -> None:
         print(f"removed {link}")
     else:
         print(f"nothing to do: {link} is not ours")
+
+
+def isOn(runtime: Path) -> bool:
+    if sys.platform != "win32":
+        link = Path.home() / ".local" / "bin" / "brain"
+        return link.is_symlink() and Path(os.readlink(link)) == runtime / "brain"
+    import winreg  # noqa: PLC0415
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            return hasEntry(winreg.QueryValueEx(key, "Path")[0], str(runtime))
+    except OSError:
+        return False
 
 
 def run(action: str, runtime: Path) -> None:

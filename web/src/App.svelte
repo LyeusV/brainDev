@@ -35,6 +35,8 @@
   import Graph from "./views/Graph.svelte";
   import Settings from "./views/Settings.svelte";
   import Trash from "./views/Trash.svelte";
+  import Off from "./views/Off.svelte";
+  import { head, toTop, watchHead } from "./lib/head.svelte";
 
   const VIEWS: Record<string, any> = { overview: Overview, plans: Plans, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
     search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory, graph: Graph,
@@ -48,7 +50,7 @@
     graph: "M6 6a2 2 0 1 0 0 .01M18 8a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.6 7l8.6 1.4M7 7.8l4 8.4M17.2 9.8l-4.2 6.6",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
     settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z", ...Object.fromEntries(FEATURES.filter((f) => f.icon).map((f) => [f.panel, f.icon!])) };
-  const MOBILE = ["overview", "plans", "tasks", "notes", "capture"];
+  const MOBILE = ["agent", "plans", "tasks", "notes", "capture"];
 
   let error = $state("");
   let stopped = $state(false);
@@ -57,12 +59,21 @@
   // The real height of the header (it grows with large fonts) and of the menu at the bottom of a phone (none while the keyboard is open):
   // every sticky bar uses --headH, what fills the screen leaves room for both, so a page scrolls only when its content is longer.
   let headH = $state(0), bottomH = $state(0);
-  $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${headH}px`); });
+  $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${head.hidden ? 0 : headH}px`); });
+  // The menu on the left: on a wide screen it can be closed, this device remembers it.
+  let side = $state(recall("side") !== "0");
+  const wide = window.matchMedia("(min-width: 861px)");
+  function menu() {
+    if (!wide.matches) { moreOpen = !moreOpen; return; }
+    side = !side;
+    remember("side", side ? "1" : "0");
+  }
   $effect(() => { document.documentElement.style.setProperty("--bottomH", `${bottomH}px`); });
   const OWN = FEATURES.filter((f) => f.view).map((f) => f.panel);  // the switched-on parts come right after Overview
-  let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]).sort((a, b) => place(a) - place(b)));
+  let off = $derived((nav.status?.off ?? []).filter((p) => VIEWS[p]));  // they stay in the menu, pale; their screen says how they go on
+  let panels = $derived([...(nav.status?.panels ?? []), ...off].filter((p) => VIEWS[p]).sort((a, b) => place(a) - place(b)));
   const place = (p: string) => (p === "overview" ? 0 : OWN.includes(p) ? 1 : 2);
-  let View = $derived(VIEWS[nav.panel] ?? Overview);
+  let View = $derived(off.includes(nav.panel) ? Off : VIEWS[nav.panel] ?? Overview);
   let brainTitle = $derived(nav.status?.title || "Brain");
 
   /** What this device keeps to read without a connection, when that is switched on (Settings). */
@@ -134,7 +145,7 @@
   onMount(() => {
     tabLives();
     follow();
-    const noKeyboard = watchKeyboard();
+    const noKeyboard = watchKeyboard(), noHead = watchHead(() => moreOpen || nav.panel === "agent" || !!document.activeElement?.closest(".top"));
     onNoAnswer(look);
     onOther(() => location.reload());  // what is typed here is kept for its own brain
     (async () => {
@@ -185,7 +196,7 @@
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
-    return () => { noKeyboard(); window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
+    return () => { noKeyboard(); noHead(); window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
       window.removeEventListener("online", sendWaiting); window.removeEventListener("storage", onSwitch); window.removeEventListener("pageshow", again); window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("dragover", noDrop); window.removeEventListener("drop", noDrop); clearInterval(ping); clearInterval(tick);
       document.removeEventListener("visibilitychange", onShow); };
@@ -205,9 +216,9 @@
 
 <svelte:window onclick={clicked} />
 <Picture />
-<div class="shell">
-  <header class="top" bind:offsetHeight={headH}>
-    <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={() => (moreOpen = !moreOpen)}>
+<div class="shell" class:noSide={!side}>
+  <header class="top" class:hidden={head.hidden} bind:offsetHeight={headH}>
+    <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={menu}>
       <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
     </button>
     <a class="brand" href="#overview" onclick={(e) => { e.preventDefault(); go("overview"); }}>
@@ -225,9 +236,9 @@
 
   <nav class="side" class:open={moreOpen}>
     {#each panels as p}
-      <a href={"#" + p} class:active={nav.panel === p} onclick={(e) => { e.preventDefault(); go(p); moreOpen = false; }}>
+      <a href={"#" + p} class:active={nav.panel === p} class:off={off.includes(p)} onclick={(e) => { e.preventDefault(); go(p); moreOpen = false; }}>
         <svg viewBox="0 0 24 24" width="19" height="19"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>{t("panel." + p)}</span>
+        <span>{t("panel." + p)}</span>{#if off.includes(p)}<span class="small state">{t("part.off")}</span>{/if}
       </a>
     {/each}
     {#if nav.status?.mode === "local" && nav.status.idleMinutes}
@@ -253,9 +264,11 @@
   </main>
   </div>
 
+  {#if head.high && !keyboard.open && nav.panel !== "agent"}<button class="up" class:over={nav.panel === "notes"} aria-label={t("up")} title={t("up")} onclick={toTop}>
+    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
   <nav class="bottom" class:away={keyboard.open} bind:offsetHeight={bottomH}>
     {#each MOBILE.filter((p) => panels.includes(p)) as p}
-      <a href={"#" + p} class:active={nav.panel === p} onclick={(e) => { e.preventDefault(); go(p); }} aria-label={t("panel." + p)}>
+      <a href={"#" + p} class:active={nav.panel === p} class:off={off.includes(p)} onclick={(e) => { e.preventDefault(); go(p); }} aria-label={t("panel." + p)}>
         <svg viewBox="0 0 24 24" width="22" height="22"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>{t("panel." + p)}</span>
       </a>
@@ -274,8 +287,12 @@
   .top {
     grid-column: 1 / -1; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 0.5rem;
     padding: 0.6rem 1rem; background: color-mix(in srgb, var(--c-bg) 88%, transparent); backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--c-divider);
+    border-bottom: 1px solid var(--c-divider); transition: transform 0.2s;
   }
+  .top.hidden { transform: translateY(-100%); }
+  .off { opacity: 0.5; } .side .state { margin-left: auto; font-weight: 400; }
+  .up { position: fixed; right: 1.1rem; bottom: calc(var(--bottomH, 0px) + 1rem); z-index: 16; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+    background: var(--c-bgAlt); color: var(--c-text); border: 1px solid var(--c-border); box-shadow: 0 4px 16px var(--c-shadow); }
   .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--c-text); font-size: 1.02rem; }
   .brand b { font-weight: 600; }
   .name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -284,7 +301,7 @@
   .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
   .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
   .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .menuBtn { display: none; }
+  .menuBtn { display: inline-flex; }
   .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: var(--headH, 57px); height: calc(100vh - var(--headH, 57px)); overflow-y: auto; }
   .side a {
     display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--c-textMuted);
@@ -307,9 +324,11 @@
   .undo { background: none; border: none; color: var(--c-accent); font: inherit; font-weight: 600; cursor: pointer; padding: 0.1rem 0.2rem; white-space: nowrap; }
   .toast.ok { border-left: 4px solid var(--c-accent); }
 
+  @media (min-width: 861px) { .noSide { grid-template-columns: minmax(0, 1fr); } .noSide .side { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .top { transition: none; } }
   @media (max-width: 860px) {
     .shell { grid-template-columns: minmax(0, 1fr); }
-    .menuBtn { display: inline-flex; }
+    .up.over { bottom: calc(var(--bottomH, 0px) + 1.6rem + 56px); right: 1.3rem; }
     .meta { display: none; }
     .side {
       position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);

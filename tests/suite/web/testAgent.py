@@ -935,7 +935,7 @@ class TestSwitch(Base):
         code = ("import sys; sys.path.insert(0, r'%s')\nfrom pathlib import Path\nfrom core import features\nfrom web.app import Web\nfrom install import remove\nfrom devices import link, codes\n"
                 "b = Path(r'%s')\nprint(features.on(b), sorted(features.panels(b)), features.links(b))") % (copy, self.brain)
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-        self.assertEqual(out.stdout.strip(), "['notify'] ['devices', 'notify'] {}", out.stderr)
+        self.assertEqual(out.stdout.strip(), "['notify', 'panel'] ['devices', 'notify', 'panel'] {}", out.stderr)
         for one in ("codex", "agy"):  # one agent less
             self.assertTrue((RUNTIME / "agent" / f"{one}.py").is_file())
         with self.assertRaises(orders.Refused):

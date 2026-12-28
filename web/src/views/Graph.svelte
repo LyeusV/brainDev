@@ -34,7 +34,7 @@
   let fitted = false;
 
   const id = (x: string | Node) => (typeof x === "string" ? x : x.id);
-  const colors = $derived.by(() => { settings.theme; return graphColors[effectiveTheme()]; });
+  const colors = $derived.by(() => { settings.theme; return graphColors(settings.colors, effectiveTheme()); });
   const folders = $derived([...new Set((p.data?.nodes ?? []).filter((n) => !n.ghost).map((n) => n.folder))].sort());
   const folderColor = (f: string) => (f ? colors.folders[folders.indexOf(f) % colors.folders.length] : colors.node);
 

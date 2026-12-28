@@ -9,7 +9,6 @@ import socket
 from pathlib import Path
 
 SCOPE = "machine"
-HELP = "give this computer's agents work from the web page on your phone (Claude Code, Codex, Antigravity)"
 NEXT = ("Next: `brain connect <address of your page>` if this computer is not connected yet, then `brain device add` and type the code on the phone "
         "(Settings > Devices).\nFolders: this brain and its linked projects; others: `brain agent folder add <path>`. State: `brain agent status`.")
 PANELS = {"devices": "devices.panel", "agent": "agent.panel"}

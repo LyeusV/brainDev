@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.35.1` · Windows, Linux · Python 3.10+, ek paket yok
+`0.37.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -119,7 +119,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.
   - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür.
   - **Çöp:** her şey geri konur; kalıcı silme yalnız burada, sorarak ve yalnız gördüğün dosyalar için.
-  - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı, tema, dil).
+  - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı; altı renk teması, her birinin açığı ve koyusu: Mor, Sade, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), hepsi MIT; dil; neyin açık, neyin kapalı olduğu).
   - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala.
   - **İnternetsiz kullanım (sunucudaki web, varsayılan kapalı):** bir cihazın ayarlarında açılınca bütün notları, dosyaları ve resimleri (`private/` dahil), her ekranın son hâliyle birlikte o cihazda tutar; sonra yalnız yenileri indirir. Sunucu cevap vermeyince de okur, arar, işaretler, düzenler, siler, geri koyar ve fotoğraf gönderirsin: her değişiklik hemen görünür, "gönderilmedi" yazar, tek bir sırada bekler ve sunucu gelince bir kez yapılır; o ana kadar vazgeçebilirsin. Bu arada başka yerde değişen bir şeyin üstüne yazılmaz: ikisini de görür, sen karar verirsin. Kopya tarayıcının deposunda şifreli durur ama anahtar da aynı tarayıcıdadır: kilidi açık cihazda sayfayı açan okuyabilir. Kapatmak kopyayı siler; gönderilmemiş değişiklikler, sorulduktan sonra, sırada kalır. Cihazda yer bitince ya da site haftalarca açılmayınca tarayıcı bir sitenin deposunu silebilir.
   - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır. Telefonda geri tuşu bir uygulamadaki gibi çalışır: nottan ekranına, ekrandan Genel bakışa, oradan dışarı.
@@ -332,7 +332,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
 | `web --status` / `web --stop` | çalışıyor mu / kapat |
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
-| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify`, `panel`, `agent` |
+| `feature list` / `feature on\|off <ad>` | açılıp kapanan her şey ve durumu; `on\|off`: `panel`, `notify`, `agent` |
 | `connect <adres>` / `connect status` / `connect off` | bu bilgisayar ve sunucudaki sayfan |
 | `device add` / `list` / `remove <ad>` | bir telefonu ya da tarayıcıyı kodla bu bilgisayar için onayla |
 | `notify after <dakika>` / `test` / `status` | ajanın işi kaç dakikadan sonra haber verilir |
@@ -352,27 +352,26 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 
 ## Ek özellikler
 
-Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) her zaman açık. Gerisi tek komutla açılır / kapanır; açmazsan iz bırakmaz.
+Çekirdek (hafıza, kayıt, kartlar, doctor, çöp) her zaman açık. Gerisi tek komutla açılır / kapanır; kullanılmayan iz bırakmaz. `brain feature list` ve sayfadaki Ayarlar aynı listeyi, buradaki durumuyla gösterir. Kurulum kısa `brain` komutunu açar (zaten bir `brain` komutu varsa açmaz); güncelleme senin kapattığını açmaz.
 
 <details>
 <summary><b>Aç / kapat tablosu</b></summary>
 
-| Özellik | Aç | Kapat | Varsayılan | Neye yazar |
-|---|---|---|---|---|
-| Kısa `brain` komutu | `brain path on` | `brain path off` | kapalı | kullanıcı PATH'i ve `.brain\brain.exe` / `~/.local/bin/brain` |
-| Yakalama kısayolu (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | arka plan dinleyicisi (~30 MB), Başlangıç kısayolu |
-| Başka proje klasöründe beyin | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
-| Recall | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
-| Yeni sürüm bildirimi | `brain update --notice on` | `... off` | açık | `%LOCALAPPDATA%\brain\update.json` |
-| Web görünümü (yerel) | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` |
-| Git eşitleme | `brain sync init <repo>` / `on` | `brain sync off` | kapalı | beyinde `.git/` |
-| Eşitleme servisi | `brain sync on` (kendisi kurar) | `brain sync off` / `mode manual` | eşitleme açılınca açık | Görev Zamanlayıcı / systemd |
-| Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
-| Bildirimler (sunucu biçimi) | `brain feature on notify`, `brain connect <adres>` | `brain feature off notify`, `brain connect off` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\` |
-| Telefondan ajan (sunucu biçimi) | `brain feature on agent`, `brain connect <adres>`, `brain device add` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\` |
-| Kendi panelin (web sayfası) | `brain feature on panel` | `brain feature off panel` | kapalı | - (beyinde `panels/`) |
-| Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
-| Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
+| Özellik | Ne işe yarar | Aç | Kapat | Varsayılan | Neye yazar |
+|---|---|---|---|---|---|
+| Kısa `brain` komutu | `brain doctor`, `brain update` ... her terminalde çalışır | `brain path on` | `brain path off` | açık | kullanıcı PATH'i ve `.brain\brain.exe` / `~/.local/bin/brain` |
+| Hatırlama (recall) | her mesajda ajana ona uyan en çok 3 not verilir | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
+| Yeni sürüm bildirimi | günde bir kez yeni sürüme bakılır; varsa ajan söyler | `brain update --notice on` | `brain update --notice off` | açık | `%LOCALAPPDATA%\brain\update.json` |
+| Kendi panelin | kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim | `brain feature on panel` | `brain feature off panel` | açık | - (beyinde `panels/`) |
+| Bildirimler | ajan işini bitirince ya da sorunca, paneldeki hatırlatmaların saati gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
+| Telefondan ajanlar | kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye sayfadan iş verir; sayfanın sunucuda olması gerekir | `brain feature on agent` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\`; sonra `brain connect <adres>` ve `brain device add` |
+| Eşitleme | bilgisayarlarını ve sunucunu kendi özel GitHub depon üzerinden aynı tutar | `brain sync init <repo>` | `brain sync off` | kapalı | beyinde `.git/`; Görev Zamanlayıcı / systemd'de bir servis |
+| Drive yedeği | beynin bir kopyası Google Drive'da (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | kapalı | Drive'da klasör |
+| Yakalama tuşu | Ctrl+Alt+B her yerden bağlantı, metin ya da resim saklar (Windows) | `brain hotkey on` | `brain hotkey off` | kapalı | arka plan dinleyicisi (~30 MB), Başlangıç kısayolu |
+| Başka proje klasöründe beyin | aynı beyin başka bir klasörde | `brain link` | `brain unlink` | - | o klasörün ajan ayar dosyaları |
+| Web görünümü (yerel) | beyin bu bilgisayarın tarayıcısında | `brain web` | `brain web --stop` | çalıştırınca | `%LOCALAPPDATA%\brain\web\` |
+| Web sunucu biçimi | sayfa her yerden | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
+| Obsidian | beyin bir Obsidian kasası olarak | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
 </details>
 
 ### Beyin dışına yazılanlar

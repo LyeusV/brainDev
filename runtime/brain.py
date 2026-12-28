@@ -260,7 +260,7 @@ def main() -> None:
     p.add_argument("--server", action="store_true", help="server mode behind Cloudflare Access (brainDev README, server section)")
     p.add_argument("--host", help="with --server: listen address (container: 0.0.0.0)")
     p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("feature", help="switch a part of brain on or off: notifications ... (all off by default)")
+    p = sub.add_parser("feature", help="everything that goes on and off (list); on|off panel, notify, agent")
     p.add_argument("action", nargs="?", default="list", choices=["on", "off", "list"])
     p.add_argument("name", nargs="?", help="which one: brain feature list")
     p.add_argument("--brain", type=Path, help="brain folder")

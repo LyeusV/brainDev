@@ -6,7 +6,6 @@ from pathlib import Path
 
 SCOPE = "brain"
 LOCAL = True  # also on the page of `brain web`
-HELP = "your own panel on the page: day flow, weekly programme, tables, calendar (notes in panels/)"
 NEXT = 'Next: open "Panel" on the page, or tell your agent what you want in it (skill brain-panel).'
 PANELS = {"panel": "panel.panel"}
 

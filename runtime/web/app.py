@@ -116,6 +116,7 @@ class Web:
         self.store, self.version, self.readOnly = store, version, bool(readOnly)
         self.gate = gate or security.Gate(port)
         self.access = access
+        store.server = access is not None
         self.onStop = onStop or (lambda: None)
         self.secret = secrets.token_bytes(32)
         self.writing = threading.Lock()
@@ -260,7 +261,7 @@ class Web:
             return self.json(200, {"brain": self.store.brain.name, "brainId": index.brainKey(self.store.brain), "title": self.title(), "version": self.version, "readOnly": self.readOnly,
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
-                                   "panels": list(self.panels()), "csrf": csrf})
+                                   "panels": list(self.panels()), "off": [n for n in features.NAMES if features.there(n) and n not in self.panels()], "csrf": csrf})
         if name == RAW:
             out = self.route(lambda: self.send(200, *files.raw(self.store, query)))
             if out.status == 404 and (h.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate":  # a link in a note: gone, or too big

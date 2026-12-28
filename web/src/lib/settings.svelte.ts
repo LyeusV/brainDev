@@ -1,5 +1,5 @@
-// Per-device settings (this browser only): theme and language. Nothing here reaches the brain.
-import { applyTheme } from "./colors";
+// Per-device settings (this browser only): theme, light or dark, and language. Nothing here reaches the brain.
+import { applyTheme, isTheme, type Theme } from "./colors";
 
 type ThemeChoice = "system" | "light" | "dark";
 type Lang = "tr" | "en";
@@ -12,11 +12,12 @@ function write(key: string, value: string): void {
 }
 
 const savedLang = read("lang");
-const savedTheme = read("theme");
+const savedTheme = read("theme"), savedColors = read("colors");
 
 export const settings = $state({
   lang: (savedLang === "tr" || savedLang === "en" ? savedLang : navigator.language.toLowerCase().startsWith("tr") ? "tr" : "en") as Lang,
   theme: (savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system") as ThemeChoice,
+  colors: (isTheme(savedColors) ? savedColors : "purple") as Theme,
 });
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -25,15 +26,22 @@ export function effectiveTheme(): "light" | "dark" {
   return settings.theme === "system" ? (media.matches ? "dark" : "light") : settings.theme;
 }
 
+const apply = (): void => applyTheme(settings.colors, effectiveTheme());
 export function initTheme(): void {
-  applyTheme(effectiveTheme());
-  media.addEventListener("change", () => { if (settings.theme === "system") applyTheme(effectiveTheme()); });
+  apply();
+  media.addEventListener("change", () => { if (settings.theme === "system") apply(); });
 }
 
 export function setTheme(choice: ThemeChoice): void {
   settings.theme = choice;
   write("theme", choice);
-  applyTheme(effectiveTheme());
+  apply();
+}
+
+export function setColors(name: Theme): void {
+  settings.colors = name;
+  write("colors", name);
+  apply();
 }
 
 export function setLang(value: Lang): void {

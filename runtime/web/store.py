@@ -33,6 +33,7 @@ class Store:
     def __init__(self, brain: Path, clock=datetime.now, showPrivate: bool = True):
         self.brain = Path(brain).resolve()
         self.clock = clock
+        self.server = False  # web/app.py: in server mode this is not the user's own computer
         self.hidden = HIDDEN if showPrivate else HIDDEN | {PRIVATE}
         self.previews: dict = {}  # rel -> (mtime, size, first line): the list of notes reads only what changed
         self.hashes: dict = {}  # rel -> ((mtime, size), hash of its bytes, first line): panels/offline.py

@@ -5,7 +5,6 @@ On the computer where the agent runs: hook.py (when), sender.py (carries it to t
 from pathlib import Path
 
 SCOPE = "brain"
-HELP = "notifications on your phone when an agent is done or asks (needs the web page on a server)"
 NEXT = ("Next: on each computer `brain connect <address of your page>` (README, notifications), then on the phone Settings > Notifications.\n"
         "Agents that are open now: start them again, so they have the new hook.")
 PANELS = {"devices": "devices.panel", "notify": "notify.panel"}

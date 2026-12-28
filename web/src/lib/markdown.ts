@@ -78,5 +78,6 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "IMG") picture(node);
   if (node.tagName === "INPUT" && !node.hasAttribute("data-task")) node.setAttribute("disabled", "");  // task boxes: Notes flips the line on click
   if (node.tagName === "A") link(node);
+  if (/^T[DH]$/.test(node.tagName) && (node.textContent ?? "").trim().length <= 18) node.classList.add("short");  // never two lines (app.css)
   if (node.tagName === "a") { node.removeAttribute("href"); node.removeAttribute("xlink:href"); }  // in a drawing (SVG): it would leave the page in this tab
 });

@@ -62,7 +62,7 @@
   .pre { white-space: pre-wrap; }
   .label { margin-top: 0.4rem; }
   .mark { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin: 0 0.45rem 0 0; background: var(--c-textMuted); }
-  .mark.ok { background: var(--c-success, #3a9d5d); } .mark.bad { background: var(--c-danger); }
+  .mark.ok { background: var(--c-success); } .mark.bad { background: var(--c-danger); }
   .mark.runs { background: var(--c-primary); animation: beat 1.2s infinite; }
   .failed { color: var(--c-danger); white-space: pre-wrap; }
   .quiet { border-left: 3px solid var(--c-warning); padding: 0.2rem 0 0.2rem 0.7rem; }

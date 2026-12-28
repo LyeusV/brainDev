@@ -505,7 +505,7 @@ class TestLink(unittest.TestCase):
                 f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
                 before = json.loads(f.read_text("utf-8"))
                 (self.brain / "settings.json").write_text('{"features": {"notify": true}}', encoding="utf-8")
-                self.assertEqual(features.on(self.brain), ["notify"])
+                self.assertEqual(features.on(self.brain), ["notify", "panel"])
                 for _ in range(2):
                     link.followFeatures(self.brain)
                     now = json.loads(f.read_text("utf-8"))["hooks"][event]
