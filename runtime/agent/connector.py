@@ -52,15 +52,19 @@ class Connector:
         self.book = journal.Journal(brain, self.news.set, 600)
         self.dir, self.lock, self.since = self.book.dir, threading.RLock(), self.book.since()
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
-        self.sent, self.said, self.fullAt, self.server, self.options = {}, {}, 0.0, "", {}
+        self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
-        self.right = False  # this computer's clock is about the server's
+        self.clock = None  # (the server's time, ours then without jumps)
         for m in list(self.book.meta.values()):
             said = self.book.read(m["id"])
             begun = {e["order"] for e in said if e["t"] == "user" and "order" in e}
             left = [q for q in m.get("queue", []) if q["id"] not in begun]
             if m["state"] in ("running", "asks") or len(left) < len(m.get("queue", [])):  # it was ended in the middle of the work
                 self.book.set(m["id"], queue=left)
+                last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old")), {})
+                if last.get("t") == "end":  # it was over, only its state was not written any more
+                    self.book.set(m["id"], state={"done": "idle"}.get(last["how"], last["how"]))
+                    continue
                 self.close(m["id"])
                 self.book.add(m["id"], "end", how="failed", error="connectorEnded")
                 self.book.set(m["id"], state="failed")
@@ -76,6 +80,10 @@ class Connector:
         for a in asked:
             self.book.add(ident, "answered", id=a, by="", say="stopped")
 
+    def now(self) -> float:
+        """The server's time: a clock that jumps here ends no approval and deletes nothing."""
+        return self.clock[0] + time.monotonic() - self.clock[1] if self.clock else time.time()
+
     # ---- orders ----
     def take(self, conn: dict, sent: dict) -> None:
         """Does one order, once, and keeps the answer for the server: "" or why not."""
@@ -86,7 +94,7 @@ class Connector:
             self.done[ident] = was
             return
         try:
-            order, name = orders.check(self.brain, conn["machine"], self.since, sent)
+            order, name = orders.check(self.brain, conn["machine"], self.since, sent, self.now(), conn)
             if order["id"] != ident:
                 raise orders.Refused("badInput")
             do = getattr(self, f"do_{order.get('kind')}", None)
@@ -207,7 +215,8 @@ class Connector:
     # ---- work ----
     def begin(self) -> None:
         """A session with a waiting message and no agent at work gets one. What a device gave ends with its approval."""
-        known = codes.approved(self.brain) if connect.read(self.brain) else None
+        conn = connect.read(self.brain)
+        known = codes.approved(self.brain, self.now(), conn) if conn else None
         for job in list(self.jobs.values()) if known is not None else ():
             if job.device not in known:
                 job.stop()
@@ -341,12 +350,17 @@ class Connector:
         answer = connect.told(self.brain, connect.ask(conn, "agent", {"done": results}))
         for k in results:
             self.done.pop(k, None)
-        self.right = abs(answer.get("now", 0) - time.time()) < 86400
+        if isinstance(answer.get("now"), int):
+            self.clock = (answer["now"], time.monotonic())
         if answer.get("server") != self.server:  # another one, or it lost what it had
             self.server, self.fullAt = answer.get("server"), 0
             self.news.set()
+        fresh = connect.read(self.brain) if answer.get("orders") else None
+        if answer.get("orders") and not fresh:  # held for a moment: they come again
+            self.ending.wait(1)
+            return
         for sent in answer.get("orders", []):
-            self.take(conn, sent)
+            self.take(fresh, sent)
         if answer.get("orders"):
             self.begin()
 
@@ -374,6 +388,9 @@ class Connector:
         if not (body["sessions"] or gone or body["events"] or looks or full):
             return False
         if full:
+            if now - self.greeted > FULL_AGAIN:  # which devices are approved here: the page shows it, and names those that are gone there
+                connect.hello(self.brain, conn)
+                self.greeted = now
             body.update(self.about(), all=True)
         answer = connect.told(self.brain, connect.ask(conn, "agentNews", {**body, "looks": looks}))
         if full:
@@ -445,7 +462,7 @@ class Connector:
                         return "stopped"
                     if not self.dir.exists() or features.isOff(self.brain, "agent"):
                         return "off"
-                    if not self.jobs and version(self.brain) not in (None, code):
+                    if not self.jobs and version(self.brain) not in (None, code) and self.book.settle():
                         return "new code"
                     self.book.settle()
                     self.begin()
@@ -453,9 +470,9 @@ class Connector:
                     if time.time() - tidied > 6 * 3600:
                         tidied = time.time()
                         threading.Thread(target=self.refresh, daemon=True).start()
-                    if self.right and tidied > cleaned:
+                    if self.clock and tidied > cleaned and abs(self.now() - time.time()) < 86400:
                         cleaned = tidied
-                        self.book.tidy(time.time())
+                        self.book.tidy(self.now())
                 except Exception as e:  # noqa: BLE001  a file not to be read for a moment
                     hookSafe.record("agent.clock", e)
                 self.ending.wait(step)
@@ -465,6 +482,8 @@ class Connector:
                 job.stop()
             end = time.monotonic() + 15
             while self.jobs and time.monotonic() < end:
+                time.sleep(0.1)
+            while not self.book.settle() and time.monotonic() < end:
                 time.sleep(0.1)
             keep.awake(False)
 

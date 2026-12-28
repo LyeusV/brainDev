@@ -23,7 +23,7 @@ RUNS: dict = {}  # computer -> which `brain device add` is open there
 WAITS = 60  # seconds a proof waits for the computer
 CHANGED = threading.Condition()
 MANY = 100  # devices no computer approved: beyond that the one not seen for the longest goes
-REVOKED = 200  # kept for a computer, of those it never said it approved; the ones it did approve are always kept until it knows
+REVOKED = 2000  # kept for a computer, of those it never said it approved; the ones it did approve are always kept until it knows
 OPEN_AGAIN = 12 * 3600  # one line in the log for each half day a device is used
 
 

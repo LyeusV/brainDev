@@ -45,7 +45,7 @@ def load(path: Path, empty):
 
 def save(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fsUtil.atomicWrite(path, json.dumps(data, ensure_ascii=False) + "\n")
+    fsUtil.atomicWrite(path, (json.dumps(data, ensure_ascii=False) + "\n").encode("utf-8", "replace"))  # half an emoji fits in no file
 
 
 def cut(text, limit: int = LONG) -> str:
@@ -136,6 +136,8 @@ class Journal:
             for ident in sorted(self.dirty, reverse=True):
                 if not ident and left:
                     break
+                if ident in self.lines:  # what it says stands on entries that are not written
+                    continue
                 if self._try(lambda: save(self.dir / "done.json", self.list) if not ident else save(self.file(ident, "json"), self.meta[ident])):
                     self.dirty.discard(ident)
                 else:
@@ -159,7 +161,8 @@ class Journal:
         with self.lock:
             now = int(time.time())
             self.gone -= {self.file(ident, "json"), self.file(ident, "jsonl")}
-            m = self.meta[ident] = {"id": ident, "native": "", "state": "idle", "made": now, "at": now, "last": 0, **more}
+            m = self.meta[ident] = {"id": ident, "native": "", "state": "idle", "made": now, "at": now,
+                                     "last": max((e["n"] for e in self.read(ident)), default=0), **more}  # entries without it: it was not written before a crash
             self.dirty.add(ident)
             self.settle()
             return m

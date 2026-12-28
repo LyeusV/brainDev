@@ -17,7 +17,7 @@ from unittest import mock
 from tests.helpers import DATA, ROOT, RUNTIME
 from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
-from devices import connect, p256, store  # noqa: E402
+from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
 from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, rpc, service  # noqa: E402
 from web.app import Web  # noqa: E402
@@ -522,15 +522,48 @@ class TestCuts(Base):
                 self.end()
                 self.assertEqual(journal.Journal(self.brain).read(s), self.c.book.read(s))
 
+    def testHalfAnEmojiInAnOldSession(self):
+        self.run_()
+        s = str(uuid.uuid4())
+        self.c.book.make(s, agent="claude", cwd=str(self.brain), title="a \ud83d", native="", model="", effort="", mode="")
+        self.c.book.add(s, "user", text="b \ud83d", old=True)
+        self.assertTrue(self.c.book.settle())
+        self.ended(self.say("say more", s))
+
+    def testANewVersionWaitsForTheDisk(self):
+        """A session's file is held while brain is updated: the program ends when all is written."""
+        c = self.run_()
+        with mock.patch.object(journal.Journal, "_entries", side_effect=PermissionError):
+            s = self.say("say one")
+            self.until(lambda: c.book.meta.get(s) and c.book.meta[s]["state"] == "idle")
+            with mock.patch.object(connector, "version", return_value="new"):
+                time.sleep(0.5)
+                self.assertTrue(self.thread.is_alive())
+        with mock.patch.object(connector, "version", return_value="new"):
+            self.thread.join(20)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual([e["t"] for e in journal.Journal(self.brain).read(s)], ["user", "text", "end"])
+
+    def testEntriesWithoutTheirSession(self):
+        """The file with what a session is was not written before a crash, its entries were: the next message goes on after them."""
+        self.run_()
+        s = self.say("say one")
+        last = self.ended(s)[-1]["n"]
+        self.end()
+        self.c.book.file(s, "json").unlink()
+        self.run_()
+        self.give("send", session=s, text="say two", new={"agent": "claude", "cwd": str(self.brain)})
+        self.until(lambda: self.text(self.c.book.read(s, last)).strip() == "two")
+
     def testARefusedOneStaysRefused(self):
         """Its answer was lost and the connector began again."""
         c = self.run_()
         body = self.order("send", session=str(uuid.uuid4()), text="say x", new={"agent": "claude", "cwd": str(self.brain.parent)})
         ident = body["id"] = json.loads(body["order"])["id"]
-        c.take(self.conn, body)
+        c.take(connect.read(self.brain), body)
         self.end()
         again = connector.Connector(self.brain)
-        again.take(self.conn, body)
+        again.take(connect.read(self.brain), body)
         self.assertEqual((again.done, c.book.taken(ident)), ({ident: "noFolder"}, "noFolder"))
 
     def testLongTextsInOtherLetters(self):
@@ -563,10 +596,18 @@ class TestCuts(Base):
         s = self.say("say x")
         self.ended(s)
         self.end()
-        with mock.patch.object(connector.time, "time", lambda: time.monotonic() + 4e9):
-            pass  # the clock itself is shared with the server here: what counts is that nothing is tidied before the server agreed
         again = connector.Connector(self.brain)
-        self.assertFalse(again.right)
+        again.clock = (int(time.time()), time.monotonic())
+        real = time.time
+        with mock.patch.object(connector.time, "time", lambda: real() + 200 * 86400), mock.patch.object(connect, "ask", side_effect=connect.LinkError("offline")):
+            again.jobs = {}
+            t = threading.Thread(target=again.run, args=(0.05,), daemon=True)
+            t.start()
+            time.sleep(0.6)
+            self.assertIn(s, again.book.meta)
+            self.assertIn(self.device, codes.approved(self.brain, again.now()))
+            again.ending.set()
+            t.join(20)
         c.book.meta[s]["queue"] = [{"id": "x"}]
         c.book.tidy(time.time() + 1e9)
         self.assertIn(s, c.book.meta)

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { tick } from "svelte";
   // One question of the agent: a permission, a plan, questions with choices. It waits until somebody answers.
-  import { t } from "../../lib/i18n";
+  import { errorText, t } from "../../lib/i18n";
+  import { show } from "../../lib/toast.svelte";
   import { render } from "../../lib/markdown";
   import { plainly, type Item } from "./chat";
   import { live, order, takeBack, type Machine, type Session } from "./live.svelte";
@@ -14,7 +16,7 @@
   const all = (id: string) => [...(picked[id] ?? []), ...(other[id]?.trim() ? [other[id].trim()] : [])];
   async function say(more: Record<string, any>) {
     sent = true;
-    await order(machine.id, "answer", { session: session.id, ask: x.id, ...more });
+    try { await order(machine.id, "answer", { session: session.id, ask: x.id, ...more }); } catch (e) { sent = false; show(errorText(e), "error"); }
     setTimeout(() => { sent = false; }, 15_000);  // no answer came back: it can be given again
   }
   const toggle = (q: any, name: string) => {
@@ -24,6 +26,9 @@
   };
   const back = async () => { const o = going; if (o) { await takeBack(session.id, { id: o.id, where: machine.orders.includes(o) ? "server" : "here" }); sent = false; } };
   let halted = $derived(sent || !!going), words = $derived(!!why.trim());
+  let command: HTMLElement | undefined = $state(), below = $state(false);
+  const measure = () => { below = !!command && command.scrollHeight - command.scrollTop - command.clientHeight > 4; };
+  $effect(() => { x.title; tick().then(measure); });
   let lines = $derived((x.title ?? "").split("\n").length);
   let chosen = $derived((x.options ?? []).find((o) => o.id === x.answered?.say));
   let said = $derived(x.answered && !chosen ? (({ allow: "agent.allow", accept: "agent.allow", always: "agent.always", acceptForSession: "agent.always", deny: "agent.deny", decline: "agent.deny", go: "agent.goOn", no: "agent.cancel" } as Record<string, string>)[x.answered.say]) : "");
@@ -34,8 +39,9 @@
   {#if x.what === "permission"}
     <p><b>{x.tool}</b> {#if lines > 1}<span class="tag">{t("agent.lines", { n: lines })}</span>{/if}</p>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <pre class="title" tabindex="0">{plainly(x.title ?? "")}</pre>
-    {#if x.text && x.text !== x.title}<details open={(x.title ?? "").includes(" more characters) ...")}><summary class="small">{t("agent.input")}</summary><pre class="note">{plainly(x.text)}</pre></details>{/if}
+    <pre class="title" tabindex="0" bind:this={command} onscroll={measure}>{plainly(x.title ?? "")}</pre>
+    {#if below}<p class="small below">↓ {t("agent.below")}</p>{/if}
+    {#if x.text && x.text !== x.title}<details open={(x.title ?? "").includes(" more characters) ...") || (x.text ?? "").includes('"dangerously')}><summary class="small">{t("agent.input")}</summary><pre class="note">{plainly(x.text)}</pre></details>{/if}
   {:else if x.what === "plan"}<div class="md plan">{@html render(x.text ?? "", "", false)}</div>
   {:else if x.what === "questions"}
     {#each x.questions ?? [] as q (q.id)}
@@ -65,6 +71,7 @@
   .ask.open { border-color: var(--c-warning); }
   p { margin: 0.35rem 0; overflow-wrap: anywhere; }
   .title { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.35rem 0; max-height: 40vh; overflow-y: auto; }
+  .below { color: var(--c-warning); font-weight: 600; }
   .why { margin: 0.5rem 0; }
   fieldset { border: none; padding: 0; margin: 0.6rem 0; } legend { font-weight: 500; margin-bottom: 0.3rem; }
   label { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.25rem 0; cursor: pointer; }

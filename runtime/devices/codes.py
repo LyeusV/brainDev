@@ -30,9 +30,9 @@ def proof(code: str, machine: str, pub: str, nonce: str) -> str:
     return hmac.new(key, pub.encode(), hashlib.sha256).hexdigest()
 
 
-def approved(brain: Path, now: float | None = None) -> dict:
-    """{device id: {pub, name, since, used}} of this computer, without those nobody used."""
-    found = (connect.read(brain) or {}).get("approved")
+def approved(brain: Path, now: float | None = None, conn: dict | None = None) -> dict:
+    """{device id: {pub, name, since, used}} of this computer, without those nobody used. conn: its connection, read already."""
+    found = (conn or connect.read(brain) or {}).get("approved")
     now = now or time.time()
     return {k: d for k, d in found.items() if isinstance(d, dict) and now - d.get("used", 0) < UNUSED} if isinstance(found, dict) else {}
 

@@ -13,7 +13,9 @@ export type Agent = { id: string; name: string; models?: { id: string; name: str
 export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[] };
 export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
-type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; ask?: string; say?: string; at: number; body: any; refused?: string; sent?: number };
+type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; ask?: string; say?: string; at: number; body: any; refused?: string; sent?: number;
+  tried?: boolean;  // it may be on the server, also when no answer came
+  gone?: boolean };  // taken back: the server has to hear it before anything else goes
 
 class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error = $state(""); device = ""; out = $state.raw<Out[]>([]);
   expects = $state("");  // a session that was opened a moment ago: its computer has yet to tell of it
@@ -84,8 +86,9 @@ function read(): Out[] {
 function load(): void {
   for (const x of loaded ? [] : read()) if (x.sent && Date.now() - x.sent > 10_000) remove(KEY(x.id));
   loaded = true;
-  live.out = read();
+  live.out = read().filter((x) => !x.gone);
 }
+const stored = (id: string): Out | undefined => { try { return JSON.parse(get(KEY(id)) ?? "null") ?? undefined; } catch { return undefined; } };
 function keep(x: Out): void { set(KEY(x.id), JSON.stringify(x)); load(); }
 export function forgetOut(id: string): void { remove(KEY(id)); load(); }
 window.addEventListener("storage", (e) => { if (loaded && (e.key === null || e.key.startsWith(KEY()))) load(); });
@@ -112,19 +115,27 @@ export function sendAll(): Promise<void> { return (sending ??= alone(go).finally
 /** One tab at a time. */
 const alone = (run: () => Promise<void>): Promise<void> => (navigator.locks ? navigator.locks.request(KEY(), run) as Promise<void> : run());
 async function go(): Promise<void> {
-  for (let x; (x = read().find((o) => !o.refused && !o.sent));) {
+  for (let x; (x = read().find((o) => o.gone || !o.refused && !o.sent));) {
+    if (x.gone) {
+      try { await api.act("agent", "drop", { id: x.id }); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
+      forgetOut(x.id);
+      continue;
+    }
     if (x.kind !== "send" && Date.now() - x.at > 120_000) { forgetOut(x.id); continue; }  // a stop or an answer from long ago
     const it = x;
+    keep({ ...x, tried: true });
     try {
       await api.act("agent", "order", x.body);
+      if (stored(it.id)?.gone) continue;
       if (x.kind !== "send") { forgetOut(x.id); continue; }
-      if (get(KEY(it.id))) keep({ ...it, sent: Date.now() });  // it stays on the screen until the server's list has it
+      if (stored(it.id)) keep({ ...it, sent: Date.now() });  // it stays on the screen until the server's list has it
       setTimeout(() => forgetOut(it.id), 10_000);
     }
     catch (e) {
+      if (stored(it.id)?.gone) { if (later(e)) return; continue; }
       const code = e instanceof ApiError ? e.code : "other";
       if (code !== "notApproved" && later(e)) return;  // later, with the next answer of the server
-      if (x.kind === "send") { if (get(KEY(it.id))) keep({ ...it, refused: code }); }
+      if (x.kind === "send") { if (stored(it.id)) keep({ ...it, refused: code }); }
       else { forgetOut(it.id); show(errorText(e), "error"); }
     }
   }
@@ -139,7 +150,12 @@ export function wholeOf(id: string, fallback: string): { text: string; files: an
 /** Takes a waiting message away, wherever it is now. */
 export async function takeBack(session: string, w: { id: string; where: string }): Promise<void> {
   try {
-    if (w.where === "here") return forgetOut(w.id);
+    if (w.where === "here") {
+      const x = stored(w.id);
+      if (!x?.tried || x.refused) return forgetOut(w.id);
+      keep({ ...x, gone: true });
+      return void sendAll();
+    }
     if (w.where === "server") { await api.act("agent", "drop", { id: w.id }); return forgetOut(w.id); }
     const at = known(session);
     if (at) await order(at.machine.id, "unsend", { session, order: w.id });

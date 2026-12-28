@@ -26,12 +26,12 @@ class Refused(Exception):
     """code: for the page (web/src/features/agent/texts.ts)."""
 
 
-def check(brain: Path, machine: str, since: str, sent, now: float | None = None) -> tuple[dict, str]:
+def check(brain: Path, machine: str, since: str, sent, now: float | None = None, conn: dict | None = None) -> tuple[dict, str]:
     """(the order and with it the device, the device's name). Refused: not signed by an approved device, for another computer, too old."""
     now = now or time.time()
     if not isinstance(sent, dict) or not all(isinstance(sent.get(k), str) for k in ("device", "order", "sig")):
         raise Refused("badInput")
-    device = codes.approved(brain, now).get(sent["device"])
+    device = codes.approved(brain, now, conn).get(sent["device"])
     if not device:
         raise Refused("notApproved")
     if not p256.verify(device["pub"], f"brain-agent|{sent['order']}".encode(), sent["sig"]):
