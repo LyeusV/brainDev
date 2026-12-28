@@ -194,7 +194,7 @@ class Connector:
 
         def look() -> None:
             try:
-                known = {m.get("native") for m in self.book.meta.values() if m["agent"] == agent}
+                known = {m.get("native") for m in list(self.book.meta.values()) if m["agent"] == agent}
                 out = {"past": [p for p in driver(agent).past(cwd) if p["native"] not in known]}
             except Exception as e:  # noqa: BLE001
                 out = {"error": str(e)[:300] or type(e).__name__}
@@ -228,7 +228,7 @@ class Connector:
                 job.stop()
         for m in list(self.book.meta.values()):
             with self.lock:
-                if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set():
+                if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set() or self.book.meta.get(m["id"]) is not m:  # deleted just now
                     continue
                 q = m["queue"][0]
                 if known is None:
@@ -268,6 +268,7 @@ class Connector:
         finally:
             try:
                 job.kill()
+                job.finish()
                 if job.stopped.is_set():
                     how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
                 job.add("end", how=how, **({"error": error} if error else {}))
@@ -398,7 +399,7 @@ class Connector:
             return False
         if full:
             if now - self.greeted > FULL_AGAIN:  # which devices are approved here: the page shows it, and names those that are gone there
-                connect.hello(self.brain, conn)
+                connect.hello(self.brain, conn, self.now())
                 self.greeted = now
             body.update(self.about(), all=True)
         answer = connect.told(self.brain, connect.ask(conn, "agentNews", {**body, "looks": looks}))

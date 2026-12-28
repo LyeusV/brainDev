@@ -33,7 +33,7 @@ class Job:
         self.model, self.effort, self.mode = (meta.get(k) or "" for k in ("model", "effort", "mode"))
         self.stopped = threading.Event()
         self.answers, self.changed = {}, threading.Condition()
-        self.open, self.always = {}, set()
+        self.open, self.always, self.over = {}, set(), False
         self.proc, self.text, self.flushed = None, {}, 0.0
         self.lock = threading.RLock()
 
@@ -87,20 +87,31 @@ class Job:
         Returns {option?, answers?, message?}; None: stopped."""
         ident = str(uuid.uuid4())
         with self.changed:
+            if self.over:
+                return None
             self.open[ident] = what
         self.book.set(self.id, state="asks")
         self.add("ask", id=ident, what=what, **more)
         with self.changed:
-            while ident not in self.answers and not self.stopped.is_set():
+            while ident not in self.answers and not self.stopped.is_set() and not self.over:
                 self.changed.wait(1)
-            del self.open[ident]
-            left = bool(self.open)
             out = self.answers.pop(ident, None)
-        if out is None:
-            self.add("answered", id=ident, by="", say="stopped")
-        if not left and not self.stopped.is_set():
-            self.book.set(self.id, state="running")
+            if out is None:
+                self.add("answered", id=ident, by="", say="stopped")
+            del self.open[ident]
+            if not self.open and not self.stopped.is_set() and not self.over:
+                self.book.set(self.id, state="running")
+            self.changed.notify_all()
         return out
+
+    def finish(self) -> None:
+        """The agent is gone: nobody waits for its questions any more."""
+        end = time.monotonic() + 5
+        with self.changed:
+            self.over = True
+            self.changed.notify_all()
+            while self.open and time.monotonic() < end:
+                self.changed.wait(0.2)
 
     def answer(self, ident: str, out: dict, by: str, say: str) -> bool:
         with self.changed:

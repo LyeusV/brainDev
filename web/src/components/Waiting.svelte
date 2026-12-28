@@ -31,7 +31,7 @@
   async function force(w: Item) {
     busy = w.id;
     try {
-      let now: any = w.action === "deleteItem" ? { wasNotes: undefined } : { hash: "", content: "" };
+      let now: any = w.action === "deleteItem" ? { wasNotes: null } : { hash: "", content: "" };
       if (w.panel === "tasks") {
         const found = (await api.panel("tasks")).tasks.find((x: any) => x.path === w.body.path);
         if (!found) { show(errorText({ code: "notFound" }), "error"); return; }

@@ -126,6 +126,15 @@ test("what this device changed itself is in its copy at once, also when an older
   assert.equal((await offline.info())!.missing, 0);
 });
 
+test("a text saved while pictures come stays in the copy", async () => {
+  await offline.switchOn(server);
+  files["attachments/new.png"] = "new";
+  await offline.refresh({ ...server, raw: async (path: string) => { await offline.patch("notes/a.md", { text: "saved just now", hash: "h9" }); return server.raw(path); } }, true);
+  await offline.load();
+  assert.equal((await offline.answer("notes", { path: "notes/a.md" }))?.text, "saved just now");
+  assert.equal((await offline.info())!.missing, 0);
+});
+
 test("switched off: all is deleted, also when an answer is on its way", async () => {
   await offline.switchOn(server);
   await offline.load();

@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.35.1 (2026-12-28)
+
+Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).
+
+Fixed:
+- Agents: a message that was taken back while the connection was gone is taken back for good, not done later. An agent that ends while it asks leaves no open question behind. A computer whose clock jumps for a moment keeps its approved devices. On Linux nothing waits for ever when the connector is gone.
+- Without a connection: a note saved while new pictures were being fetched stays in the device's copy; a long note sent later is in the copy whole; "Do it anyway" for a deleted plan item works also when the browser had little room.
+
 ## 0.35.0 (2026-12-28)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).

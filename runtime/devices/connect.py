@@ -98,17 +98,17 @@ def why(e: LinkError, conn: dict) -> str:
 def told(brain: Path, answer: dict) -> dict:
     """The user took a device away on the page: it is no longer approved here, unless it was approved since we asked."""
     from devices import codes  # noqa: PLC0415
-    gone, known = answer.get("revoked"), codes.approved(brain)
+    gone, known = answer.get("revoked"), codes.written(read(brain))
     for ident in gone if isinstance(gone, list) else []:
         if isinstance(ident, str) and ident in known and known[ident].get("since", 0) < answer.get("asked", 1 << 60):
             codes.forget(brain, ident)
     return answer
 
 
-def hello(brain: Path, conn: dict) -> dict:
+def hello(brain: Path, conn: dict, now: float | None = None) -> dict:
     """Tells the server which devices are approved here; one the user took away on the page is no longer approved."""
     from devices import codes  # noqa: PLC0415
-    return told(brain, ask(conn, "hello", {"approved": list(codes.approved(brain))}))
+    return told(brain, ask(conn, "hello", {"approved": list(codes.approved(brain, now))}))
 
 
 def run(brain: Path, action: str | None, value: str | None) -> int:

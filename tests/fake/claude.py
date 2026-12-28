@@ -1,11 +1,12 @@
 """Stands for `claude -p --input-format stream-json`: the same lines, no model. What it does is written in the message:
-say <words> | tool | ask <command> | question | plan | wait <seconds> | crash | fail, one after the other with ";". It keeps its sessions in
+say <words> | tool | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
 FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is used already."""
 
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -76,6 +77,12 @@ for n, step in enumerate(message[0]["text"].split("\n")[0].split(";")):
         time.sleep(float(rest))
     elif what == "crash":
         sys.exit(sys.stderr.write("it broke\n") and 3)
+    elif what == "leave":
+        threading.Thread(target=bridge, args=("Bash", {"command": "rm x"}), daemon=True).start()
+        time.sleep(1.5)
+        sys.stderr.write("it broke\n")
+        sys.stderr.flush()
+        os._exit(3)
     elif what == "fail":
         result, error = "no more tokens", True
 out(type="result", subtype="success", is_error=error, result=result)

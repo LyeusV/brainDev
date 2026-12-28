@@ -210,7 +210,7 @@ async function go(item: Item): Promise<Result & { busy?: boolean }> {
   change(item.id, { tried: true });
   try {
     const { made, ...out } = await send(full.item, full.file);
-    arrived(item, out.out, made);
+    arrived({ ...item, text: full.item.text }, out.out, made);  // the line has only the beginning of a long one
     return out;
   } catch (e) {
     if (later(e)) return { queued: true, ...(e instanceof ApiError && e.code === "busy" ? { busy: true } : {}) };

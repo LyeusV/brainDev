@@ -30,18 +30,23 @@ def proof(code: str, machine: str, pub: str, nonce: str) -> str:
     return hmac.new(key, pub.encode(), hashlib.sha256).hexdigest()
 
 
+def written(conn: dict | None) -> dict:
+    """{device id: {pub, name, since, used}} as the connection has them, also those that ended."""
+    found = (conn or {}).get("approved")
+    return {k: d for k, d in found.items() if isinstance(d, dict)} if isinstance(found, dict) else {}
+
+
 def approved(brain: Path, now: float | None = None, conn: dict | None = None) -> dict:
-    """{device id: {pub, name, since, used}} of this computer, without those nobody used. conn: its connection, read already."""
-    found = (conn or connect.read(brain) or {}).get("approved")
+    """Those of this computer without the ones nobody used. conn: its connection, read already."""
     now = now or time.time()
-    return {k: d for k, d in found.items() if isinstance(d, dict) and now - d.get("used", 0) < UNUSED} if isinstance(found, dict) else {}
+    return {k: d for k, d in written(conn or connect.read(brain)).items() if now - d.get("used", 0) < UNUSED}
 
 
 def save(brain: Path, change) -> None:
     with lock.held(brain, "connect", 10):
         conn = connect.read(brain)
         if conn is not None:
-            conn["approved"] = approved(brain)
+            conn["approved"] = written(conn)  # one that ended stays there: a clock that jumps for a moment must not delete them all
             change(conn)
             connect.write(brain, conn)
 

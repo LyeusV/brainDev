@@ -61,7 +61,7 @@ async function loop(mine: number, id: string): Promise<void> {
         open.items = had.get(id)?.items ?? [];
         open.loading = (had.get(id)?.last ?? 0) < out.last;
       }
-      if (live.out.some((x) => !x.refused && !x.sent)) sendAll();
+      if (read().some((x) => x.gone || !x.refused && !x.sent)) sendAll();
     } catch (e) {
       if (mine !== run) return;
       if (!later(e)) live.error = errorText(e);

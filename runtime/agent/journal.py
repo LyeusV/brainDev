@@ -238,7 +238,7 @@ class Journal:
 
     def tidy(self, now: float) -> None:
         """now: a clock that is known to be right."""
-        for m in [m for m in self.meta.values() if now - m.get("at", 0) > KEEP_DAYS * 86400 and m.get("state") not in ("running", "asks") and not m.get("queue")]:
+        for m in [m for m in list(self.meta.values()) if now - m.get("at", 0) > KEEP_DAYS * 86400 and m.get("state") not in ("running", "asks") and not m.get("queue")]:
             self.drop(m["id"])
         with self.lock:
             left = {k: v for k, v in self.list.items() if k == "since" or now - v[0] < KEEP_DONE}

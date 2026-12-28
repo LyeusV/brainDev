@@ -133,8 +133,10 @@ async function fetchNew(ask: Ask): Promise<void> {
     if (await sha(data) !== f[3]) continue;  // it changed just now: the next look has it
     try { if (!(await box.put([[kept.rowOf(f), data]]))) return; } catch { break; }
   }
-  const used = new Set(list.files.map(kept.rowOf));
-  await box.remove((await box.ids()).filter((id) => id !== LIST && !id.startsWith(SCREEN) && !used.has(id)));
+  const ids = await box.ids();  // first these: what this device saves from now on is not among them
+  await patching.catch(() => {});
+  const used = new Set((await readList() ?? list).files.map(kept.rowOf));
+  await box.remove(ids.filter((id) => id !== LIST && !id.startsWith(SCREEN) && !used.has(id)));
 }
 
 /** Off, and everything kept is deleted, of every brain that was opened at this address. */

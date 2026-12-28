@@ -14,6 +14,12 @@ import uuid
 
 def alive(pid: int) -> bool:
     if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass
         return os.getppid() != 1
     import ctypes
     k = ctypes.windll.kernel32

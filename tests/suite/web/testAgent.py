@@ -161,6 +161,31 @@ class TestWork(Base):
         self.give("answer", session=s, ask=p["id"], option="deny")
         self.assertEqual(self.text(self.ended(s)), '["allow", {"Which?": "B"}]["deny", null]')
 
+    def testItEndsWhileItAsks(self):
+        """Its question ends with it; the next one is a new one."""
+        self.run_()
+        s = self.say("leave")
+        found = self.ended(s)
+        self.assertEqual([(e["t"], e.get("say")) for e in found if e["t"] in ("ask", "answered", "end")], [("ask", None), ("answered", "stopped"), ("end", None)])
+        self.assertEqual((found[-1]["how"], found[-1]["error"], self.state(s)["state"]), ("failed", "it broke", "failed"))
+        self.say("ask ls", s)
+        second = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][1:])[0]
+        self.give("answer", session=s, ask=second["id"], option="allow")
+        self.assertEqual(self.ended(s, 2)[-1]["how"], "done")
+
+    def testDeletedWhileItsMessageWaits(self):
+        c = self.run_()
+        s = self.say("say x")
+        self.ended(s)
+        self.until(lambda: not c.jobs)
+        old = c.book.meta[s]
+        with c.lock:
+            old["queue"] = [{"id": "x"}]
+            c.book.drop(s)
+        with mock.patch.object(c.book, "meta", type("Late", (dict,), {"values": lambda d: [old]})()):
+            c.begin()  # it looked at the sessions just before
+        self.assertEqual(c.jobs, {})
+
     def testStopAndGoOn(self):
         self.run_()
         s = self.say("say begun;wait 50")
@@ -645,6 +670,12 @@ class TestCuts(Base):
             self.assertIn(self.device, codes.approved(self.brain, again.now()))
             again.ending.set()
             t.join(20)
+        entry = connect.read(self.brain)["approved"][self.device]
+        with mock.patch.object(codes.time, "time", lambda: real() + 200 * 86400):
+            codes.save(self.brain, lambda _: None)  # the last use is written down now and then
+            self.assertEqual(connect.read(self.brain)["approved"], {self.device: entry})
+            connect.told(self.brain, {"revoked": [self.device]})  # taken away on the page: also then
+        self.assertEqual(connect.read(self.brain)["approved"], {})
         c.book.meta[s]["queue"] = [{"id": "x"}]
         c.book.tidy(time.time() + 1e9)
         self.assertIn(s, c.book.meta)

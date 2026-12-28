@@ -451,6 +451,25 @@ test("a note typed on while it waits: the text goes to the note it became, also 
   assert.equal(notes.get("notes/0.md"), "typed late in a tab that did not know");
 });
 
+test("a long text from the browser's database is told whole when it has arrived", async () => {
+  without(true);
+  mode = "down";
+  const long = "word ".repeat(200), told: string[] = [];
+  const setItem = localStorage.setItem;
+  localStorage.setItem = (k: string, v: string) => { if (v.length > 600) throw new Error("QuotaExceededError"); setItem(k, v); };
+  try {
+    await capture({ kind: "note", text: long, note: "", target: "notes", id: "cccccccc-1" });
+    assert.deepEqual(pending().map((x) => [x.text.length, x.big]), [[200, true]]);
+    mode = "ok";
+    const stop = onArrived((x) => { told.push(x.text); });
+    await flush();
+    stop();
+  } finally { localStorage.setItem = setItem; }
+  assert.deepEqual([told, pending().length], [[long], 0]);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal([...disks].find(([n]) => n.startsWith("brainLine@"))![1].stores.get("rows")!.size, 0);
+});
+
 test("files and long texts wait in the browser's database; one it lost says so", async () => {
   without(true);
   mode = "down";
