@@ -67,12 +67,16 @@ class Journal:
         """wait: seconds for a file that cannot be read now; then OSError. Never as if it were not there."""
         self.dir, self.news, self.lock = home(brain), news, threading.RLock()
         self.meta, self.lines, self.dirty, self.gone, self.held = {}, {}, set(), set(), {}
+        self.lost = set()  # sessions whose last entries did not reach the disk, although what the session is did (a power cut)
         self.list = patient(lambda: strict(self.dir / "done.json"), wait)
         for f in (self.dir / "sessions").glob("*.json"):
             m = patient(lambda f=f: strict(f), wait)
             if m.get("id") != f.stem or not ID.fullmatch(f.stem):
                 continue
-            m["last"] = max((e["n"] for e in patient(lambda f=f: self.read(f.stem, sure=True), wait)), default=0)
+            last = max((e["n"] for e in patient(lambda f=f: self.read(f.stem, sure=True), wait)), default=0)
+            if isinstance(m.get("last"), int) and m["last"] > last:
+                self.lost.add(f.stem)
+            m["last"] = last
             self.meta[f.stem] = m
         if not isinstance(self.list.get("since"), str):
             self.list = {"since": secrets.token_hex(8)}

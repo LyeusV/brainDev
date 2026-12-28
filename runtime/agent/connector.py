@@ -56,18 +56,23 @@ class Connector:
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
         self.clock = None  # (the server's time, ours then without jumps)
         for m in list(self.book.meta.values()):
-            said = self.book.read(m["id"])
-            begun = {e["order"] for e in said if e["t"] == "user" and "order" in e}
-            left = [q for q in m.get("queue", []) if q["id"] not in begun]
-            if m["state"] in ("running", "asks") or len(left) < len(m.get("queue", [])):  # it was ended in the middle of the work
-                self.book.set(m["id"], queue=left)
-                last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old")), {})
-                if last.get("t") == "end":  # it was over, only its state was not written any more
-                    self.book.set(m["id"], state={"done": "idle"}.get(last["how"], last["how"]))
-                    continue
-                self.close(m["id"])
-                self.book.add(m["id"], "end", how="failed", error="connectorEnded")
-                self.book.set(m["id"], state="failed")
+            self.after(m)
+
+    def after(self, m: dict) -> None:
+        """What the program before this one left in a session: work that was cut off gets its end, a message is not given twice."""
+        said = self.book.read(m["id"])
+        begun = {e["order"] for e in said if e["t"] == "user" and "order" in e}
+        left = [q for q in m.get("queue", []) if q["id"] not in begun]
+        if len(left) < len(m.get("queue", [])):
+            self.book.set(m["id"], queue=left)
+        last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old")), {})
+        works = m["state"] in ("running", "asks")
+        if last.get("t") == "user" and (works or m["id"] not in self.book.lost):  # it was ended in the middle of the work; the state on the disk may be older
+            self.close(m["id"])
+            self.book.add(m["id"], "end", how="failed", error="connectorEnded")
+            self.book.set(m["id"], state="failed")
+        elif works:  # it was over, only its state was not written any more
+            self.book.set(m["id"], state={"done": "idle"}.get(last.get("how", "done"), last.get("how")))
 
     def close(self, ident: str) -> None:
         """Questions nobody can answer any more."""
@@ -149,6 +154,7 @@ class Connector:
         with self.lock:
             if m is None:
                 m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
+                self.after(m)  # its entries may be there without it
             line = m.get("queue", [])
             if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
                 self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])

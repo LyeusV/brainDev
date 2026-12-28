@@ -11,6 +11,9 @@ New, on a server, off by default (`brain feature on agent` on each computer whos
 - **Safe by a code:** a computer takes work only from a device that was approved with a code shown on that computer (`brain device add`), in folders you allow (`brain agent folder add <path>`), never as root. The agent's own permission modes can be chosen; skipping all permissions is never the default, stays visible and is logged.
 - **Nothing lost:** the work goes on when the connection is cut, and everything comes later, once. A message for a computer that is off waits, and can be taken back.
 
+Fixed:
+- Panel: a row that goes past midnight (`23:30-07:30 Sleep`) is marked as current in the night too; `24:00` is understood; a deleted row can be put back; a row sheet asks before typed words are lost.
+
 ## 0.34.0 (2026-12-28)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).

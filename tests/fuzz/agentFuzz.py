@@ -5,6 +5,7 @@ is whole (but for the work that was cut off)."""
 
 import contextlib
 import io
+import json
 import random
 import threading
 import time
@@ -18,12 +19,13 @@ MESSAGES = 9
 
 class Talk(T.TestCuts):
     def runTest(self):
-        pass
+        self.log = []
 
     def kill(self) -> None:
         """As if its process was gone: it writes, reads and says nothing more."""
         def dead(*_):
             raise OSError(5, "dead")
+        self.log.append(f"killed; not written: {[(i[:4], len(x)) for i, x in self.c.book.lines.items()]}, {[i[:4] for i in self.c.book.dirty]}")
         self.c.book._entries = dead
         self.c.book.settle, self.c.take, self.c.tellOnce = lambda: False, lambda *_: None, lambda *_: False
         self.c.ending.set()
@@ -62,8 +64,12 @@ class Talk(T.TestCuts):
             over = threading.Event()
 
             def restarts():
+                def gone(*_):
+                    raise OSError(5, "this server ended")
                 while not over.wait(r.uniform(0.4, 1.5)):
                     with hub.CHANGED:
+                        for old in hub._hubs.values():  # what still answers there writes nothing more
+                            old.save = gone
                         hub._hubs.clear()
             other = threading.Thread(target=restarts)
             other.start()
@@ -74,14 +80,23 @@ class Talk(T.TestCuts):
                     said[s].append(words)
                     body = self.order("send", session=s, text="say " + words)
                     self.until(lambda: self.state(s) or any(o["session"] == s for m in self.ask("GET", "/api/agent")[1]["machines"] for o in m["orders"]))
-                    for _ in range(r.randrange(1, 4)):
+                    self.log.append(f"{s[:4]} {words[:3]} {json.loads(body['order'])['id'][:4]}")
+                    self.until(lambda: self.ask("POST", "/api/agent/order", body)[0] == 200)  # like the page: until there is an answer
+                    for _ in range(r.randrange(3)):
                         self.ask("POST", "/api/agent/order", body)
                     time.sleep(r.uniform(0, 0.4))
                     if r.random() < 0.12:
                         self.kill() if r.random() < 0.6 else self.end()
                         self.run_()
                 for s, words in said.items():
-                    self.until(lambda: sum(e["t"] == "end" for e in self.seen(s)) >= len(words) and not self.state(s)["queue"], 90)
+                    end = time.monotonic() + 90
+                    while sum(e["t"] == "end" for e in self.seen(s)) < len(words) or self.state(s)["queue"]:
+                        if time.monotonic() > end:
+                            def brief(entries):
+                                return [(e["n"], e["t"], e.get("text", e.get("how", ""))[:12]) for e in entries if e["t"] in ("user", "end")]
+                            return (f"not all came: {[w[:8] for w in words]}\nserver {brief(self.seen(s))}\nhere {brief(self.c.book.read(s))}\nstate {self.state(s)}\n"
+                                    f"orders {hub.of(self.brain).machines[self.machine]['orders']}\n" + "\n".join(self.log))
+                        time.sleep(0.05)
             finally:
                 over.set()
                 other.join()
@@ -104,6 +119,7 @@ def run(seed: int) -> str | None:
     with contextlib.redirect_stdout(io.StringIO()):
         try:
             case.setUp()
+            case.runTest()
             return case.talk(seed)
         except AssertionError as e:
             return str(e)[-1500:]

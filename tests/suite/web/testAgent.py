@@ -558,6 +558,29 @@ class TestCuts(Base):
                 self.until(lambda: [e["t"] for e in self.seen(s)] == ["user"])
         self.assertEqual([e["t"] for e in self.ended(s)], ["user", "text", "end"])
 
+    def testAWorkTheStateDoesNotKnow(self):
+        """Killed when the message was written down and the session's state was not: the next one says that the work was cut off."""
+        self.run_()
+        s = self.say("say one")
+        self.ended(s)
+        self.end()
+        with self.c.book.file(s, "jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"n": 99, "at": 1, "t": "user", "text": "say two", "order": str(uuid.uuid4())}) + "\n")
+        again = connector.Connector(self.brain)
+        self.assertEqual((again.book.read(s)[-1]["error"], again.book.meta[s]["state"]), ("connectorEnded", "failed"))
+
+    def testAWorkWithoutItsSession(self):
+        """The same, and not even the session was written: its message comes again and is not given to the agent a second time."""
+        self.run_()
+        s = str(uuid.uuid4())
+        body = self.order("send", session=s, text="say one", new={"agent": "claude", "cwd": str(self.brain)})
+        path = self.c.book.file(s, "jsonl")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"n": 1, "at": 1, "t": "user", "text": "say one", "order": json.loads(body["order"])["id"]}) + "\n", "utf-8")
+        self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 200)
+        self.assertEqual([e["t"] for e in self.ended(s)], ["user", "end"])
+        self.assertFalse((self.fake / f"{s}.txt").exists())
+
     def testEntriesWithoutTheirSession(self):
         """The file with what a session is was not written before a crash, its entries were: the next message goes on after them."""
         self.run_()
