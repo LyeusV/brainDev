@@ -47,6 +47,7 @@ def hook(name, data):
     return json.loads(r.stdout)["hookSpecificOutput"]
 
 
+out(type="system", subtype="hook_response", output="x" * 100_000)  # the hooks of a session start speak before the message is read: a full pipe
 message = json.loads(sys.stdin.readline())["message"]["content"]
 with open(kept, "a", encoding="utf-8") as f:
     f.write(json.dumps([sys.argv[1:], message[0]["text"], len(message)]) + "\n")

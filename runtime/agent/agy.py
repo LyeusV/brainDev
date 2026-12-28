@@ -61,7 +61,7 @@ def run(job: Job) -> None:
             return {"outcome": {"outcome": "cancelled"}}
         return {"outcome": {"outcome": "selected", "optionId": a["option"]}}
 
-    rpc = Rpc(job.start([exe, "acp", *(["--dangerously-skip-permissions"] if job.mode == SKIP["id"] else [])]), heard, asked, True)
+    rpc = Rpc(job.start([exe, "acp", *(["--dangerously-skip-permissions"] if job.mode == SKIP["id"] else [])]), heard, asked, True, job.sound)
 
     def work() -> None:
         stopped = job.stopped.is_set

@@ -17,8 +17,8 @@ NAME = "agent"
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
 WAIT, STEP = 25, 5
 PART = 400_000  # bytes of entries in one answer
-KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget")
-LOGGED = {"send": "agentWork", "answer": "agentAnswer", "open": "agentOpen"}
+KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget", "again")
+LOGGED = {"send": "agentWork", "again": "agentWork", "answer": "agentAnswer", "open": "agentOpen"}
 DANGER = ("bypassPermissions", "full-access", "skip")
 
 

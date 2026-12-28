@@ -8,6 +8,7 @@ since: journal.Journal.since of that computer, so an order runs once for ever:
   stop    {session}
   look    {agent, cwd}                   the sessions made there in the terminal
   open    {session, agent, cwd, native}  goes on with one of them
+  again   {session, turn}               the last message once more; an agent that says nothing is ended first
   forget  {session}                      off the list; the agent keeps its own copy"""
 
 import json

@@ -3,7 +3,8 @@
   python tools/release.py            only checks: could this commit be published?
   python tools/release.py --publish  makes the release v<VERSION> of HEAD (needs gh; outward-facing: only when the user says so)
 
-The release's text is the version's part of CHANGELOG.md. People download
+The release's text is the version's part of CHANGELOG.md, with the parts of the versions since the last release that were never
+published themselves. People download
 LyeusV-brainDev-<version>.zip, packed here from the commit (GitHub gives its own source archives a fixed name: brainDev-<version>);
 `brain update` reads the source archive GitHub makes of the release's tag. Refused when: something is
 not committed or not pushed, the tests on GitHub (Windows and Linux) are not finished and green for exactly this commit,
@@ -37,6 +38,23 @@ def notes(version: str, text: str) -> str:
         elif on:
             out.append(line)
     return "\n".join(out).strip()
+
+
+def since(last: str, version: str, text: str) -> str:
+    """The text of a release: what changed after the last one. Versions in between were not published: each with its own heading."""
+    names = [line[3:].split(" ")[0] for line in text.splitlines() if line.startswith("## ")]
+    new = names[names.index(version):names.index(last) if last in names else names.index(version) + 1]
+    if len(new) < 2:
+        return notes(version, text)
+    first, *rest = notes(version, text).split("\n\n", 1)
+    if not first.startswith("Update with"):
+        first, rest = "", [notes(version, text)]
+    return "\n\n".join(filter(None, [first, f"### {version}", *rest, *(f"### {n}\n\n{notes(n, text)}" for n in new[1:])]))
+
+
+def lastRelease() -> str:
+    tags = [t[1:] for t in git("tag", "--list", "v*").splitlines() if all(p.isdigit() for p in t[1:].split("."))]
+    return max(tags, key=lambda t: [int(p) for p in t.split(".")], default="")
 
 
 def pack(version: str, folder: Path, ref: str = "HEAD") -> Path:
@@ -100,4 +118,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["gh", "release", "create", f"v{version}", str(pack(version, Path(tmp))), "--repo", REPO,
                         "--target", git("rev-parse", "HEAD"), "--title", f"brain {version}", "--notes-file", "-"],
-                       input=notes(version, git("show", "HEAD:CHANGELOG.md")), text=True, encoding="utf-8", check=True)
+                       input=since(lastRelease(), version, git("show", "HEAD:CHANGELOG.md")), text=True, encoding="utf-8", check=True)

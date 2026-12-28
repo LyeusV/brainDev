@@ -79,6 +79,10 @@ class Base(D.Base):
         self.assertEqual(status, 200, out)
         return json.loads(body["order"])["id"]
 
+    def refused(self, kind, why, **more):
+        ident = self.give(kind, **more)
+        self.assertEqual(self.until(lambda: self.c.book.taken(ident)), why)
+
     def say(self, text, session=None, agent="claude", **more):
         """A message; a new session without one."""
         new = {} if session else {"new": {"agent": agent, "cwd": str(self.brain)}}
@@ -239,6 +243,64 @@ class TestWork(Base):
         self.assertEqual(parts, 2)  # the picture goes as a picture too
         s = self.say("say no", files=[{"name": "x", "sha": "0" * 64, "size": 3}])
         self.assertEqual(self.ended(s)[-1]["error"], "noFile")
+
+    def testABigPicture(self):
+        """It speaks before it reads: both pipes are full, and nobody waits for the other."""
+        self.run_()
+        for agent in ("claude", "codex", "agy"):
+            _, out = self.upload(random.Random(2).randbytes(1_000_000))
+            self.assertEqual(self.ended(self.say("say ok", agent=agent, files=[{"name": "a.png", **out}]))[-1]["how"], "done", agent)
+
+    def testNoSignOfIt(self):
+        """An agent that says nothing: the session says so once, and the message can be given again. A tool that runs explains it."""
+        self.run_()
+        with mock.patch.object(job, "QUIET", 0.6):
+            for agent in ("claude", "codex"):
+                s = self.say("say a;wait 50", agent=agent)
+                self.until(lambda: any(e["t"] == "quiet" for e in self.seen(s)))
+                time.sleep(1.5)
+                turn = self.seen(s)[0]["order"]
+                self.assertEqual([e["t"] for e in self.seen(s)], ["user", "text", "quiet"])
+                self.refused("again", "tooLate", session=s, turn=str(uuid.uuid4()))
+                self.say("say later", s)
+                again = self.give("again", session=s, turn=turn)
+                found = self.until(lambda: self.seen(s) if any(e.get("order") == again for e in self.seen(s)) else None)
+                self.assertEqual([(e["t"], e.get("text") or e.get("how")) for e in found if e["t"] in ("user", "end")], [("user", "say a;wait 50"), ("end", "stopped"), ("user", "say a;wait 50")])
+                self.give("stop", session=s, turn=again)
+        _, out = self.upload(b"words")
+        s = self.say("say a;fail", files=[{"name": "a.txt", **out}])
+        self.give("again", session=s, turn=self.ended(s)[0]["order"])
+        self.assertEqual([e.get("files") for e in self.ended(s, 2) if e["t"] == "user"], [["a.txt"], ["a.txt"]])
+        self.assertEqual(len([*(journal.home(self.brain) / "files" / s).glob("*")]), 1)
+        with mock.patch.object(job, "QUIET", -1):  # a tool that runs, a question that waits
+            j = job.Job(self.c.book, {"id": s, "cwd": ""}, "", [])
+            j.proc = object()
+            for wait, over in ((lambda: j.tool("t", "Bash"), lambda: j.toolEnd("t", True)), (lambda: j.open.update(q="plan"), lambda: j.open.clear())):
+                before = len(self.c.book.read(s))
+                wait(); j.silent()
+                self.assertNotIn("quiet", [e["t"] for e in self.c.book.read(s)[before:]])
+                over(); j.silent()
+                self.assertEqual(self.c.book.read(s)[-1]["t"], "quiet")
+                j.sound()
+
+    def testNewsDoNotWaitForALongPause(self):
+        """The connection was gone and is back: what waits goes at once, not when the pause of that loop is over."""
+        with mock.patch.object(connector, "WAITS", (30,)):
+            c = self.run_()
+            real, broken = c.tellOnce, threading.Event()
+
+            def tell(conn):
+                if not broken.is_set():
+                    broken.set()
+                    raise connect.LinkError("offline")
+                return real(conn)
+            c.tellOnce = tell
+            c.news.set()
+            self.assertTrue(broken.wait(10))
+            begun = time.monotonic()
+            look = self.give("look", agent="codex", cwd=str(self.brain))
+            self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])
+            self.assertLess(time.monotonic() - begun, 12)
 
     def testASessionOfTheTerminal(self):
         config = Path(self.tmp.name) / "claudeHome"

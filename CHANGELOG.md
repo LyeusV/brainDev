@@ -2,6 +2,13 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.35.2 (2026-12-28)
+
+Fixed:
+- Agents: a message with a picture, or a long one, no longer waits for ever when the session's start hooks say a lot (Claude Code).
+- Agents: when an agent shows no sign for a minute, the session says so and offers to try again; a failed message can be tried again too.
+- Agents: "The computer does not answer" appeared although nobody had asked it: opening the list of the terminal's sessions asks now, and "Try again" is beside it. After a lost connection the computer's news go at once, not up to a minute later.
+
 ## 0.35.1 (2026-12-28)
 
 Update with `brain update`. New here? One command installs brain, see [Install](https://github.com/LyeusV/brainDev#install).

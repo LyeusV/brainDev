@@ -54,6 +54,7 @@ class Connector:
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
+        self.reached = 0.0  # when a request to the server worked last
         self.clock = None  # (the server's time, ours then without jumps)
         for m in list(self.book.meta.values()):
             self.after(m)
@@ -181,6 +182,17 @@ class Connector:
         if job and order.get("turn") in (None, "", job.turn):  # not the next one, when it comes late
             job.stop()
 
+    def do_again(self, order: dict, name: str) -> None:
+        """The last message once more: its agent failed, or says nothing (then it is ended first)."""
+        with self.lock:
+            m = self.session(order)
+            job, q = self.jobs.get(m["id"]), m.get("given")
+            if not isinstance(q, dict) or order.get("turn") != q["id"] or m.get("queue") and not job:
+                raise orders.Refused("tooLate")
+            self.book.set(m["id"], queue=[{**q, "id": order["id"], "by": name, "device": order["device"]}, *m.get("queue", [])])
+            if job:
+                job.stop()
+
     def do_forget(self, order: dict, name: str) -> None:
         m = self.session(order)
         with self.lock:
@@ -226,6 +238,8 @@ class Connector:
         for job in list(self.jobs.values()) if known is not None else ():
             if job.device not in known:
                 job.stop()
+        for job in list(self.jobs.values()):
+            job.silent()
         for m in list(self.book.meta.values()):
             with self.lock:
                 if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set() or self.book.meta.get(m["id"]) is not m:  # deleted just now
@@ -241,7 +255,7 @@ class Connector:
                 job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
-                self.book.set(m["id"], queue=m["queue"][1:], state="running", **{k: q[k] for k in ("model", "effort", "mode")})
+                self.book.set(m["id"], queue=m["queue"][1:], state="running", given=q, **{k: q[k] for k in ("model", "effort", "mode")})
             threading.Thread(target=self.work, args=(job, m, q), daemon=True).start()
 
     def work(self, job: Job, m: dict, q: dict) -> None:
@@ -250,7 +264,7 @@ class Connector:
             end = time.monotonic() + journal.HELD  # first the disk knows that the agent gets this message: after a crash it does not get it again
             while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):
                 self.book.settle()
-            job.files = [self.fetch(m["id"], q["id"], f, job) for f in q["files"]]
+            job.files = [self.fetch(m["id"], f, job) for f in q["files"]]
             d = driver(m["agent"])
             if not folders.allowed(self.brain, m["cwd"]):
                 raise Failed("noFolder")
@@ -277,10 +291,10 @@ class Connector:
                     self.book.set(m["id"], state={"done": "idle"}.get(how, how))
                     del self.jobs[m["id"]]
 
-    def fetch(self, session: str, order: str, f: dict, job: Job) -> str:
+    def fetch(self, session: str, f: dict, job: Job) -> str:
         """A file that came with a message, from the server; what the device signed is its hash."""
         clean = re.sub(r"[^\w. -]", "_", os.path.basename(f["name"].replace("\\", "/"))).strip(". ")[-80:] or "file"
-        path = self.dir / "files" / session / f"{order[:8]}-{f['sha'][:6]}-{clean}"
+        path = self.dir / "files" / session / f"{f['sha'][:12]}-{clean}"  # done again: it is here
         if path.is_file() and path.stat().st_size == f["size"]:
             return str(path)
         data, tries = b"", 0
@@ -429,7 +443,7 @@ class Connector:
                     once(conn)
                     if tries:
                         self.fullAt = 0
-                    tries = 0
+                    tries, self.reached = 0, time.monotonic()
                     self.say("")
                     pause()
                     continue
@@ -438,8 +452,15 @@ class Connector:
                 self.say(connect.why(e, conn))
             except Exception as e:  # noqa: BLE001
                 hookSafe.record("agent.connector", e)
-            self.ending.wait(WAITS[min(tries, len(WAITS) - 1)])
+            self.rest(WAITS[min(tries, len(WAITS) - 1)])
             tries += 1
+
+    def rest(self, seconds: float) -> None:
+        """Until the next try. The other loop reached the server meanwhile: at once, what waits here must not wait for a long pause to end."""
+        begun = time.monotonic()
+        while (gone := time.monotonic() - begun) < seconds and not self.ending.wait(min(0.5, seconds - gone)):
+            if self.reached > begun + 1:
+                return
 
     def say(self, error: str) -> None:
         if error != self.__dict__.get("error") and not self.ending.is_set():  # ended: it leaves nothing behind any more

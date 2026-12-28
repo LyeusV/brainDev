@@ -22,6 +22,10 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(release.notes("1.2.10", text), "- ten\n\n### More\n- x")
         self.assertEqual(release.notes("1.2.1", text), "- one")
         self.assertEqual(release.notes("1.2", text), "")
+        text = "# Changelog\n\n## 1.3.0 (d)\n\nUpdate with it.\n\nNew:\n- c\n\n## 1.2.1 (d)\n\n- b\n\n## 1.2.0 (d)\n\n- a\n"
+        self.assertEqual(release.since("1.2.0", "1.3.0", text), "Update with it.\n\n### 1.3.0\n\nNew:\n- c\n\n### 1.2.1\n\n- b")
+        self.assertEqual(release.since("1.2.0", "1.2.1", text), "- b")
+        self.assertEqual(release.since("", "1.3.0", text), "Update with it.\n\nNew:\n- c")
 
     def testThisVersionHasNotes(self):
         import release  # noqa: PLC0415

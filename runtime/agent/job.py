@@ -15,6 +15,7 @@ from agent import journal
 
 PLAIN = re.compile(r"[A-Za-z0-9._:/\[\]-]{1,80}")  # a model, an effort, a mode: they become arguments of a command
 FLUSH = 0.4  # seconds between two pieces of an answer
+QUIET = 60  # seconds without a sign of the agent, no tool and no question open: the session says so
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 IMAGE_MAX = 5_000_000
 
@@ -35,6 +36,7 @@ class Job:
         self.answers, self.changed = {}, threading.Condition()
         self.open, self.always, self.over = {}, set(), False
         self.proc, self.text, self.flushed = None, {}, 0.0
+        self.heard, self.tools, self.told = time.monotonic(), set(), False
         self.lock = threading.RLock()
 
     # --- what happens ---
@@ -70,10 +72,22 @@ class Job:
                     self.book.add(self.id, t, id=ident, add=text[n:n + 60_000])
             self.text, self.flushed = {}, time.monotonic()
 
+    def sound(self) -> None:
+        """Its program said something, whatever it was."""
+        self.heard, self.told = time.monotonic(), False
+
+    def silent(self) -> None:
+        """Looked at every second: nothing for a while, and nothing that explains it. The user may wait on or have it done again."""
+        if self.proc and not (self.told or self.open or self.tools or self.stopped.is_set()) and time.monotonic() - self.heard > QUIET:
+            self.told = True
+            self.add("quiet", seconds=QUIET)
+
     def tool(self, ident: str, name: str, title: str = "", data=None) -> None:
+        self.tools.add(ident)
         self.add("tool", id=ident, name=name, title=journal.cut(title, 300), input=journal.cut(data if data is not None else ""))
 
     def toolEnd(self, ident: str, ok: bool, out="") -> None:
+        self.tools.discard(ident)
         self.add("toolEnd", id=ident, ok=ok, out=journal.cut(out))
 
     def setNative(self, ident) -> None:
@@ -130,7 +144,7 @@ class Job:
         argv = [*command]
         self.proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env={**env, "BRAIN_AGENT_JOB": self.id}, **kw)
-        self.errors = b""
+        self.errors, self.heard = b"", time.monotonic()
 
         def drain(pipe) -> None:
             for line in pipe:

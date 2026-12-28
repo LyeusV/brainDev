@@ -9,9 +9,11 @@ from agent.job import Failed, Job, end
 
 
 class Rpc:
-    """heard(method, params): its notifications, in order. asked(method, params) -> result: its questions, each in a thread of its own."""
+    """heard(method, params): its notifications, in order. asked(method, params) -> result: its questions, each in a thread of its own.
+    sound(): it said something."""
 
-    def __init__(self, proc: subprocess.Popen, heard, asked, version: bool):
+    def __init__(self, proc: subprocess.Popen, heard, asked, version: bool, sound=lambda: None):
+        self.sound = sound
         self.proc, self.heard, self.asked, self.version = proc, heard, asked, version
         self.lock, self.wake, self.answers, self.last, self.ended = threading.Lock(), threading.Condition(), {}, 0, False
         threading.Thread(target=self.read, daemon=True).start()
@@ -26,6 +28,7 @@ class Rpc:
 
     def read(self) -> None:
         for line in self.proc.stdout:
+            self.sound()
             try:
                 m = json.loads(line)
             except ValueError:

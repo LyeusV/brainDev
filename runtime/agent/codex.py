@@ -62,7 +62,7 @@ def run(job: Job) -> None:
             state["error"] = (turn.get("error") or {}).get("message", "") or state["error"]
             over.set()
 
-    rpc = Rpc(job.start([exe, "app-server"]), heard, lambda method, p: asked(job, method, p), False)
+    rpc = Rpc(job.start([exe, "app-server"]), heard, lambda method, p: asked(job, method, p), False, job.sound)
 
     def work() -> None:
         hello(rpc)

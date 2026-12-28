@@ -1,17 +1,23 @@
 <script lang="ts">
   // What happened in a session: messages, answers as they come, tools folded, questions with their buttons.
-  import { t, when } from "../../lib/i18n";
+  import { errorText, t, when } from "../../lib/i18n";
   import { render } from "../../lib/markdown";
   import Ask from "./Ask.svelte";
   import type { Item } from "./chat";
-  import type { Machine, Session } from "./live.svelte";
+  import { live, order, type Machine, type Session } from "./live.svelte";
+  import { show } from "../../lib/toast.svelte";
   let { items, machine, session }: { items: Item[]; machine: Machine; session: Session } = $props();
   let works = $derived(["running", "asks"].includes(session.state));
   /** Links to files of that computer lead nowhere here. */
   const click = (e: MouseEvent) => { if ((e.target as HTMLElement).matches?.('input[type="checkbox"]') && !(e.target as HTMLElement).closest(".ask")) e.preventDefault(); const a = (e.target as HTMLElement).closest?.("a"); if (a && !/^https?:/i.test(a.getAttribute("href") ?? "")) e.preventDefault(); };
+  // The last message once more: when its agent failed or says nothing, and nothing came after it.
+  let last = $derived([...items].reverse().find((x) => x.k === "user" && x.order)), going = $derived([...machine.orders, ...live.out].some((o) => o.kind === "again" && o.session === session.id));
+  const mayAgain = (x: Item) => x === items[items.length - 1] && !!last && machine.approved && !session.queue.length && (x.k === "end" ? !works : session.state === "running");
+  async function again() { try { await order(machine.id, "again", { session: session.id, turn: last!.order, mode: last!.mode }); } catch (e) { show(errorText(e), "error"); } }
   const failed = (code = "") => { const say = t("agent.error." + code); return say.startsWith("agent.error.") ? code : say; };
 </script>
 
+{#snippet retry()}<button class="btn small ghost" disabled={going} onclick={again}>{t(going ? "agent.retrying" : "agent.retry")}</button>{/snippet}
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div onclick={click}>
   {#each items as x (x.key)}
@@ -25,7 +31,8 @@
         {#if x.ok === undefined}<p class="muted small">{works ? t("agent.runs") : ""}</p>{:else if x.out}<div class="label">{t("agent.output")}</div><pre class="note">{x.out}</pre>{/if}</details>
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
     {:else if x.k === "note"}<p class="muted small">{x.text}</p>
-    {:else if x.how === "failed"}<p class="failed" role="status">{t("agent.failed", { e: failed(x.error) })}</p>
+    {:else if x.k === "quiet"}{#if mayAgain(x)}<p class="quiet small" role="status">{t("agent.quiet", { n: x.seconds ?? 60 })} {@render retry()}</p>{/if}
+    {:else if x.how === "failed"}<p class="failed" role="status">{t("agent.failed", { e: failed(x.error) })} {#if mayAgain(x)}{@render retry()}{/if}</p>
     {:else if x.how === "stopped"}<p class="muted small">{t("agent.stopped")}</p>{/if}
   {/each}
   {#if session.state === "running"}<p class="muted small works" role="status"><span class="mark runs"></span>{t("agent.state.running")}</p>{/if}
@@ -44,6 +51,7 @@
   .mark.ok { background: var(--c-success, #3a9d5d); } .mark.bad { background: var(--c-danger); }
   .mark.runs { background: var(--c-primary); animation: beat 1.2s infinite; }
   .failed { color: var(--c-danger); white-space: pre-wrap; }
+  .quiet { border-left: 3px solid var(--c-warning); padding: 0.2rem 0 0.2rem 0.7rem; }
   @keyframes beat { 50% { opacity: 0.25; } }
   @media (prefers-reduced-motion: reduce) { .mark.runs { animation: none; } }
   @media (max-width: 860px) { .mine { max-width: 92%; } }

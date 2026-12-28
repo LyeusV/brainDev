@@ -2,9 +2,9 @@
 export type Entry = { n: number; at: number; t: string; [key: string]: any };
 export type Choice = { id: string; name?: string; kind: "allow" | "always" | "deny" };
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
-export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
+export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; answered?: { by: string; say: string }; how?: string; error?: string };
+  order?: string; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number };
 
 /** The items with the new entries in them: pieces of one answer together, a tool with its result, a question with its answer. */
 export function grown(items: Item[], entries: Entry[]): Item[] {
@@ -19,7 +19,7 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
       else out.push({ key: String(n), k: t, at, id: e.id, text: add ?? "" });
     } else if (t === "toolEnd") change(find("tool", e.id), { ok: !!e.ok, out: e.out ?? "" });
     else if (t === "answered") change(find("ask", e.id), { answered: { by: e.by ?? "", say: e.say ?? "" } });
-    else if (["user", "tool", "ask", "note", "end"].includes(t)) out.push({ ...more, key: String(n), k: t as Item["k"], at } as Item);
+    else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key: String(n), k: t as Item["k"], at } as Item);
   }
   return out;
 }

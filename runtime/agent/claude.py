@@ -67,8 +67,7 @@ def run(job: Job) -> None:
     threading.Thread(target=questions, args=(job, box, done), daemon=True).start()
     threading.Thread(target=watch, args=(job, done), daemon=True).start()
     try:
-        proc.stdin.write((json.dumps({"type": "user", "message": {"role": "user", "content": content(job)}}) + "\n").encode("utf-8"))
-        proc.stdin.flush()
+        give(proc, content(job))
         error = listen(job, proc)
     except OSError:
         error = None
@@ -91,6 +90,20 @@ def run(job: Job) -> None:
         raise Failed(error)
 
 
+def give(proc, parts: list[dict]) -> None:
+    """The message, while its lines are read already: it writes some before it reads (what the hooks of the session start say), and two full
+    pipes would wait for each other for ever."""
+    line = (json.dumps({"type": "user", "message": {"role": "user", "content": parts}}) + "\n").encode("utf-8")
+
+    def write() -> None:
+        try:
+            proc.stdin.write(line)
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            pass  # it ended: listen() sees that
+    threading.Thread(target=write, daemon=True).start()
+
+
 def content(job: Job) -> list[dict]:
     out = [{"type": "text", "text": withFiles(job.prompt, job.files)}]
     for f in job.files:
@@ -103,6 +116,7 @@ def listen(job: Job, proc) -> str | None:
     """Its lines until the result; "" when all went well, None when it ended without one."""
     streamed, message, blocks, error = set(), "", {}, None
     for line in proc.stdout:
+        job.sound()
         try:
             d = json.loads(line)
         except ValueError:
@@ -138,6 +152,7 @@ def listen(job: Job, proc) -> str | None:
                     job.toolEnd(c.get("tool_use_id", ""), not c.get("is_error"), plain(c.get("content")))
         elif kind == "result":
             job.flush()
+            job.tools.add("")  # it only has to end: no sign of it is no news any more
             error = "" if not d.get("is_error") else str(d.get("result") or d.get("subtype") or "error") if d.get("result") else job.said() or str(d.get("subtype"))
             proc.stdin.close()  # nothing more: it ends
             last = threading.Timer(ENDS, end, (proc,))  # or it is ended, so the next message can begin
