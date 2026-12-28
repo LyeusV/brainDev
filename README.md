@@ -175,7 +175,7 @@ brain/
 ├── templates/, skillsLocal/ note templates, your additions to skills
 ├── private/                 the AI does not read it unless you ask
 ├── trash/                   deleted things
-├── settings.json            the brain's name (`brain title`); yours, synced, never touched by deploy
+├── settings.json            the brain's name, what is switched on, ready messages; yours, synced, never touched by deploy
 └── .brain/                  the code (do not edit); .brain/README.md is a copy of this page
 ```
 

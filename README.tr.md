@@ -175,7 +175,7 @@ brain/
 ├── templates/, skillsLocal/ şablonlar, beceri eklerin
 ├── private/                 sen istemedikçe AI okumaz
 ├── trash/                   silinenler
-├── settings.json            beynin adı (`brain title`); senin dosyan, eşitlenir, deploy dokunmaz
+├── settings.json            beynin adı, neyin açık olduğu, hazır mesajlar; senin dosyan, eşitlenir, deploy dokunmaz
 └── .brain/                  deploy'un kodu (elle dokunma); .brain/README.md İngilizce README'nin kopyası, AI gerektiğinde okur
 ```
 
