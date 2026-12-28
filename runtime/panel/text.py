@@ -105,7 +105,7 @@ def front(text: str) -> tuple[dict, int]:
 
 
 def clock(h: str, m: str) -> str | None:
-    return f"{int(h):02d}:{m}" if int(h) < 24 and int(m) < 60 else None
+    return f"{int(h):02d}:{m}" if int(h) < 24 and int(m) < 60 else "00:00" if (int(h), m) == (24, "00") else None
 
 
 def cells(line: str) -> list[str]:

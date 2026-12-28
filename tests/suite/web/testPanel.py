@@ -16,6 +16,7 @@ from unittest import mock
 from tests.helpers import DATA, ROOT, RUNTIME
 from core import features, settings  # noqa: E402
 from panel import panel, remind, window  # noqa: E402
+from panel import text as panelText  # noqa: E402
 from panel import text as T  # noqa: E402
 from sync import merge  # noqa: E402
 from web.app import Request, Web  # noqa: E402
@@ -217,6 +218,10 @@ class TestPanel(unittest.TestCase):
         settings.put(self.brain, "features", None)
         self.assertNotIn("panel", web.panels())
         self.assertEqual((get("/api/panel").status, get("/api/panel/window?path=panels/w.md").status), (404, 404))
+
+    def testMidnight(self):
+        rows = panelText.parse("- 23:00-24:00 book\n- 24:00 x\n- 24:30 y\n")["sections"][0]["rows"]
+        self.assertEqual([(r["time"], r["end"], r["key"]) for r in rows], [("23:00", "00:00", "23:00-24:00 book"), ("00:00", "", "24:00 x"), ("", "", "24:30 y")])
 
     def testFolderDeleted(self):
         copy = Path(self.brain).parent / "runtime"

@@ -7,6 +7,7 @@
   import { t, lang } from "../../lib/i18n";
   import { go, nav } from "../../lib/nav.svelte";
   import { recall, remember } from "../../lib/settings.svelte";
+  import { show } from "../../lib/toast.svelte";
   import { undoable } from "../../lib/undo";
   import { cells, currentRow, daysUntil, headingFor, listLine, parse, rowsOn, shift, tableLine, weekdayOf, type Row, type Section } from "./text";
   import RowSheet, { type Form } from "./RowSheet.svelte";
@@ -37,7 +38,7 @@
 
   // --- what is shown ---
   let rows = $derived(one ? rowsOn(one.now.sections, weekday) : []);
-  let current = $derived(shown === today ? currentRow(rows, time) : -1);
+  let current = $derived(shown === today ? currentRow(rows, time, rowsOn(one?.now.sections ?? [], (weekday + 6) % 7)) : -1);
   let sections = $derived((one?.now.sections ?? []) as Section[]);
   let byDay = $derived(sections.some((s) => s.days));
   let tables = $derived(sections.filter((s) => s.columns.length || s.rows.some((r) => r.cells)).filter((s) => !s.days || s.days.includes(weekday)));
@@ -82,7 +83,14 @@
     if (out) newColumns = "";
     return !!out;
   }
-  const deleteRow = () => { const r = sheet?.row; if (r) edit({ do: "edit", ...which(r), text: "" }, r.key); };
+  /** false: not deleted. A row with more lines under it cannot be put back by one line: asked first. */
+  function deleteRow(): boolean {
+    const { row: r, heading, head } = sheet!;
+    if (!r || r.more?.length && !confirm(t("pan.deleteSure"))) return false;
+    const path = one.path, back = { path, do: "add", heading, text: r.line.trim(), ...(head.length ? { columns: `${tableLine(head)}\n|${head.map(() => "---|").join("")}` } : {}) };
+    edit({ do: "edit", ...which(r), text: "" }, r.key).then((out) => { if (out && !r.more?.length) show(t("pan.deleted", { name: r.key }), "info", { label: t("undo"), run: async () => { await p.send("edit", back, r.key); } }); });
+    return true;
+  }
   async function trash() {
     const x = one;
     if (!confirm(t("pan.trashSure", { name: nameOf(x) }))) return;
@@ -163,7 +171,7 @@
         <div class="week">{#each longDays as name, d}
           {@const of = rowsOn(sections, d)}
           <div class="dayCol" class:today={d === weekdayOf(today)} class:bare={!of.length}><h3>{name}{#if d === weekdayOf(today)} <span class="tag ok">{t("pan.today")}</span>{/if}</h3>
-            <ul class="flow">{#each of as r, n (idOf(r))}{@render line(r, false, d === weekdayOf(today) && n === currentRow(of, time) && !!r.end)}{/each}</ul></div>{/each}</div>
+            <ul class="flow">{#each of as r, n (idOf(r))}{@render line(r, false, d === weekdayOf(today) && !!r.end && n === currentRow(of, time, rowsOn(sections, (d + 6) % 7)))}{/each}</ul></div>{/each}</div>
         {@render plus()}
       {:else if kind === "table"}
         {#each tables as s, i (i)}

@@ -67,7 +67,7 @@ function front(text: string): [Record<string, string>, number] {
   const pairs = lines.slice(1, end).filter((x) => x.includes(":")).map((x) => [x.slice(0, x.indexOf(":")).trim().toLowerCase(), x.slice(x.indexOf(":") + 1).trim().replace(/^(["'])(.*)\1$/, "$2")]);
   return [Object.fromEntries(pairs), end + 1];
 }
-const clock = (h: string, m: string) => (+h < 24 && +m < 60 ? `${h.padStart(2, "0")}:${m}` : "");
+const clock = (h: string, m: string) => (+h < 24 && +m < 60 ? `${h.padStart(2, "0")}:${m}` : +h === 24 && m === "00" ? "00:00" : "");
 export function cells(line: string): string[] {
   line = line.trim().replace(/^\|/, "");
   if (line.endsWith("|") && !line.endsWith("\\|")) line = line.slice(0, -1);
@@ -235,8 +235,13 @@ export const weekdayOf = (day: string): number => (at(day).getUTCDay() + 6) % 7;
 export function shift(day: string, n: number): string { const d = at(day); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 export const daysUntil = (day: string, today: string): number => Math.round((+at(day) - +at(today)) / 86400_000);
 /** The row that counts now ("HH:MM"): the last one that has begun, unless its end is over. -1: none. */
-export function currentRow(rows: Row[], now: string): number {
+/** yesterday: its rows; one that goes on past midnight (23:30-07:30) is still now, when it is on today too. */
+export function currentRow(rows: Row[], now: string, yesterday: Row[] = []): number {
   let found = -1;
   rows.forEach((r, n) => { if (r.time && r.time <= now) found = n; });
+  if (found < 0) {
+    const night = [...yesterday].reverse().find((r) => r.end && r.end < r.time! && now < r.end);
+    return night ? rows.findIndex((r) => r.key === night.key) : -1;
+  }
   return found >= 0 && rows[found].end && rows[found].end! > rows[found].time! && rows[found].end! <= now ? -1 : found;
 }

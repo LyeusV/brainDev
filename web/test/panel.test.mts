@@ -25,6 +25,10 @@ test("what waits is shown", () => {
 test("small things", () => {
   const rows = parse("- 08:00-09:00 a\n- 10:00 b\n- c\n").sections[0].rows;
   assert.deepEqual(["07:00", "08:30", "09:30", "23:00"].map((x) => currentRow(rows, x)), [-1, 0, -1, 1]);
+  const night = parse("- 07:30 up\n- 23:30-07:30 sleep\n- 22:00-24:00 book\n").sections[0].rows.sort((a, b) => (a.time! < b.time! ? -1 : 1));
+  assert.deepEqual(["02:00", "07:29", "07:30", "23:00", "23:45"].map((x) => currentRow(night, x, night)), [2, 2, 0, 1, 2]);
+  assert.equal(currentRow(night.slice(0, 2), "02:00", night), -1);  // tonight there is none
+  assert.equal(night[1].end, "00:00");
   assert.deepEqual([weekdayOf("2026-12-28"), shift("2026-12-31", 1)], [0, "2027-01-01"]);
   const s = parse("## Mon-Fri\n## Sat\n").sections, short = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   assert.deepEqual([[5], [0, 1, 2, 3, 4], [1, 3], [], [0, 1, 2, 3, 4, 5, 6]].map((d) => headingFor(s, d, short)), ["## Sat", "## Mon-Fri", "## Tue Thu", "", ""]);
