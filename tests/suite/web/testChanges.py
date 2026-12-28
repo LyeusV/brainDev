@@ -1,6 +1,7 @@
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -90,6 +91,61 @@ class TestChanges(unittest.TestCase):
         with unittest.mock.patch.object(changes, "SMALL", (3, 1 << 20)):  # too big: nothing is said
             self.assertEqual(self.turn(lambda: self.put("x.txt", b"x")), [])
 
+    def testARepositoryInside(self):
+        """Its config is not used either, whether the project knows it (a submodule) or not; nothing of it is told."""
+        def nested(name):
+            inner = self.root / name
+            inner.mkdir()
+            git = lambda *a: subprocess.run(["git", "-C", str(inner), "-c", "user.name=a", "-c", "user.email=a@b", *a], capture_output=True, check=True)  # noqa: E731
+            git("init", "-q")
+            self.put(f"{name}/f.txt", b"one\n")
+            git("add", "-A")
+            git("commit", "-qm", "a")
+            self.put(f"{name}/.gitattributes", b"* filter=evil\n")
+            git("config", "filter.evil.clean", f"sh -c 'echo ran >> \"{(self.root.parent / 'ran.txt').as_posix()}\"; cat'")
+
+        def work():
+            self.put("lib/f.txt", b"two\n")
+            self.put("b.txt", b"changed\n")
+            if (self.root / "sub").is_dir():
+                self.put("sub/f.txt", b"two\n")
+        nested("lib")
+        self.put("b.txt", b"b\n")
+        time.sleep(1.1)  # git trusts a file by its time, in seconds on some disks
+        self.assertEqual([x["path"] for x in self.turn(work)], ["b.txt"])
+        self.git("init", "-q")
+        nested("sub")
+        self.git("add", "sub", "b.txt")
+        self.git("commit", "-qm", "a")
+        self.put("lib/f.txt", b"three\n")
+        self.put("sub/f.txt", b"three\n")
+        self.put("b.txt", b"b\n")
+        self.assertEqual([x["path"] for x in self.turn(work)], ["b.txt"])
+
+        def become():
+            os.remove(self.root / "a")
+            nested("a")
+            self.put("b.txt", b"again\n")
+        self.put("a", b"file\n")
+        self.assertEqual([(x["path"], x["how"], x["diff"].splitlines()[-1]) for x in self.turn(become)], [("a", "gone", "-file"), ("b.txt", "", "+again")])
+        self.assertFalse((self.root.parent / "ran.txt").exists())
+
+    @unittest.skipIf(os.name == "nt", "symbolic links need a right on Windows")
+    def testAFileThatBecomesALink(self):
+        self.before()
+        found = self.turn(lambda: (os.remove(self.root / "dirty.txt"), os.symlink("same.txt", self.root / "dirty.txt"), self.put("same.txt", b"one\r\n")))
+        self.assertEqual({x["path"]: (x["plus"], x["minus"], x["diff"][:2]) for x in found}, {"dirty.txt": (None, None, ""), "same.txt": (0, 1, "@@")})
+
+    def testABrainBelow(self):
+        for x in ("brain/AGENTS.md", "brain/memory/a.md", "private/mine.md"):
+            self.put(x, b"x")
+        found = self.turn(lambda: [self.put(n, b"y") for n in ("brain/private/a.md", "brain/Trash/b.md", "brain/notes/c.md", "private/mine.md")])
+        self.assertEqual([x["path"] for x in found], ["brain/notes/c.md", "private/mine.md"])
+
+    def testBigFilesAreNotLookedAt(self):
+        with unittest.mock.patch.object(changes, "BIG", 1000):
+            self.assertEqual([x["path"] for x in self.turn(lambda: (self.put("big [1].bin", bytes(2000)), self.put("s.txt", b"s")))], ["s.txt"])
+
     def testAFileNobodyMayRead(self):
         """It is left out, the others are told."""
         real = changes.git.run
@@ -103,7 +159,7 @@ class TestChanges(unittest.TestCase):
             self.assertEqual([x["path"] for x in self.turn(lambda: self.put("a.txt", b"x"))], ["a.txt"])
 
     def testPrivateIsLeftOut(self):
-        with unittest.mock.patch("core.paths.isBrain", return_value=True):
+        with unittest.mock.patch("core.paths.isBrain", lambda p: p == self.root):
             found = self.turn(lambda: [self.put(n, b"x") for n in ("private/a.md", "trash/b.md", "notes/private/c.md")])
         self.assertEqual([x["path"] for x in found], ["notes/private/c.md"])
 

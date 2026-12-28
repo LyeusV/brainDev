@@ -67,6 +67,29 @@ class TestParts(unittest.TestCase):
             with mock.patch.object(sys, "platform", system):
                 self.assertEqual(parts.known("hotkey"), there_)
 
+    def testWhatIsKeptIsDroppedOnlyWhenOffEverywhere(self):
+        """The server clears what it kept for a part: not while one computer has it, not while the settings cannot be read."""
+        from agent import feature as agent  # noqa: PLC0415
+        gone = mock.Mock()
+        for text, times in (('{"agentMachines": {"a": true, "b": false}}', 0), ("{broken", 0), ('{"agentMachines": {"a": false}}', 1)):
+            (self.brain / settings.FILE).write_text(text, encoding="utf-8")
+            gone.reset_mock()
+            with mock.patch.object(agent, "unused", gone):
+                features.dropUnused(self.brain)
+            self.assertEqual(gone.call_count, times, text)
+
+    def testSwitchedByHand(self):
+        """What it says and how it ends when a name is wrong, nothing changes, or the part cannot be on here."""
+        def run(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return features.run(self.brain, *args), out.getvalue() + err.getvalue()
+        self.assertEqual((run("on", "nothing")[0], run("on", None)[0], run("on", "panel")), (1, 1, (0, "panel: already on\n")))
+        with mock.patch("agent.feature.refuse", return_value="not here"):
+            self.assertEqual(run("on", "agent"), (1, "error: not here\n"))
+        self.assertFalse(features.isOn(self.brain, "agent"))
+        self.assertEqual((run("off", "panel")[0], features.on(self.brain)), (0, []))
+
     def testPanelIsOnUntilSwitchedOff(self):
         self.assertEqual(features.on(self.brain), ["panel"])
         self.assertFalse(features.isOff(self.brain, "panel"))

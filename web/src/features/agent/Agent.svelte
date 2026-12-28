@@ -67,7 +67,8 @@
   const going = (kind: string, message = "") => [...(one?.machine.orders ?? []), ...live.out].some((o) => o.kind === kind && o.session === id && (!message || o.order === message));
   let turn = $derived([...open.items].reverse().find((x) => x.k === "user" && !x.now)?.order ?? "");
   let files = $derived(open.id === id ? changedIn(open.items) : []), filesOpen = $state(false);
-  $effect(() => { id; filesOpen = false; });
+  let asks = $derived(one?.session.state === "asks");
+  $effect(() => { id; asks; filesOpen = false; });  // a question is never behind it
   backCloses(() => filesOpen, () => { filesOpen = false; });
   backCloses(() => list, () => { list = false; });
 
@@ -152,7 +153,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
     </div></div>
     <div class="edge">{#if !place.end && open.items.length}<button class="toEnd btn small" onclick={() => place.toEnd()}>↓ {t("agent.toEnd")}</button>{/if}</div>
     {#if live.known && (one ? one.machine.approved : approved && (!id || first))}
-      {#key id}<Composer session={one?.session} machine={machine} place={one ? undefined : first?.new} id={id} {works} {turn} bind:put {nameOf} onSent={() => place.toEnd()} />{/key}
+      {#key id}<Composer session={one?.session} machine={machine} place={one ? undefined : first?.new} id={id} {works} {turn} bind:put {nameOf} onSent={() => { filesOpen = false; place.toEnd(); }} />{/key}
     {:else if one && !one.machine.approved}
       <p class="hint small">{t("agent.notApproved", { name: one.machine.name })} <button class="btn small ghost" onclick={toDevices}>{t("agent.toDevices")}</button></p>
     {/if}

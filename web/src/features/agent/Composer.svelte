@@ -35,7 +35,8 @@
   $effect(() => { if (text) set(TEXT, text); else remove(TEXT); });
   $effect(() => { if (files.length) set(FILES, JSON.stringify(files)); else remove(FILES); });
   $effect(() => { const p = put; if (p) untrack(() => { text = text ? `${text}\n${p.text}` : p.text; files.push(...p.files); put = null; input?.focus(); }); });
-  $effect(() => { const h = hand.agent; if (h && h.to === id && m) untrack(() => { hand.agent = null; if (h.text) text = text ? `${text}\n${h.text}` : h.text; add(h.files); }); });
+  $effect(() => { const h = hand.agent; if (h && h.to === id && m) untrack(() => { hand.agent = null; if (h.text) text = text ? `${text}\n${h.text}` : h.text;
+    add(h.files).then((left) => { if (left.length) { hand.capture = { text: "", files: left }; show(t("agent.shareBack", { names: left.map((f) => f.name).join(", ") }), "error"); } }); }); });
   let stopping = $derived(!!m && [...m.orders, ...live.out].some((o) => o.kind === "stop" && o.session === id));
   onMount(() => { if (matchMedia("(pointer: fine)").matches) input?.focus(); });
   // As high as its text: six lines, and with the keyboard open never more than a third of what is seen. Then it scrolls inside.
@@ -89,7 +90,10 @@
   let ready = $state(false);
   let near = $derived(!text.trim() && !files.length && !up && !works && !!who && !!m ? live.ready : []);
   backCloses(() => ready, () => { ready = false; });
+  let used = 0;
   function use(x: string) {
+    if (Date.now() - used < 1000) return;  // a double touch is one
+    used = Date.now();
     ready = false;
     const empty = !text.trim() && !files.length && !up;
     text = empty ? x : `${text.trimEnd()}\n${x}`;
@@ -106,18 +110,21 @@
     if (modes.find((x) => x.id === want)?.danger && !confirm(t("agent.skipSure", { name: m?.name ?? "" }))) { e.currentTarget.value = mode; return; }
     own.mode = want;
   }
-  async function add(list: Iterable<File>) {
+  /** The ones that did not arrive. */
+  async function add(list: Iterable<File>): Promise<File[]> {
+    const left: File[] = [];
     for (const f of [...list]) {
-      if (f.size > MAX) { show(t("agent.tooBig", { name: f.name }), "error"); continue; }
+      if (f.size > MAX) { show(t("agent.tooBig", { name: f.name }), "error"); left.push(f); continue; }
       up++;
       try {
         // Its hash is made here and signed with the message: the computer takes only this file.
         const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join("");
         await sendFile(f, sha);
         files.push({ name: f.name || "file", sha, size: f.size });
-      } catch (e) { show(errorText(e), "error"); }
+      } catch (e) { show(errorText(e), "error"); left.push(f); }
       up--;
     }
+    return left;
   }
   function paste(e: ClipboardEvent) {
     const got = [...(e.clipboardData?.files ?? [])];
@@ -210,7 +217,7 @@
   textarea { display: block; width: 100%; min-height: 0; border: none; background: none; resize: none; padding: 7px 0.6rem; line-height: 1.45; overflow-y: auto; }
   textarea:focus { box-shadow: none; }
   .near { display: flex; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; padding: 0.15rem 0.3rem 0.25rem; }
-  .chip { flex-shrink: 0; max-width: 80vw; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; }
+  .chip { flex-shrink: 0; max-width: 80vw; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chip:hover { border-color: var(--c-primary); }
   .with { padding: 0.2rem 0.3rem; }
   .line { display: flex; align-items: center; gap: 0.35rem; }

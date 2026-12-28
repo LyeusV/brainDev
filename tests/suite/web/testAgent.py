@@ -351,6 +351,7 @@ class TestWork(Base):
         self.until(lambda: any(e.get("order") == ident for e in self.seen(s)))
         self.give("stop", session=s)  # stopped: it waits with the others
         self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
+        self.until(lambda: s not in c.jobs)  # else the next lines take the old one for the new one
         m = c.book.meta[s]
         c.book.set(s, queue=[])
         self.say("wait 50", s)

@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from "svelte";
   import { FEATURES } from "../lib/features";
   import { hand } from "../lib/hand.svelte";
+  import { releaseShared } from "../lib/share";
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
@@ -50,10 +51,19 @@
   $effect(() => letGo(files));
   onDestroy(() => letGo([]));
   // From the phone's Share menu: added to what is there.
-  $effect(() => { const h = hand.capture; if (h) untrack(() => { hand.capture = null; if (h.text) text = text.trim() ? `${text}\n${h.text}` : h.text; put(h.files); }); });
+  let taken = false;
+  $effect(() => { const h = hand.capture; if (h) untrack(() => {
+    hand.capture = null; taken = true;
+    if (h.text) text = text.trim() ? `${text.trimEnd()}\n\n${h.text}` : h.text;
+    put(h.files);
+    if (h.left?.length) show(t("capture.shareLeft", { names: h.left.slice(0, 5).join(", ") + (h.left.length > 5 ? " ..." : "") }), "error");
+    else if (h.fresh) show(t("capture.shared"));
+  }); });
+  $effect(() => { const kept = files; if (taken) releaseShared(kept); });
   function take() {  // to a session instead
     const out = { text: [text.trim(), note.trim()].filter(Boolean).join("\n"), files };
     text = note = ""; files = [];
+    releaseShared([]);
     forget(FORM);  // now: this screen goes before the effect above runs
     return out;
   }

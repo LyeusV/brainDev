@@ -22,7 +22,7 @@
 <div class="to">
   <button type="button" class="btn ghost small" aria-expanded={open} onclick={show}>{t("agent.share")}</button>
   {#if open}<ul>
-    <li><button type="button" class="pickOne" onclick={() => pick("")}><b>+ {t("agent.new")}</b></button></li>
+    {#if live.machines.some((m) => m.approved)}<li><button type="button" class="pickOne" onclick={() => pick("")}><b>+ {t("agent.new")}</b></button></li>{/if}
     {#each all as s (s.id)}<li><button type="button" class="pickOne" onclick={() => pick(s.id)}><span class="what">{s.title}</span><span class="muted small">{when(s.at)}</span></button></li>{/each}
     {#if live.known && !live.machines.some((m) => m.approved)}<li class="muted small">{t("agent.shareNone")}</li>{/if}
   </ul>{/if}

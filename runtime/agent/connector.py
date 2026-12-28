@@ -66,7 +66,7 @@ class Connector:
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
-        self.limits, self.limitLock = {}, threading.Lock()
+        self.limits, self.limitLocks = {}, {}
         self.reached = 0.0  # when a request to the server worked last
         Changes("", self.dir / "changes").drop()  # of a program that was ended in the middle of it
         self.clock = None  # (the server's time, ours then without jumps)
@@ -472,7 +472,9 @@ class Connector:
     # ---- what the agents offer ----
     def limitsOf(self, agent: str, cwd: str) -> list[dict]:
         """What is used of the subscription; asking costs a start of its program, not a message."""
-        with self.limitLock:
+        with self.lock:
+            mine = self.limitLocks.setdefault(agent, threading.Lock())
+        with mine:
             at, found = self.limits.get(agent, (0, []))
             if not at or time.monotonic() - at > 60:
                 found = driver(agent).limits(cwd)

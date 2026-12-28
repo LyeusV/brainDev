@@ -1,7 +1,7 @@
 """What changed in the folder while an agent worked: git writes down the state before and after a turn as two trees, in an index and an
 repository of its own that go when the turn is over; the project's own git is only read, and its config not even that: an agent could have
 written a command there that git would run. A folder without git is taken when it is small.
-What git ignores, and the private folder and the trash of a brain, are left out. A change of the user or of another program in the meantime
+What git ignores, repositories inside, large files, and the private folder and the trash of a brain are left out. A change of the user or of another program in the meantime
 is seen as well: the page says "while it worked"."""
 
 import os
@@ -18,8 +18,9 @@ SMALL = (3000, 50 << 20)  # files and bytes of a folder without git
 FILES, DIFF, ALL = 200, 12_000, 150_000  # shown: files, characters of one and of all
 PART = 60_000  # characters of one entry
 LEFT = ("private", "trash")
+BIG = 20 << 20  # a file larger than this is not looked at
 # line ends as the project has them; no helper of the user's git runs
-QUIET = ("-c", "core.autocrlf=input", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "advice.addEmbeddedRepo=false", "-c", "core.fsync=none")
+QUIET = ("-c", "core.autocrlf=input", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "advice.addEmbeddedRepo=false", "-c", "core.fsync=none", "-c", "core.compression=0")
 
 
 def small(cwd: Path) -> bool:
@@ -41,15 +42,32 @@ class Changes:
     """place: a folder of its own for this turn, outside the project."""
 
     def __init__(self, cwd: str, place: Path):
-        self.cwd, self.place, self.before, self.env = Path(cwd), place, "", {}
+        self.cwd, self.top, self.place, self.before, self.env = Path(cwd), Path(cwd), place, "", {}
 
     def git(self, *args: str, **kw) -> bytes:
         return git.run(self.cwd, *QUIET, *args, timeout=SECONDS, extra=self.env, **kw).stdout
 
     def tree(self) -> str:
         rest = [f":(exclude){name}" for name in LEFT] if paths.isBrain(self.cwd) else []
-        self.git("add", "-A", "--ignore-errors", "--", ".", *rest, check=False)  # a file nobody may read is left out
+        self.noLinks()
+        for name in self.git("ls-files", "-z", "-o", "-m", "--exclude-standard").decode("utf-8", "surrogateescape").split("\0"):
+            if name and self.size(name) > BIG:
+                rest.append(f":(exclude,literal){name}")
+        self.git("add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul", data="\0".join([".", *rest]).encode("utf-8", "surrogateescape"), check=False)  # a file nobody may read is left out
+        self.noLinks()
         return self.git("write-tree").decode().strip()
+
+    def size(self, name: str) -> int:
+        try:
+            return os.lstat(self.cwd / name).st_size
+        except OSError:
+            return 0
+
+    def noLinks(self) -> None:
+        """Repositories inside this one are left out. In the index, git would ask them for their state, with their own config: a command in there would run."""
+        found = [x.split("\t", 1)[1] for x in self.git("ls-files", "-z", "-s", "--full-name", ":/").decode("utf-8", "surrogateescape").split("\0") if x.startswith("160000 ")]
+        if found:
+            self.git("update-index", "-z", "--index-info", data="".join(f"0 {'0' * 40}\t{x}\0" for x in found).encode("utf-8", "surrogateescape"))
 
     def begin(self) -> None:
         """The state before. When it cannot be had, there is nothing to say afterwards."""
@@ -61,7 +79,7 @@ class Changes:
             if found.returncode and not small(self.cwd):
                 return
             kind, top, objects, exclude, index = found.stdout.decode("utf-8", "surrogateescape").splitlines() if not found.returncode else ("sha1", str(self.cwd), "", "", "")
-            own = self.place / "repo"
+            self.top, own = Path(top), self.place / "repo"
             git.run(self.place, "init", "-q", "--bare", f"--object-format={kind}", str(own), timeout=SECONDS)
             self.env = {"GIT_DIR": str(own), "GIT_WORK_TREE": top, "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}
             if os.path.isfile(exclude):
@@ -80,12 +98,21 @@ class Changes:
             if after == self.before:
                 return []
             args = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", self.before, after)
-            return parsed(self.git(*args, "--numstat", "-z").decode("utf-8", "replace"), self.git(*args).decode("utf-8", "replace"))
+            turned = self.git(*args, "--diff-filter=T", "--name-only", "-z").decode("utf-8", "replace")  # a file that is a link now: two pieces in one line of numbers
+            args = (*args, "--diff-filter=t")
+            found = parsed(self.git(*args, "--numstat", "-z").decode("utf-8", "replace"), self.git(*args).decode("utf-8", "replace"))
+            found += [{"path": x, "how": "", "plus": None, "minus": None, "diff": ""} for x in turned.split("\0") if x]
+            return [x for x in found if not any(self.hidden(x[k]) for k in ("path", "was") if k in x)]
         except Exception as e:  # noqa: BLE001  the turn has its end in any case
             hookSafe.record("agent.changes", e)
             return []
         finally:
             self.drop()
+
+    def hidden(self, path: str) -> bool:
+        """In the private folder or the trash of a brain below this folder."""
+        all_ = path.split("/")
+        return any(x.lower() in LEFT and paths.isBrain(self.top.joinpath(*all_[:n])) for n, x in enumerate(all_[:-1]))
 
     def drop(self) -> None:
         if self.place.is_dir():

@@ -19,7 +19,7 @@
 {#snippet icon(d: string)}<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path {d} stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>{/snippet}
 <h2>{t("agent.ready")}</h2>
 <ul>
-  {#each live.ready as x (x)}<li><button class="one" onclick={() => use(x)}>{x}</button><button class="iconBtn" disabled={busy || nav.offline} aria-label={t("agent.ready.remove", { text: x.slice(0, 60) })} onclick={() => change({ remove: x })}>{@render icon(cross)}</button></li>{/each}
+  {#each live.ready as x (x)}<li><button class="one" onclick={() => use(x)}><span>{x}</span></button><button class="iconBtn" disabled={busy || nav.offline} aria-label={t("agent.ready.remove", { text: x.slice(0, 60) })} onclick={() => change({ remove: x })}>{@render icon(cross)}</button></li>{/each}
 </ul>
 {#if text.trim() && !live.ready.includes(text.trim())}<button class="btn small ghost" disabled={busy || nav.offline} onclick={() => change({ add: text })}>{t("agent.ready.keep")}</button>{/if}
 <form onsubmit={(e) => { e.preventDefault(); if (typed.trim()) change({ add: typed }); }}>
@@ -29,7 +29,8 @@
 <style>
   h2 { font-size: 0.95rem; margin: 0; } h2, ul, form, .ideas { grid-column: 1 / -1; }
   ul { list-style: none; margin: 0; padding: 0; } li { display: flex; align-items: center; border-bottom: 1px solid var(--c-divider); }
-  .one { flex: 1; min-width: 0; text-align: left; background: none; border: none; padding: 0.7rem 0.2rem; cursor: pointer; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .one { flex: 1; min-width: 0; text-align: left; background: none; border: none; padding: 0.7rem 0.2rem; cursor: pointer; }
+  .one span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .one:hover { color: var(--c-primaryText); }
   form { display: flex; gap: 0.5rem; } form input { flex: 1; min-width: 0; }
   .ideas { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }

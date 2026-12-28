@@ -320,7 +320,26 @@ class TestDevices(Base):
             self.assertEqual(connect.run(self.brain, "https://brain.example.com", None), 1)
         self.assertEqual([access.Access("t", "a", ["m@e"], HOST, services=s).odd for s in ([], ["a.access", ""], ["cfast_x", "b.access"])], [0, 0, 1])
 
+    def testConnected(self):
+        """What is written, and only once the server let the computer in; the key of the computer stays with a new address."""
+        typed = mock.patch.multiple("builtins", input=lambda _: "CF-Access-Client-Id: a.access"), mock.patch("getpass.getpass", lambda _: " s3 ")
+        connect.write(self.brain, {})
+        with typed[0], typed[1]:
+            with mock.patch.object(connect, "ask", side_effect=connect.LinkError("offline")):
+                self.assertEqual((connect.run(self.brain, "https://brain.example.com", None), connect.read(self.brain)), (1, None))
+            machine = ""
+            for address, url in (("brain.example.com/x", "https://brain.example.com"), ("http://127.0.0.1:7", "http://127.0.0.1:7"), ("http://localhost:7", "http://localhost:7")):
+                with mock.patch.object(connect, "ask", return_value={}) as ask:
+                    self.assertEqual((connect.run(self.brain, address, "desk"), ask.call_count), (0, 1))
+                conn = connect.read(self.brain)
+                self.assertEqual((conn["url"], conn["id"], conn["secret"], conn["name"]), (url, "a.access", "s3", "desk"))
+                self.assertIn(machine, ("", conn["machine"]))
+                machine = conn["machine"]
+
     def testBadToken(self):
+        ask = mock.patch.object(connect, "ask", side_effect=AssertionError("asked"))  # refused before anything is sent
+        ask.start()
+        self.addCleanup(ask.stop)
         for typed in (["a b", "s"], ["", ""], ["id", "gizliş"]):
             with mock.patch("builtins.input", lambda _: typed[0]), mock.patch("getpass.getpass", lambda _: typed[1]):
                 self.assertEqual(connect.run(self.brain, "https://brain.example.com", None), 1)

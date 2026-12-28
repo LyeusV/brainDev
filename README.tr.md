@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.42.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.42.1` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -549,7 +549,7 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 ```
 
 - **Yazmak:** ajan çalışırken gönderilen mesaj sırada bekler ya da hemen ulaşır ("Şimdi gönder", `Ctrl+Enter`; Antigravity'de yok). "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Model, çaba ve izinler oturum başına seçilir; sayfa çalıştığı modeli sürümüyle gösterir.
-- **Neyi değiştirdi:** her turdan sonra "3 dosya değişti", dokununca farklar; üstteki düğme bütün oturumun dosyalarını listeler. Oturumun klasörünün önceki ve sonraki halini karşılaştırır (o sırada senin değiştirdiklerin de içindedir); git'in yok saydıkları ve beynin `private/` klasörü dışarıda kalır, git'siz klasör 3000 dosyaya ve 50 MB'a kadar izlenir. Farklar, sohbetler gibi, sunucunda ve bilgisayarda durur (90 gün).
+- **Neyi değiştirdi:** her turdan sonra "3 dosya değişti", dokununca farklar; üstteki düğme bütün oturumun dosyalarını listeler. Oturumun klasörünün önceki ve sonraki halini karşılaştırır (o sırada senin değiştirdiklerin de içindedir); git'in yok saydıkları ve beynin `private/` klasörü dışarıda kalır; 20 MB'tan büyük dosyalar ve klasörün içindeki başka git depoları da. Git'siz klasör 3000 dosyaya ve 50 MB'a kadar izlenir. Farklar, sohbetler gibi, sunucunda ve bilgisayarda durur (90 gün).
 - **Hazır mesajlar:** sık yazdıkların tek dokunuşla gider. Boş yazma kutusunun üstünde dururlar; şimşek düğmesiyle eklenir, çıkarılır. Uzun olan ya da başladığın bir metnin yanına gelen önce kutuya girer. Beynin bütün cihazlarında aynıdır (`settings.json`).
 - **Kullanım:** model ve çabanın yanında abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
 - **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.

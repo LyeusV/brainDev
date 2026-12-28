@@ -163,7 +163,7 @@
       firstStep();
       fromHash();
       started = true;
-      if (shared) { hand.capture = shared; go("capture"); }
+      if (shared) { hand.capture = shared; if (shared.fresh) go("capture"); }
       if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
       sweepLine();
       sendWaiting();

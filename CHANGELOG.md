@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.42.1 (2026-12-29)
+
+Fixed:
+- Changed files: a git repository inside the folder is left out with its settings, so are files over 20 MB, and the private folder and the trash of a brain below the folder.
+- A question of the agent is never hidden behind the list of changed files.
+- A double touch on a ready message sends it once.
+- The Share menu says which files were not taken (empty, larger than 20 MB, more than 20) and that the text came from there. A second share keeps the files of the first. A file that does not reach the session is in Capture again.
+
 ## 0.42.0 (2026-12-28)
 
 Update with `brain update`.
