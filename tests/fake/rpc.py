@@ -132,10 +132,10 @@ for raw in sys.stdin:
     send({"id": m["id"], "result": {
         "model/list": {"data": [{"id": "gpt-x", "displayName": "X", "supportedReasoningEfforts": [{"reasoningEffort": "low"}]}, {"id": "old", "hidden": True}]},
         "skills/list": {"data": [{"cwd": "x", "skills": [{"name": "fix", "description": "Fixes it", "enabled": True}, {"name": "off", "description": "", "enabled": False}]}]},
-        "thread/start": {"thread": {"id": ident}},
+        "thread/start": {"thread": {"id": ident}, "model": "gpt-9", "reasoningEffort": "low"},
         "thread/list": {"data": [{"id": "abc", "preview": "Fix the lamp", "updatedAt": 5}, {"id": "empty"}]},
         "thread/read": {"thread": {"turns": [{"items": [{"type": "userMessage", "content": [{"text": "Fix the lamp"}]}, {"type": "agentMessage", "text": "Done."}]}]}},
-        "session/new": {"sessionId": ident, "configOptions": [{"id": "model", "options": [{"value": "gem", "name": "Gem"}]}, {"id": "thought_level", "options": [{"value": "low"}]},
+        "session/new": {"sessionId": ident, "configOptions": [{"id": "model", "currentValue": "gem", "options": [{"value": "gem", "name": "Gem"}]}, {"id": "thought_level", "options": [{"value": "low"}]},
                                                               {"id": "mode", "options": [{"value": "plan", "name": "Plan"}]}]},
         "session/list": {"sessions": [{"sessionId": "abc", "title": "Fix the lamp", "cwd": p.get("cwd"), "updatedAt": "2026-12-28T00:00:00Z"}]},
     }.get(method, {})})

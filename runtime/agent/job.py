@@ -96,6 +96,11 @@ class Job:
             self.native = ident
             self.book.set(self.id, native=ident)
 
+    def really(self, model="", effort="") -> None:
+        """What it works with, when it says so: also where the user chose nothing."""
+        if now := {k: v for k, v in (("real", model), ("realEffort", effort)) if isinstance(v, str) and v}:
+            self.book.set(self.id, **now)
+
     # --- a message for the agent while it works ---
     # hand(id, text, files) -> bool: its driver gives it on, False: too late. handed: {id: message} until the agent has it for sure (took);
     # closing: nothing more goes in. All under the lock.

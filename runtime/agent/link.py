@@ -13,7 +13,7 @@ from devices import store
 from devices.link import WAIT, heard, known
 from web.panels.base import PanelError
 
-SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error")
+SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error", "real", "realEffort", "named")
 PART = 2_000_000  # characters of orders in one answer
 WATCHED = 10  # seconds: a page that shows this session needs no notification
 

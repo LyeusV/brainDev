@@ -48,7 +48,7 @@ class Base(D.Base):
         for p in (mock.patch.dict(os.environ, {"FAKE_CLAUDE": str(self.fake)}), mock.patch.object(claude, "find", return_value="claude"),
                   mock.patch.object(codex, "find", return_value="codex"), mock.patch.object(agy, "find", return_value="agy"),
                   mock.patch.object(rpc.Quiet, "start", lambda q, command: quiet(q, fake(command))),
-                  mock.patch.object(claude, "ask", lambda *_: CLAUDE), mock.patch.object(connector, "find", lambda c: c), mock.patch.object(claude, "openElsewhere", return_value=False),
+                  mock.patch.object(claude, "ask", lambda *_: CLAUDE), mock.patch.object(claude, "naming", lambda *_: "Short name"), mock.patch.object(connector, "find", lambda c: c), mock.patch.object(claude, "openElsewhere", return_value=False),
                   mock.patch.object(job.Job, "start", lambda j, command: start(j, fake(command))),
                   mock.patch.object(connector, "WAITS", (0.05, 0.1, 0.2)), mock.patch("agent.link.WAIT", 1)):
             p.start()
@@ -147,7 +147,7 @@ class TestWork(Base):
         self.assertEqual([calls[0][0][calls[0][0].index(k) + 1] for k in ("--model", "--effort", "--permission-mode")], ["haiku", "low", "plan"])
         self.assertNotIn("--permission-mode", calls[1][0])
         self.until(lambda: self.state(s)["state"] == "idle")  # told a moment after the end
-        self.assertEqual(self.state(s)["title"], "say one two three;tool")
+        self.assertIn(self.state(s)["title"], ("say one two three;tool", "Short name"))
         self.assertEqual([n[0] for n in self.notices() if n[0] == "done"], ["done", "done"])
         self.assertEqual(store.read(self.brain)["notices"][-1]["to"], f"agent/{s}")
 
@@ -231,12 +231,68 @@ class TestWork(Base):
         self.say("say back", s)
         self.assertEqual(self.text(self.ended(s, 2)).strip(), "back")
 
+    def testNamesAndModels(self):
+        """A session gets a short name once, by hand it stays; the page shows which model it really has."""
+        self.run_()
+        s = self.say("say one two")
+        self.ended(s)
+        self.until(lambda: self.state(s)["title"] == "Short name")
+        with mock.patch.object(claude, "naming", side_effect=AssertionError):
+            self.give("name", session=s, title="  My own\nname ")
+            self.until(lambda: self.state(s)["title"] == "My own name")
+            named = {"title": "From Claude", "named": True, "model": "Opus 5.6", "effort": "high"}
+            with mock.patch.object(claude, "known", return_value=named):
+                self.say("say three", s)
+                self.ended(s, 2)
+                self.until(lambda: self.state(s)["real"] == "Opus 5.6")
+                self.assertEqual((self.state(s)["title"], self.state(s)["realEffort"]), ("My own name", "high"))
+                self.give("name", session=s, title="")
+                self.until(lambda: self.state(s)["title"] == "From Claude")
+        self.refused("name", "badInput", session=s, title=5)
+        s = self.say("say x", agent="codex")
+        self.ended(s)
+        self.assertEqual((self.state(s)["real"], self.state(s)["title"]), ("gpt-9", "say x"))
+        s = self.say("say x", agent="agy", model="gem")
+        self.ended(s)
+        self.assertEqual(self.state(s)["real"], "Gem")
+
+    def testNoName(self):
+        """No name came (no more tokens, no network): the first words stay, and it is not asked for ever."""
+        with mock.patch.object(claude, "naming", side_effect=OSError("x")) as naming:
+            self.run_()
+            s = self.say("say one")
+            for n in range(1, 5):
+                self.ended(s, n)
+                self.say("say one", s)
+            self.ended(s, 5)
+            time.sleep(0.3)
+            self.assertEqual((naming.call_count, self.state(s)["title"]), (connector.TRIES, "say one"))
+
+    def testTranscripts(self):
+        """The name, folder, model and effort of a terminal's session from its transcript, however long it is."""
+        home = Path(self.tmp.name) / "claude"
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}):
+            f = claude.folder("/x/y") / "a.jsonl"
+            f.parent.mkdir(parents=True)
+            line = lambda **d: json.dumps(d, separators=(",", ":"), ensure_ascii=False)  # noqa: E731
+            begun = [line(type="mode"), line(type="user", cwd="/x/y", timestamp="2026-12-28T10:00:00Z", message={"content": "Fix the lamp"})]
+            f.write_text("\n".join(begun) + "\n", "utf-8")
+            self.assertEqual([(x["native"], x["title"], x["cwd"]) for x in claude.past()], [("a", "Fix the lamp", "/x/y")])
+            self.assertFalse(claude.known("/x/y", "a")["named"])
+            many = [line(type="assistant", message={"model": "claude-haiku-4-5-20251001", "content": [{"type": "text", "text": "ş" * 900}]}, effort="low")] * 900
+            f.write_text("\n".join([*begun, line(type="ai-title", aiTitle="Old"), *many, line(type="ai-title", aiTitle="Lamp"), line(type="custom-title", customTitle="My lamp"),
+                                    line(type="assistant", isSidechain=True, message={"model": "claude-fable-5-2"}), line(type="assistant", effort="high", message={"model": "claude-opus-5-6"}), "{cut"]), "utf-8")
+            now = claude.known("/x/y", "a")
+            self.assertEqual((now["title"], now["named"], now["model"], now["effort"], now["cwd"]), ("My lamp", True, "Opus 5.6", "high", "/x/y"))
+            self.assertEqual(claude.known("/x/y", "gone")["title"], "")
+        self.assertEqual([claude.nameOf(x) for x in ("claude-haiku-4-5-20251001", "claude-opus-5", "claude-opus-4-20250514", "gem", "")], ["Haiku 4.5", "Opus 5", "Opus 4", "", ""])
+
     def testNow(self):
         """A message goes to the agent while it works, without stopping it; one that comes too late for that begins by itself."""
         self.run_()
         for agent in ("claude", "codex"):
             with self.subTest(agent):
-                s = self.say("say begun;wait 1.5;say on", agent=agent)
+                s = self.say("say begun;wait 2.5;say on", agent=agent)
                 self.until(lambda: self.text(self.seen(s)))
                 self.say("say later", s)
                 waits = self.until(lambda: self.state(s)["queue"])[0]["id"]

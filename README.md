@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.37.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.38.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -122,7 +122,7 @@ The downloaded folder is not needed afterwards.
   - Also: review, search, sync, link graph, settings (the brain's name; six color themes, each light and dark: Purple, Plain, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), all MIT; language; what is on and off).
   - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy.
   - **Use without a connection (server mode, off by default):** switched on in the settings of one device, it keeps all notes, files and pictures there, `private/` too, and the last state of every screen; later only what is new is fetched. When the server does not answer you read, search, tick, edit, delete, restore and send photos as usual: each change shows at once, marked "not sent", waits in one line and is done once when the server is back; until then you can take it back. A change of something that changed elsewhere meanwhile is not done over it: you see both and decide. The copy is encrypted in the browser's storage, but the key is in the same browser: whoever opens the page on the unlocked device can read it. Switching it off deletes the copy; changes not sent yet stay in the line, after a question. A browser may delete a site's storage when the device runs out of space or the site is not opened for weeks.
-  - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last. On a phone Back works as in an app: from a note to its screen, from a screen to Overview, from there out.
+  - **As an app (server mode):** the browser's "Install app" puts it on the desktop or the phone's home screen; it opens on the screen you used last. On a phone Back works as in an app: from a note to its screen, from an agent's session to the list, from a screen to Overview, from there out; an unsent text stays and you are told first.
   - Runs on your computer only, or on a server behind Cloudflare Access.
 - **Syncs (optional):** PC ↔ server ↔ second PC over a private GitHub repo, with a backup to Google Drive. → [Sync and server](#sync-and-server)
 - **Opens in Obsidian.** → [Use](#use)
@@ -330,6 +330,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `connect <address>` / `connect status` / `connect off` | this computer and your page on a server |
 | `device add` / `list` / `remove <name>` | approve a phone or browser for this computer with a code |
 | `notify after <minutes>` / `test` / `status` | from when on an agent's work is told |
+| `sessions [words] [--json]` | the sessions of Claude Code, Codex and Antigravity on this computer, whatever folder they were made in, in one list: type to search, arrows, Enter opens the chosen one in its own program and folder. Needs nothing switched on; an agent that does not answer does not hide the others |
 | `agent status` / `agent folder [add\|remove <path>]` | this computer's agents on the web page: state, folders they may work in |
 | `sync` / `sync now` | pull and push now |
 | `sync now restore` / `sync now deleted` | after sync stopped because many notes are gone: put them back / it was on purpose (copies go to `trash/`) |
@@ -529,6 +530,9 @@ brain agent folder add ~/code/shop # more folders; the brain and linked projects
 brain agent status                 # does it run, who may give work, where
 ```
 
+- **Writing:** a message sent while the agent works waits in line, or reaches it at once ("Send now", `Ctrl+Enter`; not with Antigravity). "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. Model, effort and permissions are chosen for each session; the page shows the exact model it works with.
+- **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
+- **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one.
 - **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
 - **Permissions** are the agent's own, chosen for each session; without a choice its own settings count. "Skip all permissions" is never the default, asks once more and stays visible: the agent then runs commands and changes files without asking.
 - **Connection cut:** the work goes on, the rest comes later. A message for a computer that is off waits up to 7 days and can be removed.
@@ -553,7 +557,7 @@ brain feature on agent && brain device add
 <details>
 <summary><b>Your own panel</b></summary>
 
-A screen of the web page that you arrange yourself: `brain feature on panel`, then "Panel" in the menu, or tell your agent what you want to see. Each panel is a plain note in `panels/`, synced like all notes; it works without a connection too.
+A screen of the web page that you arrange yourself, on from the start (`brain feature off panel` takes it away): "Panel" in the menu, or tell your agent what you want to see. Each panel is a plain note in `panels/`, synced like all notes; it works without a connection too.
 
 - **Kinds:** day flow (hour by hour, the current row marked, other rows for other days of the week), weekly programme (timetable), table (training: your own columns), calendar (exams, with the days left). Add, change and tick rows by hand; ticks are kept for each day in `panels/done/`.
 - **Reminders:** in a panel under "More": on time or some minutes before; a date in a calendar also at 18:00 the evening before. They come from the server through [Notifications](#sync-and-server), which must be on. A ticked row is not told. The server's clock counts.

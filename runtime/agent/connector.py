@@ -27,6 +27,7 @@ from core import features, fsUtil, hookSafe, lock, paths
 from devices import codes, connect
 
 DRIVERS = {"claude": "claude", "codex": "codex", "agy": "agy"}  # agent: its command; runtime/agent/<agent>.py
+TRIES = 2  # so often a name is asked for
 OPTIONS_LIFE = 86400
 PART = 400_000  # bytes of entries in one request
 PIECE = 2_000_000  # bytes of a file in one request
@@ -305,9 +306,54 @@ class Connector:
             if order["session"] in self.book.meta:
                 return
             title = next((t for k, t in said if k == "user"), "")
-            m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(title), native=native, model="", effort="", mode="")
+            m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(title), native=native, model="", effort="", mode="", asked=TRIES)
             for n, (kind, text) in enumerate(said):
                 self.book.add(m["id"], kind, **({"text": text, "old": True} if kind == "user" else {"id": f"old{n}", "add": text}))
+        self.learn(m["id"])
+
+    def do_name(self, order: dict, name: str) -> None:
+        """A name by hand: no other one takes its place. None: found by itself again."""
+        m, title = self.session(order), order.get("title")
+        if not isinstance(title, str) or len(title) > 200:
+            raise orders.Refused("badInput")
+        if title := short(title):
+            self.book.set(m["id"], title=title, named="hand")
+            return
+        first = next((e.get("text") for e in self.book.read(m["id"]) if e["t"] == "user" and e.get("text")), "")
+        self.book.set(m["id"], title=short(first) or m["title"], named="")
+        threading.Thread(target=self.learn, args=(m["id"],), daemon=True).start()
+
+    def learn(self, ident: str) -> None:
+        """The name, the model and the effort its agent has for it. A session begun here has no name with Claude: its small model is asked once."""
+        m = self.book.meta.get(ident)
+        if not m or not m["native"]:
+            return
+        try:
+            d, tries = driver(m["agent"]), m.get("asked", 0)
+            if not hasattr(d, "naming") and (m.get("named") or tries >= TRIES):  # it costs a start of its program
+                return
+            found = d.known(m["cwd"], m["native"])
+            self.book.set(ident, **{k: v for k, v in (("real", found["model"]), ("realEffort", found["effort"])) if v})
+            title = found["title"] if found["named"] else ""
+            if not title and not m.get("named") and tries < TRIES:
+                self.book.set(ident, asked=tries + 1)
+                title = short(d.naming(m["cwd"], self.beginning(ident))) if hasattr(d, "naming") else ""
+            if title and m.get("named") != "hand":  # given meanwhile
+                self.book.set(ident, title=title, named="agent")
+        except Exception as e:  # noqa: BLE001  the first words stay its name
+            hookSafe.record("agent.learn", e)
+
+    def beginning(self, ident: str) -> str:
+        """The first message and the first answer, not all of a long one."""
+        user, answer = "", ""
+        for e in self.book.read(ident):
+            if e["t"] == "user" and not user:
+                user = str(e.get("text") or "")
+            elif e["t"] == "text" and len(answer) < 1500:
+                answer += str(e.get("add") or "")
+            elif e["t"] == "end" and answer:
+                break
+        return f"User: {user[:1500]}\nAnswer: {answer[:1500]}"
 
     # ---- work ----
     def begin(self) -> None:
@@ -375,6 +421,8 @@ class Connector:
                         self.back(m["id"], given, held=job.held)
                     self.book.set(m["id"], state={"done": "idle"}.get(how, how))
                     del self.jobs[m["id"]]
+        if how == "done":
+            self.learn(m["id"])
 
     def fetch(self, session: str, f: dict, job: Job) -> str:
         """A file that came with a message, from the server; what the device signed is its hash."""
@@ -409,7 +457,8 @@ class Connector:
     def optionsOf(self, agent: str) -> dict:
         with self.lock:
             if not self.options:
-                self.options = journal.load(self.dir / "options.json", {})
+                kept = journal.load(self.dir / "options.json", {})
+                self.options = kept if kept.get("code") == version(self.brain) else {"code": version(self.brain)}  # a new brain may know more about them
             found = self.options.get(agent)
             if not isinstance(found, dict):
                 try:
@@ -448,7 +497,7 @@ class Connector:
 
     # ---- the server ----
     def public(self, m: dict) -> dict:
-        out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state")}
+        out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state", "real", "realEffort", "named")}
         return {**out, "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held"))} for q in m.get("queue", [])]}
 
     def askOnce(self, conn: dict) -> None:

@@ -21,6 +21,11 @@ def choices(answer: dict) -> dict:
             for c in answer.get("configOptions") or [] if isinstance(c, dict) and "id" in c}
 
 
+def current(answer: dict, name: str) -> str:
+    c = next((c for c in answer.get("configOptions") or [] if isinstance(c, dict) and c.get("id") == name), {})
+    return next((o.get("name") or o["value"] for o in c.get("options", []) if isinstance(o, dict) and "value" in o and o["value"] == c.get("currentValue")), "")
+
+
 def options(cwd: str) -> dict:
     def run(rpc: Rpc) -> dict:
         rpc.call("initialize", CLIENT, 40)
@@ -94,11 +99,13 @@ def run(job: Job) -> None:
         else:
             out = rpc.call("session/new", where, 60, stopped)
             job.setNative((out or {}).get("sessionId"))
+        now = out if isinstance(out, dict) else {}
         for ident, value in (("model", job.model), ("thought_level", job.effort), ("mode", job.mode if job.mode != SKIP["id"] else "")):
             if value and not stopped():
-                rpc.call("session/set_config_option", {"sessionId": job.native, "configId": ident, "value": value})
+                now = {**now, **(rpc.call("session/set_config_option", {"sessionId": job.native, "configId": ident, "value": value}) or {})}
         if stopped():
             return
+        job.really(current(now, "model"), current(now, "thought_level"))
         live.set()
         parts = [{"type": "text", "text": withFiles(job.prompt, job.files)}]
         parts += [{"type": "image", "mimeType": picture(f), "data": base64.b64encode(Path(f).read_bytes()).decode()} for f in job.files if picture(f)]
@@ -118,21 +125,32 @@ def said(u: dict) -> str:
 
 
 # ---- sessions of the terminal ----
-def past(cwd: str, limit: int = 15) -> list[dict]:
+def past(cwd: str = "", limit: int = 15) -> list[dict]:
+    """The newest sessions of this folder, of all folders without one."""
     from datetime import datetime  # noqa: PLC0415
 
     def run(rpc: Rpc) -> list[dict]:
         rpc.call("initialize", CLIENT, 40)
-        return rpc.call("session/list", {"cwd": cwd}, 40).get("sessions", [])
+        return rpc.call("session/list", {"cwd": cwd} if cwd else {}, 40).get("sessions", [])
     out = []
-    for x in look(cwd, [find("agy"), "acp"], True, run):
-        if x.get("title") and os.path.normcase(x.get("cwd") or cwd) == os.path.normcase(cwd):
+    for x in look(cwd or str(Path.home()), [find("agy"), "acp"], True, run):
+        if x.get("title") and (not cwd or os.path.normcase(x.get("cwd") or cwd) == os.path.normcase(cwd)):
             try:
                 at = int(datetime.fromisoformat(str(x.get("updatedAt")).replace("Z", "+00:00")).timestamp())
             except ValueError:
                 at = 0
-            out.append({"native": x["sessionId"], "title": journal.short(x["title"]), "at": at})
+            out.append({"native": x["sessionId"], "title": journal.short(x["title"]), "at": at, "cwd": cwd or x.get("cwd") or ""})
     return sorted(out, key=lambda x: -x["at"])[:limit]
+
+
+def known(cwd: str, native: str) -> dict:
+    """What is known of one session: {title, named, model, effort}; which model it has is told when it goes on."""
+    title = next((x["title"] for x in past(cwd, 1000) if x["native"] == native), "")
+    return {"title": title, "named": bool(title), "model": "", "effort": ""}
+
+
+def resume(native: str) -> list[str]:
+    return [find("agy") or "", "--conversation", native]
 
 
 def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:

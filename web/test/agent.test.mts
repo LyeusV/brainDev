@@ -1,5 +1,6 @@
 // The agents screen: entries of a journal as what is shown, messages that wait.
 import { test } from "node:test";
+import { works } from "../src/features/agent/sessions.ts";
 import assert from "node:assert/strict";
 const { base, brief, counted, folded, grown, plainly, waitingOf } = await import("../src/features/agent/chat.ts");
 
@@ -56,4 +57,10 @@ test("the list of sessions: what works or asks first, then by day", () => {
   assert.deepEqual(grouped(all, (at) => (at > 10 ? "today" : "old")).map((g) => [g.day, g.rows.map((x) => x.id)]), [["", ["d", "b"]], ["today", ["c", "e"]], ["old", ["a"]]]);
   assert.deepEqual(all.map((x) => isNew(x, { a: 5, c: 11 }, 10)), [false, false, true, false, true]);
   assert.deepEqual([found("dün GOAL", "Dünkü goal durumu"), found("goal x", "goal")], [true, false]);
+});
+test("what a session works with", () => {
+  const agent = { models: [{ id: "opus", name: "Opus 5.6" }] };
+  assert.equal(works({ model: "opus", effort: "high" }, agent), "Opus 5.6 · high");
+  assert.equal(works({ model: "opus", effort: "", real: "Opus 5.5", realEffort: "medium" }, agent), "Opus 5.5 · medium");
+  assert.equal(works({ model: "", effort: "" }, undefined), "");
 });

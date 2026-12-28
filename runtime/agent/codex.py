@@ -69,12 +69,13 @@ def run(job: Job) -> None:
         policy, sandbox, turnSandbox = PRESETS.get(job.mode, ("", "", None))
         more = {"cwd": job.cwd, **({"approvalPolicy": policy, "sandbox": sandbox} if policy else {}), **({"model": job.model} if job.model else {})}
         if job.native:
-            rpc.call("thread/resume", {"threadId": job.native, "excludeTurns": True, **more}, 60, job.stopped.is_set)
+            out = rpc.call("thread/resume", {"threadId": job.native, "excludeTurns": True, **more}, 60, job.stopped.is_set)
         else:
             out = rpc.call("thread/start", more, 60, job.stopped.is_set)
             job.setNative(((out or {}).get("thread") or {}).get("id"))
         if job.stopped.is_set():
             return
+        job.really((out or {}).get("model"), job.effort or (out or {}).get("reasoningEffort"))
         parts = content(job.prompt, job.files)
         out = rpc.call("turn/start", {"threadId": job.native, "input": parts, "cwd": job.cwd, **({"model": job.model} if job.model else {}),
                                       **({"effort": job.effort} if job.effort else {}), **({"approvalPolicy": policy, "sandboxPolicy": turnSandbox} if policy else {})})
@@ -156,12 +157,31 @@ def asked(job: Job, method: str, p: dict) -> dict | None:
 
 
 # ---- sessions of the terminal ----
-def past(cwd: str, limit: int = 15) -> list[dict]:
+def past(cwd: str = "", limit: int = 15) -> list[dict]:
+    """The newest sessions of this folder, of all folders without one."""
     def run(rpc: Rpc) -> list[dict]:
         hello(rpc)
-        found = rpc.call("thread/list", {"cwd": cwd, "limit": limit}, 30).get("data", [])
-        return [{"native": x["id"], "title": journal.short(x.get("name") or x.get("preview") or ""), "at": int(x.get("updatedAt") or 0)} for x in found]
-    return [x for x in look(cwd, [find("codex"), "app-server"], False, run) if x["title"]]
+        found, cursor = [], None
+        while len(found) < limit:
+            out = rpc.call("thread/list", {**({"cwd": cwd} if cwd else {}), "limit": min(100, limit - len(found)), "sortKey": "updated_at", **({"cursor": cursor} if cursor else {})}, 30)
+            found += out.get("data", [])
+            if not (cursor := out.get("nextCursor")) or not out.get("data"):
+                break
+        return [{"native": x["id"], "title": journal.short(x.get("name") or x.get("preview") or ""), "at": int(x.get("updatedAt") or 0), "cwd": cwd or x.get("cwd") or ""} for x in found]
+    return [x for x in look(cwd or str(Path.home()), [find("codex"), "app-server"], False, run) if x["title"]]
+
+
+def known(cwd: str, native: str) -> dict:
+    """What is known of one session: {title, named, model, effort}; which model it has is told when it goes on."""
+    def run(rpc: Rpc) -> dict:
+        hello(rpc)
+        return rpc.call("thread/read", {"threadId": native}, 30).get("thread") or {}
+    name = look(cwd, [find("codex"), "app-server"], False, run).get("name") or ""
+    return {"title": journal.short(name), "named": bool(name), "model": "", "effort": ""}
+
+
+def resume(native: str) -> list[str]:
+    return [find("codex") or "", "resume", native]
 
 
 def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:

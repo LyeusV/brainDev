@@ -146,7 +146,7 @@
     <label>{t("agent.agent")}<select value={who?.id} onchange={(e) => { agent = e.currentTarget.value; own = {}; }}>{#each m?.agents ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
     <label>{t("agent.folder")}<select title={where} value={where} onchange={(e) => { cwd = e.currentTarget.value; }}>{#each m?.folders ?? [] as f (f.path)}<option value={f.path}>{f.name}</option>{/each}</select></label>
   {/if}
-  {#if models.length}<label>{t("agent.model")}<select value={model} onchange={(e) => { own.model = e.currentTarget.value; }}><option value="">{t("agent.own")}</option>{#if model && !models.some((x) => x.id === model)}<option value={model}>{model}</option>{/if}{#each models as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
+  {#if models.length}<label>{t("agent.model")}<select value={model} onchange={(e) => { own.model = e.currentTarget.value; }}><option value="">{t("agent.own")}{who?.own ? ` (${who.own})` : ""}</option>{#if model && !models.some((x) => x.id === model)}<option value={model}>{model}</option>{/if}{#each models as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
   {#if efforts.length}<label>{t("agent.effort")}<select value={effort} onchange={(e) => { own.effort = e.currentTarget.value; }}><option value="">{t("agent.own")}</option>{#each efforts as x}<option value={x}>{x}</option>{/each}</select></label>{/if}
   {#if modes.length}<label class="mode">{t("agent.mode")}<select value={mode} onchange={setMode}><option value="">{t("agent.own")}</option>{#each modes as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
 {/snippet}

@@ -7,6 +7,7 @@
   import { t } from "../../lib/i18n";
   import { backCloses, go, nav } from "../../lib/nav.svelte";
   import { base, waitingOf } from "./chat";
+  import { works as works_ } from "./sessions";
   import Composer from "./Composer.svelte";
   import Items from "./Items.svelte";
   import List from "./List.svelte";
@@ -80,6 +81,18 @@
       document.getElementById("devices")?.scrollIntoView();
     }
   }
+  let naming = $state<string | null>(null), renamed = $state("");
+  let model = $derived(one ? works_(one.session, one.machine.agents.find((a) => a.id === one!.session.agent)) : "");
+  $effect(() => { id; naming = null; });
+  const focused = (el: HTMLInputElement) => { el.focus(); el.select(); };
+  /** An empty name: it finds one by itself again. */
+  async function rename() {
+    const title = naming?.trim();
+    naming = null;
+    if (title === undefined || !one || title === one.session.title) return;
+    renamed = title;
+    await order(one.machine.id, "name", { session: one.session.id, title });
+  }
   async function forget() {
     if (!one || !confirm(t("agent.forgetSure"))) return;
     await order(one.machine.id, "forget", { session: one.session.id });
@@ -98,8 +111,10 @@
     <header>
       <button class="iconBtn lists" aria-label={t("agent.sessions")} onclick={lists}>
         <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4zM9.5 5v14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></button>
-      <div class="grow"><h1>{one?.session.title || first?.text || t(id ? "panel.agent" : "agent.new")}</h1>
-        {#if one}<div class="muted small">{nameOf(one.machine, one.session.agent)} · <span title={one.session.cwd}>{base(one.session.cwd)}</span> · {one.machine.name} <span class="dot" class:up={one.machine.online}></span>{t(one.machine.online ? "agent.on" : "agent.off")}</div>{/if}</div>
+      <div class="grow">{#if naming !== null}<input class="name" maxlength="80" bind:value={naming} aria-label={t("agent.rename")} use:focused onblur={rename} onkeydown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); else if (e.key === "Escape") { e.stopPropagation(); naming = null; } }} />
+        {:else if one}<h1><button title={t("agent.rename")} onclick={() => (naming = one?.session.title ?? "")}>{going("name") && renamed || one.session.title || t("agent.new")}</button></h1>
+        {:else}<h1>{first?.text || t(id ? "panel.agent" : "agent.new")}</h1>{/if}
+        {#if one}<div class="muted small line"><span class="dot" class:up={one.machine.online} role="img" aria-label={t(one.machine.online ? "agent.on" : "agent.off")}></span>{one.machine.online ? "" : `${t("agent.off")} · `}{nameOf(one.machine, one.session.agent)}{model ? ` · ${model}` : ""} · <span title={one.session.cwd}>{base(one.session.cwd)}</span>{live.machines.length > 1 ? ` · ${one.machine.name}` : ""}</div>{/if}</div>
       {#if one && danger(one.machine, one.session)}<span class="tag error">{t("agent.skips")}</span>{/if}
       {#if one && !works}<button class="iconBtn" title={t("agent.forget")} aria-label={t("agent.forget")} onclick={forget}><svg viewBox="0 0 24 24" width="19" height="19"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
     </header>
@@ -142,7 +157,10 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   aside { overflow-y: auto; border-right: 1px solid var(--c-divider); padding-right: 0.8rem; }
   .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
   header { display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--c-divider); }
+  header h1 button { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: left; }
+  .name { width: 100%; padding: 0.25rem 0.5rem; font-weight: 600; }
   header h1 { font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grow { min-width: 0; } .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .noList { grid-template-columns: minmax(0, 1fr); } .noList aside { display: none; }
   .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c-textMuted); margin: 0 0.3rem 0 0.2rem; } .dot.up { background: var(--c-success); }
   .flow { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; }

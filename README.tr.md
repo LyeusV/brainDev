@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.37.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.38.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -122,7 +122,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı; altı renk teması, her birinin açığı ve koyusu: Mor, Sade, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), hepsi MIT; dil; neyin açık, neyin kapalı olduğu).
   - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala.
   - **İnternetsiz kullanım (sunucudaki web, varsayılan kapalı):** bir cihazın ayarlarında açılınca bütün notları, dosyaları ve resimleri (`private/` dahil), her ekranın son hâliyle birlikte o cihazda tutar; sonra yalnız yenileri indirir. Sunucu cevap vermeyince de okur, arar, işaretler, düzenler, siler, geri koyar ve fotoğraf gönderirsin: her değişiklik hemen görünür, "gönderilmedi" yazar, tek bir sırada bekler ve sunucu gelince bir kez yapılır; o ana kadar vazgeçebilirsin. Bu arada başka yerde değişen bir şeyin üstüne yazılmaz: ikisini de görür, sen karar verirsin. Kopya tarayıcının deposunda şifreli durur ama anahtar da aynı tarayıcıdadır: kilidi açık cihazda sayfayı açan okuyabilir. Kapatmak kopyayı siler; gönderilmemiş değişiklikler, sorulduktan sonra, sırada kalır. Cihazda yer bitince ya da site haftalarca açılmayınca tarayıcı bir sitenin deposunu silebilir.
-  - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır. Telefonda geri tuşu bir uygulamadaki gibi çalışır: nottan ekranına, ekrandan Genel bakışa, oradan dışarı.
+  - **Uygulama olarak (sunucudaki web):** tarayıcının "Uygulamayı yükle" seçeneği onu masaüstüne ya da telefonun ana ekranına koyar; en son kullandığın ekranla açılır. Telefonda geri tuşu bir uygulamadaki gibi çalışır: nottan ekranına, ajanın oturumundan listeye, ekrandan Genel bakışa, oradan dışarı; gönderilmemiş yazı kalır, önce uyarılırsın.
   - Yalnız kendi bilgisayarında ya da sunucuda Cloudflare Access arkasında çalışır.
 - **Eşitler (isteğe bağlı):** özel GitHub reposu üzerinden PC ↔ sunucu ↔ ikinci PC; Google Drive'a yedek. → [Eşitleme ve sunucu](#eşitleme-ve-sunucu)
 - **Obsidian ile açılır.** → [Kullanım](#kullanım)
@@ -336,6 +336,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `connect <adres>` / `connect status` / `connect off` | bu bilgisayar ve sunucudaki sayfan |
 | `device add` / `list` / `remove <ad>` | bir telefonu ya da tarayıcıyı kodla bu bilgisayar için onayla |
 | `notify after <dakika>` / `test` / `status` | ajanın işi kaç dakikadan sonra haber verilir |
+| `sessions [kelimeler] [--json]` | bu bilgisayardaki Claude Code, Codex ve Antigravity oturumları, hangi klasörde açılmış olursa olsun tek listede: yazınca arar, oklarla gezilir, Enter seçileni kendi programında ve klasöründe açar. Açılması gereken bir özellik yok; cevap vermeyen ajan diğerlerini gizlemez |
 | `agent status` / `agent folder [add\|remove <yol>]` | bu bilgisayarın ajanları web sayfasında: durum, çalışabilecekleri klasörler |
 | `sync` / `sync now` | şimdi çek + gönder |
 | `sync now restore` / `sync now deleted` | çok sayıda not kaybolduğu için eşitleme durduysa: geri koy / bilerek silindi (kopyaları `trash/`e gider) |
@@ -543,6 +544,9 @@ brain agent folder add ~/code/shop # başka klasörler; beyin ve bağlı projele
 brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 ```
 
+- **Yazmak:** ajan çalışırken gönderilen mesaj sırada bekler ya da hemen ulaşır ("Şimdi gönder", `Ctrl+Enter`; Antigravity'de yok). "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Model, çaba ve izinler oturum başına seçilir; sayfa çalıştığı modeli sürümüyle gösterir.
+- **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
+- **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar.
 - **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
 - **İzinler** ajanın kendi modlarıdır, her oturumda seçilir; seçilmezse ajanın kendi ayarı geçerlidir. "Bütün izinleri atla" hiçbir zaman varsayılan değildir, bir kez daha sorar ve hep görünür: ajan sormadan komut çalıştırır, dosya değiştirir.
 - **Bağlantı kesilirse** iş sürer, kalanı sonra gelir. Kapalı bilgisayara yazılan mesaj en çok 7 gün bekler, çıkarılabilir.
@@ -567,7 +571,7 @@ brain feature on agent && brain device add
 <details>
 <summary><b>Kendi panelin</b></summary>
 
-Web sayfasında kendin düzenlediğin ekran: `brain feature on panel`, sonra menüde "Panel", ya da ajanına ne görmek istediğini söyle. Her panel `panels/` içinde düz bir nottur, bütün notlar gibi eşitlenir; internetsiz de çalışır.
+Web sayfasında kendin düzenlediğin ekran, baştan açık (`brain feature off panel` kaldırır): menüde "Panel", ya da ajanına ne görmek istediğini söyle. Her panel `panels/` içinde düz bir nottur, bütün notlar gibi eşitlenir; internetsiz de çalışır.
 
 - **Türler:** gün akışı (saat saat, şu anki satır işaretli, haftanın günlerine göre başka satırlar), haftalık program (ders programı), tablo (spor: sütunları sen seçersin), takvim (sınavlar, kaç gün kaldığıyla). Satırları elle ekler, değiştirir, işaretlersin; işaretler gün gün `panels/done/` içinde kalır.
 - **Hatırlatma:** panelin altında "Daha fazla": saatinde ya da birkaç dakika önce; takvimdeki bir tarih için önceki akşam 18:00'de de. Sunucudan, [Bildirimler](#eşitleme-ve-sunucu) yoluyla gelir, o açık olmalı. İşaretlenmiş satır haber verilmez. Sunucunun saati geçerlidir.

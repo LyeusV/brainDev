@@ -12,6 +12,10 @@ export function grouped<T extends Row>(all: T[], day: (at: number) => string): {
   }
   return out;
 }
+/** What it works with: what it said itself, or what was chosen for it. */
+export function works(s: { model: string; effort: string; real?: string; realEffort?: string }, agent?: { models?: { id: string; name: string }[] }): string {
+  return [s.real || (agent?.models?.find((m) => m.id === s.model)?.name ?? s.model), s.realEffort || s.effort].filter(Boolean).join(" · ");
+}
 /** Every word is somewhere in the name, the agent, the folder or the computer. */
 export function found(words: string, ...texts: string[]): boolean {
   const all = texts.join(" ").toLocaleLowerCase();

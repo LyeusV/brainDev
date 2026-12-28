@@ -11,6 +11,7 @@ since: journal.Journal.since of that computer, so an order runs once for ever:
   look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/"
   open    {session, agent, cwd, native}  goes on with one of them
   again   {session, turn}               the last message once more; an agent that says nothing is ended first
+  name    {session, title}              its name; "": found by itself again
   forget  {session}                      off the list; the agent keeps its own copy"""
 
 import json

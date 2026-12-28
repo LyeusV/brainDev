@@ -34,10 +34,11 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   web [--port N] [--readOnly] [--noBrowser] | web --status | web --stop | web --server [--host H]
                                      web view: notes, tasks, capture, search, sync ... (local: this computer only;
                                      --server: behind Cloudflare Access, brainDev README, server section)
-  feature list | on <name> | off <name>   parts that are off by default: notify ...
+  feature list | on <name> | off <name>   everything that goes on and off
   connect <https address> [--name N] | connect status | connect off
                                      this computer and your page on a server (Cloudflare service token)
   device add | list | remove <name>  phones that may give this computer's agents work (a code, once)
+  sessions [<word>...] [--json]      the sessions of Claude Code, Codex and Antigravity in one list; Enter opens one
   agent status | folder              this computer's agents on the web page: folders they may work in
   notify after <minutes> | test | status   when an agent's work is worth a notification
   setup                              write this machine's agent hook files (after copying or cloning a brain)
@@ -279,6 +280,10 @@ def main() -> None:
         p.add_argument("value", nargs="?", help="with after: how many minutes of work are worth a notification")
         p.add_argument("--brain", type=Path, help="brain folder")
     if features.there("agent"):
+        p = sub.add_parser("sessions", help="the sessions of all agents on this computer; the chosen one opens in its own program")
+        p.add_argument("words", nargs="*", help="only those with these words in the name, the agent or the folder")
+        p.add_argument("--json", action="store_true")
+        p.add_argument("--brain", type=Path)
         p = sub.add_parser("agent", help="this computer's agents on the web page: status, folder [add|remove <path>]")
         p.add_argument("action", nargs="?", default="status", choices=["status", "folder", "run", "ensure"])
         p.add_argument("values", nargs="*")
@@ -325,6 +330,9 @@ def main() -> None:
         print("\n".join(status.lines(resolveBrain(args.brain))))
         return
 
+    if args.command == "sessions":
+        from agent import sessions  # noqa: PLC0415
+        sys.exit(sessions.run(resolveBrain(args.brain), args.words, args.json))
     if args.command == "feature":
         sys.exit(features.run(resolveBrain(args.brain), args.action, args.name))
     if args.command == "connect":

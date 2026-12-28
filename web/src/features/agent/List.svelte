@@ -3,8 +3,8 @@
   import { get, ours, set } from "../../lib/browser";
   import { t, when } from "../../lib/i18n";
   import { base } from "./chat";
-  import { live, type Machine } from "./live.svelte";
-  import { found, grouped, isNew } from "./sessions";
+  import { live, type Machine, type Session } from "./live.svelte";
+  import { found, grouped, isNew, works } from "./sessions";
   let { current, begun, pick, nameOf }: { current: string; begun: any[]; pick: (id: string) => void; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
   const SEEN = ours("agentSeen");
   function load(): { from: number; at: Record<string, number> } { try { const x = JSON.parse(get(SEEN) ?? ""); if (x.at) return x; } catch { /* the first time */ } return { from: Math.floor(Date.now() / 1000), at: {} }; }
@@ -18,7 +18,8 @@
     set(SEEN, JSON.stringify(seen));
   });
   $effect(() => { if (!get(SEEN)) set(SEEN, JSON.stringify(seen)); });
-  let rows = $derived(words.trim() ? all.filter((s) => found(words.trim(), s.title, nameOf(s.m, s.agent), s.cwd, s.m.name)) : all);
+  const model = (s: Session & { m: Machine }) => works(s, s.m.agents.find((a) => a.id === s.agent)).split(" · ")[0];
+  let rows = $derived(words.trim() ? all.filter((s) => found(words.trim(), s.title, nameOf(s.m, s.agent), model(s), s.cwd, s.m.name)) : all);
   const dayOf = (at: number) => when(at).slice(0, 10), clock = (at: number) => when(at).slice(11);
   let today = $derived(live.machines && dayOf(Date.now() / 1000)), before = $derived(live.machines && dayOf(Date.now() / 1000 - 86400));
   const times = (s: { made: number; at: number }) => (s.made && s.at - s.made > 60 ? `${dayOf(s.made) === dayOf(s.at) ? "" : dayOf(s.made) + " "}${clock(s.made)} – ${clock(s.at)}` : clock(s.at));
@@ -37,7 +38,7 @@
     {#each g.rows as s (s.id)}
       <li><button class="one" class:on={current === s.id} onclick={() => pick(s.id)}>
         <span class="what">{#if s.id !== current && isNew(s, seen.at, seen.from)}<span class="new dot" role="img" aria-label={t("agent.isNew")}></span>{/if}{s.title || t("agent.new")}</span>
-        <span class="muted small">{#if s.state !== "idle"}<b class="state {s.state}">{t("agent.state." + s.state)}</b>{" · "}{/if}{nameOf(s.m, s.agent)} · {base(s.cwd)}{live.machines.length > 1 ? ` · ${s.m.name}` : ""}{s.m.online ? "" : ` (${t("agent.off")})`}</span>
+        <span class="muted small">{#if s.state !== "idle"}<b class="state {s.state}">{t("agent.state." + s.state)}</b>{" · "}{/if}{nameOf(s.m, s.agent)}{model(s) ? ` · ${model(s)}` : ""} · {base(s.cwd)}{live.machines.length > 1 ? ` · ${s.m.name}` : ""}{s.m.online ? "" : ` (${t("agent.off")})`}</span>
         <span class="muted small">{times(s)}</span>
       </button></li>
     {/each}

@@ -2,6 +2,15 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.38.0 (2026-12-28)
+
+Update with `brain update`.
+
+New:
+- **`brain sessions`:** the sessions of Claude Code, Codex and Antigravity on this computer in one list, whatever folder they were made in. Type to search; Enter opens the chosen one in its own program and folder.
+- **Sessions have short names** on the page: the agent's own one, or for a Claude session begun on the page one that Claude's small model gives once. Touch the name to change it; yours stays.
+- **The exact model** ("Opus 5.6") and effort of a session, also of one begun in the terminal; the choice says which model the agent's own setting stands for.
+
 ## 0.37.0 (2026-12-28)
 
 Update with `brain update`.
