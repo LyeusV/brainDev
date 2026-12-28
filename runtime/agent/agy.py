@@ -10,7 +10,7 @@ from agent import journal
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 
-NAME = "Antigravity"
+NAME, NOW = "Antigravity", False
 SKIP = {"id": "skip", "name": "Skip all permissions", "danger": True}
 CLIENT = {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}, "clientInfo": {"name": "brain", "version": "1"}}
 
@@ -27,6 +27,25 @@ def options(cwd: str) -> dict:
         return choices(rpc.call("session/new", {"cwd": cwd, "mcpServers": []}, 60))
     found = look(cwd, [find("agy"), "acp"], True, run)
     return {"models": found.get("model", []), "efforts": [x["id"] for x in found.get("thought_level", [])], "modes": [*found.get("mode", []), SKIP]}
+
+
+def commands(cwd: str) -> list[dict]:
+    """What may be written after "/": it tells a moment after a session began."""
+    there, found = threading.Event(), []
+
+    def heard(_method: str, p: dict) -> None:
+        u = p.get("update") or {}
+        if u.get("sessionUpdate") == "available_commands_update":
+            found.extend(x for x in u.get("availableCommands") or [] if isinstance(x, dict) and x.get("name"))
+            there.set()
+
+    def run(rpc: Rpc) -> None:
+        rpc.heard = heard
+        rpc.call("initialize", CLIENT, 40)
+        rpc.call("session/new", {"cwd": cwd, "mcpServers": []}, 60)
+        there.wait(15)
+    look(cwd, [find("agy"), "acp"], True, run)
+    return [{"name": "/" + x["name"], "about": journal.short(str(x.get("description") or ""), 200)} for x in found]
 
 
 def run(job: Job) -> None:

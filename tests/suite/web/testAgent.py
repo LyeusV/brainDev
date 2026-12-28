@@ -23,6 +23,7 @@ from agent import agy, claude, codex, connector, feature, folders, hub, job, jou
 from web.app import Web  # noqa: E402
 
 FAKE = ROOT / "tests/fake"
+CLAUDE = ({"slash_commands": ["compact", "tidy", "color", "model", "__remote-workflow"], "terminal_slash_commands": ["color"], "skills": ["tidy"], "model": "claude-opus-5-6"}, "")
 
 
 def fake(command: list) -> list:
@@ -47,7 +48,7 @@ class Base(D.Base):
         for p in (mock.patch.dict(os.environ, {"FAKE_CLAUDE": str(self.fake)}), mock.patch.object(claude, "find", return_value="claude"),
                   mock.patch.object(codex, "find", return_value="codex"), mock.patch.object(agy, "find", return_value="agy"),
                   mock.patch.object(rpc.Quiet, "start", lambda q, command: quiet(q, fake(command))),
-                  mock.patch.object(connector, "find", lambda c: c), mock.patch.object(claude, "openElsewhere", return_value=False),
+                  mock.patch.object(claude, "ask", lambda *_: CLAUDE), mock.patch.object(connector, "find", lambda c: c), mock.patch.object(claude, "openElsewhere", return_value=False),
                   mock.patch.object(job.Job, "start", lambda j, command: start(j, fake(command))),
                   mock.patch.object(connector, "WAITS", (0.05, 0.1, 0.2)), mock.patch("agent.link.WAIT", 1)):
             p.start()
@@ -78,6 +79,11 @@ class Base(D.Base):
         status, out = self.ask("POST", "/api/agent/order", body)
         self.assertEqual(status, 200, out)
         return json.loads(body["order"])["id"]
+
+    def sent(self, session, text, **more):
+        body = self.order("send", session=session, text=text, **more)
+        self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 200)
+        return body["order"]
 
     def refused(self, kind, why, **more):
         ident = self.give(kind, **more)
@@ -204,9 +210,16 @@ class TestWork(Base):
         self.give("unsend", session=waits, order=ident)
         self.until(lambda: len(self.state(s)["queue"]) == 1)
         self.give("stop", session=s)
-        found = self.ended(s, 2)
-        self.assertEqual([e["how"] for e in found if e["t"] == "end"], ["stopped", "done"])
-        self.assertEqual(self.text(found).split(), ["begun", "later"])
+        self.ended(s)
+        time.sleep(0.6)  # what waits does not begin by itself; a new message does, the rest still waits
+        self.assertEqual([q["held"] for q in self.until(lambda: self.state(s)["state"] == "stopped" and self.state(s)["queue"])], [True])
+        self.say("say first", s)
+        self.ended(s, 2)
+        self.assertEqual(len(self.state(s)["queue"]), 1)
+        self.give("goOn", session=s)
+        found = self.ended(s, 3)
+        self.assertEqual([e["how"] for e in found if e["t"] == "end"], ["stopped", "done", "done"])
+        self.assertEqual(self.text(found).split(), ["begun", "first", "later"])
         s = self.say("ask rm;say x")  # a question that waits is stopped too
         self.until(lambda: self.state(s) and self.state(s)["state"] == "asks")
         self.give("stop", session=s)
@@ -217,6 +230,65 @@ class TestWork(Base):
         self.ended(s)
         self.say("say back", s)
         self.assertEqual(self.text(self.ended(s, 2)).strip(), "back")
+
+    def testNow(self):
+        """A message goes to the agent while it works, without stopping it; one that comes too late for that begins by itself."""
+        self.run_()
+        for agent in ("claude", "codex"):
+            with self.subTest(agent):
+                s = self.say("say begun;wait 1.5;say on", agent=agent)
+                self.until(lambda: self.text(self.seen(s)))
+                self.say("say later", s)
+                waits = self.until(lambda: self.state(s)["queue"])[0]["id"]
+                self.give("now", session=s, order=waits)
+                self.say("say quick", s, now=True)
+                found = self.ended(s)
+                time.sleep(0.5)
+                self.assertEqual([(e["t"], e.get("now")) for e in self.seen(s) if e["t"] in ("user", "end", "back")], [("user", None), ("user", True), ("user", True), ("end", None)])
+                self.assertEqual(self.text(found).split()[:2] + sorted(self.text(found).split()[2:]), ["begun", "on", "later", "quick"])
+                self.assertFalse(self.c.book.meta[s].get("handed"))
+                self.refused("now", "tooLate", session=s, order=waits)
+        s = self.say("say a;wait 1.5", agent="agy")  # this one cannot: it waits in line
+        self.until(lambda: self.text(self.seen(s)))
+        self.say("say b", s, now=True)
+        self.assertEqual([e["t"] for e in self.ended(s, 2) if e["t"] in ("user", "end")], ["user", "end"] * 2)
+        with mock.patch.dict(os.environ, {"FAKE_LATE": "1"}):  # taken in the moment its answer was over
+            s = self.say("say a;wait 0.7")
+            self.until(lambda: self.text(self.seen(s)))
+            self.say("say b", s, now=True)
+            self.assertEqual(self.text(self.ended(s)).split(), ["a", "b"])
+
+    def testNowIsNotLost(self):
+        """The agent ends before it took the message: it is first in the line again. The connector ends: the next one knows."""
+        c = self.run_()
+        s = self.say("say begun;wait 1;crash")
+        self.until(lambda: c.jobs and self.text(self.seen(s)))
+        c.jobs[s].hand = lambda *_: True  # it never says that it has it
+        self.say("say again", s, now=True)
+        found = self.ended(s, 2)
+        self.assertEqual([(e["t"], e.get("text") or e.get("how")) for e in found if e["t"] in ("user", "end", "back")],
+                         [("user", "say begun;wait 1;crash"), ("user", "say again"), ("end", "failed"), ("back", None), ("user", "say again"), ("end", "done")])
+        s = self.say("say begun;wait 50")
+        self.until(lambda: self.text(self.seen(s)))
+        c.jobs[s].hand = lambda *_: True
+        ident = json.loads(self.sent(s, "say mine", now=True))["id"]
+        self.until(lambda: any(e.get("order") == ident for e in self.seen(s)))
+        self.give("stop", session=s)  # stopped: it waits with the others
+        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
+        m = c.book.meta[s]
+        c.book.set(s, handed=[{**m["queue"][0], "id": ident}], queue=[])
+        c.after(m)
+        self.assertEqual(([q["text"] for q in m["queue"]], m["handed"]), (["say mine"], []))
+
+    def testCommands(self):
+        self.run_()
+        skill = self.brain / ".claude/skills/tidy/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("---\nname: tidy\ndescription: Tidies up\n---\n", encoding="utf-8")
+        for agent, want in (("claude", [("/tidy", "Tidies up"), ("/compact", "")]), ("codex", [("$fix", "Fixes it")]), ("agy", [("/goal", "Goes on")])):
+            look = self.give("look", agent=agent, cwd=str(self.brain), what="commands")
+            found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])
+            self.assertEqual([(x["name"], x["about"]) for x in found["commands"]], want)
 
     def testFailures(self):
         self.run_()
@@ -241,6 +313,7 @@ class TestWork(Base):
         self.assertEqual([p.read_bytes() for p in paths], [b"\x89PNG", raw])
         self.assertTrue(all(p.parent == journal.home(self.brain) / "files" / s for p in paths))
         self.assertEqual(parts, 2)  # the picture goes as a picture too
+        self.assertEqual([(x["name"], x["sha"]) for x in self.seen(s)[0]["with"]], [(x["name"], x["sha"]) for x in sent])
         s = self.say("say no", files=[{"name": "x", "sha": "0" * 64, "size": 3}])
         self.assertEqual(self.ended(s)[-1]["error"], "noFile")
 
@@ -301,6 +374,14 @@ class TestWork(Base):
             look = self.give("look", agent="codex", cwd=str(self.brain))
             self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])
             self.assertLess(time.monotonic() - begun, 12)
+
+    def testAPictureOfAMessage(self):
+        """The page shows it again; what is no picture is not given out."""
+        png, page = b"\x89PNG\r\n\x1a\nrest", b"<script>alert(1)</script>"
+        shas = [self.upload(data)[1]["sha"] for data in (png, page)]
+        self.assertEqual(self.ask("GET", f"/api/agent/file?sha={shas[0]}"), (200, png))
+        for sha, status in ((shas[1], 404), ("0" * 64, 404), ("../server.json", 400), ("", 400)):
+            self.assertEqual(self.ask("GET", f"/api/agent/file?sha={sha}")[0], status, sha)
 
     def testASessionOfTheTerminal(self):
         config = Path(self.tmp.name) / "claudeHome"

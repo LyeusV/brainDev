@@ -1,9 +1,8 @@
 <script lang="ts">
   // The sessions that were made with the terminal in a folder, to go on with one of them here.
-  import { api } from "../../lib/api";
   import { newId } from "../../lib/drafts";
   import { errorText, t, when } from "../../lib/i18n";
-  import { live, order, type Machine } from "./live.svelte";
+  import { live, lookup, order, type Machine } from "./live.svelte";
   let { onOpen, nameOf }: { onOpen: (id: string) => void; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
   let shown = $state(false), at = $state(""), agent = $state(""), cwd = $state(""), found = $state<any[] | null>(null), said = $state(""), silent = $state(false), asked = 0;
   let machines = $derived(live.machines.filter((m) => m.approved && m.online)), m = $derived(machines.find((x) => x.id === at) ?? machines[0]);
@@ -13,19 +12,12 @@
     if (!m || !who || !where) return;
     const mine = ++asked;
     found = null; silent = false; said = t("agent.looking");
-    const id = await order(m.id, "look", { agent: who.id, cwd: where.path });
-    for (let n = 0; id && n < 60 && mine === asked && shown; n++) {
-      await new Promise((done) => setTimeout(done, n < 5 ? 500 : 1500));
-      try {
-        const out = (await api.act("agent", "look", { id })).look;
-        if (mine !== asked) return;
-        if (out?.error) { said = t("error." + out.error).startsWith("error.") ? out.error : t("error." + out.error); return; }
-        if (out) { found = out.past; said = out.past.length ? "" : t("agent.noPast"); return; }
-      } catch (e) { said = errorText(e); }
-    }
+    let out;
+    try { out = await lookup(m.id, { agent: who.id, cwd: where.path }, () => mine === asked && shown); } catch (e) { if (mine === asked) { said = errorText(e); silent = true; } return; }
     if (mine !== asked) return;
-    silent = !!id && shown;
-    said = silent ? t("agent.lookOff") : "";
+    if (out?.error) said = t("error." + out.error).startsWith("error.") ? out.error : t("error." + out.error);
+    else if (out) { found = out.past; said = out.past.length ? "" : t("agent.noPast"); }
+    else { silent = shown; said = silent ? t("agent.lookOff") : ""; }
   }
   async function take(x: any) {
     const session = newId();

@@ -16,6 +16,7 @@ import signal
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import host
@@ -42,6 +43,15 @@ def driver(agent: str):
     return importlib.import_module(f"agent.{agent}")
 
 
+def free(q: dict) -> dict:
+    return {k: v for k, v in q.items() if k != "held"}
+
+
+def withs(q: dict) -> dict:
+    """The files of a message as the page shows them: a picture by its hash (panel.file)."""
+    return {"files": [f["name"] for f in q["files"]], "with": [{"name": f["name"][:200], "sha": f["sha"]} for f in q["files"]]}
+
+
 def installed() -> list[str]:
     return [a for a, command in DRIVERS.items() if (Path(__file__).parent / f"{a}.py").is_file() and find(command)]
 
@@ -66,7 +76,9 @@ class Connector:
         left = [q for q in m.get("queue", []) if q["id"] not in begun]
         if len(left) < len(m.get("queue", [])):
             self.book.set(m["id"], queue=left)
-        last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old")), {})
+        if m.get("handed"):  # on their way into an agent that is gone, and it never said that it has them
+            self.back(m["id"], m["handed"])
+        last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old") and not e.get("now")), {})
         works = m["state"] in ("running", "asks")
         if last.get("t") == "user" and (works or m["id"] not in self.book.lost):  # it was ended in the middle of the work; the state on the disk may be older
             self.close(m["id"])
@@ -159,6 +171,8 @@ class Connector:
             line = m.get("queue", [])
             if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
                 self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])
+        if order.get("now"):
+            self.now_(m["id"], order["id"])
 
     def do_unsend(self, order: dict, name: str) -> None:
         with self.lock:
@@ -167,6 +181,63 @@ class Connector:
             if len(left) == len(m.get("queue", [])):
                 raise orders.Refused("tooLate")
             self.book.set(m["id"], queue=left)
+
+    def do_now(self, order: dict, name: str) -> None:
+        """A waiting message goes to the agent while it works; nobody works: it is the next one."""
+        with self.lock:
+            m = self.session(order)
+            q = next((q for q in m.get("queue", []) if q["id"] == order.get("order")), None)
+            if not q:
+                raise orders.Refused("tooLate")
+            self.book.set(m["id"], queue=[free(q), *(x for x in m["queue"] if x is not q)])
+        self.now_(m["id"], q["id"])
+
+    def now_(self, ident: str, message: str) -> None:
+        with self.lock:
+            m, job = self.book.meta[ident], self.jobs.get(ident)
+            if job and getattr(driver(m["agent"]), "NOW", False):
+                threading.Thread(target=self.into, args=(job, m, message), daemon=True).start()
+
+    def into(self, job: Job, m: dict, message: str) -> None:
+        """Gives a waiting message to the agent at work. It stays in the line, or comes back to it, when that is not possible."""
+        try:
+            while not job.hand and not job.stopped.wait(0.1) and self.jobs.get(m["id"]) is job:
+                pass  # its program starts
+            q = next((q for q in m.get("queue", []) if q["id"] == message), None)
+            if not q or not job.hand:
+                return
+            files = [self.fetch(m["id"], f, job) for f in q["files"]]
+            with self.lock, job.lock:
+                if job.closing or job.stopped.is_set() or self.jobs.get(m["id"]) is not job or q not in m.get("queue", []):
+                    return
+                job.handed[message] = q
+                self.book.set(m["id"], handed=[*job.handed.values()])
+                job.add("user", text=q["text"], **withs(q), by=q["by"], order=message, now=True)
+                self.book.set(m["id"], queue=[x for x in m["queue"] if x is not q])
+            end = time.monotonic() + journal.HELD
+            while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):
+                self.book.settle()
+            if not job.hand(message, q["text"], files):
+                with self.lock, job.lock:
+                    if job.handed.pop(message, None):
+                        self.back(m["id"], [q], [*job.handed.values()])
+        except (Failed, orders.Refused):
+            pass  # a file that did not come: its own turn says so
+        except Exception as e:  # noqa: BLE001
+            hookSafe.record("agent.into", e)
+
+    def back(self, ident: str, given: list[dict], left: list[dict] = (), held: bool = False) -> None:
+        """Messages the agent did not take: first in the line again, under new names."""
+        with self.lock:
+            for q in given:
+                self.book.add(ident, "back", order=q["id"])
+            self.book.set(ident, handed=[*left], queue=[*({**free(q), "id": str(uuid.uuid4()), **({"held": True} if held else {})} for q in given), *self.book.meta[ident].get("queue", [])])
+
+    def do_goOn(self, order: dict, name: str) -> None:
+        """What waits since the user stopped the work goes on."""
+        with self.lock:
+            m = self.session(order)
+            self.book.set(m["id"], queue=[free(q) for q in m.get("queue", [])])
 
     def do_answer(self, order: dict, name: str) -> None:
         job, answers = self.jobs.get(self.session(order)["id"]), order.get("answers")
@@ -178,16 +249,20 @@ class Connector:
             raise orders.Refused("tooLate")
 
     def do_stop(self, order: dict, name: str) -> None:
-        job = self.jobs.get(self.session(order)["id"])
-        if job and order.get("turn") in (None, "", job.turn):  # not the next one, when it comes late
-            job.stop()
+        m = self.session(order)
+        with self.lock:
+            job = self.jobs.get(m["id"])
+            if job and order.get("turn") in (None, "", job.turn):  # not the next one, when it comes late
+                self.book.set(m["id"], queue=[{**q, "held": True} for q in m.get("queue", [])])  # stopped is stopped: the rest waits for a word
+                job.held = True
+                job.stop()
 
     def do_again(self, order: dict, name: str) -> None:
         """The last message once more: its agent failed, or says nothing (then it is ended first)."""
         with self.lock:
             m = self.session(order)
             job, q = self.jobs.get(m["id"]), m.get("given")
-            if not isinstance(q, dict) or order.get("turn") != q["id"] or m.get("queue") and not job:
+            if not isinstance(q, dict) or order.get("turn") != q["id"] or not job and any(not q.get("held") for q in m.get("queue", [])):
                 raise orders.Refused("tooLate")
             self.book.set(m["id"], queue=[{**q, "id": order["id"], "by": name, "device": order["device"]}, *m.get("queue", [])])
             if job:
@@ -206,6 +281,10 @@ class Connector:
 
         def look() -> None:
             try:
+                if order.get("what") == "commands":
+                    self.looks[order["id"]] = {"commands": driver(agent).commands(cwd)[:400]}
+                    self.news.set()
+                    return
                 known = {m.get("native") for m in list(self.book.meta.values()) if m["agent"] == agent}
                 out = {"past": [p for p in driver(agent).past(cwd) if p["native"] not in known]}
             except Exception as e:  # noqa: BLE001
@@ -244,18 +323,19 @@ class Connector:
             with self.lock:
                 if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set() or self.book.meta.get(m["id"]) is not m:  # deleted just now
                     continue
-                q = m["queue"][0]
-                if known is None:
+                q = next((q for q in m["queue"] if not q.get("held")), None)
+                if known is None or not q:
                     continue
+                rest = [x for x in m["queue"] if x is not q]
                 if q["device"] not in known:
-                    self.book.set(m["id"], queue=m["queue"][1:], state="failed")
-                    self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"])
+                    self.book.set(m["id"], queue=rest, state="failed")
+                    self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"])
                     self.book.add(m["id"], "end", how="failed", error="notApproved")
                     continue
                 job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
                 job.always = self.always.setdefault(m["id"], set())
-                self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
-                self.book.set(m["id"], queue=m["queue"][1:], state="running", given=q, **{k: q[k] for k in ("model", "effort", "mode")})
+                self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
+                self.book.set(m["id"], queue=rest, state="running", given=q, **{k: q[k] for k in ("model", "effort", "mode")})
             threading.Thread(target=self.work, args=(job, m, q), daemon=True).start()
 
     def work(self, job: Job, m: dict, q: dict) -> None:
@@ -288,6 +368,11 @@ class Connector:
                 job.add("end", how=how, **({"error": error} if error else {}))
             finally:
                 with self.lock:
+                    with job.lock:
+                        given = [*job.handed.values()]
+                        job.handed.clear()
+                    if given:
+                        self.back(m["id"], given, held=job.held)
                     self.book.set(m["id"], state={"done": "idle"}.get(how, how))
                     del self.jobs[m["id"]]
 
@@ -359,12 +444,12 @@ class Connector:
 
     def about(self) -> dict:
         return {"since": self.since, "folders": folders.all(self.brain),
-                "agents": [{"id": a, "name": driver(a).NAME, **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
+                "agents": [{"id": a, "name": driver(a).NAME, "now": driver(a).NOW, **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
 
     # ---- the server ----
     def public(self, m: dict) -> dict:
         out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state")}
-        return {**out, "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"])} for q in m.get("queue", [])]}
+        return {**out, "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held"))} for q in m.get("queue", [])]}
 
     def askOnce(self, conn: dict) -> None:
         """Orders. The results of the ones before go with it, until the server has them."""

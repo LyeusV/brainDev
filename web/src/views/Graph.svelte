@@ -219,7 +219,7 @@
 
 <style>
   .stage {
-    position: relative; height: calc(100dvh - 188px - var(--signH, 33px)); min-height: 340px; border: 1px solid var(--c-border);
+    position: relative; height: calc(100dvh - 175px); min-height: 340px; border: 1px solid var(--c-border);
     border-radius: 14px; background: var(--c-bgAlt); overflow: hidden; touch-action: none;
   }
   .center { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
@@ -241,7 +241,7 @@
   .legend li { display: flex; align-items: center; gap: 0.5rem; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   @media (max-width: 760px) {
-    .stage { height: calc(100dvh - 172px - var(--signH, 99px)); }
+    .stage { height: calc(100dvh - 180px - var(--bottomH, 58px)); }
     .settings { top: auto; bottom: calc(4.6rem + env(safe-area-inset-bottom)); left: 0.8rem; right: 0.8rem; width: auto; max-height: 55dvh; }
   }
 </style>

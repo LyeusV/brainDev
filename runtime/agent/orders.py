@@ -2,11 +2,13 @@
 with a code (devices/codes.py) counts, whatever the server says. {id, machine, since, at, kind, ...};
 since: journal.Journal.since of that computer, so an order runs once for ever:
 
-  send    {session, text, files?, model, effort, mode, new?: {agent, cwd}}   a message; while the agent works it waits in line
+  send    {session, text, files?, model, effort, mode, new?: {agent, cwd}, now?}   a message; while the agent works it waits in line (now: it gets it while it works)
+  now     {session, order}               a waiting one goes to the agent while it works
+  goOn    {session}                      what waits since a stop goes on
   unsend  {session, order}               takes a waiting one out again
   answer  {session, ask, option?, answers?, message?}
   stop    {session}
-  look    {agent, cwd}                   the sessions made there in the terminal
+  look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/"
   open    {session, agent, cwd, native}  goes on with one of them
   again   {session, turn}               the last message once more; an agent that says nothing is ended first
   forget  {session}                      off the list; the agent keeps its own copy"""

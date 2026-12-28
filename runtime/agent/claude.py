@@ -5,6 +5,8 @@ Claude settings say."""
 import base64
 import json
 import os
+import queue
+import re
 import subprocess
 import sys
 import threading
@@ -12,9 +14,9 @@ import time
 from pathlib import Path
 
 from agent import journal
-from agent.job import Failed, Job, end, find, picture, withFiles
+from agent.job import Failed, Job, clean, end, find, picture, withFiles
 
-NAME = "Claude"
+NAME, NOW = "Claude", True  # NOW: takes a message while it works
 MODELS = [{"id": x, "name": x.capitalize()} for x in ("opus", "sonnet", "haiku", "fable")]
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 MODES = [{"id": "manual", "name": "Manual"}, {"id": "acceptEdits", "name": "Accept edits"}, {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"},
@@ -26,6 +28,47 @@ SHELLS = ("Bash", "PowerShell")
 
 def options(cwd: str) -> dict:
     return {"models": MODELS, "efforts": EFFORTS, "modes": MODES}
+
+
+HIDDEN = {"agents", "advisor", "auto-mode-setup", "autocompact", "clear", "config", "effort", "extra-usage", "usage-credits", "fast", "heapdump", "import", "list-agents", "mcp", "model",
+          "output-style", "reload-skills", "rename", "ultrareview"}  # they need the terminal, or the page has its own way
+
+
+def ask(cwd: str, command: str, *more: str) -> tuple[dict, str]:
+    """(its first line, the answer) of one of Claude's own commands: no model is asked, nothing is kept."""
+    r = subprocess.run([find("claude"), "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--settings", '{"disableAllHooks": true}', *more],
+                       input=command.encode(), cwd=cwd, capture_output=True, timeout=60, env=clean("look"), **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}))
+    said = [d for d in map(load, r.stdout.splitlines()) if isinstance(d, dict)]
+    return next((d for d in said if d.get("subtype") == "init"), {}), str(next((d.get("result") for d in said if d.get("type") == "result"), ""))
+
+
+def load(line):
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
+def commands(cwd: str) -> list[dict]:
+    """What may be written after "/": [{name, about}]."""
+    first, _ = ask(cwd, "/usage")
+    out = [n for n in first.get("slash_commands") or [] if isinstance(n, str) and n not in HIDDEN and n not in (first.get("terminal_slash_commands") or []) and "workflow-" not in n and n[:1] != "_"]
+    own = set(first.get("skills") or [])
+    found = [{"name": "/" + n, "about": about(cwd, n) if n in own else ""} for n in out]
+    return sorted(found, key=lambda x: (not x["about"], ":" in x["name"], x["name"]))  # the user's own first
+
+
+def about(cwd: str, name: str) -> str:
+    """The description of a skill or command of this folder or this user."""
+    for base in (Path(cwd) / ".claude", Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")):
+        for f in (base / "skills" / name / "SKILL.md", base / "commands" / f"{name}.md"):
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")[:4000]
+            except (OSError, ValueError):
+                continue
+            if found := re.search(r"(?m)^description:\s*(.+)$", text.split("\n---", 1)[0]):
+                return journal.short(found[1].strip("\"' "), 200)
+    return ""
 
 
 def titleOf(name: str, data) -> str:
@@ -56,19 +99,30 @@ def run(job: Job) -> None:
     journal.save(box / "mcp.json", {"mcpServers": {"brain": {"command": bridge[0], "args": [*bridge[1:], "mcp", *tail], "timeout": WEEK * 1000}}})
     journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
     command = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-               "--permission-prompt-tool", "mcp__brain__ask", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
+               "--replay-user-messages", "--permission-prompt-tool", "mcp__brain__ask", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
     command += ["--resume", job.native] if job.native else ["--session-id", job.id]
     for flag, value in (("--model", job.model), ("--effort", job.effort), ("--permission-mode", job.mode)):
         command += [flag, value] if value else []
-    if job.files:
-        command += ["--add-dir", str(Path(job.files[0]).parent)]
+    files = job.book.dir / "files" / job.id  # also for those that come while it works
+    files.mkdir(parents=True, exist_ok=True)
+    command += ["--add-dir", str(files)]
     proc = job.start(command)
     done = threading.Event()
     threading.Thread(target=questions, args=(job, box, done), daemon=True).start()
     threading.Thread(target=watch, args=(job, done), daemon=True).start()
+    line: queue.Queue = queue.Queue()
+    threading.Thread(target=write, args=(proc, line), daemon=True).start()
+
+    def hand(ident: str, text: str, files: list[str]) -> bool:
+        with job.lock:
+            if job.closing:
+                return False
+            line.put(message(ident, content(text, files)))
+            return True
+    job.hand = hand
+    line.put(message(job.turn, content(job.prompt, job.files)))
     try:
-        give(proc, content(job))
-        error = listen(job, proc)
+        error = listen(job, proc, lambda: line.put(None))
     except OSError:
         error = None
     finally:
@@ -90,30 +144,33 @@ def run(job: Job) -> None:
         raise Failed(error)
 
 
-def give(proc, parts: list[dict]) -> None:
-    """The message, while its lines are read already: it writes some before it reads (what the hooks of the session start say), and two full
-    pipes would wait for each other for ever."""
-    line = (json.dumps({"type": "user", "message": {"role": "user", "content": parts}}) + "\n").encode("utf-8")
-
-    def write() -> None:
-        try:
-            proc.stdin.write(line)
+def write(proc, line: queue.Queue) -> None:
+    """The messages, while its lines are read already: it writes some before it reads (what the hooks of the session start say), and two full
+    pipes would wait for each other for ever. None: no more, it may end."""
+    try:
+        while (text := line.get()) is not None:
+            proc.stdin.write(text)
             proc.stdin.flush()
-        except (OSError, ValueError):
-            pass  # it ended: listen() sees that
-    threading.Thread(target=write, daemon=True).start()
+        proc.stdin.close()
+    except (OSError, ValueError):
+        pass  # it ended: listen() sees that
 
 
-def content(job: Job) -> list[dict]:
-    out = [{"type": "text", "text": withFiles(job.prompt, job.files)}]
-    for f in job.files:
+def message(ident: str, parts: list[dict]) -> bytes:
+    """With an id: it says it again when it takes the message (--replay-user-messages)."""
+    return (json.dumps({"type": "user", "message": {"role": "user", "content": parts}, **({"uuid": ident} if ident else {})}) + "\n").encode("utf-8")
+
+
+def content(text: str, files: list[str]) -> list[dict]:
+    out = [{"type": "text", "text": withFiles(text, files)}]
+    for f in files:
         if kind := picture(f):
             out.append({"type": "image", "source": {"type": "base64", "media_type": kind, "data": base64.b64encode(Path(f).read_bytes()).decode()}})
     return out
 
 
-def listen(job: Job, proc) -> str | None:
-    """Its lines until the result; "" when all went well, None when it ended without one."""
+def listen(job: Job, proc, close) -> str | None:
+    """Its lines until the result; "" when all went well, None when it ended without one. close(): it gets no more messages."""
     streamed, message, blocks, error = set(), "", {}, None
     for line in proc.stdout:
         job.sound()
@@ -126,6 +183,8 @@ def listen(job: Job, proc) -> str | None:
             job.setNative(d.get("session_id"))
         elif kind == "system" and d.get("subtype") == "api_retry":
             job.add("note", text=f"{d.get('error') or 'no answer'}; try {d.get('attempt')} of {d.get('max_retries')}")
+        elif kind == "user" and d.get("isReplay"):
+            job.took(str(d.get("uuid")))
         elif d.get("parent_tool_use_id"):
             continue  # what a subagent does: its call and its result are shown
         elif kind == "stream_event":
@@ -152,9 +211,12 @@ def listen(job: Job, proc) -> str | None:
                     job.toolEnd(c.get("tool_use_id", ""), not c.get("is_error"), plain(c.get("content")))
         elif kind == "result":
             job.flush()
-            job.tools.add("")  # it only has to end: no sign of it is no news any more
             error = "" if not d.get("is_error") else str(d.get("result") or d.get("subtype") or "error") if d.get("result") else job.said() or str(d.get("subtype"))
-            proc.stdin.close()  # nothing more: it ends
+            if not error and not job.close():  # a message came too late for this answer: it begins with that one now
+                continue
+            job.closing = True
+            job.tools.add("")  # it only has to end: no sign of it is no news any more
+            close()
             last = threading.Timer(ENDS, end, (proc,))  # or it is ended, so the next message can begin
             last.daemon = True
             last.start()

@@ -4,11 +4,13 @@ FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is u
 
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -48,17 +50,32 @@ def hook(name, data):
 
 
 out(type="system", subtype="hook_response", output="x" * 100_000)  # the hooks of a session start speak before the message is read: a full pipe
-message = json.loads(sys.stdin.readline())["message"]["content"]
+first = json.loads(sys.stdin.readline())
+message = first["message"]["content"]
+inbox: queue.Queue = queue.Queue()
+
+
+def read():
+    for line in sys.stdin:
+        inbox.put(json.loads(line))
+    inbox.put(None)
+
+
+threading.Thread(target=read, daemon=True).start()
 with open(kept, "a", encoding="utf-8") as f:
     f.write(json.dumps([sys.argv[1:], message[0]["text"], len(message)]) + "\n")
 if message[0]["text"] == "early":
     time.sleep(60)
 out(type="system", subtype="init", session_id=sid)
+out(**{**first, "isReplay": True})
 m = str(uuid.uuid4())
 out(type="stream_event", event={"type": "message_start", "message": {"id": m}})
 result, error = "", False
-for n, step in enumerate(message[0]["text"].split("\n")[0].split(";")):
-    what, _, rest = step.strip().partition(" ")
+steps = deque(message[0]["text"].split("\n")[0].split(";"))
+n = 0
+while steps:
+    n += 1
+    what, _, rest = steps.popleft().strip().partition(" ")
     if what == "say":
         for piece in rest.split(" "):
             out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": piece + " "}})
@@ -86,5 +103,19 @@ for n, step in enumerate(message[0]["text"].split("\n")[0].split(";")):
         os._exit(3)
     elif what == "fail":
         result, error = "no more tokens", True
-out(type="result", subtype="success", is_error=error, result=result)
-sys.stdin.read()
+    while True:  # what was said meanwhile: taken after a step, or, too late for this answer, with an answer of its own
+        if not steps:
+            out(type="result", subtype="success", is_error=error, result=result)
+            result, error = "", False
+        try:
+            more = inbox.get(block=not steps)
+        except queue.Empty:
+            break
+        if more is None:
+            if not steps:
+                sys.exit()
+            break
+        time.sleep(float(os.environ.get("FAKE_LATE", 0)))
+        out(**{**more, "isReplay": True})
+        steps.extend(more["message"]["content"][0]["text"].split("\n")[0].split(";"))
+        break

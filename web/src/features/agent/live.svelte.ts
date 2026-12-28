@@ -9,11 +9,11 @@ import { show } from "../../lib/toast.svelte";
 import { me, sign } from "../devices/device";
 import { grown, type Item } from "./chat";
 
-export type Agent = { id: string; name: string; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; modes?: { id: string; name: string; danger?: boolean }[] };
+export type Agent = { id: string; name: string; now?: boolean; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; modes?: { id: string; name: string; danger?: boolean }[] };
 export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[] };
 export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
-type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; ask?: string; say?: string; at: number; body: any; refused?: string; sent?: number;
+type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; order?: string; ask?: string; say?: string; with?: { name: string; sha: string }[]; at: number; body: any; refused?: string; sent?: number;
   tried?: boolean;  // it may be on the server, also when no answer came
   gone?: boolean };  // taken back: the server has to hear it before anything else goes
 
@@ -22,7 +22,7 @@ class Live { machines = $state.raw<Machine[]>([]); known = $state(false); error 
 }
 export const live = new Live();
 /** The open session: its entries as items. */
-class Open { id = ""; loading = $state(false); items = $state.raw<Item[]>([]); }
+class Open { id = $state(""); loading = $state(false); items = $state.raw<Item[]>([]); }
 export const open = new Open();
 const had = new Map<string, { last: number; items: Item[] }>();  // the ones looked at before: going back shows them at once
 let run = 0, rev = "", wake = (): void => {};
@@ -100,7 +100,7 @@ export async function order(machine: string, kind: string, more: Record<string, 
   if (!device) { show(t("agent.noKey"), "error"); return ""; }
   const text = JSON.stringify({ id, machine, since: live.machines.find((m) => m.id === machine)?.since ?? "", at: Math.floor(Date.now() / 1000), kind, ...more });
   const body = { device, order: text, sig: await sign("brain-agent|" + text) };
-  keep({ id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, ask: more.ask, say: more.option, at: Date.now(), body });
+  keep({ id, machine, kind, session: more.session ?? "", text: String(more.text ?? "").slice(0, 300), new: more.new, mode: more.mode, order: more.order, ask: more.ask, say: more.option, with: more.files?.map((f: any) => ({ name: f.name, sha: f.sha })), at: Date.now(), body });
   sendAll();
   return id;
 }
@@ -108,6 +108,33 @@ export async function order(machine: string, kind: string, more: Record<string, 
 export async function sendFile(f: File, sha: string): Promise<void> {
   const device = live.device || ((await me())?.id ?? "");
   await api.send("/api/agent/upload?" + new URLSearchParams({ device, sig: await sign("brain-file|" + sha) }), f);
+  if (f.type.startsWith("image/")) shown.set(sha, URL.createObjectURL(f));
+}
+const shown = new Map<string, string>();  // pictures sent from here
+export const pictureOf = (sha: string): string => shown.get(sha) ?? "/api/agent/file?" + new URLSearchParams({ sha });
+
+/** Asks the computer something and waits for its answer; undefined: none came, or nobody waits any more. */
+export async function lookup(machine: string, more: Record<string, any>, wanted: () => boolean): Promise<any> {
+  const id = await order(machine, "look", more);
+  for (let n = 0; id && n < 60 && wanted(); n++) {
+    await new Promise((done) => setTimeout(done, n < 5 ? 500 : 1500));
+    let out;
+    try { out = (await api.act("agent", "look", { id })).look; } catch (e) { if (!later(e)) throw e; }
+    if (out) return out;
+  }
+}
+export type Command = { name: string; about: string };
+const commands = new Map<string, Promise<Command[]>>();
+/** What the agent knows after "/" in this folder: asked once while the page is open, shown at once from the last time (first). */
+export function commandsOf(machine: string, agent: string, cwd: string, first: (known: Command[]) => void): Promise<Command[]> {
+  const key = ours(`agentCommands.${machine}.${agent}.${cwd}`);
+  try { first(JSON.parse(get(key) ?? "[]")); } catch { /* old value */ }
+  if (!commands.has(key)) commands.set(key, lookup(machine, { agent, cwd, what: "commands" }, () => true).then((out) => {
+    if (!out?.commands) throw new Error("none");
+    set(key, JSON.stringify(out.commands));
+    return out.commands as Command[];
+  }).catch(() => { commands.delete(key); return []; }));
+  return commands.get(key)!;
 }
 let sending: Promise<void> | null = null;
 /** One after the other, in their order. */

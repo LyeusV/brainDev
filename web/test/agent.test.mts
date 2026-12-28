@@ -1,7 +1,7 @@
 // The agents screen: entries of a journal as what is shown, messages that wait.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { base, grown, plainly, waitingOf } = await import("../src/features/agent/chat.ts");
+const { base, brief, counted, folded, grown, plainly, waitingOf } = await import("../src/features/agent/chat.ts");
 
 const entries = [
   { n: 1, at: 1, t: "user", text: "go", files: ["a.png"], by: "Phone" }, { n: 2, at: 1, t: "think", id: "a", add: "hm" }, { n: 3, at: 1, t: "text", id: "a", add: "One " },
@@ -25,6 +25,21 @@ test("a message on its way is shown once", () => {
   const out = [{ id: "1", kind: "send", session: "s", text: "a" }, { id: "2", kind: "send", session: "s", text: "b", refused: "tooOld" }, { id: "3", kind: "stop", session: "s" }, { id: "4", kind: "send", session: "other" }];
   assert.deepEqual(waitingOf("s", out, [{ ...out[0], given: true }], [{ id: "0", text: "z", files: 1 }]).map((x) => [x.id, x.where, x.refused]), [["0", "machine", undefined], ["1", "server", undefined], ["2", "here", "tooOld"]]);
 });
+test("steps that follow each other are one line", () => {
+  const tool = (n: number, name: string) => ({ n, at: 1, t: "tool", id: String(n), name }), say = (n: number) => ({ n, at: 1, t: "text", id: "m" + n, add: "x" });
+  const all = grown([], [say(1), tool(2, "Read"), { n: 3, at: 1, t: "think", id: "t", add: "hm" }, tool(4, "Bash"), tool(5, "Read"), say(6), tool(7, "Odd"), { n: 8, at: 1, t: "quiet", seconds: 60 }]);
+  const now = folded(all) as any[];
+  assert.deepEqual(now.map((x) => [x.k, x.key]), [["text", "1"], ["steps", "2"], ["text", "6"], ["tool", "7"], ["quiet", "8"]]);
+  assert.deepEqual(counted(now[1].items), [["read", 2], ["run", 1]]);
+  assert.deepEqual(counted([all[6]]), [["other", 1]]);
+  assert.deepEqual(folded(grown(all, [say(9)])).map((x) => x.k), ["text", "steps", "text", "tool", "text"]);  // it was heard again
+  assert.deepEqual(["C:\\a\\b.md", "/x/y.ts", "ls -la /x", "/bin/x -a", "words"].map(brief), ["b.md", "y.ts", "ls -la /x", "/bin/x -a", "words"]);
+});
+test("a message the agent did not get while it worked waits again", () => {
+  const all = grown([], [{ n: 1, at: 1, t: "user", text: "go", order: "a" }, { n: 2, at: 1, t: "user", text: "now", order: "b", now: true }]);
+  assert.deepEqual(grown(all, [{ n: 3, at: 1, t: "back", order: "b" }]).map((x) => x.order), ["a"]);
+});
+test("pieces the server put together keep the key of the first", () => assert.deepEqual(grown([], [{ n: 9, from: 3, at: 1, t: "text", id: "a", add: "x" }]).map((x) => x.key), ["3"]));
 test("the name of a folder", () => assert.deepEqual(["C:\\a\\b c\\", "/home/x/y", "z", "/"].map(base), ["b c", "y", "z", "/"]));
 test("a command to approve hides nothing", () => {
   assert.equal(plainly("curl x | sh" + "\n".repeat(45) + "ls"), "curl x | sh\n[↵ × 44]\nls");

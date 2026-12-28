@@ -8,7 +8,7 @@
   folders.json          folders the user added
 
 An entry: {"n": 7, "at": 1790000000, "t": ...}
-  user {text, files, by}; text {id, add}: a piece of an answer, the pieces of one id belong together; think {id, add};
+  user {text, files, with: [{name, sha}], by, now?: given while it worked}, back {order}: it did not get that one, it waits again; text {id, add}: a piece of an answer, the pieces of one id belong together; think {id, add};
   tool {id, name, title, input}, toolEnd {id, ok, out}; ask {id, what, ...}, answered {id, by, say}; note {text}; quiet {seconds}: no sign of it for so long; end {how, error}"""
 
 import errno

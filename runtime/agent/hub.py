@@ -22,7 +22,7 @@ from core import fsUtil
 from devices import store
 from web.panels.base import PanelError
 
-FILE_DAYS = 8
+FILE_DAYS = 30  # also how long the page can show the pictures of a message
 QUIET = 30  # seconds without a request: the computer is off or has no connection
 FORGET = 90 * 86400
 FREE = 500_000_000  # bytes that stay free on the server
@@ -120,7 +120,7 @@ class Log:
         for line in raw.splitlines():
             e = json.loads(line)
             if out and e["t"] in ("text", "think") and (out[-1]["t"], out[-1].get("id")) == (e["t"], e.get("id")):
-                out[-1] = {**out[-1], "n": e["n"], "add": out[-1].get("add", "") + e.get("add", "")}
+                out[-1] = {**out[-1], "n": e["n"], "from": out[-1].get("from", out[-1]["n"]), "add": out[-1].get("add", "") + e.get("add", "")}
             else:
                 out.append(e)
         return out

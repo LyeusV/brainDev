@@ -4,6 +4,7 @@ there was one, without its text."""
 
 import hashlib
 import json
+import re
 import time
 import zlib
 
@@ -11,13 +12,14 @@ from agent import hub, orders
 from agent.journal import ID
 from core import fsUtil
 from devices import p256, store
+from devices import panel as devices
 from web.panels.base import PanelError
 
 NAME = "agent"
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
 WAIT, STEP = 25, 5
 PART = 400_000  # bytes of entries in one answer
-KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget", "again")
+KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget", "again", "now", "goOn")
 LOGGED = {"send": "agentWork", "again": "agentWork", "answer": "agentAnswer", "open": "agentOpen"}
 DANGER = ("bypassPermissions", "full-access", "skip")
 
@@ -58,7 +60,12 @@ def one(h: hub.Hub, ident: str, m: dict, approved: dict, device: str) -> dict:
     a = approved[ident]
     return {"id": ident, "name": a.get("name", "?"), "os": a.get("os", ""), "seen": a.get("seen", 0), "online": h.online(ident), "approved": device in a.get("approved", []),
             "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
-            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "at", "given", "refused", "new", "mode", "ask", "say")} | whole(o) for o in m["orders"]]}
+            "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "with", "at", "given", "refused", "new", "mode", "order", "ask", "say")} | whole(o) for o in m["orders"]]}
+
+
+def withs(given) -> list[dict]:
+    """The files of a message for the page."""
+    return [{"name": devices.text(f.get("name"), 200), "sha": devices.text(f.get("sha"), 64)} for f in (given if isinstance(given, list) else [])[:50] if isinstance(f, dict)]
 
 
 def whole(o: dict) -> dict:
@@ -103,7 +110,7 @@ def order(st, body: dict) -> dict:
         new = o.get("new") if isinstance(o.get("new"), dict) else None
         m["orders"].append({"id": o["id"], "device": device, "order": text, "sig": sig, "at": int(time.time()), "kind": o["kind"], "session": o.get("session", ""),
                             "text": str(o.get("text") or "")[:300], "new": {k: str(new.get(k))[:500] for k in ("agent", "cwd")} if new else None,
-                            "mode": str(o.get("mode") or "")[:40], "given": False,
+                            "mode": str(o.get("mode") or "")[:40], "given": False, "with": withs(o.get("files")),
                             **({"ask": str(o.get("ask"))[:40], "say": str(o.get("option") or "")[:80]} if o["kind"] == "answer" else {})})
         try:
             h.save(o["machine"])
@@ -170,6 +177,22 @@ def upload(st, body: dict) -> dict:
     return {"sha": sha, "size": len(raw)}
 
 
+PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
+
+
+def file(st, query: dict) -> tuple[bytes, str, dict]:
+    """?sha=: a picture that came with a message, while the server has it (hub.FILE_DAYS). Known by its first bytes; nothing else is shown."""
+    sha = query.get("sha") or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise PanelError(400, "badInput")
+    raw = (hub.of(st.brain).dir / "files" / sha).read_bytes()
+    kind = next((k for start, k in PICTURES if raw.startswith(start) and (k != "image/webp" or raw[8:12] == b"WEBP")), "")
+    if not kind:
+        raise PanelError(404, "notFound")
+    return raw, kind, {"Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox"}
+
+
+PAGES = {"file": file}
 ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "upload": upload}
 READS = tuple(ACTIONS)  # nothing of it is written into the brain: also on a read-only page, and without the lock of the notes
 assert orders.LIFE < hub.FILE_DAYS * 86400

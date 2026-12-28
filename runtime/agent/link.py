@@ -6,7 +6,7 @@ import time
 
 from agent import hub
 from agent.journal import ID
-from agent.panel import NAMES
+from agent.panel import NAMES, withs
 from core import features
 from devices import panel as devices
 from devices import store
@@ -82,7 +82,7 @@ def agentNews(st, body: dict) -> dict:
             if h.owner(ident) not in (None, machine):
                 continue
             now = {**{k: devices.text(s.get(k), 500) for k in SESSION}, "made": number(s.get("made")), "at": number(s.get("at")),
-                   "queue": [{"id": q["id"], "text": devices.text(q.get("text"), 300), "files": number(q.get("files"))} for q in s.get("queue") or [] if isinstance(q, dict) and isinstance(q.get("id"), str)]}
+                   "queue": [{"id": q["id"], "text": devices.text(q.get("text"), 300), "files": number(q.get("files")), "with": withs(q.get("with")), "held": q.get("held") is True} for q in s.get("queue") or [] if isinstance(q, dict) and isinstance(q.get("id"), str)]}
             news, m["sessions"][ident] = news or m["sessions"].get(ident) != now, now
         gone = body.get("gone") if isinstance(body.get("gone"), list) else []
         for ident in [i for i in m["sessions"] if i in gone or body.get("all") is True and i not in given]:

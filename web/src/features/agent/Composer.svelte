@@ -4,10 +4,11 @@
   import { get, ours, remove, set } from "../../lib/browser";
   import { newId } from "../../lib/drafts";
   import { errorText, t } from "../../lib/i18n";
-  import { go, nav } from "../../lib/nav.svelte";
+  import { backCloses, go, nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
-  import { live, order, sendFile, type Machine, type Session } from "./live.svelte";
-  let { session, machine, place, id, works, turn, put = $bindable(), nameOf }: { session?: Session; machine?: Machine; place?: { agent: string; cwd: string }; id: string; works: boolean; turn: string; put: { text: string; files: any[] } | null; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
+  import Pictures from "./Pictures.svelte";
+  import { commandsOf, live, order, sendFile, type Command, type Machine, type Session } from "./live.svelte";
+  let { session, machine, place, id, works, turn, put = $bindable(), nameOf, onSent }: { onSent: () => void; session?: Session; machine?: Machine; place?: { agent: string; cwd: string }; id: string; works: boolean; turn: string; put: { text: string; files: any[] } | null; nameOf: (m: Machine | undefined, id: string | undefined) => string } = $props();
 
   // place: a new session whose computer has not taken it yet; it stays with that computer, agent and folder.
   const LAST = () => ours("agentLast"), TEXT = untrack(() => ours("agentText." + (id || "new"))), FILES = untrack(() => ours("agentFiles." + (id || "new"))), MAX = 20 * 1024 * 1024;
@@ -33,7 +34,46 @@
   $effect(() => { const p = put; if (p) untrack(() => { text = text ? `${text}\n${p.text}` : p.text; files.push(...p.files); put = null; input?.focus(); }); });
   let stopping = $derived(!!m && [...m.orders, ...live.out].some((o) => o.kind === "stop" && o.session === id));
   onMount(() => { if (matchMedia("(pointer: fine)").matches) input?.focus(); });
-  $effect(() => { text; if (input) tick().then(() => { if (input) { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight + 2, window.innerHeight * 0.35)}px`; } }); });
+  // As high as its text: six lines, and with the keyboard open never more than a third of what is seen. Then it scrolls inside.
+  function fit() {
+    if (!input) return;
+    input.style.height = "auto";
+    const line = parseFloat(getComputedStyle(input).lineHeight) || 22, room = window.visualViewport?.height ?? window.innerHeight;
+    input.style.height = `${Math.round(Math.min(input.scrollHeight, line * 6 + 14, Math.max(room / 3, line * 2 + 14)))}px`;
+  }
+  $effect(() => { text; tick().then(fit); });
+
+  // ---- "/": what the agent knows by name. Codex names its skills with "$"; "/" lists them too. ----
+  let known = $state.raw<Command[]>([]), chosen = $state(0), closed = $state(""), caret = $state(0);
+  let typed = $derived(/^[/$][^\s]*$/.test(text.slice(0, caret)) && !/\S/.test(text.slice(caret).match(/^\S*/)![0]) ? text.slice(1, caret).toLowerCase() : null);
+  let fits = $derived.by(() => {
+    if (typed === null || closed === text) return [];
+    const at = (c: Command) => c.name.toLowerCase().indexOf(typed!, 1);
+    return known.filter((c) => at(c) > 0 && c.name !== text.trimEnd()).sort((a, b) => Math.min(at(a), 2) - Math.min(at(b), 2)).slice(0, 40);
+  });
+  $effect(() => {
+    if (typed === null || !m || !who || !where) return;
+    const place = [m.id, who.id, where] as const, online = m.online;
+    let on = true;
+    untrack(() => { if (online) commandsOf(...place, (x) => { known = x; }).then((x) => { if (on && x.length) known = x; }); });
+    return () => { on = false; };
+  });
+  $effect(() => { typed; chosen = 0; });
+  $effect(() => { document.getElementById(`command${chosen}`)?.scrollIntoView({ block: "nearest" }); });
+  function take(c: Command) {
+    text = c.name + " " + text.slice(caret).trimStart();
+    caret = c.name.length + 1;
+    input?.focus();
+    tick().then(() => input?.setSelectionRange(caret, caret));
+  }
+  const moved = () => { caret = input?.selectionStart ?? 0; };
+
+  // Low (a phone on its side, the keyboard open): what a new session begins with is behind the button too.
+  const flat = matchMedia("(max-height: 560px)");
+  let sheet = $state(false), low = $state(flat.matches), begins = $derived(!session && !place);
+  onMount(() => { const look = () => { low = flat.matches; }; flat.addEventListener("change", look); return () => flat.removeEventListener("change", look); });
+  backCloses(() => sheet, () => { sheet = false; });
+  let said = $derived([...(begins ? [who?.name, m?.folders.find((f) => f.path === where)?.name] : []), models.find((x) => x.id === model)?.name ?? model, effort].filter(Boolean).join(" · ") || t("agent.choices"));
 
   function setMode(e: Event & { currentTarget: HTMLSelectElement }) {
     const want = e.currentTarget.value;
@@ -57,13 +97,14 @@
     const got = [...(e.clipboardData?.files ?? [])];
     if (got.length) { e.preventDefault(); add(got); }
   }
-  async function send() {
+  async function send(now = false) {
     if (!m || !who || busy || up || (!text.trim() && !files.length)) return;
     busy = true;
     const to = id || newId(), was = text, with_ = files.length, fresh = !session && !live.out.some((x) => x.session === id) && !m.orders.some((x) => x.session === id);
     try {
-      const sent = await order(m.id, "send", { session: to, text, files: $state.snapshot(files), model, effort, mode, ...(!session ? { new: { agent: who.id, cwd: where } } : {}) });
+      const sent = await order(m.id, "send", { session: to, text, files: $state.snapshot(files), model, effort, mode, ...(now && works ? { now: true } : {}), ...(!session ? { new: { agent: who.id, cwd: where } } : {}) });
       if (!sent) return;
+      onSent();
       if (fresh) { last = { ...last, machine: m.id, agent: who.id, cwd: where }; }
       last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort };
       set(LAST(), JSON.stringify(last));
@@ -75,47 +116,87 @@
     } catch (e) { show(errorText(e), "error"); } finally { busy = false; }
   }
   // Enter sends where there is a keyboard; on a phone it is a new line, the button sends.
-  const keys = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } };
+  // Ctrl+Enter: the agent gets it while it works, instead of after it.
+  const keys = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    if (fits.length) {
+      const step = ({ ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[e.key];
+      if (step) { e.preventDefault(); chosen = (chosen + step + fits.length) % fits.length; return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.ctrlKey && !e.metaKey && matchMedia("(pointer: fine)").matches)) { e.preventDefault(); take(fits[chosen]); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closed = text; return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey || matchMedia("(pointer: fine)").matches)) { e.preventDefault(); send(e.ctrlKey || e.metaKey); }
+  };
 </script>
 
+{#snippet choices()}
+  {#if !session && !place}
+    <label>{t("agent.machine")}<select value={m?.id} onchange={(e) => { at = e.currentTarget.value; own = {}; }}>{#each machines as x (x.id)}<option value={x.id}>{x.name}{x.online ? "" : ` (${t("agent.off")})`}</option>{/each}</select></label>
+    <label>{t("agent.agent")}<select value={who?.id} onchange={(e) => { agent = e.currentTarget.value; own = {}; }}>{#each m?.agents ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
+    <label>{t("agent.folder")}<select title={where} value={where} onchange={(e) => { cwd = e.currentTarget.value; }}>{#each m?.folders ?? [] as f (f.path)}<option value={f.path}>{f.name}</option>{/each}</select></label>
+  {/if}
+  {#if models.length}<label>{t("agent.model")}<select value={model} onchange={(e) => { own.model = e.currentTarget.value; }}><option value="">{t("agent.own")}</option>{#if model && !models.some((x) => x.id === model)}<option value={model}>{model}</option>{/if}{#each models as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
+  {#if efforts.length}<label>{t("agent.effort")}<select value={effort} onchange={(e) => { own.effort = e.currentTarget.value; }}><option value="">{t("agent.own")}</option>{#each efforts as x}<option value={x}>{x}</option>{/each}</select></label>{/if}
+  {#if modes.length}<label class="mode">{t("agent.mode")}<select value={mode} onchange={setMode}><option value="">{t("agent.own")}</option>{#each modes as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
+{/snippet}
+
+<svelte:window onresize={fit} onkeydown={(e) => { if (e.key === "Escape" && sheet) sheet = false; }} />
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="composer" class:danger ondragover={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); add(e.dataTransfer.files); } }}>
+  {#if fits.length}
+    <ul class="commands" role="listbox" id="commands" aria-label={t("agent.commands")}>
+      {#each fits as c, n (c.name)}<li role="option" id="command{n}" aria-selected={n === chosen}><button tabindex="-1" class:on={n === chosen} onpointerdown={(e) => e.preventDefault()} onclick={() => take(c)}><b>{c.name}</b> <span class="muted small">{c.about}</span></button></li>{/each}
+    </ul>
+  {/if}
   {#if m && !m.online}<p class="muted small">{t("agent.offNote", { name: m.name })}</p>{/if}
   {#if m && !m.agents.length}<p class="muted small">{t("agent.noAgents", { name: m.name })}</p>{/if}
-  {#if files.length || up}<div class="row wrap">{#each files as f, n}<span class="tag">{f.name} <button class="x" aria-label={t("agent.takeBack")} onclick={() => files.splice(n, 1)}>×</button></span>{/each}{#if up}<span class="muted small">{t("agent.uploading")}</span>{/if}</div>{/if}
-  <div class="line">
-    <button class="iconBtn" title={t("agent.attach")} aria-label={t("agent.attach")} disabled={nav.offline} onclick={() => chooser?.click()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
-    <input type="file" multiple hidden bind:this={chooser} onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
-    <textarea rows="1" bind:this={input} bind:value={text} onkeydown={keys} onpaste={paste} maxlength="200000" placeholder={t("agent.write", { name: nameOf(m, who?.id) })} aria-label={t("agent.write", { name: nameOf(m, who?.id) })}></textarea>
-    {#if works}<button class="btn stop" disabled={stopping} onclick={() => order(machine!.id, "stop", { session: session!.id, turn })}>{t(stopping ? "agent.stopping" : "agent.stop")}</button>{/if}
-    {#if !works || text.trim() || files.length}<button class="btn" disabled={!who || busy || !!up || (!text.trim() && !files.length)} onclick={send}>{t("agent.send")}</button>{/if}
-  </div>
+  {#if begins && !low}<div class="choices">{@render choices()}</div>{/if}
+  {#if files.length || up}<div class="with"><Pictures {files} onRemove={(n) => files.splice(n, 1)} />{#if up}<span class="muted small">{t("agent.uploading")}</span>{/if}</div>{/if}
+  <textarea rows="1" bind:this={input} bind:value={text} onkeydown={keys} onkeyup={moved} onclick={moved} oninput={moved} onpaste={paste} maxlength="200000" placeholder={t("agent.write", { name: nameOf(m, who?.id) })} aria-label={t("agent.write", { name: nameOf(m, who?.id) })}></textarea>
   {#if session?.state === "asks" && (text.trim() || files.length)}<p class="muted small" role="status">{t("agent.asksNote")}</p>{/if}
-  <div class="choices">
-    {#if !session && !place}
-      <select aria-label={t("agent.machine")} value={m?.id} onchange={(e) => { at = e.currentTarget.value; own = {}; }}>{#each machines as x (x.id)}<option value={x.id}>{x.name}{x.online ? "" : ` (${t("agent.off")})`}</option>{/each}</select>
-      <select aria-label={t("agent.agent")} value={who?.id} onchange={(e) => { agent = e.currentTarget.value; own = {}; }}>{#each m?.agents ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select>
-      <select aria-label={t("agent.folder")} title={where} value={where} onchange={(e) => { cwd = e.currentTarget.value; }}>{#each m?.folders ?? [] as f (f.path)}<option value={f.path}>{f.name}</option>{/each}</select>
-    {/if}
-    {#if models.length}<select aria-label={t("agent.model")} value={model} onchange={(e) => { own.model = e.currentTarget.value; }}><option value="">{t("agent.own.model")}</option>{#if model && !models.some((x) => x.id === model)}<option value={model}>{model}</option>{/if}{#each models as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select>{/if}
-    {#if efforts.length}<select aria-label={t("agent.effort")} value={effort} onchange={(e) => { own.effort = e.currentTarget.value; }}><option value="">{t("agent.own.effort")}</option>{#each efforts as x}<option value={x}>{x}</option>{/each}</select>{/if}
-    {#if modes.length}<select class="mode" aria-label={t("agent.mode")} value={mode} onchange={setMode}><option value="">{t("agent.own.mode")}</option>{#each modes as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select>{/if}
+  <div class="line">
+    <button class="iconBtn round" title={t("agent.attach")} aria-label={t("agent.attach")} disabled={nav.offline} onclick={() => chooser?.click()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
+    <input type="file" multiple hidden bind:this={chooser} onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
+    {#if (low || !begins) && (begins || models.length || efforts.length || modes.length)}<button class="set" aria-expanded={sheet} title={t("agent.choices")} onclick={() => (sheet = !sheet)}>{said}</button>{/if}
     {#if danger}<span class="tag error">{t("agent.skips")}</span>{/if}
+    <span class="grow"></span>
+    {#if works}<button class="round stop" title={t(stopping ? "agent.stopping" : "agent.stop")} aria-label={t(stopping ? "agent.stopping" : "agent.stop")} disabled={stopping} onclick={() => order(machine!.id, "stop", { session: session!.id, turn })}><svg viewBox="0 0 24 24" width="20" height="20"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg></button>{/if}
+    {#if !works || text.trim() || files.length}<button class="round send" title={t(works && who?.now ? "agent.sendKeys" : "agent.send")} aria-label={t("agent.send")} disabled={!who || busy || !!up || (!text.trim() && !files.length)} onpointerdown={(e) => e.preventDefault()} onclick={() => send()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
   </div>
+  {#if sheet && (low || !begins)}
+    <button class="scrim" aria-label={t("close")} onclick={() => (sheet = false)}></button>
+    <div class="sheet" role="dialog" aria-label={t("agent.choices")}>{@render choices()}<p class="muted small">{t("agent.choicesNote")}</p></div>
+  {/if}
 </div>
 
 <style>
-  .composer { border: 1px solid var(--c-border); border-radius: 16px; padding: 0.45rem 0.55rem; background: var(--c-bgAlt); }
+  .composer { position: relative; border: 1px solid var(--c-border); border-radius: 18px; padding: 0.35rem 0.4rem; background: var(--c-bgAlt); }
   .composer:focus-within { border-color: var(--c-primary); }
   .composer.danger { border-color: var(--c-danger); }
-  p { margin: 0.1rem 0.3rem 0.3rem; }
-  .line { display: flex; align-items: flex-end; gap: 0.3rem; }
-  textarea { flex: 1; min-width: 0; min-height: 2.5rem; border: none; background: none; resize: none; padding: 0.5rem 0.4rem; line-height: 1.45; }
+  p { margin: 0.1rem 0.4rem 0.3rem; }
+  textarea { display: block; width: 100%; min-height: 0; border: none; background: none; resize: none; padding: 7px 0.6rem; line-height: 1.45; overflow-y: auto; }
   textarea:focus { box-shadow: none; }
-  .stop { background: var(--c-danger); color: #fff; }
-  .choices { display: flex; gap: 0.3rem; flex-wrap: wrap; align-items: center; margin-top: 0.25rem; }
-  .choices select { width: auto; max-width: min(12rem, 46%); padding: 0.2rem 0.45rem; font-size: 0.8rem; border-radius: 999px; background: var(--c-bg); color: var(--c-textMuted); text-overflow: ellipsis; }
-  @media (pointer: coarse) { .choices select { min-height: 2.1rem; } }
-  .danger .mode { border-color: var(--c-danger); color: var(--c-danger); }
-  .x { background: none; border: none; cursor: pointer; padding: 0 0.2rem; }
+  .with { padding: 0.2rem 0.3rem; }
+  .line { display: flex; align-items: center; gap: 0.35rem; }
+  .round { flex-shrink: 0; display: inline-grid; place-items: center; width: 2.3rem; height: 2.3rem; padding: 0; border: none; border-radius: 50%; cursor: pointer; }
+  .send { background: var(--c-primary); color: var(--c-onPrimary); } .send:hover { background: var(--c-primaryHover); }
+  .stop { background: var(--c-primarySoft); color: var(--c-primaryText); }
+  .round:disabled { opacity: 0.45; cursor: default; }
+  .set { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: none; border-radius: 999px; padding: 0.3rem 0.6rem; font-size: 0.82rem; color: var(--c-textMuted); cursor: pointer; }
+  .set:hover { background: var(--c-primarySoft); color: var(--c-text); }
+  @media (pointer: coarse) { .round { width: 44px; height: 44px; } .set { min-height: 44px; } }
+  label { display: grid; gap: 0.15rem; min-width: 0; font-size: 0.75rem; color: var(--c-textMuted); }
+  label select { padding: 0.35rem 0.5rem; font-size: 0.86rem; color: var(--c-text); text-overflow: ellipsis; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.4rem 0.5rem; padding: 0.3rem 0.4rem 0.4rem; }
+  .danger .mode select { border-color: var(--c-danger); color: var(--c-danger); }
+  .sheet { position: absolute; z-index: 41; left: 0; bottom: calc(100% + 0.4rem); width: min(24rem, 100%); max-height: 60vh; overflow-y: auto; display: grid; gap: 0.6rem; padding: 0.9rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 16px; box-shadow: 0 8px 28px var(--c-shadow); }
+  .scrim { position: fixed; inset: 0; z-index: 40; background: none; border: none; }
+  .commands { position: absolute; z-index: 41; left: 0; right: 0; bottom: calc(100% + 0.4rem); max-height: min(17rem, 40vh); overflow-y: auto; list-style: none; margin: 0; padding: 0.3rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: 0 8px 28px var(--c-shadow); }
+  .commands button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 9px; padding: 0.45rem 0.6rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .commands .on, .commands button:hover { background: var(--c-primarySoft); }
+  @media (max-width: 860px), (max-height: 560px) {
+    .scrim { background: rgba(0, 0, 0, 0.3); }
+    .sheet { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 92vh; border-radius: 18px 18px 0 0; padding: 1.1rem 1rem 1.3rem; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
+    .sheet select { min-height: 44px; }
+  }
 </style>

@@ -11,7 +11,7 @@ from pathlib import Path
 
 CODEX = sys.argv[1] == "app-server"
 home = Path(os.environ["FAKE_CLAUDE"])
-answers, wake, stop, lock = {}, threading.Condition(), threading.Event(), threading.Lock()
+answers, wake, stop, lock, line, active = {}, threading.Condition(), threading.Event(), threading.Lock(), [], threading.Event()  # line: the steps to come
 
 
 def send(d):
@@ -36,8 +36,11 @@ def note(d):
 
 def steps(text, sid):
     """("text", words), ("tool",), ("ask", command) ... done by the caller's functions."""
-    for n, step in enumerate(text.split("\n")[0].split(";")):
-        what, _, rest = step.strip().partition(" ")
+    line[:] = text.split("\n")[0].split(";")
+    n = 0
+    while line:
+        n += 1
+        what, _, rest = line.pop(0).strip().partition(" ")
         if stop.is_set():
             return "stopped"
         if what == "say":
@@ -86,7 +89,9 @@ def permission(sid, ident, command):
 
 
 def turn(m, sid, text):
+    active.set()
     how = steps(text, sid)
+    active.clear()
     if CODEX:
         send({"method": "turn/completed", "params": {"threadId": sid, "turn": {"id": "u", "status": {"done": "completed", "failed": "failed"}.get(how, "interrupted"),
                                                                               "error": {"message": "no more tokens"} if how == "failed" else None}}})
@@ -95,8 +100,8 @@ def turn(m, sid, text):
     stop.clear()
 
 
-for line in sys.stdin:
-    m = json.loads(line)
+for raw in sys.stdin:
+    m = json.loads(raw)
     method, p = m.get("method"), m.get("params") or {}
     if not method:
         with wake:
@@ -113,12 +118,20 @@ for line in sys.stdin:
         continue
     if "id" not in m:
         continue
+    if method == "turn/steer":
+        if active.is_set() and p["expectedTurnId"] == "u":
+            line.extend(p["input"][0]["text"].split("\n")[0].split(";"))
+            send({"id": m["id"], "result": {"turnId": "u"}})
+        else:
+            send({"id": m["id"], "error": {"code": 1, "message": "no active turn"}})
+        continue
     ident = str(uuid.uuid4())
     if method == "session/load":  # the old messages first
         for who, text in (("user", "Fix the lamp"), ("user", "Please"), ("agent", "Do"), ("agent", "ne.")):
             send({"method": "session/update", "params": {"update": {"sessionUpdate": f"{who}_message_chunk", "content": {"type": "text", "text": text}}}})
     send({"id": m["id"], "result": {
         "model/list": {"data": [{"id": "gpt-x", "displayName": "X", "supportedReasoningEfforts": [{"reasoningEffort": "low"}]}, {"id": "old", "hidden": True}]},
+        "skills/list": {"data": [{"cwd": "x", "skills": [{"name": "fix", "description": "Fixes it", "enabled": True}, {"name": "off", "description": "", "enabled": False}]}]},
         "thread/start": {"thread": {"id": ident}},
         "thread/list": {"data": [{"id": "abc", "preview": "Fix the lamp", "updatedAt": 5}, {"id": "empty"}]},
         "thread/read": {"thread": {"turns": [{"items": [{"type": "userMessage", "content": [{"text": "Fix the lamp"}]}, {"type": "agentMessage", "text": "Done."}]}]}},
@@ -126,3 +139,5 @@ for line in sys.stdin:
                                                               {"id": "mode", "options": [{"value": "plan", "name": "Plan"}]}]},
         "session/list": {"sessions": [{"sessionId": "abc", "title": "Fix the lamp", "cwd": p.get("cwd"), "updatedAt": "2026-12-28T00:00:00Z"}]},
     }.get(method, {})})
+    if method == "session/new":
+        send({"method": "session/update", "params": {"sessionId": ident, "update": {"sessionUpdate": "available_commands_update", "availableCommands": [{"name": "goal", "description": "Goes on"}]}}})

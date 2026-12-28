@@ -2,6 +2,21 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.36.0 (2026-12-28)
+
+Update with `brain update`.
+
+New, for the agents on the web page:
+- **Send now:** a message can reach the agent while it works, without stopping it (Claude Code, Codex): Ctrl+Enter, or "Send now" on a waiting message. Stop only stops: what waits in line stays there until "Go on".
+- **`/` lists the commands and skills** the chosen agent knows in that folder, narrowed as you type.
+- The text box is as wide as the screen, its buttons lie below it, and model, effort and permissions are behind one button. On a phone the menu at the bottom makes way while the keyboard is open.
+- Pictures of a message are shown small, before and after it is sent; a touch enlarges them.
+- Steps of the agent that follow each other take one line; a touch opens them.
+- "designed by LyeusV" is in the header now. Theme and language are chosen in Settings only.
+
+Fixed:
+- The chat no longer jumps to the end while you read or scroll; it goes along only when you are at the end. Each session is found again where you left it.
+
 ## 0.35.2 (2026-12-28)
 
 Fixed:

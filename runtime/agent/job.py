@@ -37,6 +37,7 @@ class Job:
         self.open, self.always, self.over = {}, set(), False
         self.proc, self.text, self.flushed = None, {}, 0.0
         self.heard, self.tools, self.told = time.monotonic(), set(), False
+        self.hand, self.handed, self.closing, self.held = None, {}, False, False
         self.lock = threading.RLock()
 
     # --- what happens ---
@@ -95,6 +96,20 @@ class Job:
             self.native = ident
             self.book.set(self.id, native=ident)
 
+    # --- a message for the agent while it works ---
+    # hand(id, text, files) -> bool: its driver gives it on, False: too late. handed: {id: message} until the agent has it for sure (took);
+    # closing: nothing more goes in. All under the lock.
+    def took(self, ident: str) -> None:
+        with self.lock:
+            if self.handed.pop(ident, None) is not None:
+                self.book.set(self.id, handed=[*self.handed.values()])
+
+    def close(self) -> bool:
+        """The turn is over; False: a message is on its way in, the agent goes on with that one."""
+        with self.lock:
+            self.closing = not self.handed
+            return self.closing
+
     # --- questions: they wait until the user answers or stops ---
     def ask(self, what: str, **more) -> dict | None:
         """what: permission {tool, title, text, options: [{id, name, kind: allow|always|deny}]}, questions {questions}, plan {text}.
@@ -139,11 +154,10 @@ class Job:
     # --- the program ---
     def start(self, command: list[str]) -> subprocess.Popen:
         """The agent's own command in the session's folder. BRAIN_AGENT_JOB: brain's hooks there tell nothing themselves (notify/hook.py)."""
-        env = {k: v for k, v in os.environ.items() if not (k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_JOB")) and k not in KEEP)}
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
         argv = [*command]
         self.proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     env={**env, "BRAIN_AGENT_JOB": self.id}, **kw)
+                                     env=clean(self.id), **kw)
         self.errors, self.heard = b"", time.monotonic()
 
         def drain(pipe) -> None:
@@ -167,6 +181,11 @@ class Job:
 
 
 KEEP = {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"}
+
+
+def clean(ident: str) -> dict:
+    """The environment for an agent: without what an agent around this program put there."""
+    return {**{k: v for k, v in os.environ.items() if not (k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_JOB")) and k not in KEEP)}, "BRAIN_AGENT_JOB": ident}
 
 
 def end(proc) -> None:

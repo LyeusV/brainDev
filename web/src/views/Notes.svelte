@@ -560,7 +560,7 @@
 
 <style>
   .notes { display: grid; grid-template-columns: minmax(17rem, 21rem) minmax(0, 1fr); gap: clamp(1.2rem, 3vw, 3rem); align-items: start; }
-  .side { position: sticky; top: var(--headH, 57px); height: calc(100dvh - var(--headH, 57px) - var(--signH, 33px)); overflow-y: auto;
+  .side { position: sticky; top: var(--headH, 57px); height: calc(100dvh - var(--headH, 57px)); overflow-y: auto;
     margin: -1.5rem 0; padding: 1.5rem 0.9rem 1rem 0; border-right: 1px solid var(--c-divider); scrollbar-width: thin; }
   .head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.9rem; }
   .newBtn { padding: 0.4rem 0.85rem; border-radius: 999px; }

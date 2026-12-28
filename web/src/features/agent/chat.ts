@@ -4,7 +4,7 @@ export type Choice = { id: string; name?: string; kind: "allow" | "always" | "de
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
 export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number };
 
 /** The items with the new entries in them: pieces of one answer together, a tool with its result, a question with its answer. */
 export function grown(items: Item[], entries: Entry[]): Item[] {
@@ -12,25 +12,53 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
   const find = (k: string, id: string) => { for (let n = out.length - 1; n >= 0; n--) if (out[n].k === k && out[n].id === id) return n; return -1; };
   const change = (n: number, now: Partial<Item>) => { if (n >= 0) out[n] = { ...out[n], ...now }; };
   for (const e of entries) {
-    const { n, at, t, add, ...more } = e;
+    const { n, at, t, add, from, ...more } = e, key = String(from ?? n);  // from: the server put some pieces together; the key is the same either way
     if (t === "text" || t === "think") {
       const there = find(t, e.id);
       if (there >= 0) change(there, { text: out[there].text + (add ?? "") });
-      else out.push({ key: String(n), k: t, at, id: e.id, text: add ?? "" });
+      else out.push({ key, k: t, at, id: e.id, text: add ?? "" });
     } else if (t === "toolEnd") change(find("tool", e.id), { ok: !!e.ok, out: e.out ?? "" });
     else if (t === "answered") change(find("ask", e.id), { answered: { by: e.by ?? "", say: e.say ?? "" } });
-    else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key: String(n), k: t as Item["k"], at } as Item);
+    else if (t === "back") { const was = out.findIndex((x) => x.k === "user" && x.order === e.order); if (was >= 0) out.splice(was, 1); }  // it waits again
+    else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key, k: t as Item["k"], at } as Item);
   }
   return out;
 }
 
-export type Waiting = { id: string; text: string; files: number; refused?: string; where: "here" | "server" | "machine"; given?: boolean };
+/** Steps of the agent that follow each other: one line on the screen, opened by a touch. */
+export type Steps = { key: string; k: "steps"; items: Item[] };
+export function folded(items: Item[]): (Item | Steps)[] {
+  const out: (Item | Steps)[] = [];
+  const add = (run: Item[]) => { if (run.filter((x) => x.k === "tool").length > 1) out.push({ key: run[0].key, k: "steps", items: run }); else out.push(...run); };
+  let run: Item[] = [];
+  for (const x of items) {
+    if (x.k === "tool" || x.k === "think") { run.push(x); continue; }
+    if (x.k === "quiet") continue;
+    add(run); run = [];
+    out.push(x);
+  }
+  add(run);
+  const last = items[items.length - 1];
+  if (last?.k === "quiet") out.push(last);  // no sign of it: only while that is so
+  return out;
+}
+const KINDS: [string, RegExp][] = [["read", /read|view|open_?file|list_?dir|^ls$/i], ["edit", /edit|write|patch|delete|move|create|replace/i], ["run", /bash|shell|terminal|command|execute/i], ["find", /grep|glob|search|find/i], ["web", /web|fetch|browser|url/i]];
+/** What its steps did: [["read", 5], ["run", 2]], in the order they began. */
+export function counted(items: Item[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const x of items) if (x.k === "tool") { const kind = KINDS.find(([, is]) => is.test(x.name ?? ""))?.[0] ?? "other"; n.set(kind, (n.get(kind) ?? 0) + 1); }
+  return [...n];
+}
+/** A step's title without the folders of a path. */
+export const brief = (title: string): string => (/^(?:[a-z]:[\\/]|[\\/~.]).*$/i.test(title) && !title.includes("\n") && !/\s-|[|;&]/.test(title) ? base(title) : title);
+
+export type Waiting = { id: string; text: string; files: number; with?: { name: string; sha: string }[]; held?: boolean; refused?: string; where: "here" | "server" | "machine"; given?: boolean };
 /** What waits for this session, oldest first: on this device, on the server, at the computer. Each once: it moves on while we look. */
 export function waitingOf(session: string, here: any[], orders: any[], queue: any[], items: Item[] = []): Waiting[] {
   const all: Waiting[] = [
-    ...queue.map((q) => ({ id: q.id, text: q.text, files: q.files ?? 0, where: "machine" as const })),
-    ...orders.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, refused: o.refused ?? undefined, given: !!o.given, where: "server" as const })),
-    ...here.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, refused: o.refused, given: !!o.sent, where: (o.sent ? "server" : "here") as Waiting["where"] }))];
+    ...queue.map((q) => ({ id: q.id, text: q.text, files: q.files ?? 0, with: q.with, held: !!q.held, where: "machine" as const })),
+    ...orders.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, with: o.with, refused: o.refused ?? undefined, given: !!o.given, where: "server" as const })),
+    ...here.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, with: o.with, refused: o.refused, given: !!o.sent, where: (o.sent ? "server" : "here") as Waiting["where"] }))];
   return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n && !items.some((i) => i.order === x.id));
 }
 

@@ -7,7 +7,7 @@ from agent import journal
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 
-NAME = "Codex"
+NAME, NOW = "Codex", True  # NOW: takes a message while it works
 # mode: (approvalPolicy, sandbox for thread/start and thread/resume, sandboxPolicy for turn/start)
 PRESETS = {"read-only": ("on-request", "read-only", {"type": "readOnly"}), "auto": ("on-request", "workspace-write", {"type": "workspaceWrite"}),
            "full-access": ("never", "danger-full-access", {"type": "dangerFullAccess"})}
@@ -75,10 +75,21 @@ def run(job: Job) -> None:
             job.setNative(((out or {}).get("thread") or {}).get("id"))
         if job.stopped.is_set():
             return
-        parts = [{"type": "text", "text": withFiles(job.prompt, job.files)}, *({"type": "localImage", "path": f} for f in job.files if picture(f))]
+        parts = content(job.prompt, job.files)
         out = rpc.call("turn/start", {"threadId": job.native, "input": parts, "cwd": job.cwd, **({"model": job.model} if job.model else {}),
                                       **({"effort": job.effort} if job.effort else {}), **({"approvalPolicy": policy, "sandboxPolicy": turnSandbox} if policy else {})})
         turn = (out.get("turn") or {}).get("id", "")
+
+        def hand(ident: str, text: str, files: list[str]) -> bool:
+            if over.is_set():
+                return False
+            try:
+                rpc.call("turn/steer", {"threadId": job.native, "expectedTurnId": turn, "input": content(text, files)})
+            except Failed:  # the turn was over
+                return False
+            job.took(ident)
+            return True
+        job.hand = hand
         while not over.wait(0.25):
             if job.stopped.is_set():
                 rpc.begin("turn/interrupt", {"threadId": job.native, "turnId": turn})
@@ -89,6 +100,19 @@ def run(job: Job) -> None:
         if state["status"] not in ("completed", "interrupted"):
             raise Failed(state["error"] or state["status"])
     guarded(job, work)
+
+
+def content(text: str, files: list[str]) -> list[dict]:
+    return [{"type": "text", "text": withFiles(text, files)}, *({"type": "localImage", "path": f} for f in files if picture(f))]
+
+
+def commands(cwd: str) -> list[dict]:
+    """Its skills: named with "$" in a message. The commands of its terminal are not there outside of it."""
+    def run(rpc: Rpc) -> list:
+        hello(rpc)
+        return rpc.call("skills/list", {"cwds": [cwd]}, 30).get("data", [])
+    found = {s["name"]: s for d in look(cwd, [find("codex"), "app-server"], False, run) for s in d.get("skills", []) if isinstance(s, dict) and s.get("name") and s.get("enabled", True)}
+    return [{"name": "$" + n, "about": journal.short(str(s.get("shortDescription") or s.get("description") or ""), 200)} for n, s in sorted(found.items())]
 
 
 SHOWN = {

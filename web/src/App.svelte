@@ -3,10 +3,11 @@
   import { api, onNoAnswer, onOther, setCsrf, uploading } from "./lib/api";
   import { isOther, onlyHere, setBrain } from "./lib/browser";
   import { t, errorText, when } from "./lib/i18n";
-  import { settings, toggleLang, toggleTheme, effectiveTheme, remember, recall } from "./lib/settings.svelte";
+  import { remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash, firstStep, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
   import { landed } from "./lib/steps";
+  import { keyboard, watchKeyboard } from "./lib/keyboard.svelte";
   import { clicked } from "./lib/picture.svelte";
   import Picture from "./components/Picture.svelte";
   import { toast, show, act } from "./lib/toast.svelte";
@@ -53,11 +54,11 @@
   let stopped = $state(false);
   let started = $state(false);  // the screen to begin with is chosen: from now on the open one is remembered
   let moreOpen = $state(false);
-  // The real height of the header (it grows with large fonts) and of the signature at the end of the content: every sticky
-  // bar uses --headH, what fills the screen leaves room for both (--signH), so a page scrolls only when its content is longer.
-  let headH = $state(0), signH = $state(0);
+  // The real height of the header (it grows with large fonts) and of the menu at the bottom of a phone (none while the keyboard is open):
+  // every sticky bar uses --headH, what fills the screen leaves room for both, so a page scrolls only when its content is longer.
+  let headH = $state(0), bottomH = $state(0);
   $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${headH}px`); });
-  $effect(() => { if (signH) document.documentElement.style.setProperty("--signH", `${signH}px`); });
+  $effect(() => { document.documentElement.style.setProperty("--bottomH", `${bottomH}px`); });
   const OWN = FEATURES.filter((f) => f.view).map((f) => f.panel);  // the switched-on parts come right after Overview
   let panels = $derived((nav.status?.panels ?? []).filter((p) => VIEWS[p]).sort((a, b) => place(a) - place(b)));
   const place = (p: string) => (p === "overview" ? 0 : OWN.includes(p) ? 1 : 2);
@@ -133,6 +134,7 @@
   onMount(() => {
     tabLives();
     follow();
+    const noKeyboard = watchKeyboard();
     onNoAnswer(look);
     onOther(() => location.reload());  // what is typed here is kept for its own brain
     (async () => {
@@ -183,7 +185,7 @@
     const ping = window.setInterval(() => {
       if (document.visibilityState === "visible" && nav.status?.mode === "local") api.post("/api/ping").catch(() => {});
     }, 5 * 60 * 1000);
-    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
+    return () => { noKeyboard(); window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onPop);
       window.removeEventListener("online", sendWaiting); window.removeEventListener("storage", onSwitch); window.removeEventListener("pageshow", again); window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("dragover", noDrop); window.removeEventListener("drop", noDrop); clearInterval(ping); clearInterval(tick);
       document.removeEventListener("visibilitychange", onShow); };
@@ -212,17 +214,10 @@
       <span class="logo" aria-hidden="true"></span><b class="name">{brainTitle}</b>
     </a>
     <span class="meta muted small">
-      {#if nav.status}{nav.status.brain} · v{nav.status.version}{#if nav.status.readOnly} · {t("readOnly")}{/if}{#if nav.status.mode === "server" && nav.status.user} · {nav.status.user}{/if}{/if}
+      {#if nav.status}{nav.status.brain} · v{nav.status.version}{nav.status.readOnly ? ` · ${t("readOnly")}` : ""}{nav.status.mode === "server" && nav.status.user ? ` · ${nav.status.user}` : ""}{/if}
     </span>
     <span class="grow"></span>
-    <button class="iconBtn" onclick={toggleLang} title={t("lang.switch")}>{settings.lang === "tr" ? "EN" : "TR"}</button>
-    <button class="iconBtn" onclick={toggleTheme} title={effectiveTheme() === "dark" ? t("theme.toLight") : t("theme.toDark")} aria-label="theme">
-      {#if settings.theme && effectiveTheme() === "dark"}
-        <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      {:else}
-        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
-      {/if}
-    </button>
+    <a class="signature" href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
     {#if nav.status?.mode === "local"}
       <button class="btn ghost small" onclick={stop}>{t("stop")}</button>
     {/if}
@@ -242,7 +237,7 @@
   {#if moreOpen}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
 
   <div class="content">
-  <main>
+  <main class:fills={nav.panel === "agent"}>
     {#if stopped}
       <div class="card"><p>{t("stopped")}</p></div>
     {:else if error}
@@ -256,10 +251,9 @@
       <p class="muted">{t("loading")}</p>
     {/if}
   </main>
-  <a class="signature" bind:offsetHeight={signH} href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
   </div>
 
-  <nav class="bottom">
+  <nav class="bottom" class:away={keyboard.open} bind:offsetHeight={bottomH}>
     {#each MOBILE.filter((p) => panels.includes(p)) as p}
       <a href={"#" + p} class:active={nav.panel === p} onclick={(e) => { e.preventDefault(); go(p); }} aria-label={t("panel." + p)}>
         <svg viewBox="0 0 24 24" width="22" height="22"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -285,11 +279,8 @@
   .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--c-text); font-size: 1.02rem; }
   .brand b { font-weight: 600; }
   .name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .signature {
-    align-self: flex-end; padding: 0.4rem 0.8rem 0.6rem; font-size: 0.72rem; color: var(--c-textMuted);
-    opacity: 0.75; letter-spacing: 0.02em;
-  }
-  .signature:hover { color: var(--c-primary); opacity: 1; }
+  .signature { font-size: 0.74rem; color: var(--c-textMuted); letter-spacing: 0.02em; white-space: nowrap; padding: 0.35rem 0.2rem; }
+  .signature:hover { color: var(--c-primaryText); }
   .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
   .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
   .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -302,8 +293,8 @@
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
   .side a.active { background: var(--c-primarySoft); color: var(--c-primaryText); }
   .idle { padding: 0.8rem 0.75rem; }
-  .content { min-width: 0; display: flex; flex-direction: column; }  /* the signature: at its end, beside the menu, not below it */
-  main { flex: 1 0 auto; overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
+  .content { min-width: 0; }
+  main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
@@ -326,25 +317,25 @@
     }
     .side.open { transform: none; box-shadow: 4px 0 24px var(--c-shadow); }
     .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
-    main { padding: 1rem 0.9rem 1rem; }
+    main { padding: 1rem 0.9rem calc(var(--bottomH, 0px) + 1rem); }  /* the menu at the bottom lies over nothing */
+    main.fills { padding: 0.5rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
     .bottom {
       display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;
       background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
-      border-top: 1px solid var(--c-divider); padding: 0.35rem 0 calc(0.35rem + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--c-divider); padding: 0.3rem 0 0.25rem;
     }
+    .bottom.away { display: none; }
     /* equal shares of the width; at a very large font the labels stop growing instead of pushing each other out */
     .bottom a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: min(0.68rem, 3.1vw);
       color: var(--c-textMuted); padding: 0.2rem 0.1rem; }
     .bottom a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bottom a.active { color: var(--c-primaryText); }
-    .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+    .toast { bottom: calc(var(--bottomH, 58px) + 1rem); }
     /* large fonts: the title shrinks (ellipsis), the buttons keep their size and stay on screen */
     .top { gap: 0.3rem; padding-inline: 0.6rem; }
     .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
     .top > :not(.brand):not(.grow) { flex-shrink: 0; }
     .name { max-width: none; min-width: 1.8em; }
-    /* in the page flow under the content: never over a card; the space below clears the bottom menu */
-    .signature { font-size: 0.66rem;
-      padding: 0 0.9rem calc(5.2rem + env(safe-area-inset-bottom)); }
+    .signature { font-size: 0.68rem; }
   }
 </style>
