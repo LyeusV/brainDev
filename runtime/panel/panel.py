@@ -1,6 +1,7 @@
 """The Panel screen: the notes of panels/ (text.py) as they are, with the ticks of this month, the last and the next. The page reads them
 itself (web/src/features/panel/text.ts), so it shows and changes them without a connection too. Ticks: panels/done/<name>-YYYY-MM.md,
-a line for each (`- 2026-12-27 07:30 Get up`). Deleting a panel moves it to the trash (K17); its ticks stay."""
+a line for each (`- 2026-12-27 07:30 Get up (done 07:41)`: when it was ticked, by the clock of the device; with its date when that was another
+day; lines from before 0.39.0 have none). Deleting a panel moves it to the trash (K17); its ticks stay."""
 
 import os
 import re
@@ -19,7 +20,9 @@ FOLDER, DONE = "panels", "panels/done"
 LOCK = "panels"
 READS = "panelReads"  # settings.json: {window: the notes the user lets it read}
 TICK = re.compile(r"^- (\d{4}-\d{2}-\d{2}) (.+?)\s*$")
-TYPES = ("day", "week", "table", "calendar")
+AT = re.compile(r"(?:(\d{4}-\d{2}-\d{2}) )?(?:[01]\d|2[0-3]):[0-5]\d")
+WHEN = re.compile(rf" \(done ({AT.pattern})\)$")
+TYPES = ("day", "week", "table", "calendar", "reminders")
 MAX_LINE = 2000
 
 
@@ -32,15 +35,27 @@ def months(store) -> list[str]:
     return [f"{x:%Y-%m}" for x in (first - timedelta(days=1), first, first + timedelta(days=31))]
 
 
-def ticks(store, name: str) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for month in months(store):
+def mark(line: str) -> tuple[str, str, str] | None:
+    """(day, key, when it was ticked or "") of a line of panels/done/."""
+    m = TICK.match(line)
+    at = WHEN.search(m[2]) if m else None
+    return (m[1], m[2][:at.start()] if at else m[2], at[1] if at else "") if m else None
+
+
+def ticks(store, name: str, now: dict) -> tuple[dict[str, list[str]], dict[str, dict[str, str]]]:
+    """({day: keys}, {day: {key: when}}) of a panel (now: parsed) for these months; of reminders also for the months they are for."""
+    done, at = {}, {}
+    more = {r["date"][:7] for s in now["sections"] for r in s["rows"] if r.get("date")} if now["type"] == "reminders" else ()
+    for month in dict.fromkeys([*months(store), *sorted(more, reverse=True)[:36]]):
         path = store.brain / DONE / f"{name}-{month}.md"
         if path.is_file():
             for line in fsUtil.readNote(path).splitlines():
-                if m := TICK.match(line):
-                    out.setdefault(m[1], []).append(m[2])
-    return out
+                if m := mark(line):
+                    if m[1] not in done.setdefault(m[0], []):
+                        done[m[0]].append(m[1])
+                    if m[2]:
+                        at.setdefault(m[0], {})[m[1]] = m[2]
+    return done, at
 
 
 def all_(store):
@@ -58,8 +73,10 @@ def all_(store):
 def data(store, query: dict) -> dict:
     allowed, out = settings.read(store.brain).get(READS), []
     for rel, text in all_(store):
-        one = {"path": rel, "name": nameOf(rel), "text": text, "hash": notes.digest(text), "done": ticks(store, nameOf(rel))}
-        if panelText.parse(text)["type"] == "window":
+        now = panelText.parse(text)
+        done, at = ticks(store, nameOf(rel), now)
+        one = {"path": rel, "name": nameOf(rel), "text": text, "hash": notes.digest(text), "done": done, "at": at}
+        if now["type"] == "window":
             page, csp = window.build(text)
             wants, may = window.reads(text), allowed.get(one["name"]) if isinstance(allowed, dict) else None
             one["window"] = {"page": page, "csp": csp, "reads": wants, "allowed": not wants or may == wants, "notes": seen(store, wants) if may == wants else {}}
@@ -92,18 +109,26 @@ def line(value) -> str:
 
 
 def tick(store, body: dict) -> dict:
-    """{name, day, key, on}: done on that day, or not."""
+    """{name, day, key, on, at?}: done on that day, or not. at: when it was ticked ("10:04", with its date when it was another day); ticked
+    already: only this changes."""
     rel, when, key = panelPath(store, f"{FOLDER}/{body.get('name')}.md"), body.get("day"), " ".join(line(body.get("key")).split())
     if not isinstance(when, str) or len(when) != 10 or day(when) is None or not key:
         raise PanelError(400, "badInput")
+    at = AT.fullmatch(body["at"]) if isinstance(body.get("at"), str) else None
+    if body.get("at") not in (None, "") and (not at or at[1] and day(at[1]) is None):
+        raise PanelError(400, "badInput")
     name = nameOf(rel)
-    this, start = f"- {when} {key}", f"# {name} {when[:7]}\n\n"
+    this, start = f"- {when} {key}" + (f" (done {at[0].removeprefix(when + ' ')})" if at else ""), f"# {name} {when[:7]}\n\n"
 
     def change(text: str) -> str:
-        there = this in (x.rstrip() for x in text.split("\n"))
+        lines = text.split("\n")
+        there = [n for n, x in enumerate(lines) if (m := mark(x)) and m[:2] == (when, key)]
         if body.get("on") is not False:
+            if there and at:
+                lines[there[0]] = this
+                return "\n".join(x for n, x in enumerate(lines) if n not in there[1:])
             return text if there else text.rstrip("\n") + ("\n\n" if text.strip().count("\n") == 0 else "\n") + this + "\n"
-        return "\n".join(x for x in text.split("\n") if x.rstrip() != this)
+        return "\n".join(x for n, x in enumerate(lines) if n not in there)
     if body.get("on") is not False or (store.brain / DONE / f"{name}-{when[:7]}.md").is_file():
         store.update(f"{DONE}/{name}-{when[:7]}.md", change, LOCK, start)
     return data(store, {})

@@ -306,6 +306,20 @@ class TestDevices(Base):
         connect.told(self.brain, {"revoked": [ident], "asked": int(time.time()) - 5})  # an answer from before this approval
         self.assertEqual(list(codes.approved(self.brain)), [ident])
 
+    def testWhyNotConnected(self):
+        """Cloudflare's refusal and the one of the user's own server are told apart; two swapped values are seen before anything is asked."""
+        import io  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+        conn = {"url": "https://brain.example.com", "id": "a.access", "secret": "s", "machine": "ab" * 8, "name": "x"}
+        for status, body, word in ((302, b"", "Cloudflare did not let"), (403, b"<html>", "Cloudflare did not let"), (401, b'{"error": "Service token is not valid"}', "Cloudflare did not let"),
+                                   (401, b'{"error": "noAccess"}', "your server did not"), (404, b'{"error": "notFound"}', "takes no computers"), (502, b"", "no answer")):
+            with mock.patch("urllib.request.OpenerDirector.open", side_effect=urllib.error.HTTPError("u", status, "x", {}, io.BytesIO(body))), self.assertRaises(connect.LinkError) as e:
+                connect.ask(conn, "hello")
+            self.assertIn(word, connect.why(e.exception, conn))
+        with mock.patch("builtins.input", lambda _: "cfast_x"), mock.patch("getpass.getpass", lambda _: "ab.access"), mock.patch.object(connect, "ask", side_effect=AssertionError):
+            self.assertEqual(connect.run(self.brain, "https://brain.example.com", None), 1)
+        self.assertEqual([access.Access("t", "a", ["m@e"], HOST, services=s).odd for s in ([], ["a.access", ""], ["cfast_x", "b.access"])], [0, 0, 1])
+
     def testBadToken(self):
         for typed in (["a b", "s"], ["", ""], ["id", "gizliş"]):
             with mock.patch("builtins.input", lambda _: typed[0]), mock.patch("getpass.getpass", lambda _: typed[1]):

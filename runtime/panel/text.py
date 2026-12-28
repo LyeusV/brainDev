@@ -1,7 +1,7 @@
 """How a panel is written: one Markdown note, panels/<name>.md, that a person can write by hand.
 
   ---
-  type: day            day, week, table, calendar or window (window.py)
+  type: day            day, week, table, calendar, reminders or window (window.py)
   remind: 10           optional: minutes before a row with a time
   order: 1             optional: its place among the others
   ---
@@ -11,7 +11,8 @@
   - 09:00-12:00 Work                (`## Mon: chest`). Also Pzt-Cum, Pazartesi, hafta içi, weekend, every day ...
   ## Sat Sun
   - 07:30 Sleep on                  the same time as a row of more days: this one counts
-  type table: Markdown tables under such headings. type calendar: `- 2027-01-12 09:00 Exam`.
+  type table: Markdown tables under such headings. type calendar: `- 2027-01-12 09:00 Exam`. type reminders: the same rows, each told once on
+  time (`remind:` minutes before) and ticked when done.
 
 web/src/features/panel/text.ts reads and changes them the same way (both are tested with web/test/panelCases.json)."""
 

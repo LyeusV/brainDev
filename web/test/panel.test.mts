@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { apply, currentRow, daysOf, headingFor, listLine, overlay, parse, rowsOn, shift, tableLine, weekdayOf } from "../src/features/panel/text.ts";
+import { apply, currentRow, daysOf, headingFor, lateBy, listLine, overlay, parse, rowsOn, shift, tableLine, weekdayOf } from "../src/features/panel/text.ts";
 
 const cases = JSON.parse(readFileSync(new URL("panelCases.json", import.meta.url), "utf8"));
 test("days of a heading", () => { for (const [heading, days, rest] of cases.days) assert.deepEqual(daysOf(heading), [days, rest], heading); });
@@ -45,4 +45,15 @@ test("no line takes long", () => {
   const n = 20_000, start = Date.now();
   for (const x of ["## a" + " ".repeat(n) + "x", "## " + "#".repeat(n) + "x", "- " + " ".repeat(n), "- a" + " ".repeat(n) + "b", "|" + " ".repeat(n) + "x", "|" + "- ".repeat(n), "|" + "-|".repeat(n) + "x"]) parse(`${x}\n${x}\n`);
   assert.ok(Date.now() - start < 1500);
+});
+test("how late a row was ticked", () => {
+  const by = (time: string, end: string, at: string, day = "2026-12-28") => lateBy({ time, end, date: "" }, day, at);
+  assert.deepEqual([by("07:30", "", "10:04"), by("08:00", "", "08:00"), by("08:00", "", "07:00"), by("", "", "10:00"), by("08:00", "", "")], [154, null, null, null, null]);
+  assert.deepEqual([by("09:00", "12:00", "11:00"), by("09:00", "12:00", "12:05"), by("23:55", "", "2026-12-29 00:30"), by("23:30", "07:30", "2026-12-29 08:00")], [null, 5, 35, 30]);
+  assert.equal(lateBy({ time: "18:00", date: "2026-12-27" }, "2026-12-27", "2026-12-28 18:01"), 1441);
+});
+test("a tick that waits has its time", () => {
+  const data = { panels: [{ path: "panels/a.md", name: "a", text: "", done: { d: ["x"] }, at: { d: { x: "08:00" } } }] }, send = (...bodies: any[]) => overlay(data, bodies.map((b) => ({ action: "tick", body: { name: "a", day: "d", ...b } }))).panels[0].at.d;
+  assert.deepEqual([send({ key: "y", on: true, at: "09:00" }), send({ key: "x", on: true, at: "07:00" }), send({ key: "x", on: false }), send({ key: "x", on: true })], [{ x: "08:00", y: "09:00" }, { x: "07:00" }, {}, { x: "08:00" }]);
+  assert.deepEqual(overlay({ panels: [{ name: "a", done: {} }] }, [{ action: "tick", body: { name: "a", day: "d", key: "y", on: true } }]).panels[0].at, { d: {} });
 });

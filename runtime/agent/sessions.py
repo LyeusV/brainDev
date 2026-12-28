@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from agent import connector, journal
-from agent.job import Failed
+from agent.job import PLAIN, Failed
 from core import hookSafe
 
 ALL = 5000
@@ -172,6 +172,15 @@ def keys():
     return wait, lambda: termios.tcsetattr(fd, termios.TCSADRAIN, before)
 
 
+def signs() -> None:
+    """The console of Windows understands the signs that move the cursor from now on (Windows Terminal always does)."""
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415
+        out, mode = ctypes.windll.kernel32.GetStdHandle(-11), ctypes.c_uint32()
+        if ctypes.windll.kernel32.GetConsoleMode(out, ctypes.byref(mode)):
+            ctypes.windll.kernel32.SetConsoleMode(out, mode.value | 4)
+
+
 class Screen:
     """What is typed, what is chosen, what is shown."""
 
@@ -211,7 +220,7 @@ class Screen:
 
 def choose(all_: Sessions, words: str) -> dict | None:
     wait, back = keys()
-    os.system("") if sys.platform == "win32" else None  # the console understands the signs below from now on
+    signs()
     screen, count, size, end = Screen(words), -1, None, time.monotonic() + LIFE
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     try:
@@ -252,6 +261,8 @@ def show(screen: Screen, size, all_: Sessions) -> None:
 def refuse(x: dict) -> str:
     """Why this one cannot be opened; "" when it can."""
     d = connector.driver(x["agent"])
+    if not PLAIN.fullmatch(x["native"]) or x["native"][0] == "-":  # it becomes an argument of a command
+        return "its id is not one brain can pass on"
     if not d.resume(x["native"])[0]:
         return f"{x['name']} is not installed here (or not on the PATH)"
     if not x["cwd"] or not os.path.isdir(x["cwd"]):
@@ -270,7 +281,7 @@ def openIt(x: dict) -> int:
         os.chdir(x["cwd"])
         os.execv(command[0], command)
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for the agent
-    return subprocess.call(command, cwd=x["cwd"])
+    return subprocess.call([*command], cwd=x["cwd"])
 
 
 def run(brain: Path, words: list[str], json_: bool = False) -> int:

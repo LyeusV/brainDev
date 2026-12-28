@@ -204,6 +204,9 @@ def main() -> int:
     try:
         control.writeRunning(folder, port, gate.token, args.readOnly, brain)
         if args.server:
+            if access.odd:  # never the value: it may be a secret
+                print(f"warning: BRAIN_WEB_SERVICES: {access.odd} of its entries is no Client ID (these end in .access). Was the secret written there? Nobody gets in with it: "
+                      "put the Client ID there, and make a new secret at Cloudflare")
             print(f"brain web (server): http://{args.host}:{port}/ for https://{access.host} (Cloudflare Access)")
 
             def codeWatch():

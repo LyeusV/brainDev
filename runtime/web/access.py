@@ -79,6 +79,7 @@ class Access:
         self.aud, self.host = aud, host.lower()
         self.emails = {e.strip().lower() for e in emails if e.strip()}
         self.services = {s.strip() for s in services if s.strip()}
+        self.odd = sum(not s.endswith(".access") for s in self.services)  # no Client ID: the secret by mistake?
         self.certs = f"{self.issuer}/cdn-cgi/access/certs"
         self.fetch, self.clock = fetch, clock
         self.keys: dict = {}

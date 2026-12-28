@@ -214,7 +214,10 @@ export function overlay(data: any, ops: { action?: string; body?: any; refused?:
     const p = panels.find((x: any) => (action === "tick" ? x.name === b.name : x.path === b.path));
     if (!p) continue;
     p.waits = true;
-    if (action === "tick") { const was = (p.done[b.day] ?? []).filter((k: string) => k !== b.key); p.done[b.day] = b.on ? [...was, b.key] : was; }
+    if (action === "tick") { const was = (p.done[b.day] ?? []).filter((k: string) => k !== b.key); p.done[b.day] = b.on ? [...was, b.key] : was;
+      const { [b.key]: before, ...at } = p.at?.[b.day] ?? {};
+      p.at = { ...p.at, [b.day]: b.on && (b.at || before) ? { ...at, [b.key]: b.at || before } : at };
+    }
     else if (action === "edit") p.text = apply(p.text, b) ?? p.text;
     else if (action === "trash") gone = [...gone, b.path];
   }
@@ -228,6 +231,15 @@ export function headingFor(sections: Section[], days: number[], short: string[])
 }
 export const listLine = (r: { date?: string; time?: string; end?: string; text: string }): string =>
   "- " + [r.date, r.time && r.time + (r.end ? `-${r.end}` : ""), r.text.replace(/\s+/g, " ").trim()].filter(Boolean).join(" ");
+
+/** How many minutes after its time a row of `day` was ticked (at: "10:04", or with its date when that was another day). A row with an end counts from
+ *  there. null: it has no time, or it was not late. */
+export function lateBy(r: { time?: string; end?: string; date?: string }, day: string, at: string): number | null {
+  if (!r.time || !at) return null;
+  const minutes = (d: string, t: string) => Date.parse(`${d}T${t}:00Z`) / 60_000, own = r.date || day;
+  const due = minutes(r.end && r.end <= r.time ? shift(own, 1) : own, r.end || r.time), late = minutes(at.length > 5 ? at.slice(0, 10) : day, at.slice(-5)) - due;
+  return late > 0 ? late : null;
+}
 
 // ---- days ----
 const at = (day: string) => new Date(day + "T00:00:00Z");

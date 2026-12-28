@@ -69,7 +69,7 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
                 code = json.loads(e.read(100_000)).get("error", "")
             except (ValueError, OSError, AttributeError):
                 code = ""
-        if e.code in (301, 302, 303, 307, 308) or e.code in (401, 403) and code in ("", "noAccess"):
+        if e.code in (301, 302, 303, 307, 308) or e.code in (401, 403) and not re.fullmatch(r"[a-z]+[A-Za-z]*", str(code)):  # Cloudflare's own answer
             raise LinkError("access") from None
         if e.code == 404:
             raise LinkError("off") from None
@@ -83,8 +83,10 @@ def ask(conn: dict, action: str, body: dict | None = None, timeout: float = 40) 
 
 WHY = {
     "offline": "no answer from {url}. Is the address right and the server on?",
-    "access": "Cloudflare did not let this computer in. Check the service token, the policy (action: Service Auth) and BRAIN_WEB_SERVICES "
-              "in env.brainWeb on the server (README, notifications).",
+    "access": "Cloudflare did not let this computer in: Client ID or Secret is wrong or has run out, or the page's application there has no policy "
+              "with the action Service Auth that names this token (README, notifications, steps 1 and 2).",
+    "noAccess": "Cloudflare let this computer in, your server did not: its Client ID (it ends in .access; not the secret) is not in BRAIN_WEB_SERVICES in "
+                "env.brainWeb there, or the page was not started again after that (README, notifications, step 3).",
     "off": "{url} answers, but takes no computers: switch a feature on first (brain feature on notify), wait for the sync, and check "
            "that the server runs this version.",
     "otherService": "this computer was connected with another service token before: remove it on the page (Settings > Devices), then try again.",
@@ -155,6 +157,11 @@ def run(brain: Path, action: str | None, value: str | None) -> int:
     if not all(re.fullmatch(r"[!-~]+", x) for x in (ident, secret)):
         print("error: that is no service token: copy Client ID and Client Secret whole, without spaces. Nothing changed.", file=sys.stderr)
         return 1
+    if secret.endswith(".access"):
+        print("error: these two are swapped: the Client ID is the one that ends in .access. Nothing changed.", file=sys.stderr)
+        return 1
+    if not ident.endswith(".access"):
+        print("note: a Client ID of Cloudflare ends in .access; this one does not")
     new = {"url": url, "id": ident, "secret": secret, "machine": (conn or {}).get("machine") or secrets.token_hex(8),
            "name": value or (conn or {}).get("name") or socket.gethostname()[:40], **{k: conn[k] for k in ("approved",) if conn and k in conn}}
     try:

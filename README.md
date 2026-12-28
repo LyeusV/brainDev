@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.38.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.39.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -388,9 +388,10 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice); on a server the devices that open the page and their log of 90 days
   - `connect\` (this computer's Cloudflare token), `notify\` (what waits to be told), `features\`: only with notifications
+  - `agent\`: the sessions given from the page (90 days after the last word) and the files of their messages: only with agents from the phone
   - `capture.json` and `captureListener.*`
 - In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.
-- User PATH: one line `<brain>\.brain` (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced. It starts your Python by its full path; after a new Python in another folder the next session makes it anew.
+- User PATH: one line `<brain>\.brain`, written by the installer (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced. It starts your Python by its full path; after a new Python in another folder the next session makes it anew.
 - Task Scheduler `brainSync-<hash>` (checks the service at sign-in and every 4 hours); on Linux `~/.config/systemd/user/brainSync-<hash>.service` and `.timer` (`brain sync service off`).
 - Start-up folder: `brainCapture.lnk` and the background listener (`brain hotkey off`; it also removes the "disabled" mark Windows keeps for the shortcut).
 - `.git\brain\` in the brain: this machine's sync settings (not in git).
@@ -499,10 +500,11 @@ Your phone hears that an agent is done or waits for you, that a new device opene
 # 1. Cloudflare Zero Trust: Access controls > Service credentials > Service Tokens > Create Service Token
 #    (the secret is shown once; it runs out after the time you choose, one year by default)
 # 2. Access controls > Applications > your brain > Policies: one more policy, action "Service Auth",
-#    Include: Service Token = the new one
-# 3. on the server: the Client ID (not the secret) into env.brainWeb, then start the page again
+#    Include: Service Token = the new one. It must be on this application: a policy that is only in the
+#    list of reusable policies does nothing
+# 3. on the server: the Client ID (not the secret) into env.brainWeb, then start the page again; the Client ID ends in .access
 printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/brainWeb && docker compose up -d
-# 4. on one computer, for the whole brain
+# 4. on one computer, for the whole brain (before step 5; wait until the server has it: brain sync)
 brain feature on notify
 # 5. on each computer where agents run (asks for Client ID and Secret)
 brain connect https://brain.example.com
@@ -513,6 +515,8 @@ brain connect https://brain.example.com
 - **Where:** in the brain and in projects linked with `brain link`. In a folder that is not linked brain has no hook, so nothing is told. Agents that are open while you switch it on: start them again.
 - **No connection:** it waits on the computer and goes later; after 12 hours it is dropped.
 - **The token** stays in `%LOCALAPPDATA%\brain\connect\` of that computer, is not synced and opens only the address the computers use: no page, no note.
+- **`brain connect` says why** it did not work: Cloudflare refused (steps 1, 2), your server refused (step 3; `docker compose logs brainweb` warns of a Client ID that is none), or nothing answered.
+- **A second, lasting notice of Chrome** ("Tap to copy the URL for this app") on Android is not from brain: Chrome shows it while an installed web app is open. Hold it and switch that kind off; brain's own notices are another kind and stay.
 - **Devices** (Settings): every browser that opens the page makes a key that cannot be taken out of it. The log of 90 days is on the server, not in the brain.
 - **Limits:** who does not get past Cloudflare's login never reaches brain and is not in this log; Cloudflare's own Access log has them. Somebody who holds your unlocked phone cannot be told from you. Remove a lost phone in Settings > Devices, and end its login at Cloudflare (Access > your user > revoke).
 </details>
@@ -559,8 +563,9 @@ brain feature on agent && brain device add
 
 A screen of the web page that you arrange yourself, on from the start (`brain feature off panel` takes it away): "Panel" in the menu, or tell your agent what you want to see. Each panel is a plain note in `panels/`, synced like all notes; it works without a connection too.
 
-- **Kinds:** day flow (hour by hour, the current row marked, other rows for other days of the week), weekly programme (timetable), table (training: your own columns), calendar (exams, with the days left). Add, change and tick rows by hand; ticks are kept for each day in `panels/done/`.
-- **Reminders:** in a panel under "More": on time or some minutes before; a date in a calendar also at 18:00 the evening before. They come from the server through [Notifications](#sync-and-server), which must be on. A ticked row is not told. The server's clock counts.
+- **Kinds:** day flow (hour by hour, the current row marked, other rows for other days of the week), weekly programme (timetable), table (training: your own columns), calendar (exams, with the days left), reminders. Add, change and tick rows by hand; ticks are kept for each day in `panels/done/`, and each ticked row shows when that was ("10:04 · 2 h 34 min late"); touch the time to correct it.
+- **"Remind me tomorrow at 18:00":** tell it your agent, or add a row to a panel of the kind Reminders: it is told once at its time (a day without a time: at 09:00) and ticked when done. Plans, tasks and notes have no clock.
+- **Reminders of the other kinds:** in a panel under "More": on time or some minutes before; a date in a calendar also at 18:00 the evening before. They come from the server through [Notifications](#sync-and-server), which must be on. A ticked row is not told. The server's clock counts.
 - **Window:** a page that your agent writes when no kind fits. It is closed in: it loads and sends nothing, changes nothing, and reads only the notes you allow on the page (the permission is for the list of notes; the page itself may change). Edge and Chrome in a new version close every way out. Other browsers know no such lock: there a window that means harm could get text of these notes out. Allow nothing to a window you did not ask for.
 </details>
 

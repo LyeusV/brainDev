@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.38.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.39.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -396,10 +396,11 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye); sunucuda sayfayı açan cihazlar ve 90 günlük kaydı
   - `connect\` (bu bilgisayarın Cloudflare anahtarı), `notify\` (haber verilmeyi bekleyenler), `features\`: yalnız bildirimler açıksa
+  - `agent\`: sayfadan verilen oturumlar (son sözden sonra 90 gün) ve mesajlarının dosyaları: yalnız telefondan ajan açıksa
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` bunları çıkarır, dosyaların eski hâline döner; `.bak` dosyalarını elle silersin. Bir proje tek beyne bağlıdır: başka beyne bağlamak ilkini çıkarır. Beyin yerinde değilse (taşındı, disk takılı değil) hook'ları hiçbir şey yapmaz ve kimseyi engellemez.
-- Kullanıcı PATH'i: tek satır `<beyin>\.brain` (`brain path off`). Yanındaki `brain.exe` bilgisayarında, Python'un pip'iyle gelen küçük başlatıcıdan yapılır; PowerShell böylece her argümanı yazıldığı gibi geçirir. Eşitlenmez. Python'u tam yoluyla başlatır; Python başka bir klasöre yeniden kurulursa sonraki oturum onu yeniden yapar.
+- Kullanıcı PATH'i: tek satır `<beyin>\.brain`, kurulum yazar (`brain path off`). Yanındaki `brain.exe` bilgisayarında, Python'un pip'iyle gelen küçük başlatıcıdan yapılır; PowerShell böylece her argümanı yazıldığı gibi geçirir. Eşitlenmez. Python'u tam yoluyla başlatır; Python başka bir klasöre yeniden kurulursa sonraki oturum onu yeniden yapar.
 - Görev Zamanlayıcı `brainSync-<hash>` (oturum açılışında ve 4 saatte bir servisi denetler); Linux'ta `~/.config/systemd/user/brainSync-<hash>.service` ve `.timer` (`brain sync service off`).
 - Başlangıç klasöründe `brainCapture.lnk` ve arka plan dinleyicisi (`brain hotkey off`; Windows'un bu kısayol için tuttuğu "kapalı" işaretini de siler).
 - Beynin `.git\brain\`: eşitlemenin makineye özel ayarı (git'e girmez).
@@ -513,10 +514,11 @@ Bir ajan işini bitirince ya da seni bekleyince, sayfayı yeni bir cihaz açınc
 # 1. Cloudflare Zero Trust: Access controls > Service credentials > Service Tokens > Create Service Token
 #    (secret bir kez gösterilir; seçtiğin sürede biter, varsayılan bir yıl)
 # 2. Access controls > Applications > beynin > Policies: bir politika daha, action "Service Auth",
-#    Include: Service Token = yeni oluşturduğun
-# 3. sunucuda: Client ID (secret değil) env.brainWeb'e, sonra sayfa yeniden başlar
+#    Include: Service Token = yeni oluşturduğun. Politika bu uygulamaya eklenmeli: yalnız ortak
+#    politikalar listesinde duran bir işe yaramaz
+# 3. sunucuda: Client ID (secret değil) env.brainWeb'e, sonra sayfa yeniden başlar; Client ID .access ile biter
 printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/brainWeb && docker compose up -d
-# 4. bir bilgisayarda, bütün beyin için
+# 4. bir bilgisayarda, bütün beyin için (5'ten önce; sunucuya ulaşmasını bekle: brain sync)
 brain feature on notify
 # 5. ajan çalışan her bilgisayarda (Client ID ve Secret sorar)
 brain connect https://brain.example.com
@@ -527,6 +529,8 @@ brain connect https://brain.example.com
 - **Nerede:** beyinde ve `brain link` ile bağlı projelerde. Bağlı olmayan klasörde beynin hook'u yoktur, oradan haber gelmez. Açarken çalışan ajanları kapatıp yeniden aç.
 - **İnternet yoksa:** bilgisayarda bekler, sonra gider; 12 saatten eskisi atılır.
 - **Anahtar** o bilgisayarda `%LOCALAPPDATA%\brain\connect\` içinde durur, eşitlenmez ve yalnız bilgisayarların kullandığı adresi açar: sayfayı da notları da açmaz.
+- **`brain connect` sebebini söyler:** Cloudflare almadı (1. ve 2. adım), sunucun almadı (3. adım; `docker compose logs brainweb` Client ID olmayan bir değeri uyarır) ya da cevap yok.
+- **Chrome'un kalan ikinci bildirimi** ("Tap to copy the URL for this app", Android) brain'in değildir: Chrome onu yüklü web uygulaması açıkken gösterir. Bildirime uzun basıp o türü kapat; brain'in bildirimleri ayrı türdür, onlar kalır.
 - **Cihazlar** (Ayarlar): sayfayı açan her tarayıcı, dışarı alınamayan bir anahtar üretir. 90 günlük kayıt sunucudadır, beyinde değil.
 - **Sınırlar:** Cloudflare girişini geçemeyen bize hiç ulaşmaz ve bu kayıtta görünmez; onlar Cloudflare'in kendi Access kaydındadır. Kilidi açık telefonunu tutan biri senden ayırt edilemez. Kaybolan telefonu Ayarlar > Cihazlar'dan çıkar, girişini de Cloudflare'de bitir (Access > kullanıcın > revoke).
 </details>
@@ -573,8 +577,9 @@ brain feature on agent && brain device add
 
 Web sayfasında kendin düzenlediğin ekran, baştan açık (`brain feature off panel` kaldırır): menüde "Panel", ya da ajanına ne görmek istediğini söyle. Her panel `panels/` içinde düz bir nottur, bütün notlar gibi eşitlenir; internetsiz de çalışır.
 
-- **Türler:** gün akışı (saat saat, şu anki satır işaretli, haftanın günlerine göre başka satırlar), haftalık program (ders programı), tablo (spor: sütunları sen seçersin), takvim (sınavlar, kaç gün kaldığıyla). Satırları elle ekler, değiştirir, işaretlersin; işaretler gün gün `panels/done/` içinde kalır.
-- **Hatırlatma:** panelin altında "Daha fazla": saatinde ya da birkaç dakika önce; takvimdeki bir tarih için önceki akşam 18:00'de de. Sunucudan, [Bildirimler](#eşitleme-ve-sunucu) yoluyla gelir, o açık olmalı. İşaretlenmiş satır haber verilmez. Sunucunun saati geçerlidir.
+- **Türler:** gün akışı (saat saat, şu anki satır işaretli, haftanın günlerine göre başka satırlar), haftalık program (ders programı), tablo (spor: sütunları sen seçersin), takvim (sınavlar, kaç gün kaldığıyla), hatırlatmalar. Satırları elle ekler, değiştirir, işaretlersin; işaretler gün gün `panels/done/` içinde kalır, işaretli her satırda ne zaman işaretlendiği görünür ("10:04 · 2 sa 34 dk geç"); saate dokunup düzeltirsin.
+- **"Yarın 18:00'de hatırlat":** ajanına söyle ya da Hatırlatmalar türünde bir panele satır ekle: saatinde bir kez haber verilir (saatsiz gün: 09:00'da), bitince işaretlenir. Planlarda, görevlerde ve notlarda saat yoktur.
+- **Diğer türlerde hatırlatma:** panelin altında "Daha fazla": saatinde ya da birkaç dakika önce; takvimdeki bir tarih için önceki akşam 18:00'de de. Sunucudan, [Bildirimler](#eşitleme-ve-sunucu) yoluyla gelir, o açık olmalı. İşaretlenmiş satır haber verilmez. Sunucunun saati geçerlidir.
 - **Pencere:** hiçbir tür uymuyorsa ajanının yazdığı bir sayfa. Kapalıdır: bir şey yüklemez, göndermez, değiştirmez ve yalnız sayfada izin verdiğin notları okur (izin not listesi içindir; sayfanın kendisi değişebilir). Yeni Edge ve Chrome bütün çıkışları kapatır. Diğer tarayıcılarda böyle bir kilit yok: orada kötü niyetli bir pencere bu notların metnini dışarı çıkarabilir. Kendin istemediğin bir pencereye izin verme.
 </details>
 

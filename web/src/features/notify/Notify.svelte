@@ -37,6 +37,7 @@
       <button class="btn small" class:ghost={!detail} disabled={busy || nav.offline} onclick={() => run(() => act("detail", { on: true }))}>{t("notify.detailOn")}</button>
       <button class="btn small" class:ghost={detail} disabled={busy || nav.offline} onclick={() => run(() => act("detail", { on: false }))}>{t("notify.detailOff")}</button></div>{/if}
     <p class="muted small">{t("notify.help")}</p>
+    {#if /Android/.test(navigator.userAgent)}<p class="muted small">{t("notify.chrome")}</p>{/if}
   {/if}
 </section>
 

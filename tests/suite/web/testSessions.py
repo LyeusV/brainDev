@@ -77,6 +77,8 @@ class TestSessions(unittest.TestCase):
         with mock.patch.object(codex, "find", return_value="codex"):
             self.assertEqual(sessions.refuse(row), "")
             self.assertIn("folder", sessions.refuse({**row, "cwd": str(self.brain / "gone")}))
+            for odd in ("-x", "a&calc", "a b"):
+                self.assertIn("id", sessions.refuse({**row, "native": odd}))
             self.assertIn("web page", sessions.refuse({**row, "works": True}))
         with mock.patch.object(codex, "find", return_value=""):
             self.assertIn("not installed", sessions.refuse(row))

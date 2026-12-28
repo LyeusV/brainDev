@@ -158,6 +158,54 @@ class TestPanel(unittest.TestCase):
             told.clear(); at(27, 7, 21)
             self.assertEqual(told, [])
 
+    def testRemindersPanel(self):
+        """Each once, on time, without asking for it; none the evening before, none for what is ticked, no second one for a row that is changed."""
+        told, note = [], "---\ntype: reminders\n---\n# Reminders\n- 2026-12-28 18:00 Call\n- 2026-12-28 Pay\n- 2026-12-28 18:03 Bins\n- 19:00 no date\n"
+        at = lambda *x: remind.look(self.brain, datetime(2026, 12, *x))  # noqa: E731
+        with mock.patch.object(features, "call", lambda brain, *a, **k: told.append(a[4]) if k["op"] not in ops and not ops.add(k["op"]) else None):
+            ops = set()
+            self.write("reminders", note)
+            at(27, 18, 0); at(28, 8, 59)
+            self.assertEqual(told, [])
+            at(28, 9, 0); at(28, 18, 0)
+            self.assertEqual(told, ["2026-12-28 Pay", "2026-12-28 18:00 Call"])
+            self.write("reminders", note.replace("18:00 Call", "18:01 Call mum"))
+            at(28, 18, 1); at(28, 18, 2)
+            self.assertEqual(len(told), 2)
+            self.write("reminders", note.replace("18:00 Call", "18:20 Call mum"))
+            at(28, 18, 3)
+            self.assertEqual(told[2:], ["2026-12-28 18:03 Bins"])
+            at(28, 18, 20)
+            self.assertEqual(told[3:], ["2026-12-28 18:20 Call mum"])
+            self.write("reminders", note.replace("18:00 Call", "18:40 Later"))
+            panel.tick(self.store, {"name": "reminders", "day": "2026-12-28", "key": "2026-12-28 18:40 Later", "on": True, "at": "17:00"})
+            at(28, 18, 40)
+            self.assertEqual(len(told), 4)
+
+    def testWhenItWasTicked(self):
+        body = {"name": "myDay", "day": "2026-12-27", "key": "07:30 Up", "on": True}
+        f = self.brain / "panels/done/myDay-2026-12.md"
+        panel.tick(self.store, {**body, "key": "water"})
+        panel.tick(self.store, {**body, "at": "10:04"})
+        panel.tick(self.store, body)  # without a clock: the one that is there stays
+        self.assertEqual(f.read_text("utf-8"), "# myDay 2026-12\n\n- 2026-12-27 water\n- 2026-12-27 07:30 Up (done 10:04)\n")
+        self.assertEqual((self.one()["done"], self.one()["at"]), ({"2026-12-27": ["water", "07:30 Up"]}, {"2026-12-27": {"07:30 Up": "10:04"}}))
+        panel.tick(self.store, {**body, "at": "2026-12-28 00:10"})
+        panel.tick(self.store, {**body, "key": "water", "at": "2026-12-27 08:00"})
+        self.assertEqual(self.one()["at"], {"2026-12-27": {"07:30 Up": "2026-12-28 00:10", "water": "08:00"}})
+        f.write_text(f.read_text("utf-8") + "- 2026-12-27 water (done 09:00)\n", "utf-8")  # two computers
+        self.assertEqual(self.one()["done"]["2026-12-27"], ["water", "07:30 Up"])
+        for key in ("water", "07:30 Up"):
+            panel.tick(self.store, {**body, "key": key, "on": False})
+        self.assertEqual((f.read_text("utf-8"), self.one()["done"]), ("# myDay 2026-12\n\n", {}))
+        for bad in ("25:00", "9:00", "x", 5, "2026-02-31 10:00", "10:00) - x"):
+            self.assertRaises(PanelError, panel.tick, self.store, {**body, "at": bad})
+
+    def testOldRemindersKeepTheirTicks(self):
+        self.write("reminders", "---\ntype: reminders\n---\n- 2026-08-03 18:00 Call\n")
+        panel.tick(self.store, {"name": "reminders", "day": "2026-08-03", "key": "2026-08-03 18:00 Call", "on": True, "at": "18:05"})
+        self.assertEqual(self.one("reminders")["at"], {"2026-08-03": {"2026-08-03 18:00 Call": "18:05"}})
+
     def testWindow(self):
         """It reads what the user allowed, nothing more; every script begins with the guard and runs by its hash."""
         text = ("---\ntype: window\nreads: panels/myDay.md, private/secret.md, ../x.md\n---\n# W\n```html\n<b onclick='x()'>b</b>\n<script>one();</script>\n"

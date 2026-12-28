@@ -108,7 +108,7 @@ LINKED = """
 You are in a project folder linked to the brain at {brain}. Save there on your own, like in the brain:
 user facts and corrections to memory/, project notes, decisions and todos to projects/{name}/
 (project note {name}.md, from templates/project.md if missing). Before your first write there, read {brain}/AGENTS.md.
-Brain skills (check memory, import memory, process inbox, daily/weekly review, recap, dream, doctor, update): when asked, read and follow
+Brain skills (check memory, import memory, process inbox, daily/weekly review, recap, dream, doctor, panel: also "remind me at ...", update): when asked, read and follow
 {brain}/.claude/skills/brain-<name>/SKILL.md."""
 
 

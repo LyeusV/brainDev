@@ -2,6 +2,20 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.39.0 (2026-12-28)
+
+Update with `brain update`.
+
+New, for your own panel:
+- **Reminders:** a panel of its own kind. Tell your agent "remind me tomorrow at 18:00", or add a row: your phone hears of it once at that time, and you tick it when it is done.
+- **Each ticked row shows when it was ticked** ("10:04 · 2 h 34 min late"). Touch the time to correct it. Ticks from before stay as they are.
+- The panel says what is missing when nothing can reach your phone yet.
+
+Fixed:
+- A reminder whose words or time you change right after it was told is not told a second time.
+- `brain connect` says who refused: Cloudflare, or your own server. A secret typed in the place of the Client ID is seen, on the server too.
+- The README's steps for notifications say more clearly where the policy belongs and what comes first; it also explains Chrome's own lasting notice on Android.
+
 ## 0.38.0 (2026-12-28)
 
 Update with `brain update`.
