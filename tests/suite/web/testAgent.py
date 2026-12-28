@@ -136,7 +136,8 @@ class TestWork(Base):
         self.assertIn("--session-id", calls[0][0]); self.assertIn("--resume", calls[1][0])
         self.assertEqual([calls[0][0][calls[0][0].index(k) + 1] for k in ("--model", "--effort", "--permission-mode")], ["haiku", "low", "plan"])
         self.assertNotIn("--permission-mode", calls[1][0])
-        self.assertEqual((self.state(s)["state"], self.state(s)["title"]), ("idle", "say one two three;tool"))
+        self.until(lambda: self.state(s)["state"] == "idle")  # told a moment after the end
+        self.assertEqual(self.state(s)["title"], "say one two three;tool")
         self.assertEqual([n[0] for n in self.notices() if n[0] == "done"], ["done", "done"])
         self.assertEqual(store.read(self.brain)["notices"][-1]["to"], f"agent/{s}")
 
@@ -145,7 +146,8 @@ class TestWork(Base):
         s = self.say("ask rm x;ask rm x;ask ls")
         ask = lambda n: self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][n:])[0]  # noqa: E731
         first = ask(0)
-        self.assertEqual((first["what"], first["title"], self.state(s)["state"]), ("permission", "rm x", "asks"))
+        self.assertEqual((first["what"], first["title"]), ("permission", "rm x"))
+        self.until(lambda: self.state(s)["state"] == "asks")
         self.assertIn("asks", [n[0] for n in self.notices()])
         self.give("answer", session=s, ask=first["id"], option="always")
         second = ask(1)  # the same command is not asked again, another one is
@@ -167,7 +169,8 @@ class TestWork(Base):
         s = self.say("leave")
         found = self.ended(s)
         self.assertEqual([(e["t"], e.get("say")) for e in found if e["t"] in ("ask", "answered", "end")], [("ask", None), ("answered", "stopped"), ("end", None)])
-        self.assertEqual((found[-1]["how"], found[-1]["error"], self.state(s)["state"]), ("failed", "it broke", "failed"))
+        self.assertEqual((found[-1]["how"], found[-1]["error"]), ("failed", "it broke"))
+        self.until(lambda: self.state(s)["state"] == "failed")
         self.say("ask ls", s)
         second = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"][1:])[0]
         self.give("answer", session=s, ask=second["id"], option="allow")
@@ -216,7 +219,7 @@ class TestWork(Base):
         for text, error in (("say a;crash", "it broke"), ("fail", "no more tokens")):
             s = self.say(text)
             self.assertEqual((self.ended(s)[-1]["how"], self.ended(s)[-1]["error"]), ("failed", error))
-            self.assertEqual(self.state(s)["state"], "failed")
+            self.until(lambda: self.state(s)["state"] == "failed")
         self.assertEqual([n[0] for n in self.notices() if n[0] in ("done", "failed")], ["failed", "failed"])
 
     def testFiles(self):
