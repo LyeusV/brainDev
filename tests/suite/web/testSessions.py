@@ -107,6 +107,10 @@ class TestSessions(unittest.TestCase):
         self.assertEqual((s.key("enter", 10), s.key("down", 10), s.at), ("", "", 0))
         self.assertTrue(all(len(x) < 30 for x in s.lines(30, 5, [], 0)))
 
+    def testTheFolderIsShort(self):
+        home = str(Path.home())
+        self.assertEqual([sessions.place(x) for x in (home, home + os.sep + "a", home + "er", "/x")], ["~", "~" + os.sep + "a", home + "er", "/x"])
+
     def testTitlesAreOnlyText(self):
         self.assertEqual(sessions.cut("a\x1b[31mb\tc\u202e", 12), "a[31mb c    ")
         self.assertEqual(sessions.cut("日本語", 5), "日本…")

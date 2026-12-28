@@ -90,6 +90,18 @@ class TestChanges(unittest.TestCase):
         with unittest.mock.patch.object(changes, "SMALL", (3, 1 << 20)):  # too big: nothing is said
             self.assertEqual(self.turn(lambda: self.put("x.txt", b"x")), [])
 
+    def testAFileNobodyMayRead(self):
+        """It is left out, the others are told."""
+        real = changes.git.run
+
+        def run(where, *args, **kw):  # git add ends with an error and has added the rest
+            r = real(where, *args, **{**kw, "check": False})
+            if "add" in args and kw.get("check", True):
+                raise changes.git.GitError("unable to index file")
+            return r
+        with unittest.mock.patch.object(changes.git, "run", run):
+            self.assertEqual([x["path"] for x in self.turn(lambda: self.put("a.txt", b"x"))], ["a.txt"])
+
     def testPrivateIsLeftOut(self):
         with unittest.mock.patch("core.paths.isBrain", return_value=True):
             found = self.turn(lambda: [self.put(n, b"x") for n in ("private/a.md", "trash/b.md", "notes/private/c.md")])

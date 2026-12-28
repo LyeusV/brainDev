@@ -93,6 +93,21 @@ class TestPanel(unittest.TestCase):
                     {"text": "- a\n- b"}, {"do": "add", "heading": "no heading", "text": "- a"}, {"at": -1}, {"of": None}, {"do": "x"}):
             self.assertRaises(PanelError, panel.edit, self.store, {"path": path, "do": "edit", "line": "- tea", "from": "", "at": 0, "of": 1, "text": "- x", **bad})
 
+    def testWhenToRemind(self):
+        """Minutes before, a day at most; a day flow without it says nothing, reminders always do."""
+        for value, fine in (("0", True), ("1440", True), ("1441", False), ("-5", False), ("5 min", False)):
+            body = {"path": "panels/myDay.md", "do": "front", "key": "remind", "value": value}
+            if fine:
+                panel.edit(self.store, body)
+                self.assertIn(f"\nremind: {value}\n", (self.brain / "panels/myDay.md").read_text("utf-8"))
+            else:
+                with self.assertRaises(PanelError) as e:
+                    panel.edit(self.store, body)
+                self.assertEqual(e.exception.status, 400)
+        now, row = datetime(2026, 12, 28, 18, 0), "- 2026-12-28 18:00 x\n- 18:00 y\n"
+        due = lambda kind, more="": [x["key"] for x in remind.due(T.parse(f"---\ntype: {kind}\n{more}---\n{row}"), now, {})]  # noqa: E731
+        self.assertEqual([due("reminders"), due("day"), due("table", "remind: 0\n"), due("day", "remind: 0\n")], [["2026-12-28 18:00 x"], [], [], ["2026-12-28 18:00 x", "18:00 y"]])
+
     def testTheRowOfAnotherDayStays(self):
         """Two phones delete the same row; the same words stand on another day too."""
         self.write("g", "## Mon\n- 09:00 Gym\n## Wed\n- 09:00 Gym\n")
@@ -246,10 +261,11 @@ class TestPanel(unittest.TestCase):
         self.assertTrue(w["csp"].endswith(", script-src 'unsafe-inline'"))  # a second policy: no script with an address, also not by its hash
         self.assertTrue(w["csp"].startswith("sandbox allow-scripts; default-src 'none'"))
         out = panel.allow(self.store, {"path": "panels/w.md", "reads": w["reads"]})
+        self.assertTrue(self.one("w")["window"]["allowed"])
         self.assertEqual(self.one("w")["window"]["notes"], {"../x.md": None, "panels/myDay.md": DAY, "private/secret.md": None})
         self.assertNotIn("s3cret", json.dumps(out))
         self.write("w", text.replace("reads: ", "reads: memory/profile.md, "))  # it asks for more: asked again
-        self.assertEqual(self.one("w")["window"]["notes"], {})
+        self.assertEqual((self.one("w")["window"]["notes"], self.one("w")["window"]["allowed"]), ({}, False))
         self.assertRaises(PanelError, panel.allow, self.store, {"path": "panels/w.md", "reads": w["reads"]})
         panel.allow(self.store, {"path": "panels/w.md", "reads": []})
         self.assertNotIn(panel.READS, settings.read(self.brain))
