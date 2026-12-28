@@ -69,7 +69,7 @@ class Base(D.Base):
         self.thread.join(20)
 
     def order(self, kind, key=None, device=None, **more):
-        o = {"id": str(uuid.uuid4()), "machine": self.machine, "since": journal.Journal(self.brain).since(), "at": int(time.time()), "kind": kind, **more}
+        o = {"id": str(uuid.uuid4()), "machine": self.machine, "since": self.c.since if getattr(self, "c", None) else journal.Journal(self.brain).since(), "at": int(time.time()), "kind": kind, **more}
         text = json.dumps(o, ensure_ascii=False)  # like the page
         return {"device": device or self.device, "order": text, "sig": p256.b64(p256.sign(key or self.key, f"brain-agent|{text}".encode()))}
 
@@ -533,8 +533,9 @@ class TestCuts(Base):
     def testANewVersionWaitsForTheDisk(self):
         """A session's file is held while brain is updated: the program ends when all is written."""
         c = self.run_()
+        s = self.say("wait 1;say one")
+        self.until(lambda: [e["t"] for e in self.seen(s)] == ["user"] and (self.fake / f"{s}.txt").exists())
         with mock.patch.object(journal.Journal, "_entries", side_effect=PermissionError):
-            s = self.say("say one")
             self.until(lambda: c.book.meta.get(s) and c.book.meta[s]["state"] == "idle")
             with mock.patch.object(connector, "version", return_value="new"):
                 time.sleep(0.5)
@@ -543,6 +544,19 @@ class TestCuts(Base):
             self.thread.join(20)
         self.assertFalse(self.thread.is_alive())
         self.assertEqual([e["t"] for e in journal.Journal(self.brain).read(s)], ["user", "text", "end"])
+
+    def testTheDiskKnowsFirst(self):
+        """The session's file is held: the agent gets no message that a crash would make it get twice, and nobody hears a number that could change."""
+        self.run_()
+        with mock.patch.object(journal.Journal, "_entries", side_effect=PermissionError):
+            s = self.say("say one")
+            self.until(lambda: s in self.c.jobs and self.state(s))
+            time.sleep(0.5)
+            self.assertEqual((self.seen(s), (self.fake / f"{s}.txt").exists()), ([], False))
+            with mock.patch.object(journal, "HELD", 0):  # a full disk: what is known is shown all the same
+                self.c.news.set()
+                self.until(lambda: [e["t"] for e in self.seen(s)] == ["user"])
+        self.assertEqual([e["t"] for e in self.ended(s)], ["user", "text", "end"])
 
     def testEntriesWithoutTheirSession(self):
         """The file with what a session is was not written before a crash, its entries were: the next message goes on after them."""

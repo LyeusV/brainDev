@@ -589,7 +589,7 @@ Delete the Access application and the tunnel hostname at Cloudflare, and the dep
   - `web/`: source of the web page (Svelte).
   - `template/`: the empty brain.
   - `skills/`: the `brain-*` skills.
-  - `tests/suite/<feature>/`: tests; `tests/fuzz/`: random tests of sync, merge and undo.
+  - `tests/suite/<feature>/`: tests; `tests/fuzz/`: random tests of sync, merge, undo, the web page and the agents.
   - `install.ps1`, `install.sh`: the one-line install; people run them straight from `main`, so a push changes them for everybody.
   - `tools/`: `test.py` (runs the tests in parallel), `fuzz.py` (random tests), `updateCheck.py` (does an update leave anything behind?), `release.py` (publishes a release), `snapshot.ps1` (checks for traces outside the brain).
 - **Tests:** `python tools/test.py [word ...]`, in temporary folders, never on a real brain. Random tests: `python tools/fuzz.py` (made-up days on two synced machines, random edits and undo; it prints the number that repeats a case). Web: `cd web && npm run check && npm test`. GitHub Actions runs all of them on Windows and Linux at every push (`.github/workflows/test.yml`).

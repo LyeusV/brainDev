@@ -603,7 +603,7 @@ Cloudflare'de Access uygulamasını ve tünel hostname'ini, GitHub'da deploy key
   - `web/`: web sayfasının kaynağı (Svelte).
   - `template/`: boş beyin.
   - `skills/`: `brain-*` becerileri.
-  - `tests/suite/<özellik>/`: testler; `tests/fuzz/`: eşitleme, birleştirme ve undo için rastgele testler.
+  - `tests/suite/<özellik>/`: testler; `tests/fuzz/`: eşitleme, birleştirme, undo, web sayfası ve ajanlar için rastgele testler.
   - `install.ps1`, `install.sh`: tek komutluk kurulum; doğrudan `main`den çalışır, yani push herkes için değiştirir.
   - `tools/`: `test.py` (testleri paralel koşar), `fuzz.py` (rastgele testler), `release.py` (release yayınlar), `updateCheck.py` (güncelleme çöp bırakıyor mu), `snapshot.ps1` (dış iz kontrolü).
 - **Testler:** `python tools/test.py [kelime ...]` (paralel, geçici klasörde, gerçek beyne dokunmaz). Rastgele testler: `python tools/fuzz.py` (iki eşitlenen makinede uydurma günler, rastgele düzenleme ve undo; bir durumu tekrarlayan numarayı yazar). Web: `cd web && npm run check && npm test`. GitHub Actions hepsini her push'ta Windows ve Linux'ta koşar (`.github/workflows/test.yml`).
