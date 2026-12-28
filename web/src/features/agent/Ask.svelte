@@ -24,7 +24,7 @@
     if (!q.multi) other[q.id] = "";
     picked[q.id] = q.multi ? (now.includes(name) ? now.filter((n) => n !== name) : [...now, name]) : [name];
   };
-  const back = async () => { const o = going; if (o) { await takeBack(session.id, { id: o.id, where: machine.orders.includes(o) ? "server" : "here" }); sent = false; } };
+  const back = async () => { const o = going; if (o) { sent = true; await takeBack(session.id, { id: o.id, where: machine.orders.includes(o) ? "server" : "here" }); sent = false; } };
   let halted = $derived(sent || !!going), words = $derived(!!why.trim());
   let command: HTMLElement | undefined = $state(), below = $state(false);
   const measure = () => { below = !!command && command.scrollHeight - command.scrollTop - command.clientHeight > 4; };

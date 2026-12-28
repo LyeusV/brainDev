@@ -126,13 +126,13 @@ async function go(): Promise<void> {
     keep({ ...x, tried: true });
     try {
       await api.act("agent", "order", x.body);
-      if (stored(it.id)?.gone) continue;
+      if (!stored(it.id) || stored(it.id)?.gone) continue;
       if (x.kind !== "send") { forgetOut(x.id); continue; }
       if (stored(it.id)) keep({ ...it, sent: Date.now() });  // it stays on the screen until the server's list has it
       setTimeout(() => forgetOut(it.id), 10_000);
     }
     catch (e) {
-      if (stored(it.id)?.gone) { if (later(e)) return; continue; }
+      if (!stored(it.id) || stored(it.id)?.gone) { if (later(e)) return; continue; }
       const code = e instanceof ApiError ? e.code : "other";
       if (code !== "notApproved" && later(e)) return;  // later, with the next answer of the server
       if (x.kind === "send") { if (stored(it.id)) keep({ ...it, refused: code }); }
@@ -153,8 +153,9 @@ export async function takeBack(session: string, w: { id: string; where: string }
     if (w.where === "here") {
       const x = stored(w.id);
       if (!x?.tried || x.refused) return forgetOut(w.id);
-      keep({ ...x, gone: true });
-      return void sendAll();
+      keep({ ...x, gone: true });  // on its way or there already: the server drops it, also when it arrives after this
+      try { await api.act("agent", "drop", { id: x.id }); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
+      return forgetOut(x.id);
     }
     if (w.where === "server") { await api.act("agent", "drop", { id: w.id }); return forgetOut(w.id); }
     const at = known(session);

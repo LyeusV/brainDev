@@ -92,6 +92,8 @@ def order(st, body: dict) -> dict:
             raise PanelError(404, "notFound")
         if any(x["id"] == o["id"] for x in m["orders"]):
             return {"ok": True}  # sent again, its answer was lost
+        if o["id"] in h.dropped:
+            return {"ok": True}  # taken back while it was on its way
         if len(m["orders"]) >= hub.WAITING:
             raise PanelError(429, "busy")
         if o.get("session") and (h.owner(o["session"]) not in (None, o["machine"]) or any(x["session"] == o["session"] for i, y in h.machines.items() if i != o["machine"] for x in y["orders"])):
@@ -124,10 +126,15 @@ def drop(st, body: dict) -> dict:
                     if o.get("given") and "refused" not in o and h.online(ident):  # given to one that is off now: it may never have got it
                         raise PanelError(409, "tooLate")
                     m["orders"].remove(o)
+                    h.dropped.append(o["id"])
                     h.save(ident)
                     h.changed()
                     return {"ok": True}
-    return {"ok": True}  # it is gone already
+        if isinstance(body.get("id"), str) and ID.fullmatch(body["id"]):
+            if body["id"] in h.past:
+                raise PanelError(409, "tooLate")
+            h.dropped.append(body["id"])
+    return {"ok": True}
 
 
 def away(st, body: dict) -> dict:

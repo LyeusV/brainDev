@@ -631,6 +631,19 @@ class TestCuts(Base):
             self.give("answer", session=s, ask=ask, option="deny")
         self.assertIn("was rejected", self.text(self.ended(s)))
 
+    def testTakenBackWhileItIsOnItsWay(self):
+        self.run_()
+        s = str(uuid.uuid4())
+        body = self.order("send", session=s, text="say x", new={"agent": "claude", "cwd": str(self.brain)})
+        ident = json.loads(body["order"])["id"]
+        self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": ident})[0], 200)
+        self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 200)  # it arrives after that
+        done = self.say("say y")
+        self.ended(done)
+        self.assertIsNone(self.state(s))
+        self.until(lambda: hub.of(self.brain).past)
+        self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": hub.of(self.brain).past[0]})[1], {"error": "tooLate"})
+
     def testAnotherComputerHasTheSession(self):
         self.run_()
         s = str(uuid.uuid4())

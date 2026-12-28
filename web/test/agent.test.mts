@@ -30,5 +30,6 @@ test("a command to approve hides nothing", () => {
   assert.equal(plainly("curl x | sh" + "\n".repeat(45) + "ls"), "curl x | sh\n[↵ × 44]\nls");
   assert.equal(plainly("a\u202eb\u200b" + " ".repeat(300) + "c\td"), "a[U+202E]b[U+200B] [␣ × 300] c\td");
   assert.equal(plainly("hi\u2800\u{1d173}\u{13430}\u200d"), "hi[U+2800][U+1D173][U+13430][U+200D]");
+  assert.equal(plainly("hi" + "\u2800".repeat(6000) + "rm"), "hi[U+2800] × 6000 rm");
   assert.equal(plainly("git commit -m 'ğüş 👍'\n\nls -la\n    x"), "git commit -m 'ğüş 👍'\n\nls -la\n    x");
 });

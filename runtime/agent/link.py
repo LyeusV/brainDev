@@ -35,6 +35,7 @@ def agent(st, body: dict) -> dict:
                     o.update(refused=why, given=True)
                 else:
                     m["orders"].remove(o)
+                    h.past.append(o["id"])
                 if why == "notApproved":
                     refused.append(o)
                 if why and o["kind"] == "look":

@@ -14,6 +14,7 @@ import secrets
 import shutil
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from agent.journal import ID
@@ -141,6 +142,7 @@ class Hub:
                 m = load(f)
                 self.machines[f.stem] = {"folders": [], "agents": [], "sessions": {}, "orders": [], "at": 0, **m}
         self.heard, self.open, self.watching, self.looks, self.turns = {}, {}, {}, {}, {}
+        self.past, self.dropped = deque(maxlen=1000), deque(maxlen=1000)  # orders that were done; ones taken back before they arrived
         self.count, self.boot = 0, secrets.token_hex(4)  # turns: {device: how often its page looked away}
 
     # --- the page looks at rev: another one means that something but the texts changed ---
