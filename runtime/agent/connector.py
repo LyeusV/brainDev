@@ -435,7 +435,7 @@ class Connector:
             tries += 1
 
     def say(self, error: str) -> None:
-        if error != self.__dict__.get("error"):
+        if error != self.__dict__.get("error") and not self.ending.is_set():  # ended: it leaves nothing behind any more
             try:
                 journal.save(self.dir / service.INFO, {"pid": os.getpid(), "error": error})
                 self.error = error
