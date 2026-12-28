@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.40.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.41.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -396,7 +396,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye); sunucuda sayfayı açan cihazlar ve 90 günlük kaydı
   - `connect\` (bu bilgisayarın Cloudflare anahtarı), `notify\` (haber verilmeyi bekleyenler), `features\`: yalnız bildirimler açıksa
-  - `agent\`: sayfadan verilen oturumlar (son sözden sonra 90 gün) ve mesajlarının dosyaları: yalnız telefondan ajan açıksa
+  - `agent\`: sayfadan verilen oturumlar ve değişen dosyaların farkları (son sözden sonra 90 gün), mesajlarının dosyaları, ajan çalışırken karşılaştırmanın gerektirdikleri: yalnız telefondan ajan açıksa
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - Bağlı proje klasörlerinde: `.claude\settings.local.json`, `.codex\hooks.json` ve `config.toml` içindeki işaretli blok, `.agents\hooks.json`, git'in `info\exclude` dosyasındaki işaretli satırlar, değişiklik öncesi `.bak` kopyaları. `brain unlink` bunları çıkarır, dosyaların eski hâline döner; `.bak` dosyalarını elle silersin. Bir proje tek beyne bağlıdır: başka beyne bağlamak ilkini çıkarır. Beyin yerinde değilse (taşındı, disk takılı değil) hook'ları hiçbir şey yapmaz ve kimseyi engellemez.
@@ -549,6 +549,8 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 ```
 
 - **Yazmak:** ajan çalışırken gönderilen mesaj sırada bekler ya da hemen ulaşır ("Şimdi gönder", `Ctrl+Enter`; Antigravity'de yok). "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Model, çaba ve izinler oturum başına seçilir; sayfa çalıştığı modeli sürümüyle gösterir.
+- **Neyi değiştirdi:** her turdan sonra "3 dosya değişti", dokununca farklar; üstteki düğme bütün oturumun dosyalarını listeler. Oturumun klasörünün önceki ve sonraki halini karşılaştırır (o sırada senin değiştirdiklerin de içindedir); git'in yok saydıkları ve beynin `private/` klasörü dışarıda kalır, git'siz klasör 3000 dosyaya ve 50 MB'a kadar izlenir.
+- **Kullanım:** model ve çabanın yanında abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
 - **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
 - **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar.
 - **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.

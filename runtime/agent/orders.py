@@ -8,7 +8,7 @@ since: journal.Journal.since of that computer, so an order runs once for ever:
   unsend  {session, order}               takes a waiting one out again
   answer  {session, ask, option?, answers?, message?}
   stop    {session}
-  look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/"
+  look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/", "limits": what is used of the subscription
   open    {session, agent, cwd, native}  goes on with one of them
   again   {session, turn}               the last message once more; an agent that says nothing is ended first
   name    {session, title}              its name; "": found by itself again

@@ -2,9 +2,11 @@
 export type Entry = { n: number; at: number; t: string; [key: string]: any };
 export type Choice = { id: string; name?: string; kind: "allow" | "always" | "deny" };
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
-export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
+export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number };
+/** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
+export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 
 /** The items with the new entries in them: pieces of one answer together, a tool with its result, a question with its answer. */
 export function grown(items: Item[], entries: Entry[]): Item[] {
@@ -20,7 +22,11 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
     } else if (t === "toolEnd") change(find("tool", e.id), { ok: !!e.ok, out: e.out ?? "" });
     else if (t === "answered") change(find("ask", e.id), { answered: { by: e.by ?? "", say: e.say ?? "" } });
     else if (t === "back") { const was = out.findIndex((x) => x.k === "user" && x.order === e.order); if (was >= 0) out.splice(was, 1); }  // it waits again
-    else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key, k: t as Item["k"], at } as Item);
+    else if (t === "changed") {  // a long list comes in parts
+      const there = find("changed", e.id), files = Array.isArray(e.files) ? e.files : [];
+      if (there >= 0) change(there, { changed: [...out[there].changed!, ...files] });
+      else out.push({ key, k: "changed", at, id: e.id, changed: files, all: e.all });
+    } else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key, k: t as Item["k"], at } as Item);
   }
   return out;
 }
@@ -48,6 +54,18 @@ export function counted(items: Item[]): [string, number][] {
   const n = new Map<string, number>();
   for (const x of items) if (x.k === "tool") { const kind = KINDS.find(([, is]) => is.test(x.name ?? ""))?.[0] ?? "other"; n.set(kind, (n.get(kind) ?? 0) + 1); }
   return [...n];
+}
+/** The files of all turns, each once: with its differences turn by turn, the newest change first. */
+export type Total = { path: string; plus: number; minus: number; how: Changed["how"]; turns: { at: number; x: Changed }[] };
+export function changedIn(items: Item[]): Total[] {
+  const all = new Map<string, Total>();
+  for (const i of items) for (const x of i.k === "changed" ? i.changed! : []) {
+    const was = all.get(x.path) ?? (x.was ? all.get(x.was) : undefined);
+    all.delete(x.path); if (x.was) all.delete(x.was);
+    if (was?.turns[0].x.how === "new" && x.how === "gone") continue;  // made and taken away again
+    all.set(x.path, { path: x.path, plus: (was?.plus ?? 0) + (x.plus ?? 0), minus: (was?.minus ?? 0) + (x.minus ?? 0), how: x.how === "gone" ? "gone" : was?.how === "gone" ? "" : was?.how || x.how, turns: [...(was?.turns ?? []), { at: i.at, x }] });
+  }
+  return [...all.values()].reverse();
 }
 /** A step's title without the folders of a path. */
 export const brief = (title: string): string => (/^(?:[a-z]:[\\/]|[\\/~.]).*$/i.test(title) && !title.includes("\n") && !/\s-|[|;&]/.test(title) ? base(title) : title);

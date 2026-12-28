@@ -1,5 +1,5 @@
 """Stands for `claude -p --input-format stream-json`: the same lines, no model. What it does is written in the message:
-say <words> | tool | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
+say <words> | tool | write <file> <words> | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
 FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is used already."""
 
 import json
@@ -91,6 +91,8 @@ while steps:
         a = hook("AskUserQuestion", {"questions": [{"question": "Which?", "header": "H", "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}) \
             if what == "question" else hook("ExitPlanMode", {"plan": "# Do it"})
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": json.dumps([a["permissionDecision"], a.get("updatedInput", {}).get("answers")])}})
+    elif what == "write":
+        Path(rest.split(" ", 1)[0]).write_text(rest.split(" ", 1)[1] + "\n", encoding="utf-8")
     elif what == "wait":
         time.sleep(float(rest))
     elif what == "crash":

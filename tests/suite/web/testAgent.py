@@ -1,6 +1,7 @@
 """Agents from the phone (runtime/agent/): a real server, the real connector, a stand-in for Claude Code (tests/fake/claude.py)."""
 
 import hashlib
+from datetime import datetime
 import json
 import os
 import random
@@ -290,6 +291,19 @@ class TestWork(Base):
             self.assertEqual(claude.known("/x/y", "gone")["title"], "")
         self.assertEqual([claude.nameOf(x) for x in ("claude-haiku-4-5-20251001", "claude-opus-5", "claude-opus-4-20250514", "gem", "")], ["Haiku 4.5", "Opus 5", "Opus 4", "", ""])
 
+    def testChangedFiles(self):
+        """What a turn changed in its folder is told before its end, of a stopped one too."""
+        self.run_()
+        s = self.say("write notes/one.md first words;say ok")
+        found = self.ended(s)
+        self.assertEqual([e["t"] for e in found][-2:], ["changed", "end"])
+        self.assertEqual([(x["path"], x["how"], x["diff"].splitlines()[-1]) for x in found[-2]["files"] if x["path"].startswith("notes/")], [("notes/one.md", "new", "+first words")])
+        self.say("write notes/two.md x;say go;wait 50", s)
+        self.until(lambda: "go" in self.text(self.seen(s)))
+        self.give("stop", session=s)
+        self.assertEqual([(e["t"], e.get("how")) for e in self.ended(s, 2)][-2:], [("changed", None), ("end", "stopped")])
+        self.assertEqual([e["t"] for e in self.ended(self.say("say nothing"))][-2:], ["text", "end"])
+
     def testNow(self):
         """A message goes to the agent while it works, without stopping it; one that comes too late for that begins by itself."""
         self.run_()
@@ -357,6 +371,25 @@ class TestWork(Base):
             look = self.give("look", agent=agent, cwd=str(self.brain), what="commands")
             found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])
             self.assertEqual([(x["name"], x["about"]) for x in found["commands"]], want)
+
+    def testLimits(self):
+        """How much of the subscription is used; asked at most once a minute."""
+        said = "You are ...\n\nCurrent session: 75% used · 3h 29m of 5h · resets Dec 29, 12:40am (Europe/Istanbul)\nCurrent week (all models): 61% used · day 7 of 7 · resets Dec 29, 9am (Europe/Istanbul)\nCurrent week (Opus): 7% used\n\nLast 24h\n  76%  Start fresh"
+        self.run_()
+        with mock.patch.object(claude, "ask", return_value=({}, said)) as asked:
+            for _ in range(2):
+                look = self.give("look", agent="claude", cwd=str(self.brain), what="limits")
+                found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])["limits"]
+            self.assertEqual(asked.call_count, 1)
+        self.assertEqual([(x["of"], x["model"], x["used"], bool(x["resets"])) for x in found], [("session", "", 75, True), ("week", "", 61, True), ("week", "Opus", 7, False)])
+        at = lambda text: datetime.fromtimestamp(n).strftime("%Y-%m-%d %H:%M") if (n := claude.resetAt(text, datetime(2026, 12, 28, 23, 9))) else ""  # noqa: E731
+        self.assertEqual([at(x) for x in ("Dec 29, 12:40am ", "Jan 2 at 9pm", "11pm", "11:30pm", "soon", "Feb 31, 1am", "")],
+                         ["2026-12-29 00:40", "2027-01-02 21:00", "2026-12-29 23:00", "2026-12-28 23:30", "", "", ""])
+        look = self.give("look", agent="codex", cwd=str(self.brain), what="limits")
+        found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])["limits"]
+        self.assertEqual(found, [{"of": "session", "model": "", "used": 34, "resets": 1798494000}, {"of": "week", "model": "", "used": 100, "resets": 1798824480}])
+        agents = self.ask("GET", "/api/agent")[1]["machines"][0]["agents"]
+        self.assertEqual({a["id"]: a["limits"] for a in agents}, {"claude": True, "codex": True, "agy": False})
 
     def testFailures(self):
         self.run_()

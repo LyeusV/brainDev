@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.41.0 (2026-12-28)
+
+Update with `brain update`.
+
+New:
+- **What an agent changed:** after each turn the session says "Files changed: 3"; a touch shows each file with its differences, deleted lines red and new ones green. The button at the top lists the files of the whole session. It sees what changed in the session's folder while the agent worked, by a command too, and also what you changed there meanwhile. What git ignores, and the private folder and the trash of a brain, are left out. A folder without git is watched when it is small (3000 files, 50 MB). Your project's git is only read.
+- **How much of the subscription is used:** beside model and effort, for Claude and Codex: session and week in percent, and when they begin anew. Antigravity does not tell.
+
 ## 0.40.0 (2026-12-28)
 
 Update with `brain update`.

@@ -52,6 +52,7 @@ ALLOW = {
     "agent/claude.py": (1, "its own small files with Claude's questions in %LOCALAPPDATA%"),
     "agent/connector.py": (1, "its own stop file in %LOCALAPPDATA%"),
     "agent/service.py": (1, "all it kept in %LOCALAPPDATA%, when it is switched off"),
+    "agent/changes.py": (1, "its own folder for one turn in %LOCALAPPDATA%: the index and objects of the state before"),
     "agent/hub.py": (2, "the server's copies of sessions and sent files, outside the brain: taken off, too old, or switched off"),
     "context/recall.py": (1, "its own per-session recall state files in %LOCALAPPDATA% (old ones)"),
     "context/planNews.py": (1, "old session state files in the data folder"),

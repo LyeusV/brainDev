@@ -21,6 +21,7 @@ from pathlib import Path
 
 import host
 from agent import folders, journal, keep, orders, service
+from agent.changes import FILES, Changes, parts
 from agent.journal import short
 from agent.job import PLAIN, Failed, Job, find
 from core import features, fsUtil, hookSafe, lock, paths
@@ -65,7 +66,9 @@ class Connector:
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
+        self.limits, self.limitLock = {}, threading.Lock()
         self.reached = 0.0  # when a request to the server worked last
+        Changes("", self.dir / "changes").drop()  # of a program that was ended in the middle of it
         self.clock = None  # (the server's time, ours then without jumps)
         for m in list(self.book.meta.values()):
             self.after(m)
@@ -288,6 +291,10 @@ class Connector:
                     self.looks[order["id"]] = {"commands": driver(agent).commands(cwd)[:400]}
                     self.news.set()
                     return
+                if order.get("what") == "limits":
+                    self.looks[order["id"]] = {"limits": self.limitsOf(agent, cwd)}
+                    self.news.set()
+                    return
                 known = {m.get("native") for m in list(self.book.meta.values()) if m["agent"] == agent}
                 out = {"past": [p for p in driver(agent).past(cwd) if p["native"] not in known]}
             except Exception as e:  # noqa: BLE001
@@ -387,7 +394,7 @@ class Connector:
             threading.Thread(target=self.work, args=(job, m, q), daemon=True).start()
 
     def work(self, job: Job, m: dict, q: dict) -> None:
-        how, error = "done", ""
+        how, error, seen = "done", "", None
         try:
             end = time.monotonic() + journal.HELD  # first the disk knows that the agent gets this message: after a crash it does not get it again
             while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):
@@ -401,6 +408,8 @@ class Connector:
                 if not a or a.get("option") != "go":
                     job.stop()
             if not job.stopped.is_set():
+                seen = Changes(m["cwd"], self.dir / "changes" / m["id"])
+                seen.begin()
                 d.run(job)
         except (Failed, orders.Refused) as e:
             how, error = "failed", str(e)
@@ -411,6 +420,11 @@ class Connector:
             try:
                 job.kill()
                 job.finish()
+                if seen:
+                    found = [] if self.ending.is_set() else seen.end()
+                    seen.drop()
+                    for part in parts(found):
+                        job.add("changed", id=job.turn, files=part, **({"all": len(found)} if len(found) > FILES else {}))
                 if job.stopped.is_set():
                     how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
                 job.add("end", how=how, **({"error": error} if error else {}))
@@ -456,6 +470,15 @@ class Connector:
         return str(path)
 
     # ---- what the agents offer ----
+    def limitsOf(self, agent: str, cwd: str) -> list[dict]:
+        """What is used of the subscription; asking costs a start of its program, not a message."""
+        with self.limitLock:
+            at, found = self.limits.get(agent, (0, []))
+            if not at or time.monotonic() - at > 60:
+                found = driver(agent).limits(cwd)
+                self.limits[agent] = (time.monotonic(), found)
+            return found
+
     def optionsOf(self, agent: str) -> dict:
         with self.lock:
             if not self.options:
@@ -495,7 +518,7 @@ class Connector:
 
     def about(self) -> dict:
         return {"since": self.since, "folders": folders.all(self.brain),
-                "agents": [{"id": a, "name": driver(a).NAME, "now": driver(a).NOW, **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
+                "agents": [{"id": a, "name": driver(a).NAME, "now": driver(a).NOW, "limits": hasattr(driver(a), "limits"), **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
 
     # ---- the server ----
     def public(self, m: dict) -> dict:

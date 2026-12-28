@@ -131,6 +131,7 @@ for raw in sys.stdin:
             send({"method": "session/update", "params": {"update": {"sessionUpdate": f"{who}_message_chunk", "content": {"type": "text", "text": text}}}})
     send({"id": m["id"], "result": {
         "model/list": {"data": [{"id": "gpt-x", "displayName": "X", "supportedReasoningEfforts": [{"reasoningEffort": "low"}]}, {"id": "old", "hidden": True}]},
+        "account/rateLimits/read": {"rateLimits": {"primary": {"usedPercent": 34, "windowDurationMins": 300, "resetsAt": 1798494000}, "secondary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": 1798824480}}},
         "skills/list": {"data": [{"cwd": "x", "skills": [{"name": "fix", "description": "Fixes it", "enabled": True}, {"name": "off", "description": "", "enabled": False}]}]},
         "thread/start": {"thread": {"id": ident}, "model": "gpt-9", "reasoningEffort": "low"},
         "thread/list": {"data": [{"id": "abc", "preview": "Fix the lamp", "updatedAt": 5}, {"id": "empty"}]},

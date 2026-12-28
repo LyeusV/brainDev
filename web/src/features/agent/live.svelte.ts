@@ -9,7 +9,7 @@ import { show } from "../../lib/toast.svelte";
 import { me, sign } from "../devices/device";
 import { grown, type Item } from "./chat";
 
-export type Agent = { id: string; name: string; now?: boolean; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; own?: string; modes?: { id: string; name: string; danger?: boolean }[] };
+export type Agent = { id: string; name: string; now?: boolean; limits?: boolean; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; own?: string; modes?: { id: string; name: string; danger?: boolean }[] };
 export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[]; real?: string; realEffort?: string; named?: string };
 export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
@@ -135,6 +135,15 @@ export function commandsOf(machine: string, agent: string, cwd: string, first: (
     return out.commands as Command[];
   }).catch(() => { commands.delete(key); return []; }));
   return commands.get(key)!;
+}
+export type Limit = { of: "session" | "week"; model: string; used: number; resets: number };
+const limits = new Map<string, { at: number; found: Promise<Limit[]> }>();
+export function limitsOf(machine: string, agent: string, cwd: string): Promise<Limit[]> {
+  const key = `${machine}.${agent}`, was = limits.get(key);
+  if (was && Date.now() - was.at < 60_000) return was.found;
+  const found = lookup(machine, { agent, cwd, what: "limits" }, () => true).then((out) => (Array.isArray(out?.limits) ? out.limits : [])).catch(() => []);
+  limits.set(key, { at: Date.now(), found });
+  return found;
 }
 let sending: Promise<void> | null = null;
 /** One after the other, in their order. */

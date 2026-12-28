@@ -6,8 +6,9 @@
   import { show } from "../../lib/toast.svelte";
   import { t } from "../../lib/i18n";
   import { backCloses, go, nav } from "../../lib/nav.svelte";
-  import { base, waitingOf } from "./chat";
+  import { base, changedIn, waitingOf } from "./chat";
   import { works as works_ } from "./sessions";
+  import Changes from "./Changes.svelte";
   import Composer from "./Composer.svelte";
   import Items from "./Items.svelte";
   import List from "./List.svelte";
@@ -65,6 +66,9 @@
   });
   const going = (kind: string, id = "") => [...(one?.machine.orders ?? []), ...live.out].some((o) => o.kind === kind && o.session === id && (!id || o.order === id));
   let turn = $derived([...open.items].reverse().find((x) => x.k === "user")?.order ?? "");
+  let files = $derived(open.id === id ? changedIn(open.items) : []), filesOpen = $state(false);
+  $effect(() => { id; filesOpen = false; });
+  backCloses(() => filesOpen, () => { filesOpen = false; });
   backCloses(() => list, () => { list = false; });
 
   function pick(to: string) { list = false; if (!to) fresh(); else if (to !== nav.arg) go("agent", to); }
@@ -100,7 +104,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape" && list) list = false; }} />
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") { if (list) list = false; else filesOpen = false; } }} />
 
 <div class="agent" class:noList={!beside} class:listed use:swipe={pull} bind:this={root} style={top ? `--top: ${top}px` : ""}>
   {#if listed}<div class="alone"><List current="" {begun} {pick} {nameOf} /></div>{:else}
@@ -116,10 +120,13 @@
         {:else}<h1>{first?.text || t(id ? "panel.agent" : "agent.new")}</h1>{/if}
         {#if one}<div class="muted small line"><span class="dot" class:up={one.machine.online} role="img" aria-label={t(one.machine.online ? "agent.on" : "agent.off")}></span>{one.machine.online ? "" : `${t("agent.off")} · `}{nameOf(one.machine, one.session.agent)}{model ? ` · ${model}` : ""} · <span title={one.session.cwd}>{base(one.session.cwd)}</span>{live.machines.length > 1 ? ` · ${one.machine.name}` : ""}</div>{/if}</div>
       {#if one && danger(one.machine, one.session)}<span class="tag error">{t("agent.skips")}</span>{/if}
+      {#if files.length}<button class="btn small ghost count" class:active={filesOpen} aria-expanded={filesOpen} title={t("agent.changed", { n: files.length })} aria-label={t("agent.changed", { n: files.length })} onclick={() => (filesOpen = !filesOpen)}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM12 9v6M9 12h6M9 18h6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>{files.length}</button>{/if}
       {#if one && !works}<button class="iconBtn" title={t("agent.forget")} aria-label={t("agent.forget")} onclick={forget}><svg viewBox="0 0 24 24" width="19" height="19"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
     </header>
 
-    <div class="flow" class:follows={place.end} bind:this={box}><div>
+    {#if filesOpen}<div class="allFiles"><h2>{t("agent.changed", { n: files.length })}</h2><p class="muted small">{t("agent.changedNote")}</p><Changes {files} /></div>{/if}
+    <div class="flow" class:gone={filesOpen} class:follows={place.end} bind:this={box}><div>
       {#if live.error}<p class="muted">{live.error}</p>{/if}
       {#if !live.known}<p class="muted">{t(nav.offline ? "agent.offline" : "loading")}</p>
       {:else if !live.machines.length}
@@ -164,6 +171,9 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .noList { grid-template-columns: minmax(0, 1fr); } .noList aside { display: none; }
   .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c-textMuted); margin: 0 0.3rem 0 0.2rem; } .dot.up { background: var(--c-success); }
   .flow { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; }
+  .allFiles { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; } .allFiles h2 { font-size: 1rem; margin: 0 0 0.2rem; }
+  .flow.gone { display: none; }
+  .count { display: inline-flex; align-items: center; gap: 0.3rem; } .count.active { color: var(--c-primaryText); border-color: currentColor; }
   .big { font-size: 1.25rem; text-align: center; margin: 12vh 0 1.5rem; }
   .hint { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.6rem 0.9rem; margin: 0.5rem 0; background: var(--c-bgAlt); }
   .hint pre { overflow-x: auto; }

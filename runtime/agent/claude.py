@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 import time
 from pathlib import Path
 
@@ -56,6 +56,34 @@ def ask(cwd: str, command: str, *more: str) -> tuple[dict, str]:
                        input=command.encode(), cwd=cwd, capture_output=True, timeout=60, env=clean("look"), **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}))
     said = [d for d in map(load, r.stdout.splitlines()) if isinstance(d, dict)]
     return next((d for d in said if d.get("subtype") == "init"), {}), str(next((d.get("result") for d in said if d.get("type") == "result"), ""))
+
+
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def limits(cwd: str) -> list[dict]:
+    """How much of the subscription is used, from Claude's own /usage: [{of: session | week, model, used (percent), resets (0: unknown)}]. No model is asked."""
+    found = re.findall(r"(?m)^Current (session|week)(?: \(([^)]*)\))?: (\d+)% used(?:.*?\bresets ([^(\n]*))?", ask(cwd, "/usage")[1])
+    return [{"of": of, "model": "" if model == "all models" else model[:40], "used": int(used), "resets": resetAt(at)} for of, model, used, at in found[:6]]
+
+
+def resetAt(text: str, now: datetime | None = None) -> int:
+    """Dec 29, 12:40am | 9am: the next such time on this computer's clock."""
+    now = now or datetime.now()
+    m = re.match(r"(?:([a-z]{3})[a-z]* (\d{1,2})(?:, | at ))?(\d{1,2})(?::(\d{2}))?\s*([ap])m", text.strip().lower())
+    if not m or m[1] and m[1] not in MONTHS:
+        return 0
+    try:
+        at = now.replace(hour=int(m[3]) % 12 + (12 if m[5] == "p" else 0), minute=int(m[4] or 0), second=0, microsecond=0)
+        if m[1]:
+            at = at.replace(month=MONTHS.index(m[1]) + 1, day=int(m[2]))
+            if at < now - timedelta(days=180):
+                at = at.replace(year=now.year + 1)
+        elif at < now:
+            at += timedelta(days=1)
+        return int(at.timestamp())
+    except ValueError:
+        return 0
 
 
 def load(line):

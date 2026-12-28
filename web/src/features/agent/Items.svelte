@@ -3,7 +3,8 @@
   import { errorText, t, when } from "../../lib/i18n";
   import { render } from "../../lib/markdown";
   import Ask from "./Ask.svelte";
-  import { brief, counted, folded, type Item } from "./chat";
+  import Changes from "./Changes.svelte";
+  import { brief, changedIn, counted, folded, type Item } from "./chat";
   import Pictures from "./Pictures.svelte";
   import { live, order, type Machine, type Session } from "./live.svelte";
   import { show } from "../../lib/toast.svelte";
@@ -45,6 +46,8 @@
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
     {:else if x.k === "note"}<p class="muted small">{x.text}</p>
     {:else if x.k === "quiet"}{#if mayAgain(x)}<p class="quiet small" role="status">{t("agent.quiet", { n: x.seconds ?? 60 })} {@render retry()}</p>{/if}
+    {:else if x.k === "changed"}{@const files = changedIn([x])}
+      <details class="tool"><summary class="small">{t("agent.changed", { n: x.all ?? files.length })}</summary><Changes {files} />{#if x.all}<p class="muted small">{t("agent.file.more", { n: x.all - files.length })}</p>{/if}</details>
     {:else if x.how === "failed"}<p class="failed" role="status">{t("agent.failed", { e: failed(x.error) })} {#if mayAgain(x)}{@render retry()}{/if}</p>
     {:else if x.how === "stopped"}<p class="muted small">{t("agent.stopped")}</p>{/if}
   </div>{/each}

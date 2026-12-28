@@ -2,6 +2,7 @@
 
   sessions/<id>.json    {id, agent, native (the agent's own session id), cwd, title, model, effort, mode, state, made, at, last}
   sessions/<id>.jsonl   what happened, numbered from 1; the phone asks for what comes after the number it has
+  changes/<id>/         what changes.py needs while an agent works in that session
   files/<id>/           pictures and files that came with a message
   done.json             the messages already taken (each runs once, also when it is delivered twice) with what was said to them, and an id of this list ("since"):
                         an order names it, so one from before the list was lost or agents were switched off does not run again
@@ -9,7 +10,7 @@
 
 An entry: {"n": 7, "at": 1790000000, "t": ...}
   user {text, files, with: [{name, sha}], by, now?: given while it worked}, back {order}: it did not get that one, it waits again; text {id, add}: a piece of an answer, the pieces of one id belong together; think {id, add};
-  tool {id, name, title, input}, toolEnd {id, ok, out}; ask {id, what, ...}, answered {id, by, say}; note {text}; quiet {seconds}: no sign of it for so long; end {how, error}"""
+  tool {id, name, title, input}, toolEnd {id, ok, out}; ask {id, what, ...}, answered {id, by, say}; note {text}; changed {id, files: [{path, was?, how, plus, minus, diff, cut?}], all?}: in its folder while it worked (changes.py); quiet {seconds}: no sign of it for so long; end {how, error}"""
 
 import errno
 import hashlib

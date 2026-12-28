@@ -29,6 +29,16 @@ def options(cwd: str) -> dict:
     return {"models": out, "efforts": max((m["efforts"] for m in out), key=len, default=[]), "modes": MODES}
 
 
+def limits(cwd: str) -> list[dict]:
+    """How much of the subscription is used: [{of: session | week, model, used (percent), resets}]."""
+    def run(rpc: Rpc) -> dict:
+        hello(rpc)
+        return rpc.call("account/rateLimits/read", None, 30).get("rateLimits") or {}
+    now = look(cwd, [find("codex"), "app-server"], False, run)
+    return [{"of": "session" if (x.get("windowDurationMins") or 0) <= 1440 else "week", "model": "", "used": round(x.get("usedPercent") or 0), "resets": int(x.get("resetsAt") or 0)}
+            for x in (now.get("primary"), now.get("secondary")) if isinstance(x, dict)]
+
+
 def run(job: Job) -> None:
     exe = find("codex")
     if not exe:
