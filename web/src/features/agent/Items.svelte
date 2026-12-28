@@ -4,8 +4,9 @@
   import { render } from "../../lib/markdown";
   import Ask from "./Ask.svelte";
   import Changes from "./Changes.svelte";
-  import { brief, changedIn, counted, folded, type Item } from "./chat";
+  import { answers, brief, changedIn, counted, folded, type Item } from "./chat";
   import Pictures from "./Pictures.svelte";
+  import Say from "../../components/Say.svelte";
   import { live, order, type Machine, type Session } from "./live.svelte";
   import { show } from "../../lib/toast.svelte";
   let { items, machine, session }: { items: Item[]; machine: Machine; session: Session } = $props();
@@ -16,7 +17,7 @@
   let last = $derived([...items].reverse().find((x) => x.k === "user" && x.order && !x.now)), going = $derived([...machine.orders, ...live.out].some((o) => o.kind === "again" && o.session === session.id));
   const mayAgain = (x: Item) => x === items[items.length - 1] && !!last && machine.approved && !session.queue.length && (x.k === "end" ? !works : session.state === "running");
   async function again() { try { await order(machine.id, "again", { session: session.id, turn: last!.order, mode: last!.mode }); } catch (e) { show(errorText(e), "error"); } }
-  let shown = $derived(folded(items));
+  let shown = $derived(folded(items)), said = $derived(answers(items, works));
   const steps = (all: Item[]) => counted(all).map(([kind, n]) => t("agent.steps." + kind, { n })).join(", ");
   const now = (all: Item[]) => (works ? [...all].reverse().find((x) => x.k === "tool" && x.ok === undefined) : undefined);
   const failed = (code = "") => { const say = t("agent.error." + code); return say.startsWith("agent.error.") ? code : say; };
@@ -42,7 +43,7 @@
     {:else if x.k === "tool" || x.k === "think"}{@render step(x, false)}
     {:else if x.k === "user"}
       <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, when(x.at), x.now ? t("agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
-    {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>
+    {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>{#if said.has(x.key)}<Say id={`${session.id}.${x.key}`} title={session.title} text={() => x.text ?? ""} />{/if}
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
     {:else if x.k === "note"}<p class="muted small">{x.text}</p>
     {:else if x.k === "quiet"}{#if mayAgain(x)}<p class="quiet small" role="status">{t("agent.quiet", { n: x.seconds ?? 60 })} {@render retry()}</p>{/if}

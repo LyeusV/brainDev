@@ -23,6 +23,7 @@
   import Waiting from "../components/Waiting.svelte";
   import { isWaiting, onArrived, onQueue, waitingPath, type Item } from "../lib/queue";
   import NoteEditor from "../components/NoteEditor.svelte";
+  import Say from "../components/Say.svelte";
 
   const AUTOSAVE_MS = 1200, AGAIN_MS = 15000;
   const DEFAULT_FILTER = ["notes", "private"];
@@ -526,7 +527,7 @@
           <button class="btn ghost small" onclick={() => discard(note!.path)}>{t("tasks.delete")}</button></div>
       {/if}
       <div class="page">
-        <h1 class="pageTitle">{note.title}</h1>
+        <div class="titleRow"><h1 class="pageTitle grow">{note.title}</h1>{#if !editing}<Say id={"notes:" + note.path} title={note.title} text={() => page?.body ?? ""} />{/if}</div>
         <p class="facts muted small">
           <span>{t("notes.modified", { d: when(note.modified) })}</span>
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
@@ -597,6 +598,7 @@
   .back { display: none; }
   .page { max-width: 46rem; margin: 0 auto; }
   /* the file name: apart from the note's own headings by size, color and the frame around the text */
+  .titleRow { display: flex; align-items: flex-start; gap: 0.4rem; } .titleRow .grow { min-width: 0; }
   .pageTitle { font-size: 1.1rem; line-height: 1.3; letter-spacing: 0; color: var(--c-primaryText); overflow-wrap: anywhere; }
   .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.15rem 0 0.9rem; }
   .factKey { opacity: 0.75; }

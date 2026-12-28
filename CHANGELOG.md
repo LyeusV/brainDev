@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.43.0 (2026-12-29)
+
+Update with `brain update`.
+
+New:
+- **Read aloud:** a button beside a note's name and under an agent's finished answer. Only a voice of the device itself reads, the text goes to nobody else; the screen stays on meanwhile.
+- **Share:** the same two places hand their text to another app over the phone's Share menu; without one, it is copied.
+
 ## 0.42.1 (2026-12-29)
 
 Update with `brain update`.

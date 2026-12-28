@@ -31,6 +31,18 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
   return out;
 }
 
+/** The answer of each turn that is over: its last text. works: the last turn goes on. */
+export function answers(items: Item[], works: boolean): Set<string> {
+  const out = new Set<string>();
+  let last = "";
+  for (const x of items) {
+    if (x.k === "text" && x.text?.trim()) last = x.key;
+    else if (x.k === "end" || x.k === "user" && !x.now) { if (last) out.add(last); last = ""; }
+  }
+  if (last && !works) out.add(last);
+  return out;
+}
+
 /** Steps of the agent that follow each other: one line on the screen, opened by a touch. */
 export type Steps = { key: string; k: "steps"; items: Item[] };
 export function folded(items: Item[]): (Item | Steps)[] {

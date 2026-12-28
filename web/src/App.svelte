@@ -39,6 +39,7 @@
   import Trash from "./views/Trash.svelte";
   import Off from "./views/Off.svelte";
   import { head, toTop, watchHead } from "./lib/head.svelte";
+  import { aloud, hush } from "./lib/aloud.svelte";
 
   const VIEWS: Record<string, any> = { overview: Overview, plans: Plans, tasks: Tasks, notes: Notes, capture: Capture, review: Review,
     search: Search, sessions: Sessions, sync: Sync, usage: Usage, files: Files, memory: Memory, graph: Graph,
@@ -233,7 +234,8 @@
       {#if nav.status}{nav.status.brain} · v{nav.status.version}{nav.status.readOnly ? ` · ${t("readOnly")}` : ""}{nav.status.mode === "server" && nav.status.user ? ` · ${nav.status.user}` : ""}{/if}
     </span>
     <span class="grow"></span>
-    <a class="signature" href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>
+    {#if aloud.key}<button class="btn small" title={t("aloud.now", { name: aloud.title })} onclick={hush}>{t("aloud.stop")}</button>
+    {:else}<a class="signature" href="https://lyeusv.com" target="_blank" rel="noopener noreferrer">{t("signature")}</a>{/if}
     {#if nav.status?.mode === "local"}
       <button class="btn ghost small" onclick={stop}>{t("stop")}</button>
     {/if}
