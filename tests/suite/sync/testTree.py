@@ -346,7 +346,7 @@ class TestNames(Two):
         self.meet()
         self.assertFalse((sync.home(self.a) / tree.WAITING).exists())
         for brain in (self.a, self.b):  # the link stays, the server's text is beside it
-            self.assertEqual(os.readlink(brain / "notes/open.md"), "somewhere/else.md")
+            self.assertEqual(os.readlink(brain / "notes/open.md").replace("\\", "/"), "somewhere/else.md")
             self.assertEqual([read(brain, f"notes/{f.name}") for f in (brain / "notes").glob("open.conflict-*.md")], ["1 server\n"])
 
     def testAFixedNameThatAnotherFileHas(self):
