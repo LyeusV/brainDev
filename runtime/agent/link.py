@@ -134,7 +134,8 @@ def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
         why = devices.text(x.get("error"), 300)
         text = ("" if re.fullmatch(r"[a-zA-Z]+", why) else why) if kind == "failed" else plain(next((e.get("add") for e in reversed(last) if e["t"] == "text"), ""))
     watching = {d: t for d, t in h.watching.get(ident, {}).items() if time.monotonic() - t < WATCHED}
-    title = f"{NAMES.get(s['agent'], s['agent'])} · {re.split(r'[/\\]', s['cwd'].rstrip('/' + chr(92)))[-1]}"
+    folder = re.split(r"[/\\]", s["cwd"].rstrip("/\\"))[-1]
+    title = f"{NAMES.get(s['agent'], s['agent'])} · {folder}"
     return kind, title, devices.text(text, 300), max(watching, key=watching.get, default=""), f"agent-{ident}-{x['n']}", at
 
 
