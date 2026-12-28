@@ -69,6 +69,9 @@ class Base(D.Base):
     def end(self):
         self.c.ending.set()
         self.thread.join(20)
+        for t in threading.enumerate():  # what they started runs in the brain's folder, which goes now
+            if t.name.endswith(("(work)", "(learn)", "(look)", "(refresh)")):
+                t.join(20)
 
     def order(self, kind, key=None, device=None, **more):
         o = {"id": str(uuid.uuid4()), "machine": self.machine, "since": self.c.since if getattr(self, "c", None) else journal.Journal(self.brain).since(), "at": int(time.time()), "kind": kind, **more}

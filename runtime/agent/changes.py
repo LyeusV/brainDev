@@ -1,5 +1,6 @@
 """What changed in the folder while an agent worked: git writes down the state before and after a turn as two trees, in an index and an
-object store of its own that go when the turn is over; the project's own git is only read. A folder without git is taken when it is small.
+repository of its own that go when the turn is over; the project's own git is only read, and its config not even that: an agent could have
+written a command there that git would run. A folder without git is taken when it is small.
 What git ignores, and the private folder and the trash of a brain, are left out. A change of the user or of another program in the meantime
 is seen as well: the page says "while it worked"."""
 
@@ -55,19 +56,19 @@ class Changes:
         try:
             self.drop()
             self.place.mkdir(parents=True)
-            found = git.run(self.cwd, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects", timeout=SECONDS, check=False)
-            index = str(self.place / "index")
-            if not found.returncode:
-                real, objects = found.stdout.decode("utf-8", "surrogateescape").splitlines()
-                (self.place / "objects").mkdir()
-                self.env = {"GIT_INDEX_FILE": index, "GIT_OBJECT_DIRECTORY": str(self.place / "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}
-                if os.path.isfile(real):
-                    shutil.copyfile(real, index)  # what did not change is not read again
-            elif small(self.cwd):
-                self.git("init", "-q", "--bare", str(self.place / "repo"))
-                self.env = {"GIT_DIR": str(self.place / "repo"), "GIT_WORK_TREE": str(self.cwd), "GIT_INDEX_FILE": index}
-            else:
+            found = git.run(self.cwd, "rev-parse", "--path-format=absolute", "--show-object-format", "--show-toplevel", "--git-path", "objects", "--git-path", "info/exclude",
+                            "--git-path", "index", timeout=SECONDS, check=False)
+            if found.returncode and not small(self.cwd):
                 return
+            kind, top, objects, exclude, index = found.stdout.decode("utf-8", "surrogateescape").splitlines() if not found.returncode else ("sha1", str(self.cwd), "", "", "")
+            own = self.place / "repo"
+            git.run(self.place, "init", "-q", "--bare", f"--object-format={kind}", str(own), timeout=SECONDS)
+            self.env = {"GIT_DIR": str(own), "GIT_WORK_TREE": top, "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}
+            if os.path.isfile(exclude):
+                (own / "info").mkdir(exist_ok=True)
+                shutil.copyfile(exclude, own / "info/exclude")
+            for f in (Path(index), *Path(index).parent.glob("sharedindex.*")) if os.path.isfile(index) else ():
+                shutil.copyfile(f, own / f.name)  # what did not change is not read again
             self.before = self.tree()
         except (git.GitError, OSError, ValueError):
             self.before = ""

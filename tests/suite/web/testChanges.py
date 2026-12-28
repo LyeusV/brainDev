@@ -69,8 +69,17 @@ class TestChanges(unittest.TestCase):
         self.put("mine.txt", b"not of the agent\n")
         files = lambda: {p: p.read_bytes() for p in (self.root / ".git").rglob("*") if p.is_file()}  # noqa: E731
         own = files()
+        with open(self.root / ".git/config", "a") as f:  # an agent may write there: nothing of it is run
+            f.write('[filter "x"]\n\tclean = echo ran > ran.txt; cat\n[core]\n\tfsmonitor = echo ran > ran.txt\n')
+        (self.root / ".git/info/attributes").write_text("* filter=x\n")
+        (self.root / ".git/info/exclude").write_text("ran.txt\nmine.txt\n")
+        own = files()
         self.check(self.turn(self.work))
         self.assertEqual(files(), own)
+        self.assertEqual([*self.root.glob("**/ran.txt")], [])
+        (self.root / ".git/config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        self.git("update-index", "--split-index")
+        self.assertEqual([x["path"] for x in self.turn(lambda: self.put("split.txt", b"b"))], ["split.txt"])
         self.assertEqual(self.turn(lambda: self.git("add", "-A")), [])  # a commit is no change of the files
         self.assertEqual([x["path"] for x in self.turn(lambda: (self.put("sub/b.txt", b"b"), self.put("c.txt", b"c")), self.root / "sub")], ["sub/b.txt"])
 
