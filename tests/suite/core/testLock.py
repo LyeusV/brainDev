@@ -41,6 +41,15 @@ class TestLock(unittest.TestCase):
             self.assertIn(str(lock.os.getpid()), self.path.read_text())  # who holds it can be read
         self.assertTrue(self.free())
 
+    def testAFileThatComesButCannotBeOpened(self):
+        """It was not there at the first look: the wait still ends."""
+        there = iter([False])
+        with mock.patch.object(lock, "openFile", return_value=None), mock.patch.object(lock.os.path, "lexists", lambda _: next(there, True)):
+            t = threading.Thread(target=lambda: self.assertRaises(lock.Busy, lock.acquire, self.path, 0.2), daemon=True)
+            t.start()
+            t.join(5)
+            self.assertFalse(t.is_alive())
+
     def testAKilledOwnerFreesItAtOnce(self):
         p = subprocess.Popen([sys.executable, "-c", HOLD, str(RUNTIME), str(self.path)], stdout=subprocess.PIPE)
         self.addCleanup(p.stdout.close)

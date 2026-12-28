@@ -101,9 +101,9 @@ def note(brain: Path, before: tree.Tree, after: tree.Tree) -> str:
 
 def sent(brain: Path, commit: str) -> None:
     """This commit is on the remote: what it said is not needed any more. A path it still has went a moment later."""
-    if old := record(brain):
+    if record(brain):
         there = tree.ls(brain, commit)
-        now = {p: t for p, t in old.items() if p in there and time.time() - t < 86400 and not (Path(brain) / p).exists()}
+        now = {p: t for p, t in record(brain).items() if p in there and time.time() - t < 86400 and not (Path(brain) / p).exists()}
         if now:
             fsUtil.atomicWrite(tree.home(brain) / EMPTIED, json.dumps(now))
         else:

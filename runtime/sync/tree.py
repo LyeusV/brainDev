@@ -487,7 +487,7 @@ def switch(brain: Path, commit: str, was: Tree, now: Tree, touched: set | None =
                 waiting |= onTop(brain, path, have, before[path], want, now)
     cased = sameFileRenames(was, now) if os.name == "nt" or sys.platform == "darwin" else {}
     for old, new in cased.items():  # one file on this system: deleting the old name would delete the new one
-        waiting[new][0] = waiting.pop(old)[0]
+        waiting |= onTop(brain, new, was[old], waiting.pop(old), waiting[new][1], now)
     writeWaiting(brain, {"commit": commit, "started": True, "paths": waiting, "before": before})
     git.run(brain, "update-ref", "-m", "brain sync", "HEAD", commit)
     for old, new in cased.items():
@@ -598,7 +598,10 @@ def sha(brain: Path, path: str, target: Path, known: list[str]) -> str | None:
     """The file's git id, or None when it is not there. Equal to a known one as it is, else through git's filters."""
     if os.path.islink(target):
         data = os.fsencode(os.readlink(target))
-        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+        found = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+        if found not in known:
+            git.run(brain, "hash-object", "-w", "--stdin", data=data)  # like a file below: apply() reads it from git
+        return found
     try:
         if stat.S_ISDIR(os.stat(target).st_mode):
             raise IsADirectoryError(path)

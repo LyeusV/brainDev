@@ -35,6 +35,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -109,7 +110,7 @@ def readJson(path: Path) -> dict:
 
 def writeJson(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")  # the web page writes from several threads
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(json.dumps(data, indent=1) + "\n")
         f.flush()

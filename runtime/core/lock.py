@@ -81,6 +81,8 @@ def acquire(path: Path, wait: float = WAIT) -> int | None:
             refused += 1
             if refused > 4:  # not only a file that is just being deleted
                 return None
+        else:
+            refused = 0
         if time.monotonic() >= end and not refused:
             raise Busy(path.name)
         time.sleep(STEP)

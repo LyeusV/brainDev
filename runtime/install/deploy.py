@@ -326,8 +326,8 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         update.finished(target)
         return []
     swap.check(target, work.everything)
+    saved = update.unfinished(target)
     if makeBackup:
-        saved = update.unfinished(target)
         print(f"backup: {saved or update.backup(target)}" + (" (made before the update that was cut short)" if saved else ""))
         update.begun(target)
     try:
@@ -340,8 +340,8 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
                     if tries == 1:
                         raise swap.Blocked(f"{e} is being changed by another program all the time") from None
     except swap.Blocked as e:
-        if not e.mixed:
-            update.finished(target)  # everything is as it was
+        if not e.mixed and not saved:
+            update.finished(target)  # everything is as it was: not a mix that an earlier try left
         raise
     tidy(target)
     update.finished(target)

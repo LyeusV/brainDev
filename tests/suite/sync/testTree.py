@@ -310,6 +310,45 @@ class TestNames(Two):
         self.meet()
         self.assertEqual(read(self.a, "notes/idea.md"), "text\n")
 
+    @unittest.skipUnless(os.name == "nt" or sys.platform == "darwin", "one file only where the letters do not count")
+    def testOnlyTheLettersChangeWhileAnEditWaits(self):
+        """What was saved while the file was open, merged but not in place yet, goes along to the new name."""
+        rest = "".join(f"\nline {n}\n" for n in range(9))
+        self.share("notes/open.md", "1\n\n2\n\n3\n" + rest)
+        write(self.b, "notes/open.md", "1 server\n\n2\n\n3\n" + rest)
+        sync.tick(self.b)
+        real = tree.replace
+        with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want, *same:
+                               (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name.lower() == "open.md" else real(b, new, target, want, *same)):
+            sync.tick(self.a)
+            write(self.a, "notes/open.md", "1\n\n2\n\n3 saved here\n" + rest)
+            sync.tick(self.a)
+            self.inRepo({"notes/open.md": None, "notes/Open.md": "1 server\n\n2 again\n\n3\n" + rest})
+            sync.tick(self.a)
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual(read(brain, "notes/Open.md"), "1 server\n\n2 again\n\n3 saved here\n" + rest)
+
+    def testALinkInThePlaceOfAWaitingFile(self):
+        """Its text was not in git: every turn failed from then on."""
+        self.share("notes/open.md", "1\n")
+        write(self.b, "notes/open.md", "1 server\n")
+        sync.tick(self.b)
+        real = tree.replace
+        with mock.patch.object(tree, "replace", side_effect=lambda b, new, target, want, *same:
+                               (_ for _ in ()).throw(PermissionError()) if b == self.a and target.name == "open.md" else real(b, new, target, want, *same)):
+            sync.tick(self.a)
+        (self.a / "notes/open.md").unlink()
+        try:
+            os.symlink("somewhere/else.md", self.a / "notes/open.md")
+        except OSError:
+            self.skipTest("this user may not make links")
+        self.meet()
+        self.assertFalse((sync.home(self.a) / tree.WAITING).exists())
+        for brain in (self.a, self.b):  # the link stays, the server's text is beside it
+            self.assertEqual(os.readlink(brain / "notes/open.md"), "somewhere/else.md")
+            self.assertEqual([read(brain, f"notes/{f.name}") for f in (brain / "notes").glob("open.conflict-*.md")], ["1 server\n"])
+
     def testAFixedNameThatAnotherFileHas(self):
         """git dropped notes/foo- without a word when notes/foo:/ got its name."""
         self.inRepo({"notes/foo:/a.md": "in the folder\n", "notes/foo-": "a file\n"})

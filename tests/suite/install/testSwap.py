@@ -204,6 +204,27 @@ class TestEveryStep(unittest.TestCase):
         for killed in (True, False):
             self.everyStep(again, lambda: self.deploy("2.0.0"), after, killed)
 
+    def testBlockedAfterAKillIsStillAMix(self):
+        """The try that repairs it is stopped by an open file: brain still knows that its files are of two versions."""
+        before, again = self.saved("1.0.0")
+        for repair in (lambda: self.deploy("2.0.0"), lambda: rollback.rollback(self.brain, None, False)):
+            again()
+            for at in range(100):
+                with Breaker(self.brain, at, True), self.assertRaises(Killed):
+                    self.deploy("2.0.0")
+                if update.unfinished(self.brain):
+                    break
+                again()
+            mix = tree(self.brain)
+            with mock.patch.object(swap, "write", side_effect=swap.Blocked("open in a program")), self.assertRaises(SystemExit):
+                repair()
+            self.assertEqual(differ(tree(self.brain), mix), [])
+            self.assertTrue(update.unfinished(self.brain))
+            repair()
+            self.assertIsNone(update.unfinished(self.brain))
+            for b in update.backups(self.brain):
+                self.assertEqual(differ(tree(b), before), [])
+
     def testRollbackOfEverythingKilledOrLockedAtEveryStep(self):  # B5
         old = self.make("1.0.0")
         self.make("1.0.0", "2.0.0")

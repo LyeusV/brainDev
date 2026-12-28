@@ -232,11 +232,12 @@ def system(brain: Path, src: Path) -> None:
     swap.check(brain, files)
     for copy in manifest.keep(brain, keep):
         print(f"note: your version of {copy.split('/', 2)[2]} is in {copy}")
+    cut = update.unfinished(brain)
     update.begun(brain, src)
     try:
         swap.write(brain, files, LAST)
     except (swap.Blocked, KeyboardInterrupt) as e:
-        if not getattr(e, "mixed", False):
-            update.finished(brain)  # everything is as it was
+        if not getattr(e, "mixed", False) and not cut:
+            update.finished(brain)  # everything is as it was: not a mix that an update left
         raise
     tidy(brain)

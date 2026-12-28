@@ -9,6 +9,8 @@ Update with `brain update`. New here? One command installs brain, see [Install](
 Fixed:
 - Agents: a message that was taken back while the connection was gone is taken back for good, not done later. An agent that ends while it asks leaves no open question behind. A computer whose clock jumps for a moment keeps its approved devices. On Linux nothing waits for ever when the connector is gone.
 - Without a connection: a note saved while new pictures were being fetched stays in the device's copy; a long note sent later is in the copy whole; "Do it anyway" for a deleted plan item works also when the browser had little room.
+- Sync: what you saved while a program held the note open is no longer lost when another computer changes only the upper and lower case of its name at that moment. A link in the place of a note that waits does not stop sync any more; emptying the trash during a sync is never taken for lost notes.
+- An update that was cut short is still known as cut short when the next try is stopped by an open file, so no backup is made of the half state.
 
 ## 0.35.0 (2026-12-28)
 
