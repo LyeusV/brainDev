@@ -151,7 +151,8 @@ class TestWork(Base):
         second = ask(1)  # the same command is not asked again, another one is
         self.assertEqual(second["title"], "ls")
         self.give("answer", session=s, ask=second["id"], option="deny", message="not now")
-        self.assertEqual(self.text(self.ended(s)), "[allow:][allow:][deny:The user looked at this and said no. The user's own words: not now]")
+        self.assertEqual(self.text(self.ended(s)), "[allow:][allow:][deny:The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT "
+                         "written to the file). To tell you how to proceed, the user said:\nnot now]")
         s = self.say("question;plan")
         q = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]
         self.give("answer", session=s, ask=q["id"], answers={"0": ["B"]})
@@ -587,7 +588,7 @@ class TestCuts(Base):
             with mock.patch.object(hub.Hub, "online", return_value=False):
                 self.ask("POST", "/api/agent/drop", {"id": first})
             self.give("answer", session=s, ask=ask, option="deny")
-        self.assertIn("said no", self.text(self.ended(s)))
+        self.assertIn("was rejected", self.text(self.ended(s)))
 
     def testAnotherComputerHasTheSession(self):
         self.run_()

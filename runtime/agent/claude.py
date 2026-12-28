@@ -218,8 +218,9 @@ def question(job: Job, q: dict, out: Path) -> None:
 def verdict(a: dict | None, data: dict) -> dict:
     if a and a.get("option") in ("allow", "always"):
         return {"behavior": "allow", "updatedInput": data}
-    said = (a or {}).get("message")  # Claude shows it to the model as an error: it must be clear whose words these are
-    return {"behavior": "deny", "message": f"The user looked at this and said no. The user's own words: {said}" if said else "The user looked at this and said no."}
+    said = (a or {}).get("message")  # the same words as in the terminal: the model knows them, and takes what follows for the user's
+    return {"behavior": "deny", "message": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT "
+            "written to the file). " + (f"To tell you how to proceed, the user said:\n{said}" if said else "STOP what you are doing and wait for the user to tell you how to proceed.")}
 
 
 # ---- sessions of the terminal ----
