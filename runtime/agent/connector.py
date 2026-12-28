@@ -1,0 +1,524 @@
+"""The program on the user's computer that takes work from the web page. It calls the server, nothing calls in:
+
+  ask()   one request that waits up to 25 seconds for orders (orders.py), again and again
+  tell()  what happened, each entry of the journals once and in order: the server says the last number it has, what comes after it goes
+  main()  every second: work that waits, the computer awake while an agent works, a new version of brain, switched off
+
+A cut connection changes nothing here: the agent goes on, the journal keeps it, and the server gets the rest later."""
+
+import base64
+import hashlib
+import importlib
+import json
+import os
+import re
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+import host
+from agent import folders, journal, keep, orders, service
+from agent.journal import short
+from agent.job import PLAIN, Failed, Job, find
+from core import features, fsUtil, hookSafe, lock, paths
+from devices import codes, connect
+
+DRIVERS = {"claude": "claude", "codex": "codex", "agy": "agy"}  # agent: its command; runtime/agent/<agent>.py
+OPTIONS_LIFE = 86400
+PART = 400_000  # bytes of entries in one request
+PIECE = 2_000_000  # bytes of a file in one request
+FULL_AGAIN = 600
+WAITS = (2, 4, 8, 15, 30, 60)
+TEXT = 200_000
+FILE_MAX = 20 * 1024 * 1024
+SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def driver(agent: str):
+    if agent not in DRIVERS or not (Path(__file__).parent / f"{agent}.py").is_file():
+        raise orders.Refused("noAgent")
+    return importlib.import_module(f"agent.{agent}")
+
+
+def installed() -> list[str]:
+    return [a for a, command in DRIVERS.items() if (Path(__file__).parent / f"{a}.py").is_file() and find(command)]
+
+
+class Connector:
+    def __init__(self, brain: Path):
+        self.brain, self.news, self.ending = Path(brain), threading.Event(), threading.Event()
+        self.book = journal.Journal(brain, self.news.set, 600)
+        self.dir, self.lock, self.since = self.book.dir, threading.RLock(), self.book.since()
+        self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
+        self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
+        self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
+        self.clock = None  # (the server's time, ours then without jumps)
+        for m in list(self.book.meta.values()):
+            said = self.book.read(m["id"])
+            begun = {e["order"] for e in said if e["t"] == "user" and "order" in e}
+            left = [q for q in m.get("queue", []) if q["id"] not in begun]
+            if m["state"] in ("running", "asks") or len(left) < len(m.get("queue", [])):  # it was ended in the middle of the work
+                self.book.set(m["id"], queue=left)
+                last = next((e for e in reversed(said) if e["t"] in ("user", "end") and not e.get("old")), {})
+                if last.get("t") == "end":  # it was over, only its state was not written any more
+                    self.book.set(m["id"], state={"done": "idle"}.get(last["how"], last["how"]))
+                    continue
+                self.close(m["id"])
+                self.book.add(m["id"], "end", how="failed", error="connectorEnded")
+                self.book.set(m["id"], state="failed")
+
+    def close(self, ident: str) -> None:
+        """Questions nobody can answer any more."""
+        asked = {}
+        for e in self.book.read(ident):
+            if e["t"] == "ask":
+                asked[e["id"]] = True
+            elif e["t"] == "answered":
+                asked.pop(e["id"], None)
+        for a in asked:
+            self.book.add(ident, "answered", id=a, by="", say="stopped")
+
+    def now(self) -> float:
+        """The server's time: a clock that jumps here ends no approval and deletes nothing."""
+        return self.clock[0] + time.monotonic() - self.clock[1] if self.clock else time.time()
+
+    # ---- orders ----
+    def take(self, conn: dict, sent: dict) -> None:
+        """Does one order, once, and keeps the answer for the server: "" or why not."""
+        ident = sent.get("id") if isinstance(sent, dict) else None
+        if not isinstance(ident, str) or ident in self.done:
+            return
+        if (was := self.book.taken(ident)) is not None:
+            self.done[ident] = was
+            return
+        try:
+            order, name = orders.check(self.brain, conn["machine"], self.since, sent, self.now(), conn)
+            if order["id"] != ident:
+                raise orders.Refused("badInput")
+            do = getattr(self, f"do_{order.get('kind')}", None)
+            if not do:
+                raise orders.Refused("badInput")
+            do(order, name)
+            self.done[ident] = ""
+        except orders.Refused as e:
+            self.done[ident] = str(e)
+            if str(e) == "notApproved":
+                return  # not written down: approved later, it may be sent again
+        except Exception as e:  # noqa: BLE001  one order must not end the connector
+            hookSafe.record("agent.order", e)
+            self.done[ident] = "failed"
+        self.book.take(ident, self.done[ident])
+
+    def session(self, order: dict) -> dict:
+        m = self.book.meta.get(order.get("session"))
+        if not m:
+            raise orders.Refused("noSession")
+        return m
+
+    def chosen(self, order: dict, agent: str) -> dict:
+        """model, effort and mode: only what the agent offers, they become arguments of its command."""
+        out = {k: order.get(k) or "" for k in ("model", "effort", "mode")}
+        if not all(isinstance(v, str) and (not v or PLAIN.fullmatch(v) and v[0] != "-") for v in out.values()):
+            raise orders.Refused("badInput")
+        if out["mode"] and out["mode"] not in [m["id"] for m in self.optionsOf(agent).get("modes", [])]:
+            raise orders.Refused("noMode")
+        return out
+
+    def place(self, given: dict) -> tuple[str, str]:
+        agent, cwd = given.get("agent"), given.get("cwd")
+        driver(agent)
+        if not folders.allowed(self.brain, cwd):
+            raise orders.Refused("noFolder")
+        return agent, cwd
+
+    def do_send(self, order: dict, name: str) -> None:
+        text, new, files = order.get("text"), order.get("new"), order.get("files") or []
+        if not isinstance(text, str) or len(text) > TEXT or not isinstance(files, list) or not text.strip() and not files or "session" not in order:
+            raise orders.Refused("badInput")
+        for f in files:
+            if not isinstance(f, dict) or not isinstance(f.get("name"), str) or not isinstance(f.get("sha"), str) or not SHA.fullmatch(f["sha"]) \
+                    or not isinstance(f.get("size"), int) or not 0 <= f["size"] <= FILE_MAX:
+                raise orders.Refused("badInput")
+        m = self.book.meta.get(order["session"])
+        if m is None and not isinstance(new, dict):
+            raise orders.Refused("noSession")
+        agent, cwd = self.place(new if m is None else m)
+        choice = self.chosen(order, agent)
+        with self.lock:
+            if m is None:
+                m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
+            line = m.get("queue", [])
+            if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
+                self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])
+
+    def do_unsend(self, order: dict, name: str) -> None:
+        with self.lock:
+            m = self.session(order)
+            left = [q for q in m.get("queue", []) if q["id"] != order.get("order")]
+            if len(left) == len(m.get("queue", [])):
+                raise orders.Refused("tooLate")
+            self.book.set(m["id"], queue=left)
+
+    def do_answer(self, order: dict, name: str) -> None:
+        job, answers = self.jobs.get(self.session(order)["id"]), order.get("answers")
+        out = {k: order[k] for k in ("option", "message") if isinstance(order.get(k), str)}
+        if isinstance(answers, dict):
+            out["answers"] = {k: [str(x) for x in v] for k, v in answers.items() if isinstance(v, list)}
+        say = out.get("message") or "; ".join(", ".join(v) for v in out.get("answers", {}).values()) or out.get("option", "")
+        if not job or not isinstance(order.get("ask"), str) or not job.answer(order["ask"], out, name, short(say, 300)):
+            raise orders.Refused("tooLate")
+
+    def do_stop(self, order: dict, name: str) -> None:
+        job = self.jobs.get(self.session(order)["id"])
+        if job and order.get("turn") in (None, "", job.turn):  # not the next one, when it comes late
+            job.stop()
+
+    def do_forget(self, order: dict, name: str) -> None:
+        m = self.session(order)
+        with self.lock:
+            if m["id"] in self.jobs:
+                raise orders.Refused("works")
+            self.book.drop(m["id"])
+            self.always.pop(m["id"], None)
+
+    def do_look(self, order: dict, name: str) -> None:
+        agent, cwd = self.place(order)
+
+        def look() -> None:
+            try:
+                known = {m.get("native") for m in self.book.meta.values() if m["agent"] == agent}
+                out = {"past": [p for p in driver(agent).past(cwd) if p["native"] not in known]}
+            except Exception as e:  # noqa: BLE001
+                out = {"error": str(e)[:300] or type(e).__name__}
+            self.looks[order["id"]] = out
+            self.news.set()
+        threading.Thread(target=look, daemon=True).start()
+
+    def do_open(self, order: dict, name: str) -> None:
+        agent, cwd = self.place(order)
+        native, d = order.get("native"), driver(agent)
+        if not isinstance(native, str) or not PLAIN.fullmatch(native) or native[0] == "-" or "session" not in order or "/" in native:
+            raise orders.Refused("badInput")
+        said = d.history(cwd, native)
+        if not said:
+            raise orders.Refused("noSession")
+        with self.lock:
+            if order["session"] in self.book.meta:
+                return
+            title = next((t for k, t in said if k == "user"), "")
+            m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(title), native=native, model="", effort="", mode="")
+            for n, (kind, text) in enumerate(said):
+                self.book.add(m["id"], kind, **({"text": text, "old": True} if kind == "user" else {"id": f"old{n}", "add": text}))
+
+    # ---- work ----
+    def begin(self) -> None:
+        """A session with a waiting message and no agent at work gets one. What a device gave ends with its approval."""
+        conn = connect.read(self.brain)
+        known = codes.approved(self.brain, self.now(), conn) if conn else None
+        for job in list(self.jobs.values()) if known is not None else ():
+            if job.device not in known:
+                job.stop()
+        for m in list(self.book.meta.values()):
+            with self.lock:
+                if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set():
+                    continue
+                q = m["queue"][0]
+                if known is None:
+                    continue
+                if q["device"] not in known:
+                    self.book.set(m["id"], queue=m["queue"][1:], state="failed")
+                    self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"])
+                    self.book.add(m["id"], "end", how="failed", error="notApproved")
+                    continue
+                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
+                job.always = self.always.setdefault(m["id"], set())
+                self.book.add(m["id"], "user", text=q["text"], files=[f["name"] for f in q["files"]], by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
+                self.book.set(m["id"], queue=m["queue"][1:], state="running", **{k: q[k] for k in ("model", "effort", "mode")})
+            threading.Thread(target=self.work, args=(job, m, q), daemon=True).start()
+
+    def work(self, job: Job, m: dict, q: dict) -> None:
+        how, error = "done", ""
+        try:
+            job.files = [self.fetch(m["id"], q["id"], f, job) for f in q["files"]]
+            d = driver(m["agent"])
+            if not folders.allowed(self.brain, m["cwd"]):
+                raise Failed("noFolder")
+            if job.native and d.openElsewhere(job.native):
+                a = job.ask("elsewhere", options=[{"id": "go", "kind": "allow"}, {"id": "no", "kind": "deny"}])
+                if not a or a.get("option") != "go":
+                    job.stop()
+            if not job.stopped.is_set():
+                d.run(job)
+        except (Failed, orders.Refused) as e:
+            how, error = "failed", str(e)
+        except Exception as e:  # noqa: BLE001  the session says so, the connector goes on
+            hookSafe.record("agent.work", e)
+            how, error = "failed", f"{type(e).__name__}: {e}"[:500]
+        finally:
+            try:
+                job.kill()
+                if job.stopped.is_set():
+                    how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
+                job.add("end", how=how, **({"error": error} if error else {}))
+            finally:
+                with self.lock:
+                    self.book.set(m["id"], state={"done": "idle"}.get(how, how))
+                    del self.jobs[m["id"]]
+
+    def fetch(self, session: str, order: str, f: dict, job: Job) -> str:
+        """A file that came with a message, from the server; what the device signed is its hash."""
+        clean = re.sub(r"[^\w. -]", "_", os.path.basename(f["name"].replace("\\", "/"))).strip(". ")[-80:] or "file"
+        path = self.dir / "files" / session / f"{order[:8]}-{f['sha'][:6]}-{clean}"
+        if path.is_file() and path.stat().st_size == f["size"]:
+            return str(path)
+        data, tries = b"", 0
+        while len(data) < f["size"]:
+            if job.stopped.is_set():
+                raise Failed("")
+            conn = connect.read(self.brain)
+            try:
+                got = connect.ask(conn, "agentFile", {"sha": f["sha"], "at": len(data), "size": PIECE}, 60) if conn else {}
+                piece = base64.b64decode(got.get("data", ""))
+            except connect.LinkError as e:
+                if e.code != "offline" or tries > 40:
+                    raise Failed("noFile") from None
+                tries += 1
+                self.ending.wait(5)
+                continue
+            if not piece:
+                raise Failed("noFile")
+            data += piece
+        if hashlib.sha256(data).hexdigest() != f["sha"]:
+            raise Failed("noFile")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fsUtil.atomicWrite(path, data)
+        return str(path)
+
+    # ---- what the agents offer ----
+    def optionsOf(self, agent: str) -> dict:
+        with self.lock:
+            if not self.options:
+                self.options = journal.load(self.dir / "options.json", {})
+            found = self.options.get(agent)
+            if not isinstance(found, dict):
+                try:
+                    found = {**driver(agent).options(str(self.brain)), "at": int(time.time())}
+                except (Failed, OSError, ValueError, KeyError, TypeError) as e:
+                    hookSafe.record(f"agent.{agent}", e)
+                    return {}
+                self.options[agent] = found
+                self.keepOptions()
+            return found
+
+    def keepOptions(self) -> None:
+        try:
+            journal.save(self.dir / "options.json", self.options)
+        except OSError:
+            pass  # only a copy, so the next start need not ask the agents
+
+    def refresh(self) -> None:
+        """Models change: once a day, asked in the background."""
+        for agent in installed():
+            if time.time() - self.optionsOf(agent).get("at", 0) > OPTIONS_LIFE:
+                try:
+                    found = {**driver(agent).options(str(self.brain)), "at": int(time.time())}
+                except Exception as e:  # noqa: BLE001  the old list stays; again tomorrow
+                    hookSafe.record(f"agent.{agent}", e)
+                    found = {**self.optionsOf(agent), "at": int(time.time())}
+                with self.lock:
+                    self.options[agent] = found
+                    self.keepOptions()
+        self.fullAt = 0
+        self.news.set()
+
+    def about(self) -> dict:
+        return {"since": self.since, "folders": folders.all(self.brain),
+                "agents": [{"id": a, "name": driver(a).NAME, **{k: v for k, v in self.optionsOf(a).items() if k != "at"}} for a in installed()]}
+
+    # ---- the server ----
+    def public(self, m: dict) -> dict:
+        out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state")}
+        return {**out, "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"])} for q in m.get("queue", [])]}
+
+    def askOnce(self, conn: dict) -> None:
+        """Orders. The results of the ones before go with it, until the server has them."""
+        if not self.book.settle():  # not on the disk yet: the server keeps its orders until they are
+            self.ending.wait(1)
+        results = dict(self.done) if self.book.settle() else {}
+        answer = connect.told(self.brain, connect.ask(conn, "agent", {"done": results}))
+        for k in results:
+            self.done.pop(k, None)
+        if isinstance(answer.get("now"), int):
+            self.clock = (answer["now"], time.monotonic())
+        if answer.get("server") != self.server:  # another one, or it lost what it had
+            self.server, self.fullAt = answer.get("server"), 0
+            self.news.set()
+        fresh = connect.read(self.brain) if answer.get("orders") else None
+        if answer.get("orders") and not fresh:  # held for a moment: they come again
+            self.ending.wait(1)
+            return
+        for sent in answer.get("orders", []):
+            self.take(fresh, sent)
+        if answer.get("orders"):
+            self.begin()
+
+    def tellOnce(self, conn: dict) -> bool:
+        """True: there is more to tell."""
+        now, meet = time.time(), bool(self.began)
+        full = meet or now - self.fullAt > FULL_AGAIN
+        metas = {i: self.public(m) for i, m in list(self.book.meta.items())}
+        changed = metas if full else {i: p for i, p in metas.items() if self.said.get(i) != p}
+        gone = [i for i in self.said if i not in metas]
+        body, room, more = {"sessions": [{**p, "at": self.book.meta[i]["at"]} for i, p in changed.items() if i in self.book.meta], "gone": gone, "events": {}}, PART, False
+        for i in metas if not meet else ():  # first which numbers the server has
+            last = self.book.meta[i]["last"] if i in self.book.meta else 0
+            if self.sent.get(i, 0) >= last:
+                continue
+            if room <= 0:
+                more = True
+                break
+            entries = self.book.read(i, self.sent.get(i, 0), room)
+            if entries:
+                body["events"][i] = {"after": self.sent.get(i, 0), "entries": entries}
+                room -= sum(len(json.dumps(e, ensure_ascii=False).encode("utf-8", "replace")) for e in entries)
+                more = more or entries[-1]["n"] < last
+        looks = dict(self.looks)
+        if not (body["sessions"] or gone or body["events"] or looks or full):
+            return False
+        if full:
+            if now - self.greeted > FULL_AGAIN:  # which devices are approved here: the page shows it, and names those that are gone there
+                connect.hello(self.brain, conn)
+                self.greeted = now
+            body.update(self.about(), all=True)
+        answer = connect.told(self.brain, connect.ask(conn, "agentNews", {**body, "looks": looks}))
+        if full:
+            self.fullAt = now
+        self.said = {**({} if full else {k: v for k, v in self.said.items() if k not in gone}), **changed}
+        for k in looks:
+            self.looks.pop(k, None)
+        for i, n in (answer.get("last") or {}).items():
+            if i in self.book.meta and isinstance(n, int):
+                if n > self.began.get(i, n) and not self.book.shift(i, self.began[i], n - self.began[i]):  # lines lost here (a power cut) that the server has
+                    self.ending.wait(1)
+                    return True
+                self.began.pop(i, None)
+                self.sent[i] = n
+        if meet:
+            self.began = {}
+        return more or meet
+
+    def loop(self, once, pause) -> None:
+        """once(conn) for ever; no connection: later again."""
+        tries = 0
+        while not self.ending.is_set():
+            conn = connect.read(self.brain)
+            try:
+                if conn:
+                    once(conn)
+                    if tries:
+                        self.fullAt = 0
+                    tries = 0
+                    self.say("")
+                    pause()
+                    continue
+                self.say("notConnected")
+            except connect.LinkError as e:
+                self.say(connect.why(e, conn))
+            except Exception as e:  # noqa: BLE001
+                hookSafe.record("agent.connector", e)
+            self.ending.wait(WAITS[min(tries, len(WAITS) - 1)])
+            tries += 1
+
+    def say(self, error: str) -> None:
+        if error != self.__dict__.get("error"):
+            try:
+                journal.save(self.dir / service.INFO, {"pid": os.getpid(), "error": error})
+                self.error = error
+            except OSError:
+                pass  # at the next turn
+
+    def afterTold(self) -> None:
+        if not self.news.is_set():
+            self.news.wait(5)
+        self.news.clear()
+        self.ending.wait(0.25)  # several quick entries go together
+
+    def tellAll(self, conn: dict) -> None:
+        while self.tellOnce(conn):
+            pass
+
+    # ---- the clock ----
+    def run(self, step: float = 1) -> str:
+        """Until it is stopped; returns why."""
+        code, tidied, cleaned = version(self.brain), 0.0, 0.0
+        for once, pause in ((self.askOnce, lambda: None), (self.tellAll, self.afterTold)):
+            threading.Thread(target=self.loop, args=(once, pause), daemon=True).start()
+        try:
+            while True:
+                try:
+                    if (self.dir / service.STOP).exists() or self.ending.is_set():
+                        return "stopped"
+                    if not self.dir.exists() or features.isOff(self.brain, "agent"):
+                        return "off"
+                    if not self.jobs and version(self.brain) not in (None, code) and self.book.settle():
+                        return "new code"
+                    self.book.settle()
+                    self.begin()
+                    keep.awake(bool(self.jobs))
+                    if time.time() - tidied > 6 * 3600:
+                        tidied = time.time()
+                        threading.Thread(target=self.refresh, daemon=True).start()
+                    if self.clock and tidied > cleaned and abs(self.now() - time.time()) < 86400:
+                        cleaned = tidied
+                        self.book.tidy(self.now())
+                except Exception as e:  # noqa: BLE001  a file not to be read for a moment
+                    hookSafe.record("agent.clock", e)
+                self.ending.wait(step)
+        finally:
+            self.ending.set()
+            for job in list(self.jobs.values()):
+                job.stop()
+            end = time.monotonic() + 15
+            while self.jobs and time.monotonic() < end:
+                time.sleep(0.1)
+            while not self.book.settle() and time.monotonic() < end:
+                time.sleep(0.1)
+            keep.awake(False)
+
+
+def version(brain: Path) -> str | None:
+    try:
+        return (Path(brain) / paths.RUNTIME_DIR / "version.txt").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def main(brain: Path) -> int:
+    """brain agent run"""
+    if why := service.refuse():
+        print(f"error: {why}", file=sys.stderr)
+        return 1
+    where = journal.home(brain)
+    where.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        where.chmod(0o700)  # what was said is for this user only
+    try:
+        with lock.heldPath(where / service.LOCK, 3):
+            fsUtil.unlink(where / service.STOP) if (where / service.STOP).exists() else None
+            keep.endTogether()
+            c = Connector(brain)
+            signal.signal(signal.SIGTERM, lambda *_: c.ending.set())
+            why = c.run()
+    except lock.Busy:
+        why = "runs already"
+    if sys.stdout and sys.stdout.isatty():
+        print(f"connector: {why}")
+    if why == "new code":
+        if host.MANAGED:
+            return 75  # systemd starts it again
+        host.startService(service.name(brain), service.args(brain, "run"))
+    return 0

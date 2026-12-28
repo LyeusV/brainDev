@@ -49,29 +49,32 @@ def unitEscape(text: str) -> str:
     return text.replace("%", "%%").replace("$", "$$")
 
 
-def unitTexts(name: str, runArgs: list[str], hours: int) -> dict[str, str]:
+ABOUT = "brain sync service (brain sync service off removes it)"
+
+
+def unitTexts(name: str, runArgs: list[str], hours: int, about: str = ABOUT) -> dict[str, str]:
     """The service: restarted on a crash or new code (exit 75), not after a normal leave (sync off, manual);
     SIGTERM lets the running turn finish (KillMode=mixed: git children are not killed first).
     PATH of the installing shell, so git and rclone in ~/.local/bin are found."""
     command = " ".join(f'"{unitEscape(a)}"' for a in [sys.executable, *runArgs])
     path = unitEscape(os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"))
     return {
-        f"{name}.service": (f"# brain rev {SERVICE_REV}\n[Unit]\nDescription=brain sync service (brain sync service off removes it)\n"
+        f"{name}.service": (f"# brain rev {SERVICE_REV}\n[Unit]\nDescription={about}\n"
                             f"Wants=network-online.target\nAfter=network-online.target\n\n"
                             f"[Service]\nExecStart={command}\nEnvironment=\"PATH={path}\"\nRestart=on-failure\n"
                             f"RestartSec=10\nKillMode=mixed\nTimeoutStopSec=120\n\n"
                             f"[Install]\nWantedBy=default.target\n"),
-        f"{name}.timer": (f"# brain rev {SERVICE_REV}\n[Unit]\nDescription=brain sync safety check every {hours} h: starts the service if it stopped\n\n"
+        f"{name}.timer": (f"# brain rev {SERVICE_REV}\n[Unit]\nDescription=safety check every {hours} h: {about}\n\n"
                           f"[Timer]\nOnCalendar=*-*-* 00/{hours}:00:00\nPersistent=true\nUnit={name}.service\n\n"
                           f"[Install]\nWantedBy=timers.target\n"),
     }
 
 
-def installService(name: str, runArgs: list[str], ensureArgs: list[str], hours: int, workDir: Path) -> None:
+def installService(name: str, runArgs: list[str], ensureArgs: list[str], hours: int, workDir: Path, about: str = ABOUT) -> None:
     """Write (or rewrite) the service and its safety timer, enable both and start them."""
     d = unitDir()
     d.mkdir(parents=True, exist_ok=True)
-    for file, text in unitTexts(name, runArgs, hours).items():
+    for file, text in unitTexts(name, runArgs, hours, about).items():
         (d / file).write_text(text, encoding="utf-8")
     systemctl("daemon-reload")
     for unit in (f"{name}.service", f"{name}.timer"):

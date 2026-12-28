@@ -71,6 +71,8 @@ export const api = {
   /** A picture for a note, under the name this page gave it (file.name). id: sent again, it is kept once. */
   attach: (file: File, isPrivate: boolean, id: string) =>
     call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name: file.name, as: file.name, id, private: isPrivate ? "1" : "" }), file, fileMs(file)),
+  /** A file as it is, to a part of its own (features/). */
+  send: <T = any>(path: string, file: File) => call<T>("POST", path, file, fileMs(file)),
   upload: <T = any>(file: File, query: Record<string, string>) =>
     call<T>("POST", "/api/capture/upload?" + new URLSearchParams({ ...query, name: file.name }), file, fileMs(file)),
 };

@@ -68,15 +68,15 @@ def post(endpoint: str, private: str) -> int:
         return 0
 
 
-def tell(brain: Path, kind: str, title: str, text: str = "", machine: str = "", skip: str = "", op: str = "", at: int | None = None) -> bool:
-    """Write the notice down and wake the devices, in the background. op: the same one again is told once."""
+def tell(brain: Path, kind: str, title: str, text: str = "", machine: str = "", skip: str = "", op: str = "", at: int | None = None, to: str = "") -> bool:
+    """Write the notice down and wake the devices, in the background. op: the same one again is told once. to: the screen a tap opens."""
     now = int(time.time())
     with store.edit(brain) as data:
         if op and any(n.get("op") == op for n in data["notices"]):
             return True
         data["seq"] += 1
         data["notices"] = [n for n in data["notices"] if n["got"] > now - KEEP_DAYS * 86400][-KEEP + 1:]
-        data["notices"].append({"seq": data["seq"], "kind": kind, "title": title, "text": text, "machine": machine, "skip": skip, "op": op,
+        data["notices"].append({"seq": data["seq"], "kind": kind, "title": title, "text": text, "machine": machine, "skip": skip, "op": op, "to": to,
                                 "at": at or now, "got": now})
         wake = [(k, d["push"]) for k, d in data["devices"].items() if d.get("push") and k != skip]
     if wake:

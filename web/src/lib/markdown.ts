@@ -31,8 +31,8 @@ export function render(text: string, from = "", front = true): string {
   source = from;
   const html = marked.parser(keepGaps(marked.lexer(prepare(text, front))));
   // no style sheets and no popovers: they reach out of the note (inline styles stay inside it: .md in app.css)
-  return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"], FORBID_TAGS: ["style"],
-    FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus"] });
+  return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"], FORBID_TAGS: ["style", "map", "area"],
+    FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus", "usemap", "srcset", "poster", "background"] });
 }
 
 /** A picture's address in a note is a file of the brain; one on the web stays as written (the page loads nothing from there). */
@@ -77,4 +77,5 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "IMG") picture(node);
   if (node.tagName === "INPUT" && !node.hasAttribute("data-task")) node.setAttribute("disabled", "");  // task boxes: Notes flips the line on click
   if (node.tagName === "A") link(node);
+  if (node.tagName === "a") { node.removeAttribute("href"); node.removeAttribute("xlink:href"); }  // in a drawing (SVG): it would leave the page in this tab
 });

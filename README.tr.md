@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.34.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.35.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -332,10 +332,11 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `web [--port N] [--readOnly] [--noBrowser]` | beyni tarayıcıda açar (yalnız 127.0.0.1, tek kullanımlık bağlantı); `--noBrowser`: bağlantıyı yazar |
 | `web --status` / `web --stop` | çalışıyor mu / kapat |
 | `web --server [--host H]` | sunucu biçimi, Cloudflare Access arkasında (konteyner kullanır) |
-| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify`, `panel` |
+| `feature list` / `feature on\|off <ad>` | varsayılanı kapalı parçalar: `notify`, `panel`, `agent` |
 | `connect <adres>` / `connect status` / `connect off` | bu bilgisayar ve sunucudaki sayfan |
 | `device add` / `list` / `remove <ad>` | bir telefonu ya da tarayıcıyı kodla bu bilgisayar için onayla |
 | `notify after <dakika>` / `test` / `status` | ajanın işi kaç dakikadan sonra haber verilir |
+| `agent status` / `agent folder [add\|remove <yol>]` | bu bilgisayarın ajanları web sayfasında: durum, çalışabilecekleri klasörler |
 | `sync` / `sync now` | şimdi çek + gönder |
 | `sync now restore` / `sync now deleted` | çok sayıda not kaybolduğu için eşitleme durduysa: geri koy / bilerek silindi (kopyaları `trash/`e gider) |
 | `sync init <repo>` / `sync on` / `sync off` | ilk makine / kopyada aç / kapat |
@@ -368,6 +369,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 | Eşitleme servisi | `brain sync on` (kendisi kurar) | `brain sync off` / `mode manual` | eşitleme açılınca açık | Görev Zamanlayıcı / systemd |
 | Drive yedeği | `brain sync drive set gdrive:brain` | `brain sync drive off` | kapalı | Drive'da klasör |
 | Bildirimler (sunucu biçimi) | `brain feature on notify`, `brain connect <adres>` | `brain feature off notify`, `brain connect off` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\` |
+| Telefondan ajan (sunucu biçimi) | `brain feature on agent`, `brain connect <adres>`, `brain device add` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\` |
 | Kendi panelin (web sayfası) | `brain feature on panel` | `brain feature off panel` | kapalı | - (beyinde `panels/`) |
 | Web sunucu biçimi | [Sunucu](#eşitleme-ve-sunucu) | `docker compose down` | - | sunucu |
 | Obsidian | [Obsidian](#kullanım) | - | - | beyinde `.obsidian/` |
@@ -527,6 +529,40 @@ brain connect https://brain.example.com
 - **Anahtar** o bilgisayarda `%LOCALAPPDATA%\brain\connect\` içinde durur, eşitlenmez ve yalnız bilgisayarların kullandığı adresi açar: sayfayı da notları da açmaz.
 - **Cihazlar** (Ayarlar): sayfayı açan her tarayıcı, dışarı alınamayan bir anahtar üretir. 90 günlük kayıt sunucudadır, beyinde değil.
 - **Sınırlar:** Cloudflare girişini geçemeyen bize hiç ulaşmaz ve bu kayıtta görünmez; onlar Cloudflare'in kendi Access kaydındadır. Kilidi açık telefonunu tutan biri senden ayırt edilemez. Kaybolan telefonu Ayarlar > Cihazlar'dan çıkar, girişini de Cloudflare'de bitir (Access > kullanıcın > revoke).
+</details>
+
+<details>
+<summary><b>Telefondan ajan</b> (sunucu biçimi)</summary>
+
+Web sayfası kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye iş verir, onların kendi uygulamaları gibi: `brain feature on agent`, sonra menüde "Ajanlar". O bilgisayardaki küçük bir program sunucuna iş var mı diye sorar ve ajanın değiştirilmemiş kendi komutunu senin kendi girişinle başlatır; brain o girişi okumaz, taşımaz. Sayfanın konteyneri hiçbir şey başlatmaz.
+
+```
+# önce: Bildirimler'in 1-3 ve 5. adımları (service token, brain connect)
+brain feature on agent             # ajanları iş alacak her bilgisayarda
+brain device add                   # kod gösterir: telefonda Ayarlar > Cihazlar'a yaz
+brain agent folder add ~/code/shop # başka klasörler; beyin ve bağlı projeler zaten var
+brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
+```
+
+- **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
+- **İzinler** ajanın kendi modlarıdır, her oturumda seçilir; seçilmezse ajanın kendi ayarı geçerlidir. "Bütün izinleri atla" hiçbir zaman varsayılan değildir, bir kez daha sorar ve hep görünür: ajan sormadan komut çalıştırır, dosya değiştirir.
+- **Bağlantı kesilirse** iş sürer, kalanı sonra gelir. Kapalı bilgisayara yazılan mesaj en çok 7 gün bekler, çıkarılabilir.
+- **Terminaldeki oturumlar** sürdürülebilir. Claude'da orada hâlâ açıksa uyarır; Codex ve Antigravity bunu söylemez, önce orada kapat.
+- **Uyku:** ajan çalışırken bilgisayar uykuya geçmez. Kapanan kapak ya da biten pil yine durdurur. İş sırasında bilgisayar yeniden başlarsa oturum bunu söyler, sonraki mesajınla sürer.
+- **Sunucuda:** root olarak çalışmaz. `sudo` parola sormuyorsa (`sudo -n true` hata vermez) uyarır, çünkü ajan o zaman bütün sunucuyu değiştirebilir. Ayrı bir kullanıcı daha iyi:
+
+```
+sudo adduser agent                      # sudo ve docker grubunda olmasın
+sudo loginctl enable-linger agent       # çıkıştan sonra da sürer
+sudo machinectl shell agent@            # o kullanıcıyla gerçek giriş; gerisi orada
+git clone git@github.com:<user>/brain.git ~/brain && python3 ~/brain/.brain/brain.py setup && brain sync on
+claude auth login                       # kendi ajan girişi
+brain connect https://brain.example.com
+brain feature on agent && brain device add
+```
+
+- **Sınırlar:** ajan, okuduğu bir metin öyle dediği için de izinlerinin yettiğini yapabilir. Kilidi açık, onaylı telefonunu tutan biri iş verebilir: kaybolan telefonu Ayarlar > Cihazlar'dan ya da bilgisayarda `brain device remove` ile çıkar.
+- **Kullanım koşulları:** brain ajanların yayımlanmış programlarını belgelenmiş yollarıyla çalıştırır (`claude -p`, `codex app-server`, `agy acp`). Aboneliğinin hangi kullanıma izin verdiğini her sağlayıcı kendisi yazar.
 </details>
 
 <details>

@@ -30,9 +30,9 @@ def proof(code: str, machine: str, pub: str, nonce: str) -> str:
     return hmac.new(key, pub.encode(), hashlib.sha256).hexdigest()
 
 
-def approved(brain: Path, now: float | None = None) -> dict:
-    """{device id: {pub, name, since, used}} of this computer, without those nobody used."""
-    found = (connect.read(brain) or {}).get("approved")
+def approved(brain: Path, now: float | None = None, conn: dict | None = None) -> dict:
+    """{device id: {pub, name, since, used}} of this computer, without those nobody used. conn: its connection, read already."""
+    found = (conn or connect.read(brain) or {}).get("approved")
     now = now or time.time()
     return {k: d for k, d in found.items() if isinstance(d, dict) and now - d.get("used", 0) < UNUSED} if isinstance(found, dict) else {}
 
@@ -89,8 +89,8 @@ def add(brain: Path) -> int:
         print(f"locked after {TRIES} wrong codes: try again in {left // 60 + 1} min")
         return 1
     from core import features  # noqa: PLC0415
-    if not features.there("agent"):
-        print("Note: nothing asks for an approval yet, notifications work without it. It is for giving agents work from the phone, in a later version.")
+    if not features.isOn(brain, "agent"):
+        print("Note: an approval is for giving this computer's agents work from the phone, and that is off here (brain feature on agent). Notifications work without it.")
     code, end, this = newCode(), time.monotonic() + LIFE, {"run": secrets.token_hex(8), "new": True}
     print(f"Code: {code[:4]}-{code[4:]}\nOn the phone: Settings > Devices > {conn['name']}, type it there. It is good for "
           f"{LIFE // 60} minutes; Ctrl+C stops.", flush=True)

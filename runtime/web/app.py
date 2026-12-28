@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import html
 import json
+import re
 import secrets
 import threading
 import urllib.parse
@@ -27,6 +28,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 from core import features, fsUtil, lock, settings
+from core.fsUtil import wellFormed
 from search import index
 from web import caller, once, security
 from web.panels import PANELS, files
@@ -36,9 +38,10 @@ from web.store import NotAllowed
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = "index.html"
 MAX_BODY = 1_100_000  # a note up to ~1 MB from the editor
-UPLOADS = ("/api/capture/upload", "/api/files/attach")  # the only POSTs whose body is a file, not JSON; its name ...: the query
+UPLOAD = re.compile(r"/api/(?:[a-z]+/upload|files/attach)")  # the only POSTs whose body is a file, not JSON; its name ...: the query
 RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
+MAX_LINK = 8_000_000  # what a computer of the user sends at once
 MAX_UPLOAD = 20 * 1024 * 1024  # like `brain capture <file>` without --yes; everything in the brain is synced by git
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; "
@@ -59,7 +62,9 @@ TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf
 
 
 def maxBody(target: str) -> int:
-    return MAX_UPLOAD if target.partition("?")[0] in UPLOADS else MAX_BODY
+    if target.startswith(LINK):
+        return MAX_LINK
+    return MAX_UPLOAD if UPLOAD.fullmatch(target.partition("?")[0]) else MAX_BODY
 
 
 @dataclass
@@ -81,15 +86,6 @@ class Request:
 
 def noNumber(word: str):
     raise ValueError(word)  # NaN and Infinity: Python reads them, no browser does
-
-
-def wellFormed(data):
-    """The JSON of a page with half characters (an emoji cut in two) replaced: they fit in no file."""
-    if isinstance(data, str):
-        return data if data.isascii() else data.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
-    if isinstance(data, list):
-        return [wellFormed(x) for x in data]
-    return {wellFormed(k): wellFormed(v) for k, v in data.items()} if isinstance(data, dict) else data
 
 
 def cookies(h) -> dict:
@@ -230,10 +226,11 @@ class Web:
             data = wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
-        if not isinstance(data, dict) or action not in link.ACTIONS:
-            return self.fail(400 if action in link.ACTIONS else 404, "badBody" if action in link.ACTIONS else "notFound")
+        actions = {**link.ACTIONS, **features.links(self.store.brain)}
+        if not isinstance(data, dict) or action not in actions:
+            return self.fail(400 if action in actions else 404, "badBody" if action in actions else "notFound")
         caller.put(h, trusted=True, service=service)
-        return self.route(lambda: link.ACTIONS[action](self.store, data))
+        return self.route(lambda: actions[action](self.store, data))
 
     def get(self, h, path: str, query: dict, who) -> Response:
         server = self.access is not None
@@ -336,13 +333,13 @@ class Web:
             if h.get("origin") is None:
                 return self.fail(403, "noOrigin")
             csrfOk = self.gate.csrfOk(who, h)
-        kind = "application/octet-stream" if path in UPLOADS else "application/json"
+        kind = "application/octet-stream" if UPLOAD.fullmatch(path) else "application/json"
         if (h.get("content-type") or "").split(";")[0].strip().lower() != kind:
             return self.fail(415, "notJson")
         if not csrfOk:
             return self.fail(403, "badCsrf")
         try:
-            data = {**query, "bytes": body} if path in UPLOADS else wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
+            data = {**query, "bytes": body} if UPLOAD.fullmatch(path) else wellFormed(json.loads(body.decode("utf-8") or "{}", parse_constant=noNumber))
         except (UnicodeDecodeError, ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):

@@ -3,7 +3,7 @@
   host.PYTHON              command that runs Python in hook files ("python" on Windows, "python3" elsewhere)
   host.alive(pid)          the process still runs
   host.detach(args)        start a background process that outlives the caller (no window)
-  host.installService(name, runArgs, ensureArgs, hours, workDir) / removeService(name) / serviceInstalled(name)
+  host.installService(name, runArgs, ensureArgs, hours, workDir, about) / removeService(name) / serviceInstalled(name)
   host.startService(name, runArgs) / restartService(name)
                            the background sync service and its safety check (logon/boot and every few hours):
                            Task Scheduler + a pythonw process (Windows), systemd user service + timer (Linux)

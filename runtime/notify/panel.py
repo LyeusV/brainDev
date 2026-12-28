@@ -22,7 +22,7 @@ def data(st, query: dict) -> dict:
     items = [n for n in d["notices"] if n["seq"] > after and n.get("skip") != query["device"]]
     plain = device.get("detail", True)
     return {"seq": d["seq"], "lang": device.get("lang", "en"), "more": max(0, len(items) - MOST),
-            "items": [{k: n.get(k, "") for k in (("seq", "kind", "at", "title", "text", "machine") if plain else ("seq", "kind", "at"))} for n in items[-MOST:]]}
+            "items": [{k: n.get(k, "") for k in (("seq", "kind", "at", "title", "text", "machine") if plain else ("seq", "kind", "at"))} | ({"to": n["to"]} if n.get("to") else {}) for n in items[-MOST:]]}
 
 
 def change(st, body: dict, what) -> dict:

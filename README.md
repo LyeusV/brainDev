@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.34.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.35.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -326,10 +326,11 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 | `web [--port N] [--readOnly] [--noBrowser]` | opens the brain in the browser (127.0.0.1 only, one-time link); `--noBrowser`: prints the link |
 | `web --status` / `web --stop` | running? / stop |
 | `web --server [--host H]` | server mode behind Cloudflare Access (used by the container) |
-| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify`, `panel` |
+| `feature list` / `feature on\|off <name>` | parts that are off by default: `notify`, `panel`, `agent` |
 | `connect <address>` / `connect status` / `connect off` | this computer and your page on a server |
 | `device add` / `list` / `remove <name>` | approve a phone or browser for this computer with a code |
 | `notify after <minutes>` / `test` / `status` | from when on an agent's work is told |
+| `agent status` / `agent folder [add\|remove <path>]` | this computer's agents on the web page: state, folders they may work in |
 | `sync` / `sync now` | pull and push now |
 | `sync now restore` / `sync now deleted` | after sync stopped because many notes are gone: put them back / it was on purpose (copies go to `trash/`) |
 | `sync init <repo>` / `sync on` / `sync off` | first machine / switch on in a clone / off |
@@ -362,6 +363,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 | Sync service | `brain sync on` (installs it) | `brain sync off` / `mode manual` | on with sync | Task Scheduler / systemd |
 | Drive backup | `brain sync drive set gdrive:brain` | `brain sync drive off` | off | a folder in Drive |
 | Notifications (server mode) | `brain feature on notify`, `brain connect <address>` | `brain feature off notify`, `brain connect off` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\` |
+| Agents from the phone (server mode) | `brain feature on agent`, `brain connect <address>`, `brain device add` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\` |
 | Your own panel (web page) | `brain feature on panel` | `brain feature off panel` | off | - (`panels/` in the brain) |
 | Web server mode | [Server](#sync-and-server) | `docker compose down` | - | the server |
 | Obsidian | [Obsidian](#use) | - | - | `.obsidian/` in the brain |
@@ -513,6 +515,40 @@ brain connect https://brain.example.com
 - **The token** stays in `%LOCALAPPDATA%\brain\connect\` of that computer, is not synced and opens only the address the computers use: no page, no note.
 - **Devices** (Settings): every browser that opens the page makes a key that cannot be taken out of it. The log of 90 days is on the server, not in the brain.
 - **Limits:** who does not get past Cloudflare's login never reaches brain and is not in this log; Cloudflare's own Access log has them. Somebody who holds your unlocked phone cannot be told from you. Remove a lost phone in Settings > Devices, and end its login at Cloudflare (Access > your user > revoke).
+</details>
+
+<details>
+<summary><b>Agents from the phone</b> (server mode)</summary>
+
+The web page gives Claude Code, Codex and Antigravity on your own computers work, like their own apps: `brain feature on agent`, then "Agents" in the menu. A small program on that computer asks your server for work and starts your own, unchanged agent command there, with your own login; brain does not read or move that login. The page's container starts nothing.
+
+```
+# first: steps 1-3 and 5 of Notifications (the service token, brain connect)
+brain feature on agent             # on each computer whose agents may take work
+brain device add                   # shows a code: type it on the phone, Settings > Devices
+brain agent folder add ~/code/shop # more folders; the brain and linked projects are there already
+brain agent status                 # does it run, who may give work, where
+```
+
+- **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
+- **Permissions** are the agent's own, chosen for each session; without a choice its own settings count. "Skip all permissions" is never the default, asks once more and stays visible: the agent then runs commands and changes files without asking.
+- **Connection cut:** the work goes on, the rest comes later. A message for a computer that is off waits up to 7 days and can be removed.
+- **Sessions of the terminal** can be continued. Claude says when one is still open there; Codex and Antigravity do not tell, so close it first.
+- **Sleep:** a computer does not fall asleep while an agent works. A closed lid or an empty battery still stops it. When the computer restarts in the middle, the session says so and goes on with your next message.
+- **On a server:** never as root. brain warns when `sudo` asks for no password (`sudo -n true` prints no error), because an agent could then change the whole server. Better a user of its own:
+
+```
+sudo adduser agent                      # not in the sudo or docker group
+sudo loginctl enable-linger agent       # goes on after logout
+sudo machinectl shell agent@            # a real login as that user; the rest runs there
+git clone git@github.com:<user>/brain.git ~/brain && python3 ~/brain/.brain/brain.py setup && brain sync on
+claude auth login                       # its own agent login
+brain connect https://brain.example.com
+brain feature on agent && brain device add
+```
+
+- **Limits:** an agent does what its permissions let it, also when a text it reads tells it to. Somebody who holds your unlocked, approved phone can give work: remove a lost phone in Settings > Devices, or on the computer with `brain device remove`.
+- **Terms:** brain runs the agents' published programs over their documented ways (`claude -p`, `codex app-server`, `agy acp`). Which use your subscription allows is written by each provider.
 </details>
 
 <details>

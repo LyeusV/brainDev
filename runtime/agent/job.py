@@ -1,0 +1,184 @@
+"""One turn of one session: a message of the user, the agent's program that works on it, what it says and asks. The three agents
+(claude.py, codex.py, agy.py) have run(job), options() and past(); here is what they share."""
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+from agent import journal
+
+PLAIN = re.compile(r"[A-Za-z0-9._:/\[\]-]{1,80}")  # a model, an effort, a mode: they become arguments of a command
+FLUSH = 0.4  # seconds between two pieces of an answer
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+IMAGE_MAX = 5_000_000
+
+
+class Failed(Exception):
+    """The turn did not work; the text is for the user."""
+
+
+class Job:
+    """prompt, files (paths on this computer), meta: the session as journal.py keeps it, with model, effort and mode for this turn."""
+
+    def __init__(self, book: journal.Journal, meta: dict, prompt: str, files: list[str]):
+        self.book, self.id, self.prompt, self.files = book, meta["id"], prompt, files
+        self.cwd, self.native = meta["cwd"], meta.get("native", "")
+        self.device, self.turn, self.due = meta.get("device", ""), meta.get("turn", ""), False
+        self.model, self.effort, self.mode = (meta.get(k) or "" for k in ("model", "effort", "mode"))
+        self.stopped = threading.Event()
+        self.answers, self.changed = {}, threading.Condition()
+        self.open, self.always = {}, set()
+        self.proc, self.text, self.flushed = None, {}, 0.0
+        self.lock = threading.RLock()
+
+    # --- what happens ---
+    def add(self, t: str, **more) -> None:
+        with self.lock:
+            self.flush()
+            self.book.add(self.id, t, **more)
+
+    def piece(self, t: str, ident: str, add: str) -> None:
+        """A piece of an answer (t: text or think); several quick ones become one entry."""
+        if not add:
+            return
+        with self.lock:
+            if self.text and (t, ident) not in self.text:
+                self.flush()
+            self.text[(t, ident)] = self.text.get((t, ident), "") + add
+            if time.monotonic() - self.flushed > FLUSH:
+                self.flush()
+            elif not self.due:  # nothing may come after it for a while
+                self.due, timer = True, threading.Timer(FLUSH, self.late)
+                timer.daemon = True
+                timer.start()
+
+    def late(self) -> None:
+        with self.lock:
+            self.due = False
+            self.flush()
+
+    def flush(self) -> None:
+        with self.lock:
+            for (t, ident), text in self.text.items():
+                for n in range(0, len(text), 60_000):
+                    self.book.add(self.id, t, id=ident, add=text[n:n + 60_000])
+            self.text, self.flushed = {}, time.monotonic()
+
+    def tool(self, ident: str, name: str, title: str = "", data=None) -> None:
+        self.add("tool", id=ident, name=name, title=journal.cut(title, 300), input=journal.cut(data if data is not None else ""))
+
+    def toolEnd(self, ident: str, ok: bool, out="") -> None:
+        self.add("toolEnd", id=ident, ok=ok, out=journal.cut(out))
+
+    def setNative(self, ident) -> None:
+        if isinstance(ident, str) and ident and ident != self.native:
+            self.native = ident
+            self.book.set(self.id, native=ident)
+
+    # --- questions: they wait until the user answers or stops ---
+    def ask(self, what: str, **more) -> dict | None:
+        """what: permission {tool, title, text, options: [{id, name, kind: allow|always|deny}]}, questions {questions}, plan {text}.
+        Returns {option?, answers?, message?}; None: stopped."""
+        ident = str(uuid.uuid4())
+        with self.changed:
+            self.open[ident] = what
+        self.book.set(self.id, state="asks")
+        self.add("ask", id=ident, what=what, **more)
+        with self.changed:
+            while ident not in self.answers and not self.stopped.is_set():
+                self.changed.wait(1)
+            del self.open[ident]
+            left = bool(self.open)
+            out = self.answers.pop(ident, None)
+        if out is None:
+            self.add("answered", id=ident, by="", say="stopped")
+        if not left and not self.stopped.is_set():
+            self.book.set(self.id, state="running")
+        return out
+
+    def answer(self, ident: str, out: dict, by: str, say: str) -> bool:
+        with self.changed:
+            if ident not in self.open or ident in self.answers:
+                return False
+            self.add("answered", id=ident, by=by, say=say)
+            self.answers[ident] = out
+            self.changed.notify_all()
+            return True
+
+    # --- the program ---
+    def start(self, command: list[str]) -> subprocess.Popen:
+        """The agent's own command in the session's folder. BRAIN_AGENT_JOB: brain's hooks there tell nothing themselves (notify/hook.py)."""
+        env = {k: v for k, v in os.environ.items() if not (k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_JOB")) and k not in KEEP)}
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
+        argv = [*command]
+        self.proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     env={**env, "BRAIN_AGENT_JOB": self.id}, **kw)
+        self.errors = b""
+
+        def drain(pipe) -> None:
+            for line in pipe:
+                self.errors = (self.errors + line)[-4000:]
+        threading.Thread(target=drain, args=(self.proc.stderr,), daemon=True).start()
+        if self.stopped.is_set():
+            self.kill()
+        return self.proc
+
+    def said(self) -> str:
+        return self.errors.decode("utf-8", "replace").strip()[-600:]
+
+    def stop(self) -> None:
+        self.stopped.set()
+        with self.changed:
+            self.changed.notify_all()
+
+    def kill(self) -> None:
+        end(self.proc)
+
+
+KEEP = {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"}
+
+
+def end(proc) -> None:
+    """Ends a program with everything it started."""
+    if proc is None or proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        for sig, wait in ((signal.SIGINT, 4), (signal.SIGTERM, 3), (signal.SIGKILL, 0)):
+            try:
+                os.killpg(proc.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                break
+            try:
+                proc.wait(wait)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def find(name: str) -> str:
+    """The user's own command. A service has a short PATH: also the usual places for programs of a user."""
+    home = os.path.expanduser("~")
+    more = [os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/opt/homebrew/bin"]
+    return shutil.which(name) or shutil.which(name, path=os.pathsep.join(more)) or ""
+
+
+def picture(path: str) -> str:
+    """The media type of a picture that can be sent as one; "" for other files."""
+    kind = IMAGES.get(os.path.splitext(path)[1].lower(), "")
+    return kind if kind and os.path.getsize(path) <= IMAGE_MAX else ""
+
+
+def withFiles(prompt: str, files: list[str]) -> str:
+    return prompt if not files else f"{prompt}\n\nAttached files:\n" + "\n".join(files)

@@ -38,6 +38,7 @@ From a brain (python <brain>/.brain/brain.py ...), or from brainDev with --brain
   connect <https address> [--name N] | connect status | connect off
                                      this computer and your page on a server (Cloudflare service token)
   device add | list | remove <name>  phones that may give this computer's agents work (a code, once)
+  agent status | folder              this computer's agents on the web page: folders they may work in
   notify after <minutes> | test | status   when an agent's work is worth a notification
   setup                              write this machine's agent hook files (after copying or cloning a brain)
   sync [now] | init <remote> | on | off | status [--json] | mode live|interval|manual | interval <min>
@@ -263,7 +264,7 @@ def main() -> None:
     p.add_argument("action", nargs="?", default="list", choices=["on", "off", "list"])
     p.add_argument("name", nargs="?", help="which one: brain feature list")
     p.add_argument("--brain", type=Path, help="brain folder")
-    if features.there("notify"):
+    if features.there("notify") or features.there("agent"):
         p = sub.add_parser("connect", help="connect this computer to your brain's web page on a server (notifications)")
         p.add_argument("address", nargs="?", help="https address of the page | status | off")
         p.add_argument("--name", help="this computer's name on the page (default: its host name)")
@@ -272,9 +273,15 @@ def main() -> None:
         p.add_argument("action", nargs="?", default="list", choices=["add", "list", "remove"])
         p.add_argument("name", nargs="?", help="with remove: its name or id")
         p.add_argument("--brain", type=Path, help="brain folder")
+    if features.there("notify"):
         p = sub.add_parser("notify", help="notifications: after <minutes>, test, status")
         p.add_argument("action", nargs="?", default="status", choices=["status", "after", "test", "send"])
         p.add_argument("value", nargs="?", help="with after: how many minutes of work are worth a notification")
+        p.add_argument("--brain", type=Path, help="brain folder")
+    if features.there("agent"):
+        p = sub.add_parser("agent", help="this computer's agents on the web page: status, folder [add|remove <path>]")
+        p.add_argument("action", nargs="?", default="status", choices=["status", "folder", "run", "ensure"])
+        p.add_argument("values", nargs="*")
         p.add_argument("--brain", type=Path, help="brain folder")
     p = sub.add_parser("title", help="the brain's name on the web page and the capture window (no name: show it)")
     p.add_argument("name", nargs="?", help="new name, e.g. \"Ali's Brain\" (\"\": the default, Brain)")
@@ -326,6 +333,9 @@ def main() -> None:
     if args.command == "device":
         from devices import codes  # noqa: PLC0415
         sys.exit(codes.run(resolveBrain(args.brain), args.action, args.name))
+    if args.command == "agent":
+        from agent import service as agentService  # noqa: PLC0415
+        sys.exit(agentService.run(resolveBrain(args.brain), args.action, args.values))
     if args.command == "notify":
         from notify import cli as notifyCli  # noqa: PLC0415
         sys.exit(notifyCli.run(resolveBrain(args.brain), args.action, args.value))
