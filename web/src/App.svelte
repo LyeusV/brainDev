@@ -19,6 +19,8 @@
   import * as offline from "./lib/offline";
   import { asked } from "./lib/asked";
   import { follow } from "./lib/follow";
+  import { hand } from "./lib/hand.svelte";
+  import { takeShared } from "./lib/share";
   import { FEATURES, startFeatures } from "./lib/features";
   import Overview from "./views/Overview.svelte";
   import Plans from "./views/Plans.svelte";
@@ -156,9 +158,12 @@
         const last = !nav.offline ? before : !nav.kept ? "capture" : before ?? "plans";
         if (last && VIEWS[last]) history.replaceState(null, "", "#" + last);
       }
+      const shared = nav.status.mode === "server" ? await takeShared().catch(() => null) : null;
+      if (location.hash === "#share") history.replaceState(null, "", "#capture");
       firstStep();
       fromHash();
       started = true;
+      if (shared) { hand.capture = shared; go("capture"); }
       if (nav.status.mode === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
       sweepLine();
       sendWaiting();

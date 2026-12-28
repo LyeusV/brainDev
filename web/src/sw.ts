@@ -4,6 +4,7 @@
 // (lib/offline.ts, only when that is switched on; encrypted, lib/box.ts) or from those that wait to be sent (lib/queue.ts).
 // Nothing else under /api/ goes through here. Built into one file by vite.config.ts.
 import { Box } from "./lib/box";
+import { keepShared } from "./lib/share";
 import { embedded, fileAt, rowOf, SHOWN, suffix, type Copy } from "./lib/kept";
 
 declare const VERSION: string, FILES: string[];  // put in by vite.config.ts
@@ -72,8 +73,14 @@ async function raw(request: Request, url: URL): Promise<Response> {
   return (await picture(url, r?.status === 404).catch(() => null)) ?? r ?? net;
 }
 
+async function shared(request: Request): Promise<Response> {
+  try { await keepShared(await request.formData()); } catch { /* no room, or no form: the page opens without it */ }
+  return Response.redirect("/#share", 303);
+}
+
 sw.addEventListener("fetch", (e: any) => {
   const url = new URL(e.request.url);
+  if (e.request.method === "POST" && url.origin === location.origin && url.pathname === "/share" && e.request.mode === "navigate") return e.respondWith(shared(e.request));
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   if (e.request.mode === "navigate" && url.pathname === "/") e.respondWith(page(e.request));
   else if (url.pathname === "/api/files/raw") e.respondWith(raw(e.request, url));

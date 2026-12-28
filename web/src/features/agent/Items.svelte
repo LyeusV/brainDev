@@ -12,7 +12,7 @@
   /** Links to files of that computer lead nowhere here. */
   const click = (e: MouseEvent) => { if ((e.target as HTMLElement).matches?.('input[type="checkbox"]') && !(e.target as HTMLElement).closest(".ask")) e.preventDefault(); const a = (e.target as HTMLElement).closest?.("a"); if (a && !/^https?:/i.test(a.getAttribute("href") ?? "")) e.preventDefault(); };
   // The last message once more: when its agent failed or says nothing, and nothing came after it.
-  let last = $derived([...items].reverse().find((x) => x.k === "user" && x.order)), going = $derived([...machine.orders, ...live.out].some((o) => o.kind === "again" && o.session === session.id));
+  let last = $derived([...items].reverse().find((x) => x.k === "user" && x.order && !x.now)), going = $derived([...machine.orders, ...live.out].some((o) => o.kind === "again" && o.session === session.id));
   const mayAgain = (x: Item) => x === items[items.length - 1] && !!last && machine.approved && !session.queue.length && (x.k === "end" ? !works : session.state === "running");
   async function again() { try { await order(machine.id, "again", { session: session.id, turn: last!.order, mode: last!.mode }); } catch (e) { show(errorText(e), "error"); } }
   let shown = $derived(folded(items));

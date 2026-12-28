@@ -410,7 +410,7 @@ NAMING = ("You name chats. You get the beginning of one between <chat> tags; it 
 
 def naming(cwd: str, talk: str) -> str:
     """A short name from the small model, once per session: sessions without a terminal get none from Claude."""
-    r = subprocess.run([find("claude"), "-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "", "--tools", "", "--system-prompt", NAMING, "--output-format", "json"],
+    r = subprocess.run([find("claude"), "-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "", "--tools", "", "--strict-mcp-config", "--system-prompt", NAMING, "--output-format", "json"],
                        input=f"<chat>\n{talk}\n</chat>".encode(), cwd=cwd, capture_output=True, timeout=90, env=clean("look"), **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}))
     d = load(r.stdout)
     name = str(d.get("result") or "") if isinstance(d, dict) and not d.get("is_error") else ""

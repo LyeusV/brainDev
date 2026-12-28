@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.39.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.40.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -117,7 +117,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
   - **Görevler:** büyük işler, her biri kendi notu; sütunlar: yapılacak, aktif, bekliyor, engelli, bitti.
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.
-  - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür.
+  - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür. Sayfa Android'e uygulama olarak yüklüyse (sunucudaki web) brain telefonun Paylaş menüsündedir: paylaştığın şey burada açılır, tek dokunuşla bunun yerine bir ajan oturumuna gider.
   - **Çöp:** her şey geri konur; kalıcı silme yalnız burada, sorarak ve yalnız gördüğün dosyalar için.
   - Ayrıca: gözden geçirme, arama, eşitleme, bağlantı grafiği, ayarlar (beynin adı; altı renk teması, her birinin açığı ve koyusu: Mor, Sade, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), hepsi MIT; dil; neyin açık, neyin kapalı olduğu).
   - **Yazdığın kaybolmaz:** kaydedilmemiş metin tarayıcıda taslak olarak durur. Bağlantı yokken sayfa yine açılır (sunucudaki web), plan maddesi, görev, not ve yakalama eklenir, yazılanlar bekler ve bağlantı gelince bir kez gönderilir; not başka yerde değiştiyse iki metni de gösterir ve hangisinin kalacağını sorar (öteki çöpe gider). Sunucunun kabul etmediği metin sayfada kalır: yeniden gönder ya da kopyala.

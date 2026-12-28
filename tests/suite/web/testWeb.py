@@ -736,7 +736,7 @@ class TestServer(Brain):
         body = self.call("GET", "/", Cookie=cookie)[2]
         self.assertIn(b"<title>Ali&#x27;s &lt;b&gt;Brain&lt;/b&gt;</title>", body)
         manifest = json.loads(self.call("GET", "/manifest.webmanifest")[2])  # the browser asks without the cookie
-        self.assertEqual((manifest["name"], manifest["short_name"]), ("Ali's <b>Brain</b>",) * 2)
+        self.assertEqual((manifest["name"], manifest["short_name"], "share_target" in manifest), ("Ali's <b>Brain</b>",) * 2 + (False,))  # the Share menu: only a server's page
         self.assertIn(b"<title>Ali&#x27;s &lt;b&gt;Brain&lt;/b&gt;</title>", self.call("GET", "/")[2])  # lock page
         self.assertEqual(json.loads(self.call("GET", "/api/status", Cookie=cookie)[2])["title"], "Ali's <b>Brain</b>")
         for name in PANELS:
@@ -899,6 +899,7 @@ class TestServerMode(Brain):
         self.assertEqual(self.call("GET", "/api/tasks", Cf_Access_Jwt_Assertion="good", Host="evil.com")[0], 403)
         status, body = self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")
         self.assertEqual((status, body["mode"], body["user"]), (200, "server", "me@example.com"))
+        self.assertIn(b'"share_target"', self.web.manifest().body)
 
     def testLoginRedirectLoadsPage(self):
         nav = {"Cf_Access_Jwt_Assertion": "good", "Sec_Fetch_Site": "cross-site", "Sec_Fetch_Mode": "navigate"}

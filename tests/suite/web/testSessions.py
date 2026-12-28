@@ -77,6 +77,7 @@ class TestSessions(unittest.TestCase):
         with mock.patch.object(codex, "find", return_value="codex"):
             self.assertEqual(sessions.refuse(row), "")
             self.assertIn("folder", sessions.refuse({**row, "cwd": str(self.brain / "gone")}))
+            self.assertEqual(sessions.shown("a\x1b]52;c;x\x07b\u202e ğ"), "a]52;c;xb ğ")
             for odd in ("-x", "a&calc", "a b"):
                 self.assertIn("id", sessions.refuse({**row, "native": odd}))
             self.assertIn("web page", sessions.refuse({**row, "works": True}))

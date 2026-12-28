@@ -158,6 +158,8 @@ class Web:
     def manifest(self) -> Response:
         data = json.loads((STATIC_DIR / MANIFEST).read_text(encoding="utf-8"))
         data["name"] = data["short_name"] = self.title()
+        if self.access is None:  # the Share menu goes through the service worker, which only a server's page has
+            data.pop("share_target", None)
         return self.send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), TYPES[".webmanifest"], cache="no-cache")
 
     # --- who ---

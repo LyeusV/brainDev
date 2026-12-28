@@ -1,6 +1,6 @@
 ---
 name: brain-panel
-description: Make or change the user's own panel pages in the brain's web page (day flow, weekly programme, timetable, training table, exam calendar, a free window), and reminders told on the phone. Use when the user says "remind me tomorrow at 18:00", "yarın 18:00'de hatırlat", "add to my panel", "panelime ekle", "make me a day flow", "show me ... on the page".
+description: Make or change the user's own panel pages in the brain's web page (day flow, timetable, training table, exam calendar, reminders). Use when the user says "add to my panel", "panelime ekle", "make me a day flow", "remind me at ...", "bana hatırlat".
 ---
 
 # brain-panel

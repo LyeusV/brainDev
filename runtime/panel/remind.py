@@ -50,13 +50,15 @@ def due(p: dict, now: datetime, done: dict) -> list[dict]:
 
 
 def told(brain: Path, name: str, p: dict, now: datetime) -> dict:
-    """{key: (id, when)} of the rows told a moment ago. A row in whose place another one came since the last look is that one now: it was changed."""
+    """{key: (id, when)} of the rows told a moment ago. A row in whose place one with its time or its words came since the last look is that one now: it was changed."""
     keys = {r["key"] for s in p["sections"] for r in s["rows"]}
     was = SEEN.get((str(brain), name), {"keys": keys, "told": {}})
     kept = {k: x for k, x in was["told"].items() if abs(now - x[1]) < timedelta(hours=1)}
     gone, new = was["keys"] - keys, keys - was["keys"]
     if len(gone) == len(new) == 1 and (key := gone.pop()) in kept:
-        kept[new.pop()] = kept.pop(key)
+        a, b = (panelText.row("", k) for k in (key, *new))
+        if a["text"] == b["text"] or (a["date"], a["time"]) == (b["date"], b["time"]):  # else it is another one
+            kept[new.pop()] = kept.pop(key)
     SEEN[str(brain), name] = {"keys": keys, "told": kept}
     return kept
 

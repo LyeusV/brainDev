@@ -140,7 +140,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
               {#if canNow && w.where === "machine" && !w.refused}<button class="btn small ghost" disabled={going("now", w.id)} onclick={() => say("now", { order: w.id })}>{t("agent.now")}</button>{/if}
               {#if w.refused || w.where !== "server" || !w.given || !machine?.online}<button class="link" onclick={() => (w.refused ? again(w) : takeBack(id, w))}>{t(w.refused ? "agent.again" : "agent.takeBack")}</button>{/if}</div></div>
         {/each}
-        {#if held && !works && one?.machine.approved}<p class="held small" role="status">{t("agent.held", { n: held })} <button class="btn small" disabled={going("goOn")} onclick={() => say("goOn")}>{t("agent.goOn")}</button></p>{/if}
+        {#if held && !works && one?.machine.approved}<p class="held small" role="status">{t("agent.held", { n: held })} <button class="btn small" disabled={going("goOn")} onclick={() => say("goOn", { orders: waits.filter((w) => w.held).map((w) => w.id) })}>{t("agent.goOn")}</button></p>{/if}
       {/if}
     </div></div>
     <div class="edge">{#if !place.end && open.items.length}<button class="toEnd btn small" onclick={() => place.toEnd()}>↓ {t("agent.toEnd")}</button>{/if}</div>

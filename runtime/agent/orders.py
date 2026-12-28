@@ -4,7 +4,7 @@ since: journal.Journal.since of that computer, so an order runs once for ever:
 
   send    {session, text, files?, model, effort, mode, new?: {agent, cwd}, now?}   a message; while the agent works it waits in line (now: it gets it while it works)
   now     {session, order}               a waiting one goes to the agent while it works
-  goOn    {session}                      what waits since a stop goes on
+  goOn    {session, orders}              what waits since a stop goes on: these messages
   unsend  {session, order}               takes a waiting one out again
   answer  {session, ask, option?, answers?, message?}
   stop    {session}

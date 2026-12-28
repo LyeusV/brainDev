@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { FEATURES } from "../lib/features";
+  import { hand } from "../lib/hand.svelte";
   import Head from "../components/Head.svelte";
   import NoteLink from "../components/NoteLink.svelte";
   import { panel } from "../lib/load.svelte";
@@ -27,12 +29,15 @@
 
   function choose(e: Event) {
     const box = e.target as HTMLInputElement;
-    for (const f of box.files ?? []) {
+    put(box.files ?? []);
+    box.value = "";  // the same file can be chosen again
+  }
+  function put(list: Iterable<File>) {
+    for (const f of list) {
       if (f.size > MAX_FILE) show(t("capture.tooBig", { name: f.name }), "error");
       else if (!f.size) show(t("capture.emptyFile", { name: f.name }), "error");
       else files = [...files, f];
     }
-    box.value = "";  // the same file can be chosen again
   }
   // A small picture of each chosen photo, made here, not sent anywhere; let go when the file leaves the list.
   const shots = new Map<File, string>();
@@ -44,6 +49,14 @@
   function letGo(keep: File[]) { for (const [f, url] of shots) if (!keep.includes(f)) { URL.revokeObjectURL(url); shots.delete(f); } }
   $effect(() => letGo(files));
   onDestroy(() => letGo([]));
+  // From the phone's Share menu: added to what is there.
+  $effect(() => { const h = hand.capture; if (h) untrack(() => { hand.capture = null; if (h.text) text = text.trim() ? `${text}\n${h.text}` : h.text; put(h.files); }); });
+  function take() {  // to a session instead
+    const out = { text: [text.trim(), note.trim()].filter(Boolean).join("\n"), files };
+    text = note = ""; files = [];
+    forget(FORM);  // now: this screen goes before the effect above runs
+    return out;
+  }
   const size = (n: number) => n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
 
   async function send(e: Event) {
@@ -106,6 +119,7 @@
   </div>
   <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
     </div>
+  {#if (text.trim() || files.length) && !busy && !nav.offline}{#each FEATURES.filter((f) => f.share && nav.status?.panels.includes(f.panel)) as f (f.panel)}{@const Share = f.share!}<Share {take} />{/each}{/if}
 </form>
 <Waiting kinds={["capture", "file"]} formFull={() => !!text.trim()} onEdit={takeBack} />
 {#if p.data}

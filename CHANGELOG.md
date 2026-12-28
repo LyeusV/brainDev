@@ -2,6 +2,21 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.40.0 (2026-12-28)
+
+Update with `brain update`.
+
+New:
+- **The phone's Share menu (Android, installed as an app):** share a picture, a link, a text or a file with brain. It opens in Capture: keep it in `inbox/`, or hand it to an agent's session, a new one too. Nothing is sent before you press the button. If brain is installed already, Android shows it in the menu a while after the update; installing it again is quicker.
+
+Fixed:
+- A "send now" message on its way to an agent in the moment you press Stop waits like the others; it no longer begins by itself.
+- "Go on" frees only the messages you saw waiting.
+- "Try again" after a turn that also had a "send now" message works.
+- A file that came with a message is checked again each time it is used.
+- A new reminder written in the place of one that was just told is told too.
+- `brain sessions` shows no control characters from the titles of others.
+
 ## 0.39.0 (2026-12-28)
 
 Update with `brain update`.

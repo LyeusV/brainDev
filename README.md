@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.39.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.40.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -117,7 +117,7 @@ The downloaded folder is not needed afterwards.
   - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
-  - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large.
+  - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large. With the page installed as an app on Android (server mode), brain is in the phone's Share menu: what you share opens here, and one tap sends it to an agent's session instead.
   - **Trash:** put back anything; deleting for good happens only here, after a question, and only for the files you see.
   - Also: review, search, sync, link graph, settings (the brain's name; six color themes, each light and dark: Purple, Plain, [Nord](https://www.nordtheme.com), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), all MIT; language; what is on and off).
   - **What you write is not lost:** unsaved text stays in the browser as a draft. Without a connection the page still opens (server mode), you can add plan items, tasks, notes and captures, what you write waits and is sent once when the connection is back; if the note was changed elsewhere meanwhile, it shows both texts and asks which one stays (the other goes to the trash). What the server refuses stays on the page with its text, to send again or copy.

@@ -221,7 +221,7 @@ class Connector:
             if not job.hand(message, q["text"], files):
                 with self.lock, job.lock:
                     if job.handed.pop(message, None):
-                        self.back(m["id"], [q], [*job.handed.values()])
+                        self.back(m["id"], [q], [*job.handed.values()], job.held)
         except (Failed, orders.Refused):
             pass  # a file that did not come: its own turn says so
         except Exception as e:  # noqa: BLE001
@@ -235,10 +235,12 @@ class Connector:
             self.book.set(ident, handed=[*left], queue=[*({**free(q), "id": str(uuid.uuid4()), **({"held": True} if held else {})} for q in given), *self.book.meta[ident].get("queue", [])])
 
     def do_goOn(self, order: dict, name: str) -> None:
-        """What waits since the user stopped the work goes on."""
+        """What waits since the user stopped the work goes on: the messages named, not those of a later stop."""
         with self.lock:
-            m = self.session(order)
-            self.book.set(m["id"], queue=[free(q) for q in m.get("queue", [])])
+            m, named = self.session(order), order.get("orders")
+            if not isinstance(named, list):
+                raise orders.Refused("badInput")
+            self.book.set(m["id"], queue=[free(q) if q["id"] in named else q for q in m.get("queue", [])])
 
     def do_answer(self, order: dict, name: str) -> None:
         job, answers = self.jobs.get(self.session(order)["id"]), order.get("answers")
@@ -428,7 +430,7 @@ class Connector:
         """A file that came with a message, from the server; what the device signed is its hash."""
         clean = re.sub(r"[^\w. -]", "_", os.path.basename(f["name"].replace("\\", "/"))).strip(". ")[-80:] or "file"
         path = self.dir / "files" / session / f"{f['sha'][:12]}-{clean}"  # done again: it is here
-        if path.is_file() and path.stat().st_size == f["size"]:
+        if path.is_file() and path.stat().st_size == f["size"] and hashlib.sha256(path.read_bytes()).hexdigest() == f["sha"]:  # the agent may have changed it
             return str(path)
         data, tries = b"", 0
         while len(data) < f["size"]:

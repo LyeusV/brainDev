@@ -111,6 +111,11 @@ def cut(text: str, width: int) -> str:
     return out + " " * (width - used)
 
 
+def shown(text: str) -> str:
+    """Titles, folders and errors are texts of others: no control character of theirs reaches the terminal."""
+    return "".join(c for c in text if unicodedata.category(c)[0] != "C")
+
+
 def place(cwd: str) -> str:
     home = str(Path.home())
     return "~" + cwd[len(home):] if cwd == home or cwd.startswith(home + os.sep) else cwd
@@ -276,7 +281,7 @@ def refuse(x: dict) -> str:
 
 def openIt(x: dict) -> int:
     command = connector.driver(x["agent"]).resume(x["native"])
-    print(f"{x['name']} · {x['title']} · {x['cwd']}", flush=True)
+    print(shown(f"{x['name']} · {x['title']} · {x['cwd']}"), flush=True)
     if sys.platform != "win32":
         os.chdir(x["cwd"])
         os.execv(command[0], command)
@@ -297,7 +302,7 @@ def run(brain: Path, words: list[str], json_: bool = False) -> int:
             for x in rows:
                 print(line(x, 140).rstrip())
         for note in all_.notes.values():
-            print(f"note: {note}", file=sys.stderr)
+            print(shown(f"note: {note}"), file=sys.stderr)
         return 0
     x = choose(all_, words)
     if not x:

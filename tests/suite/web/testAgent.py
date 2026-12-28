@@ -216,7 +216,10 @@ class TestWork(Base):
         self.say("say first", s)
         self.ended(s, 2)
         self.assertEqual(len(self.state(s)["queue"]), 1)
-        self.give("goOn", session=s)
+        self.give("goOn", session=s, orders=[ident])  # of an earlier stop: this one still waits
+        self.refused("goOn", "badInput", session=s)
+        self.assertTrue(self.state(s)["queue"][0]["held"])
+        self.give("goOn", session=s, orders=[self.state(s)["queue"][0]["id"]])
         found = self.ended(s, 3)
         self.assertEqual([e["how"] for e in found if e["t"] == "end"], ["stopped", "done", "done"])
         self.assertEqual(self.text(found).split(), ["begun", "first", "later"])
@@ -332,6 +335,15 @@ class TestWork(Base):
         self.give("stop", session=s)  # stopped: it waits with the others
         self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
         m = c.book.meta[s]
+        c.book.set(s, queue=[])
+        self.say("wait 50", s)
+        job = self.until(lambda: c.jobs.get(s) and c.jobs[s].hand and c.jobs[s])
+        job.hand = lambda *_: bool(job.stopped.wait(9)) and False  # refused, because the user stopped it
+        self.say("say mine", s, now=True)
+        self.until(lambda: m.get("handed"))
+        self.give("stop", session=s)
+        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
+        self.until(lambda: s not in c.jobs)
         c.book.set(s, handed=[{**m["queue"][0], "id": ident}], queue=[])
         c.after(m)
         self.assertEqual(([q["text"] for q in m["queue"]], m["handed"]), (["say mine"], []))
@@ -370,6 +382,11 @@ class TestWork(Base):
         self.assertTrue(all(p.parent == journal.home(self.brain) / "files" / s for p in paths))
         self.assertEqual(parts, 2)  # the picture goes as a picture too
         self.assertEqual([(x["name"], x["sha"]) for x in self.seen(s)[0]["with"]], [(x["name"], x["sha"]) for x in sent])
+        here = next((self.c.dir / "files" / s).glob(f"{sent[0]['sha'][:12]}-*"))
+        good = here.read_bytes()
+        here.write_bytes(bytes(len(good)))  # changed by the agent, as long as before: fetched again
+        self.ended(self.say("say ok", s, files=sent[:1]), 2)
+        self.assertEqual(here.read_bytes(), good)
         s = self.say("say no", files=[{"name": "x", "sha": "0" * 64, "size": 3}])
         self.assertEqual(self.ended(s)[-1]["error"], "noFile")
 

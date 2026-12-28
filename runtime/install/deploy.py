@@ -332,6 +332,7 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
         update.begun(target)
     try:
         with noSync(target):
+            keepOff(target, have)  # before the files: killed in between, the version no longer tells it
             for tries in range(5, 0, -1):  # the backup took a while, sync, an agent or the user may have written: worked out anew from what is there now
                 try:
                     kept = replaceFiles(target, new, fmt)
@@ -344,7 +345,6 @@ def deployLocked(target: Path, check: bool, makeBackup: bool) -> list[str]:
             update.finished(target)  # everything is as it was: not a mix that an earlier try left
         raise
     tidy(target)
-    keepOff(target, have)
     update.finished(target)
     print(f"{len(work.plan)} files changed; deployed {new} to {target}")
     tell(lambda: "\n".join(links.refresh(target)))

@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { get, ours, remove, set } from "../../lib/browser";
   import { newId } from "../../lib/drafts";
+  import { hand } from "../../lib/hand.svelte";
   import { errorText, t } from "../../lib/i18n";
   import { backCloses, go, nav } from "../../lib/nav.svelte";
   import { show } from "../../lib/toast.svelte";
@@ -32,6 +33,7 @@
   $effect(() => { if (text) set(TEXT, text); else remove(TEXT); });
   $effect(() => { if (files.length) set(FILES, JSON.stringify(files)); else remove(FILES); });
   $effect(() => { const p = put; if (p) untrack(() => { text = text ? `${text}\n${p.text}` : p.text; files.push(...p.files); put = null; input?.focus(); }); });
+  $effect(() => { const h = hand.agent; if (h && h.to === id && m) untrack(() => { hand.agent = null; if (h.text) text = text ? `${text}\n${h.text}` : h.text; add(h.files); }); });
   let stopping = $derived(!!m && [...m.orders, ...live.out].some((o) => o.kind === "stop" && o.session === id));
   onMount(() => { if (matchMedia("(pointer: fine)").matches) input?.focus(); });
   // As high as its text: six lines, and with the keyboard open never more than a third of what is seen. Then it scrolls inside.

@@ -4,6 +4,7 @@ import type { Component } from "svelte";
 import { addTexts, type Texts } from "./i18n";
 import { keepScreen } from "./follow";
 import { addOverlay, type Op } from "./overlay";
+import type { Shared } from "./share";
 
 export type Feature = {
   panel: string;
@@ -11,6 +12,7 @@ export type Feature = {
   settings?: Component;  // its section on the Settings screen
   view?: Component;  // a screen of its own, with its place in the menu
   icon?: string;
+  share?: Component<{ take: () => Shared }>;  // under Capture: what is in its form may go there instead
   list?: string;  // kept for use without a connection; the name of the list in its answers
   overlay?: (data: any, ops: Op[]) => any;  // what waits to be sent, on its answer
   /** The server answered (each time it comes back too). on: the part is on; false: nothing of it may stay in this browser. */
