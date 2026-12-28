@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  // What was typed or chosen and not sent yet, by question: it is there again after another screen.
+  const kept = new Map<string, { why: string; picked: Record<string, string[]>; other: Record<string, string> }>();
+</script>
 <script lang="ts">
   import { tick } from "svelte";
   // One question of the agent: a permission, a plan, questions with choices. It waits until somebody answers.
@@ -7,7 +11,10 @@
   import { plainly, type Item } from "./chat";
   import { live, order, takeBack, type Machine, type Session } from "./live.svelte";
   let { x, machine, session }: { x: Item; machine: Machine; session: Session } = $props();
-  let why = $state(""), sent = $state(false), picked = $state<Record<string, string[]>>({}), other = $state<Record<string, string>>({});
+  // svelte-ignore state_referenced_locally
+  const was = kept.get(x.id!);
+  let why = $state(was?.why ?? ""), sent = $state(false), picked = $state<Record<string, string[]>>(was?.picked ?? {}), other = $state<Record<string, string>>(was?.other ?? {});
+  $effect(() => { if (x.answered) kept.delete(x.id!); else kept.set(x.id!, $state.snapshot({ why, picked, other })); });
   // An answer on its way: a second one would come too late or against it, so there is none until it is taken back.
   let going = $derived(x.answered ? undefined : [...machine.orders, ...live.out].find((o) => o.kind === "answer" && o.ask === x.id));
   let open = $derived(!x.answered && session.state === "asks" && machine.approved);
@@ -24,6 +31,8 @@
     if (!q.multi) other[q.id] = "";
     picked[q.id] = q.multi ? (now.includes(name) ? now.filter((n) => n !== name) : [...now, name]) : [name];
   };
+  let ready = $derived((x.questions ?? []).every((q) => all(q.id).length));
+  const answer = () => { if (ready && !halted) say({ answers: Object.fromEntries((x.questions ?? []).map((q) => [q.id, all(q.id)])) }); };
   const back = async () => { const o = going; if (o) { sent = true; await takeBack(session.id, { id: o.id, where: machine.orders.includes(o) ? "server" : "here" }); sent = false; } };
   let halted = $derived(sent || !!going), words = $derived(!!why.trim());
   let command: HTMLElement | undefined = $state(), below = $state(false);
@@ -47,7 +56,7 @@
     {#each x.questions ?? [] as q (q.id)}
       <fieldset disabled={!open || halted}><legend>{q.question}</legend>
         {#each q.options as o}<label><input type={q.multi ? "checkbox" : "radio"} name={x.id + q.id} checked={(picked[q.id] ?? []).includes(o.label)} onchange={() => toggle(q, o.label)} /> <span>{o.label}{#if o.description}<span class="muted small"> · {o.description}</span>{/if}</span></label>{/each}
-        {#if open}<input type="text" placeholder={t("agent.other")} bind:value={other[q.id]} oninput={() => { if (!q.multi) picked[q.id] = []; }} />{/if}</fieldset>
+        {#if open}<input type="text" placeholder={t("agent.other")} bind:value={other[q.id]} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); answer(); } }} oninput={() => { if (!q.multi) picked[q.id] = []; }} />{/if}</fieldset>
     {/each}
   {/if}
   {#if x.answered}
@@ -55,7 +64,7 @@
   {:else if open}
     {#if x.what === "permission" || x.what === "plan"}<input type="text" class="why" placeholder={t("agent.why")} bind:value={why} disabled={halted} />{/if}
     <div class="row wrap">
-      {#if x.what === "questions"}<button class="btn" disabled={halted || (x.questions ?? []).some((q) => !all(q.id).length)} onclick={() => say({ answers: Object.fromEntries((x.questions ?? []).map((q) => [q.id, all(q.id)])) })}>{t("agent.answer")}</button>
+      {#if x.what === "questions"}<button class="btn" disabled={halted || !ready} onclick={answer}>{t("agent.answer")}</button>
       {:else if x.what === "plan"}
         <button class="btn" disabled={halted || words} onclick={() => say({ option: "allow" })}>{t("agent.approvePlan")}</button>
         <button class="btn ghost" disabled={halted} onclick={() => say({ option: "deny", message: why.trim() })}>{t("agent.keepPlanning")}</button>

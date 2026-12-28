@@ -74,6 +74,7 @@ export async function wikiTarget(notes: { path: string }[], name: string, from: 
 }
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (/url|image|\\/i.test(node.getAttribute("style") ?? "")) node.removeAttribute("style");  // it would ask an address of this page by itself
   if (node.tagName === "IMG") picture(node);
   if (node.tagName === "INPUT" && !node.hasAttribute("data-task")) node.setAttribute("disabled", "");  // task boxes: Notes flips the line on click
   if (node.tagName === "A") link(node);
