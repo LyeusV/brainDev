@@ -4,6 +4,8 @@ What changed for users, newest first. `tools/release.py` publishes a version's p
 
 ## 0.42.1 (2026-12-29)
 
+Update with `brain update`.
+
 Fixed:
 - Changed files: a git repository inside the folder is left out with its settings, so are files over 20 MB, and the private folder and the trash of a brain below the folder.
 - A question of the agent is never hidden behind the list of changed files.
