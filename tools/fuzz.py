@@ -1,4 +1,4 @@
-"""Random tests of the parts where a mistake costs notes: sync, the loss brake, the merge, undo. Each seed is one made-up case;
+"""Random tests of the parts where a mistake costs notes: sync, the loss brake, the merge, undo, the talks with agents. Each seed is one made-up case;
 the same seed is the same case again.
 
   python tools/fuzz.py                 all, a few minutes
@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-COUNTS = {"guard": (3000, 500), "merge": (3000, 500), "undo": (400, 60), "days": (12, 3), "web": (24, 6)}  # cases: normal, --quick
+COUNTS = {"guard": (3000, 500), "merge": (3000, 500), "undo": (400, 60), "days": (12, 3), "web": (24, 6), "agent": (40, 6)}  # cases: normal, --quick
 
 
 def case(kind: str, seed: int) -> str | None:

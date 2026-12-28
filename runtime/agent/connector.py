@@ -241,6 +241,9 @@ class Connector:
     def work(self, job: Job, m: dict, q: dict) -> None:
         how, error = "done", ""
         try:
+            end = time.monotonic() + journal.HELD  # first the disk knows that the agent gets this message: after a crash it does not get it again
+            while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):
+                self.book.settle()
             job.files = [self.fetch(m["id"], q["id"], f, job) for f in q["files"]]
             d = driver(m["agent"])
             if not folders.allowed(self.brain, m["cwd"]):
@@ -373,13 +376,13 @@ class Connector:
         gone = [i for i in self.said if i not in metas]
         body, room, more = {"sessions": [{**p, "at": self.book.meta[i]["at"]} for i, p in changed.items() if i in self.book.meta], "gone": gone, "events": {}}, PART, False
         for i in metas if not meet else ():  # first which numbers the server has
-            last = self.book.meta[i]["last"] if i in self.book.meta else 0
+            last = self.book.last(i)
             if self.sent.get(i, 0) >= last:
                 continue
             if room <= 0:
                 more = True
                 break
-            entries = self.book.read(i, self.sent.get(i, 0), room)
+            entries = [e for e in self.book.read(i, self.sent.get(i, 0), room) if e["n"] <= last]
             if entries:
                 body["events"][i] = {"after": self.sent.get(i, 0), "entries": entries}
                 room -= sum(len(json.dumps(e, ensure_ascii=False).encode("utf-8", "replace")) for e in entries)
@@ -453,6 +456,9 @@ class Connector:
     def run(self, step: float = 1) -> str:
         """Until it is stopped; returns why."""
         code, tidied, cleaned = version(self.brain), 0.0, 0.0
+        while "" in self.book.dirty and not self.ending.is_set():  # a new list: orders name it, so nobody hears of it before it is on the disk
+            self.book.settle()
+            self.ending.wait(step)
         for once, pause in ((self.askOnce, lambda: None), (self.tellAll, self.afterTold)):
             threading.Thread(target=self.loop, args=(once, pause), daemon=True).start()
         try:

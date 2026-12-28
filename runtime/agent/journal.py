@@ -27,6 +27,7 @@ ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 KEEP_DONE = 9 * 86400
 KEEP_DAYS = 90  # sessions nobody touched for so long go; the agent's own copy stays
 LONG = 12_000  # characters of one input or output of a tool
+HELD = 10  # seconds a file that cannot be written is waited for; then work goes on without it (a full disk)
 STATES = ("idle", "running", "asks", "failed", "stopped")
 
 
@@ -65,7 +66,7 @@ class Journal:
     def __init__(self, brain: Path, news=lambda: None, wait: float = 5):
         """wait: seconds for a file that cannot be read now; then OSError. Never as if it were not there."""
         self.dir, self.news, self.lock = home(brain), news, threading.RLock()
-        self.meta, self.lines, self.dirty, self.gone = {}, {}, set(), set()
+        self.meta, self.lines, self.dirty, self.gone, self.held = {}, {}, set(), set(), {}
         self.list = patient(lambda: strict(self.dir / "done.json"), wait)
         for f in (self.dir / "sessions").glob("*.json"):
             m = patient(lambda f=f: strict(f), wait)
@@ -125,6 +126,8 @@ class Journal:
         with open(path, "a", encoding="utf-8", errors="replace", newline="\n") as f:
             f.write(text)
         del self.lines[ident]
+        if self.held.pop(ident, None):
+            self.news()
 
     def settle(self) -> bool:
         """Writes what waits; True: nothing is left (a file to be deleted may be). The list of what was taken comes last: without it an order comes again, and is known by
@@ -184,9 +187,24 @@ class Journal:
             n, now = m["last"] + 1, int(time.time())
             self.lines.setdefault(ident, []).append(json.dumps({"n": n, "at": now, "t": t, **more}, ensure_ascii=False) + "\n")
             m["last"], m["at"] = n, now
-            self._try(lambda: self._entries(ident))
+            if not self._try(lambda: self._entries(ident)):
+                self.held.setdefault(ident, time.monotonic())
         self.news()
         return n
+
+    def written(self, ident: str) -> bool:
+        """All of this session is on the disk: when the program is killed now, the next one knows it."""
+        with self.lock:
+            return ident not in self.lines and ident not in self.dirty
+
+    def last(self, ident: str) -> int:
+        """The number up to which others may be told: what is not on the disk yet could get another number after a crash."""
+        with self.lock:
+            if ident not in self.meta:
+                return 0
+            if ident in self.lines and time.monotonic() - self.held.get(ident, 0) < HELD:
+                return json.loads(self.lines[ident][0])["n"] - 1
+            return self.meta[ident]["last"]
 
     def shift(self, ident: str, start: int, by: int) -> bool:
         """The entries after number start get higher ones: a power cut took lines from here that others have seen under those numbers."""
@@ -200,6 +218,7 @@ class Journal:
             except OSError:
                 return False
             self.lines.pop(ident, None)
+            self.held.pop(ident, None)
             m["last"] += by
             return True
 
@@ -207,6 +226,7 @@ class Journal:
         with self.lock:
             if self.meta.pop(ident, None) is not None:
                 self.lines.pop(ident, None)
+                self.held.pop(ident, None)
                 self.dirty.discard(ident)
                 self.gone |= {self.file(ident, "json"), self.file(ident, "jsonl"), *(self.dir / "files" / ident).glob("*")}
                 self.settle()
