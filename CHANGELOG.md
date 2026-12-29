@@ -2,6 +2,20 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.49.4 (2026-12-30)
+
+Update with `brain update`, then once `brain doctor --fix` on each computer with linked projects.
+
+Fixed:
+- **Turkish and other letters came out broken in a file that you let Claude write from the phone** (Windows): the text went back to Claude in the wrong encoding, since 0.35.0. A file with such a letter in its name could not be put into the chat either ("There is no such file").
+- **Undo in the note editor took away what an agent or another device had written meanwhile**, and saved that. It now goes back only over your own typing.
+- **A routine switched off without a connection stayed on**: the order was dropped after two minutes. It now waits until there is a connection; what is meant for the moment only (stop, an answer, "run now") is still dropped, and the page says so. One switched off while it waited for the limit to begin anew no longer goes on.
+- Messages to a working agent reach it in the order you wrote them, also when an earlier one was still waiting or carries a file. None is given twice when the connector is ended in between.
+- Codex and Antigravity: a talk that could not be read once no longer shows messages of the page a second time.
+- A note or task that is changed while you delete it stays. A routine's note that an agent changed while its form was open is kept in the trash when you save.
+- Sync: a repeat deleted on one computer and changed on another stays; notices about conflicts are not lost when several programs write at once.
+- Safer: routines keep more strictly to what you allowed them, and cannot change files that start programs by themselves (`.brain/`, `.claude/`, `.codex/`, `.agents/`, `.git/`). Claude asks before `brain search --private`, also in linked projects.
+
 ## 0.49.3 (2026-12-30)
 
 Update with `brain update`.

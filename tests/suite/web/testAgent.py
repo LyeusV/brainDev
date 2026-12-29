@@ -404,7 +404,7 @@ class TestWork(Base):
                 self.until(lambda: self.state(s)["state"] == "running" and len(self.state(s)["queue"]) == 1)
                 self.sent(s, "say C", now=True)
                 self.until(lambda: not self.c.book.meta[s].get("queue") and s not in self.c.jobs)
-                said = [e["text"].split("say ")[-1] if e["text"][0] != "/" else e["text"] for e in self.seen(s) if e["t"] == "user"]
+                said = [e["text"].split("say ")[-1] if e["text"][0] != "/" else e["text"] for e in self.c.book.read(s) if e["t"] == "user"]  # the server's copy comes a moment later
                 self.assertEqual(said, ["hello", *want])
                 self.end()
 
@@ -460,7 +460,8 @@ class TestWork(Base):
             self.give("now", session=s, order=one)
             self.give("now", session=s, order=two)
             self.until(lambda: not c.book.meta[s].get("queue") and s not in c.jobs)
-        self.assertEqual([e["text"] for e in self.seen(s) if e["t"] == "user" and e["text"].startswith("say ") and "begun" not in e["text"]], ["say 1", "say 2"])
+        self.assertEqual([e["text"] for e in c.book.read(s) if e["t"] == "user" and e["text"].startswith("say ") and "begun" not in e["text"]], ["say 1", "say 2"])
+        self.until(lambda: self.seen(s) and self.seen(s)[-1]["n"] == c.book.last(s))  # and the page hears of all
 
     def testNowIsNotLost(self):
         """The agent ends before it took the message: it is first in the line again. The connector ends: the next one knows."""

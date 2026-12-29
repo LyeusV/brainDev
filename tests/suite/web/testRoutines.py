@@ -50,7 +50,7 @@ class TestTimes(A.unittest.TestCase):
     def testWritingIsNotRunning(self):
         """Who may change files does not change what starts by itself: hooks, brain's own code."""
         job = mock.Mock(rule={**R, "writes": True}, cwd=str(A.Path(self.id()).absolute()), ask=lambda *_, **k: {"option": "deny"})
-        for path, ok in (("notes/a.md", 1), (".github/x.yml", 1), (".brain/brain.py", 0), (".Brain./web/serve.py", 0), ("notes/../.claude/settings.json", 0), ("sub/.git/hooks/x", 0)):
+        for path, ok in (("notes/a.md", 1), (".github/x.yml", 1), (".brain/brain.py", 0), (".Brain./web/serve.py", 0), ("notes/../.claude/settings.json", 0), ("sub/.git/hooks/x", 0), (".brain::$INDEX_ALLOCATION/brain.py", 0)):
             for tool, key in (("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path")):
                 for full in (path, str(A.Path(job.cwd) / path)):
                     self.assertEqual(claude.ruled(job, tool, {key: full})["behavior"], "pass" if ok else "deny", full)
@@ -351,6 +351,16 @@ class TestReset(Base):
         self.switch()
         s = self.say("limit 5:40am")
         self.assertEqual(datetime.fromtimestamp(self.waits(s)[0]["from"]).strftime("%H:%M"), "05:40")
+
+    def testARoutineSwitchedOffDoesNotGoOn(self):
+        self.switch()
+        self.on(text=f"limit {int(A.time.time()) + 5000}")
+        self.give("routineNow", text="news", routine={**R, "text": f"limit {int(A.time.time()) + 5000}"})
+        s = self.until(lambda: self.c.runs("news"))[0]["id"]
+        self.assertTrue(self.waits(s)[0]["auto"])
+        self.give("routineOff", text="news")
+        self.until(lambda: not self.there().get("on"))
+        self.assertEqual(self.c.book.meta[s]["queue"], [])
 
     def testARoutineKeepsItsLimits(self):
         self.switch()

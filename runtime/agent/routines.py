@@ -175,7 +175,7 @@ def startsPrograms(cwd: str, path) -> bool:
     """A file in one of OWN: who may only change files could run anything through it."""
     where = os.path.join(cwd, path) if isinstance(path, str) else cwd
     pairs = [(Path(os.path.normpath(where)), Path(os.path.normpath(cwd))), (Path(os.path.realpath(where)), Path(os.path.realpath(cwd)))]
-    return any(p.rstrip(". ").casefold() in OWN for x, base in pairs for p in (x.relative_to(base) if x.is_relative_to(base) else x).parts)
+    return any(p.split(":")[0].rstrip(". ").casefold() in OWN for x, base in pairs for p in (x.relative_to(base) if x.is_relative_to(base) else x).parts)
 
 
 def allows(rule: dict, server: str, tool: str) -> bool:

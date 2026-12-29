@@ -354,6 +354,8 @@ class Connector:
     def do_routineOff(self, order: dict, name: str) -> None:
         with self.lock:
             self.routines.off(str(order.get("text")), gone=order.get("gone") is True)
+            for m in self.runs(str(order.get("text"))):  # what waited to go on (goesOn) does not any more
+                self.book.set(m["id"], queue=[q for q in m.get("queue", []) if not q.get("routine")])
         self.news.set()
 
     def do_routineNow(self, order: dict, name: str) -> None:
