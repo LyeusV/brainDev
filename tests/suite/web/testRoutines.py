@@ -371,6 +371,14 @@ class TestPanel(Base):
         self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": {**R, "text": "other"}, "computer": "Pc", "new": True})[0], 409)
         self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": {**R, "key": "../x"}, "computer": "Pc"})[0], 400)
         self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": R, "computer": "a\nb"})[0], 400)
+        kept = lambda: [f.read_text("utf-8") for f in (self.brain / "trash").glob("*/routines/news*.md")]  # noqa: E731
+        shown = {k: out["routines"][0][k] for k in R}
+        self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": R, "computer": "Pc", "was": shown})[0], 200)
+        self.assertEqual(kept(), [])
+        note = self.brain / "routines/news.md"  # an agent writes into it while the form is open
+        note.write_text(note.read_text("utf-8").replace("say hello there", "words of an agent"), encoding="utf-8")
+        self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": {**R, "time": "10:00"}, "computer": "Pc", "was": R})[0], 200)
+        self.assertEqual(["words of an agent" in x for x in kept()], [True])
         status, out = self.ask("POST", "/api/routines/delete", {"key": "news"})
         self.assertEqual((status, out["routines"]), (200, []))
         self.assertEqual(self.ask("POST", "/api/trash/restore", {"id": out["trashed"]})[1]["restored"], "routines/news.md")

@@ -408,6 +408,24 @@ class TestWork(Base):
                 self.assertEqual(said, ["hello", *want])
                 self.end()
 
+    def testKilledWhileAMessageGoesIn(self):
+        """At each moment the disk says of it either that it waits or that it is on its way, never both: it would be given twice."""
+        c = self.run_()
+        s = self.say("say begun;wait 1")
+        self.until(lambda: self.text(self.seen(s)))
+        real, seen = journal.save, []
+
+        def save(path, data):
+            real(path, data)
+            if path.stem == s:
+                seen.append([q["text"] for q in [*data.get("queue", []), *data.get("handed", [])]])
+        with mock.patch.object(journal, "save", save):
+            self.say("say mine", s, now=True)
+            self.ended(s)
+        self.assertIn(["say mine"], seen)
+        self.assertNotIn(["say mine"] * 2, seen)
+        self.until(lambda: s not in c.jobs)
+
     def testTwoNowKeepTheirOrder(self):
         """"Send now" on two that wait, the first with a file; the work ends before the file is here: they go on in that order."""
         c = self.run_()

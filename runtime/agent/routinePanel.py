@@ -5,6 +5,7 @@ import re
 
 from agent import routines
 from core import fsUtil
+from trash import trash
 from web.panels.base import PanelError, frontmatter
 
 NAME, LOCK, DIR = "routines", "routines", "routines"
@@ -49,7 +50,8 @@ def data(store, query: dict) -> dict:
 
 
 def save(store, body: dict) -> dict:
-    """{routine, computer, new?}"""
+    """{routine, computer, new?, was?}. was: the routine as the page showed it. The note says something else by now (an agent, another
+    device): that text goes to the trash, not away."""
     try:
         r = routines.clean(body.get("routine"))
     except ValueError:
@@ -58,9 +60,15 @@ def save(store, body: dict) -> dict:
     if not isinstance(computer, str) or len(computer) > 100 or "\n" in computer or "\n" in r["folder"]:
         raise PanelError(400, "badInput")
     rel = f"{DIR}/{r['key']}.md"
-    if body.get("new") is True and store.path(rel).exists() and parse(r["key"], store.read(rel))["text"] != r["text"]:
-        raise PanelError(409, "exists")
-    store.write(rel, write(r, computer), LOCK)
+
+    def change(old: str) -> str:
+        there = parse(r["key"], old) if old else {}
+        if body.get("new") is True and there and there["text"] != r["text"]:
+            raise PanelError(409, "exists")
+        if there and isinstance(was := body.get("was"), dict) and any(there.get(k) not in (v, r.get(k)) for k, v in was.items()):
+            trash.keepText(store.brain, rel, old)
+        return write(r, computer)
+    store.update(rel, change, LOCK)
     return data(store, {})
 
 

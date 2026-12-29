@@ -230,9 +230,8 @@ class Connector:
                 if job.closing or job.stopped.is_set() or self.jobs.get(m["id"]) is not job or q not in m.get("queue", []):
                     return
                 job.handed[message] = q
-                self.book.set(m["id"], handed=[*job.handed.values()])
+                self.book.set(m["id"], handed=[*job.handed.values()], queue=[x for x in m["queue"] if x is not q])  # in one: killed in between, it is given again once
                 job.add("user", text=q["text"], **withs(q), by=q["by"], order=message, now=True)
-                self.book.set(m["id"], queue=[x for x in m["queue"] if x is not q])
             end = time.monotonic() + journal.HELD
             while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):
                 self.book.settle()

@@ -54,7 +54,7 @@
   }
   async function save(r: Def, computer: string, on: boolean): Promise<boolean> {
     const isNew = !!sheet?.isNew, was = rows.filter((x) => x.key === r.key), m = live.machines.find((x) => x.name === computer);
-    if (!(await p.send("save", { routine: r, computer, ...(isNew ? { new: true } : {}) }, r.name))) return false;
+    if (!(await p.send("save", { routine: r, computer, ...(isNew ? { new: true } : { was: sheet?.r }) }, r.name))) return false;
     for (const x of was) if (x.there?.on && x.m && x.m !== m && x.m.approved) await give(x, "routineOff", { gone: true });
     const x: Row = { key: r.key, r, m, computer };
     if ((on || was.some((y) => y.there?.on)) && lets(x)) await give(x, "routine", { routine: r });
