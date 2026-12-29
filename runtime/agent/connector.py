@@ -17,10 +17,11 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import host
-from agent import folders, give, journal, keep, orders, service
+from agent import folders, give, journal, keep, orders, routines, service
 from agent.changes import FILES, Changes, parts
 from agent.journal import short
 from agent.job import PLAIN, Failed, Job, find
@@ -64,6 +65,7 @@ class Connector:
         self.brain, self.news, self.ending = Path(brain), threading.Event(), threading.Event()
         self.book = journal.Journal(brain, self.news.set, 600)
         self.dir, self.lock, self.since = self.book.dir, threading.RLock(), self.book.since()
+        self.routines, self.saidRoutines = routines.Routines(self.dir), None
         self.jobs, self.always, self.done, self.looks = {}, {}, {}, {}
         self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
@@ -175,6 +177,8 @@ class Connector:
             if m is None:
                 m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
                 self.after(m)  # its entries may be there without it
+            if m.get("routine") and not m.get("talked"):  # the user goes on with it: a session as any other
+                self.book.set(m["id"], talked=True)
             line = m.get("queue", [])
             if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
                 self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])
@@ -294,6 +298,10 @@ class Connector:
                     self.looks[order["id"]] = {"commands": driver(agent).commands(cwd)[:400]}
                     self.news.set()
                     return
+                if order.get("what") == "servers":
+                    self.looks[order["id"]] = {"servers": driver(agent).servers(cwd)[:100]}
+                    self.news.set()
+                    return
                 if order.get("what") == "limits":
                     self.looks[order["id"]] = {"limits": self.limitsOf(agent, cwd)}
                     self.news.set()
@@ -305,6 +313,87 @@ class Connector:
             self.looks[order["id"]] = out
             self.news.set()
         threading.Thread(target=look, daemon=True).start()
+
+    # ---- routines ----
+    def asked(self, order: dict) -> dict:
+        """The routine an order holds, as far as this computer can do it."""
+        try:
+            r = routines.clean(order.get("routine"))
+        except ValueError:
+            raise orders.Refused("badInput") from None
+        self.place({"agent": r["agent"], "cwd": r["folder"] or str(self.brain)})
+        if not find(DRIVERS[r["agent"]]):
+            raise orders.Refused("noAgent")
+        return r
+
+    def do_routine(self, order: dict, name: str) -> None:
+        r = self.asked(order)
+        with self.lock:
+            try:
+                self.routines.put(r, order["device"], name, datetime.now())
+            except ValueError as e:
+                raise orders.Refused(str(e)) from None
+        self.news.set()
+
+    def do_routineOff(self, order: dict, name: str) -> None:
+        with self.lock:
+            self.routines.off(str(order.get("text")), gone=order.get("gone") is True)
+        self.news.set()
+
+    def do_routineNow(self, order: dict, name: str) -> None:
+        r = self.asked(order)
+        if not self.startRoutine(r, order["device"], name, order["id"]):
+            raise orders.Refused("works")
+
+    def runs(self, key: str) -> list[dict]:
+        """Its sessions, the oldest first."""
+        return sorted((m for m in list(self.book.meta.values()) if m.get("routine") == key), key=lambda m: m["made"])
+
+    def startRoutine(self, r: dict, device: str, by: str, mark: str) -> bool:
+        """A session of its own; False: the one before still works."""
+        with self.lock:
+            ident = routines.session(self.since, r["key"], mark)
+            if ident not in self.book.meta:
+                if any(m["id"] in self.jobs or m.get("queue") for m in self.runs(r["key"]) if not m.get("talked")):
+                    return False
+                choice = {"model": r["model"], "effort": r["effort"], "mode": ""}
+                self.book.make(ident, agent=r["agent"], cwd=r["folder"] or str(self.brain), title=r["name"], named="hand", routine=r["key"], **choice, queue=[
+                    {"id": str(uuid.uuid5(uuid.UUID(ident), "text")), "text": r["text"], "files": [], "by": by, "device": device, "routine": routines.rule(r), **choice}])
+            if r["key"] in self.routines.all:
+                self.routines.set(r["key"], last={"at": self.book.meta[ident]["made"], "session": ident})
+            for m in [m for m in self.runs(r["key"]) if not m.get("talked")][:-routines.KEEP]:
+                self.book.drop(m["id"])
+            return True
+
+    def clockwork(self, known: dict) -> None:
+        """What is due begins. The time is this computer's own: the user means the clock on its wall."""
+        with self.lock:
+            for r in list(self.routines.all.values()):
+                if r["on"] and r["device"] not in known:
+                    self.routines.off(r["key"], "notApproved")
+                    self.news.set()
+            for r, at, soon in self.routines.due(datetime.now()):
+                began = soon and self.startRoutine(r, r["device"], r["by"], at)
+                moment = int(datetime.fromisoformat(at).timestamp())
+                self.routines.set(r["key"], seen=at, **({} if began else {"skipped": {"at": moment, "why": "works" if soon else "late"}}))
+                self.news.set()
+
+    def told(self, key: str) -> list[tuple[int, str]]:
+        """What a routine said the last times it had something to say."""
+        found = [(m["made"], self.answer(m["id"])) for m in self.runs(key) if m["state"] == "idle" and m["id"] not in self.jobs]
+        return [(at, x) for at, x in found if x and not routines.nothing(x)][-routines.TOLD:]
+
+    def answer(self, ident: str) -> str:
+        """The last text of the first turn."""
+        texts, begun = {}, False
+        for e in self.book.read(ident):
+            if e["t"] == "user" and not e.get("now"):
+                if begun:
+                    break
+                begun = True
+            elif e["t"] == "text":
+                texts[e["id"]] = texts.pop(e["id"], "") + e.get("add", "")
+        return [*texts.values()][-1].strip() if texts else ""
 
     def do_open(self, order: dict, name: str) -> None:
         agent, cwd = self.place(order)
@@ -377,6 +466,11 @@ class Connector:
                 job.stop()
         for job in list(self.jobs.values()):
             job.silent()
+            if job.rule and time.monotonic() - job.begun > routines.LONGEST and not job.stopped.is_set():
+                job.tooLong = True
+                job.stop()
+        if known is not None and not self.ending.is_set():
+            self.clockwork(known)
         for m in list(self.book.meta.values()):
             with self.lock:
                 if not m.get("queue") or m["id"] in self.jobs or self.ending.is_set() or self.book.meta.get(m["id"]) is not m:  # deleted just now
@@ -390,7 +484,8 @@ class Connector:
                     self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"])
                     self.book.add(m["id"], "end", how="failed", error="notApproved")
                     continue
-                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
+                job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, routines.prompt(q, self.told(m["routine"])) if q.get("routine") else q["text"], [])
+                job.rule = q.get("routine")
                 job.give = lambda path, job=job: self.give(job, path)
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
@@ -427,8 +522,13 @@ class Connector:
                 if seen:
                     self.changes(job, seen)
                 if job.stopped.is_set():
-                    how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
-                job.add("end", how=how, **({"error": error} if error else {}))
+                    how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("failed", "tooLong") if job.tooLong else ("stopped", "")
+                job.flush()
+                said = self.answer(m["id"]) if job.rule and how == "done" else ""
+                if job.rule and how == "done" and not said:  # Antigravity ends at the first thing it may not do
+                    how, error = "failed", "noAnswer"
+                quiet = routines.nothing(said)
+                job.add("end", how=how, **({"error": error} if error else {}), **({"quiet": True} if quiet else {}))
             finally:
                 with self.lock:
                     with job.lock:
@@ -601,7 +701,7 @@ class Connector:
     # ---- the server ----
     def public(self, m: dict) -> dict:
         out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state", "real", "realEffort", "named")}
-        return {**out, "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held"))} for q in m.get("queue", [])]}
+        return {**out, "routine": "" if m.get("talked") else m.get("routine") or "", "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held"))} for q in m.get("queue", [])]}
 
     def askOnce(self, conn: dict) -> None:
         """Orders. The results of the ones before go with it, until the server has them."""
@@ -645,8 +745,10 @@ class Connector:
                 body["events"][i] = {"after": self.sent.get(i, 0), "entries": entries}
                 room -= sum(len(json.dumps(e, ensure_ascii=False).encode("utf-8", "replace")) for e in entries)
                 more = more or entries[-1]["n"] < last
-        looks = dict(self.looks)
-        if not (body["sessions"] or gone or body["events"] or looks or full):
+        looks, own = dict(self.looks), self.routines.public()
+        if own != self.saidRoutines or full:
+            body["routines"] = own
+        if not (body["sessions"] or gone or body["events"] or looks or full or "routines" in body):
             return False
         if full:
             if now - self.greeted > FULL_AGAIN:  # which devices are approved here: the page shows it, and names those that are gone there
@@ -656,6 +758,7 @@ class Connector:
         answer = connect.told(self.brain, connect.ask(conn, "agentNews", {**body, "looks": looks}))
         if full:
             self.fullAt = now
+        self.saidRoutines = own
         self.said = {**({} if full else {k: v for k, v in self.said.items() if k not in gone}), **changed}
         for k in looks:
             self.looks.pop(k, None)

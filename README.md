@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.46.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.47.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -169,6 +169,7 @@ brain/
 ├── inbox/ (+ .raw/)         captures, sorted later
 ├── notes/                   your own free notes
 ├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: to do / what happened; plans/repeats.md: what comes again
+├── routines/                work an agent does by itself at a time you choose; made when you add the first
 ├── projects/<p>/<p>.md      project note (+ rules.md)
 ├── tasks/, areas/, knowledge/, resources/, attachments/, archive/
 ├── memory/                  profile, soul, rules, threads, journal
@@ -539,6 +540,11 @@ brain agent status                 # does it run, who may give work, where
 - **Writing:** a message sent while the agent works waits in line, or reaches it at once ("Send now", `Ctrl+Enter`; not with Antigravity). "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. Model, effort and permissions are chosen for each session; the page shows the exact model it works with.
 - **What it changed:** after each turn "Files changed: 3", with the differences behind a touch; the button at the top lists the files of the whole session. It compares the session's folder before and after (your own changes in the meantime are in it too); what git ignores and a brain's `private/` are left out, and so are files over 20 MB and git repositories inside the folder; a folder without git is watched up to 3000 files and 50 MB. Like the chats, the differences are kept on your server and the computer (90 days).
 - **Files into the chat:** say "give me the report" and the agent puts a file of that computer into the chat, also one it just made: its name, its size, "Save"; pictures and PDFs open too. Only from the folders agents may work in, never from `private/` or `trash/`, 20 MB each. Your server keeps it for 30 days, after that the chat says it is gone. A computer without a connection sends it later.
+- **Routines:** work an agent begins by itself, in its own screen: "look at my mails at nine, tell me only the important ones". A name, what to do, days, time, computer, agent, model, effort and folder; each one has a switch, "Run now" and its last run. Its answer comes as a notification (with [Notifications](#sync-and-server) on); with nothing to tell, none comes. brain brings no ready-made ones.
+  - **What it may:** nobody is there to ask, so what is not chosen is refused. Without a choice it only reads. The form lists the MCP servers of that agent; choose a whole server or some of its tools, the web, changing files in its folder, and for Claude the commands it may run (`gh run list`). A mail or page can try to talk an agent into something: give a routine that reads such things only what it needs.
+  - **Where it runs:** on that computer, by its own clock, in the signed-in agent. A computer that was off does it if it is on again within 2 hours, else it is skipped and you are told; if the one before still works, no second one begins. After an hour it is ended. Its last 10 sessions are kept; write on in one and it is an ordinary session.
+  - **Who switches it on:** only an approved device, and it signs the whole text. Each routine is a note, `routines/<name>.md`; an agent can write a draft there, but it runs only after you have read it on the page and switched it on, and a later change of the note waits for the same. When the device is no longer approved its routines go off.
+  - **The note:** `type: routine`, `days: mon, wed` (or `daily`), `time: 08:30`, `agent: claude` (`codex`, `agy`), and if needed `model`, `effort`, `folder`, `computer` (its name), `writes: yes`, `may: web, <MCP server>, <MCP server>/<tool>`, `commands: gh run list, gh issue list`; then `# Name` and what to do.
 - **Ready messages:** what you write often, sent with one touch. They stand above the empty text box; the lightning button adds and removes them. A long one, or one beside a text you began, goes into the box first. Every device of the brain has the same ones (`settings.json`).
 - **How much is used:** next to model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
 - **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.

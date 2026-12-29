@@ -1,5 +1,5 @@
 """Stands for `claude -p --input-format stream-json`: the same lines, no model. What it does is written in the message:
-say <words> | tool | give <path> | write <file> <words> | empty <file> | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
+say <words> | tool | use <tool> <command> | env <name> | give <path> | write <file> <words> | empty <file> | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
 FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is used already."""
 
 import json
@@ -59,11 +59,17 @@ def bridge(name, data):
 def hook(name, data):
     command = json.loads(Path(opt["--settings"]).read_text("utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     r = subprocess.run(command, input=json.dumps({"tool_name": name, "tool_input": data}).encode(), capture_output=True, shell=True)
-    return json.loads(r.stdout)["hookSpecificOutput"]
+    return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else {"permissionDecision": "pass"}
 
 
 out(type="system", subtype="hook_response", output="x" * 100_000)  # the hooks of a session start speak before the message is read: a full pipe
 first = json.loads(sys.stdin.readline())
+if first["type"] == "control_request":  # its MCP servers: not all are there at once
+    out(type="control_response", response={"response": {"mcpServers": [], "connectorsPending": True}})
+    sys.stdin.readline()
+    out(type="control_response", response={"response": {"mcpServers": [{"name": "claude.ai Mail", "status": "connected", "tools": [{"name": "send"}, {"name": "search"}, {"name": "x", "_meta": {}}]},
+                                                                       {"name": "Drive", "status": "needs-auth"}]}})
+    sys.exit()
 message = first["message"]["content"]
 inbox: queue.Queue = queue.Queue()
 
@@ -106,6 +112,11 @@ while steps:
         a = hook("AskUserQuestion", {"questions": [{"question": "Which?", "header": "H", "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}) \
             if what == "question" else hook("ExitPlanMode", {"plan": "# Do it"})
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": json.dumps([a["permissionDecision"], a.get("updatedInput", {}).get("answers")])}})
+    elif what == "use":  # use <tool> <command>
+        name, _, command = rest.partition(" ")
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": f"[{hook(name, {'command': command})['permissionDecision']}]"}})
+    elif what == "env":
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": os.environ.get(rest, "-")}})
     elif what == "write":
         Path(rest.split(" ", 1)[0]).write_text(rest.split(" ", 1)[1] + "\n", encoding="utf-8")
     elif what == "empty":

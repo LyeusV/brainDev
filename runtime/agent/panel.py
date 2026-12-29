@@ -20,8 +20,8 @@ NAME = "agent"
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
 WAIT, STEP = 25, 5
 PART = 400_000  # bytes of entries in one answer
-KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget", "again", "now", "goOn", "name")
-LOGGED = {"send": "agentWork", "again": "agentWork", "answer": "agentAnswer", "open": "agentOpen"}
+KINDS = ("send", "unsend", "answer", "stop", "look", "open", "forget", "again", "now", "goOn", "name", "routine", "routineOff", "routineNow")
+LOGGED = {"send": "agentWork", "again": "agentWork", "answer": "agentAnswer", "open": "agentOpen", "routine": "agentRoutine", "routineNow": "agentWork"}
 DANGER = ("bypassPermissions", "full-access", "skip")
 
 
@@ -62,7 +62,7 @@ def data(st, query: dict) -> dict:
 def one(h: hub.Hub, ident: str, m: dict, approved: dict, device: str) -> dict:
     a = approved[ident]
     return {"id": ident, "name": a.get("name", "?"), "os": a.get("os", ""), "seen": a.get("seen", 0), "online": h.online(ident), "approved": device in a.get("approved", []),
-            "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()],
+            "since": m.get("since", ""), "folders": m["folders"], "agents": m["agents"], "sessions": [{"id": i, **s} for i, s in m["sessions"].items()], "routines": m.get("routines") or [],
             "orders": [{k: o.get(k) for k in ("id", "kind", "session", "text", "with", "at", "given", "refused", "new", "mode", "order", "ask", "say")} | whole(o) for o in m["orders"]]}
 
 

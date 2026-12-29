@@ -8,9 +8,12 @@ since: journal.Journal.since of that computer, so an order runs once for ever:
   unsend  {session, order}               takes a waiting one out again
   answer  {session, ask, option?, answers?, message?}
   stop    {session}
-  look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/", "limits": what is used of the subscription
+  look    {agent, cwd, what?}            the sessions made there in the terminal; what "commands": what can be written after "/", "servers": its MCP servers, "limits": what is used of the subscription
   open    {session, agent, cwd, native}  goes on with one of them
   again   {session, turn}               the last message once more; an agent that says nothing is ended first
+  routine {text (its key), routine}       a routine is switched on, or is another one now (routines.py)
+  routineOff {text, gone?}               off; gone: forgotten
+  routineNow {text, routine}             begins now, once
   name    {session, title}              its name; "": found by itself again
   forget  {session}                      off the list; the agent keeps its own copy"""
 

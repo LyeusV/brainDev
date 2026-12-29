@@ -15,7 +15,7 @@ from devices import store
 from devices.link import WAIT, heard, known
 from web.panels.base import PanelError
 
-SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error", "real", "realEffort", "named")
+SESSION = ("agent", "cwd", "title", "model", "effort", "mode", "state", "error", "real", "realEffort", "named", "routine")
 PART = 2_000_000  # characters of orders in one answer
 WATCHED = 10  # seconds: a page that shows this session needs no notification
 
@@ -33,7 +33,7 @@ def agent(st, body: dict) -> dict:
                 if not isinstance(done, dict) or o["id"] not in done:
                     continue
                 news, why = True, devices.text(done[o["id"]], 40)
-                if why and o["kind"] == "send":  # the page says so, until the user takes it away
+                if why and o["kind"] in ("send", "routine", "routineNow"):  # the page says so, until the user takes it away
                     o.update(refused=why, given=True)
                 else:
                     m["orders"].remove(o)
@@ -93,8 +93,9 @@ def agentNews(st, body: dict) -> dict:
             news = True
         if (since := devices.text(body.get("since"), 40)) and m.get("since") != since:
             m["since"], news = since, True
-        for key in ("folders", "agents"):
-            if isinstance(body.get(key), list) and m[key] != body[key]:
+        skipped = [r for r in body["routines"][:200] if isinstance(r, dict) and missed(r, m.get("routines") or [])] if isinstance(body.get("routines"), list) else []
+        for key in ("folders", "agents", "routines"):
+            if isinstance(body.get(key), list) and m.get(key) != body[key]:
                 m[key], news = body[key], True
         for ident, e in (body.get("events") or {}).items() if isinstance(body.get("events"), dict) else ():
             if ident not in m["sessions"] or not isinstance(e, dict) or not isinstance(e.get("entries"), list):
@@ -115,7 +116,16 @@ def agentNews(st, body: dict) -> dict:
         notices = [notice(h, machine, i, x) for i, x in tell]
     for kind, title, text, skip, op, at in filter(None, notices):
         features.call(st.brain, "notify", "tell", kind, title, text, machine=name, skip=skip, op=op, at=at, to=f"agent/{op[6:42]}")
+    for r in skipped:
+        at = r["skipped"]["at"]
+        features.call(st.brain, "notify", "tell", "missed", devices.text(r.get("name"), 80), machine=name, op=f"routine-{machine}-{r.get('key')}-{at}", to="routines")
     return {"last": told}
+
+
+def missed(r: dict, known: list) -> bool:
+    """Its computer was off at its time: the user hears it once, and not from days ago."""
+    now = r.get("skipped") if isinstance(r.get("skipped"), dict) else {}
+    return now.get("why") == "late" and time.time() - number(now.get("at")) < 86400 and now not in [x.get("skipped") for x in known if isinstance(x, dict) and x.get("key") == r.get("key")]
 
 
 def number(value) -> int:
@@ -125,7 +135,7 @@ def number(value) -> int:
 def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
     """What the user hears: done, failed, a question. Not from days ago, not to the device that shows it now."""
     s, at = h.machines[machine]["sessions"][ident], number(x.get("at"))
-    if x["t"] == "end" and x.get("how") not in ("done", "failed") or time.time() - at > 12 * 3600:
+    if x["t"] == "end" and (x.get("how") not in ("done", "failed") or x.get("quiet") is True) or time.time() - at > 12 * 3600:
         return None
     if x["t"] == "ask":
         kind = "asks"
@@ -137,7 +147,8 @@ def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
         text = ("" if re.fullmatch(r"[a-zA-Z]+", why) else why) if kind == "failed" else plain(next((e.get("add") for e in reversed(last) if e["t"] == "text"), ""))
     watching = {d: t for d, t in h.watching.get(ident, {}).items() if time.monotonic() - t < WATCHED}
     folder = re.split(r"[/\\]", s["cwd"].rstrip("/\\"))[-1]
-    title = f"{NAMES.get(s['agent'], s['agent'])} · {folder}"
+    title = s["title"] if s.get("routine") else f"{NAMES.get(s['agent'], s['agent'])} · {folder}"
+    kind = "routine" if s.get("routine") and kind == "done" else kind
     return kind, title, devices.text(text, 300), max(watching, key=watching.get, default=""), f"agent-{ident}-{x['n']}", at
 
 

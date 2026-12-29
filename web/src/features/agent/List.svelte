@@ -9,7 +9,7 @@
   const SEEN = ours("agentSeen");
   function load(): { from: number; at: Record<string, number> } { try { const x = JSON.parse(get(SEEN) ?? ""); if (x.at) return x; } catch { /* the first time */ } return { from: Math.floor(Date.now() / 1000), at: {} }; }
   let seen = $state.raw(load()), words = $state("");
-  let all = $derived(live.machines.flatMap((m) => m.sessions.map((s) => ({ ...s, m }))));
+  let all = $derived(live.machines.flatMap((m) => m.sessions.filter((s) => !s.routine).map((s) => ({ ...s, m }))));  // what a routine did: its own screen
   $effect(() => {  // the open one is read as it comes, while somebody looks
     const s = all.find((x) => x.id === current);
     if (!s || document.visibilityState !== "visible" || (seen.at[s.id] ?? 0) >= s.at) return;

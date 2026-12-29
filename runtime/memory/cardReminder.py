@@ -436,7 +436,7 @@ def main() -> None:
         syncHooks.turnEnd(BRAIN)
     except Exception:  # never break the turn
         pass
-    remind = data is not None and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
+    remind = data is not None and not os.environ.get("BRAIN_ROUTINE") and (shouldRemind(data) if agent == "claude" else shouldRemindState(agent, data))
     if data is not None:
         from undo import journal  # noqa: PLC0415
         journal.stopped(BRAIN, agent, data, goesOn=remind)  # brain undo: what this turn changed

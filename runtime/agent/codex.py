@@ -2,8 +2,9 @@
 Its own permission presets; none chosen: what the user's Codex settings say."""
 
 import threading
+from pathlib import Path
 
-from agent import give, journal
+from agent import give, journal, routines
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 
@@ -37,6 +38,29 @@ def limits(cwd: str) -> list[dict]:
     now = look(cwd, [find("codex"), "app-server"], False, run)
     return [{"of": "session" if (x.get("windowDurationMins") or 0) <= 1440 else "week", "model": "", "used": round(x.get("usedPercent") or 0), "resets": int(x.get("resetsAt") or 0)}
             for x in (now.get("primary"), now.get("secondary")) if isinstance(x, dict)]
+
+
+def listed(rpc: Rpc, thread: str = "") -> list[dict]:
+    found = rpc.call("mcpServerStatus/list", {"limit": 100, **({"threadId": thread} if thread else {})}, 60).get("data", [])
+    return [{"name": s["name"], "ok": s.get("authStatus") != "notLoggedIn", "tools": sorted(s.get("tools") or {})} for s in found if isinstance(s, dict) and s.get("name")]
+
+
+def servers(cwd: str) -> list[dict]:
+    """Its MCP servers: [{name, ok, tools}]."""
+    def run(rpc: Rpc) -> list[dict]:
+        hello(rpc)
+        return [s for s in listed(rpc) if s["name"] != give.SERVER]
+    return look(cwd, [find("codex"), "app-server"], False, run)
+
+
+def ruled(rule: dict, there: list[dict]) -> dict:
+    """The settings of a routine: only the web and the MCP tools that were chosen, and these without a question."""
+    out = {"web_search": "live" if routines.WEB in rule["may"] else "disabled"}
+    for s in there:
+        chosen = [t for t in s["tools"] if routines.allows(rule, s["name"], t)]
+        key = f'mcp_servers."{s["name"]}"' if not s["name"].replace("-", "").replace("_", "").isalnum() else f"mcp_servers.{s['name']}"
+        out.update({f"{key}.enabled": True, f"{key}.enabled_tools": chosen, f"{key}.default_tools_approval_mode": "approve"} if chosen else {f"{key}.enabled": False})
+    return out
 
 
 def run(job: Job) -> None:
@@ -75,10 +99,11 @@ def run(job: Job) -> None:
     def begin(rpc: Rpc, command: list[str], method: str, params: dict) -> dict | None:
         """With the tool for files; a Codex that does not take it this way works without."""
         tool = {"command": command[0], "args": command[1:], "tool_timeout_sec": 120, "default_tools_approval_mode": "approve"}
+        more = ruled(job.rule, listed(rpc)) if job.rule else {}
         try:
-            return rpc.call(method, {**params, "config": {f"mcp_servers.{give.SERVER}": tool}}, 60, job.stopped.is_set)
+            return rpc.call(method, {**params, "config": {f"mcp_servers.{give.SERVER}": tool, **more}}, 60, job.stopped.is_set)
         except Failed:
-            if rpc.ended:
+            if rpc.ended or job.rule:  # never without its limits
                 raise
             return rpc.call(method, params, 60, job.stopped.is_set)
 
@@ -86,8 +111,9 @@ def run(job: Job) -> None:
 
     def work(tool: list[str]) -> None:
         hello(rpc)
-        policy, sandbox, turnSandbox = PRESETS.get(job.mode, ("", "", None))
-        more = {"cwd": job.cwd, **({"approvalPolicy": policy, "sandbox": sandbox} if policy else {}), **({"model": job.model} if job.model else {})}
+        policy, sandbox, turnSandbox = PRESETS.get(("auto" if job.rule["writes"] else "read-only") if job.rule else job.mode, ("", "", None))
+        more = {"cwd": job.cwd, **({"approvalPolicy": policy, "sandbox": sandbox} if policy else {}), **({"model": job.model} if job.model else {}),
+                **({"approvalsReviewer": "user"} if job.rule else {})}  # in a routine nobody approves, no other model either
         if job.native:
             out = begin(rpc, tool, "thread/resume", {"threadId": job.native, "excludeTurns": True, **more})
         else:

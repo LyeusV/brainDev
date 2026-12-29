@@ -7,7 +7,7 @@ import os
 import threading
 from pathlib import Path
 
-from agent import give, journal
+from agent import give, journal, routines
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 from core import fsUtil
@@ -81,10 +81,12 @@ def run(job: Job) -> None:
             return None
         call, kinds = p.get("toolCall") or {}, {"allow_once": "allow", "allow_always": "always", "reject_once": "deny", "reject_always": "deny"}
         offered = [o for o in p.get("options", []) if isinstance(o, dict)]
-        if isOurs(call) and (yes := next((o for o in offered if o.get("kind") == "allow_once"), None)):
+        if (isOurs(call) or job.rule and ruled(job.rule, call)) and (yes := next((o for o in offered if o.get("kind") == "allow_once"), None)):
             return {"outcome": {"outcome": "selected", "optionId": yes["optionId"]}}
         a = job.ask("permission", tool=call.get("name") or call.get("kind") or "", title=journal.cut(call.get("title") or "", 300), text=journal.cut(call.get("rawInput") or ""),
                     options=[{"id": o["optionId"], "name": o.get("name", ""), "kind": kinds.get(o.get("kind"), "allow")} for o in offered])
+        if job.rule and (no := next((o for o in offered if o.get("kind") == "reject_once"), None)):
+            return {"outcome": {"outcome": "selected", "optionId": no["optionId"]}}
         if a is None or a.get("option") not in [o["optionId"] for o in offered]:
             return {"outcome": {"outcome": "cancelled"}}
         return {"outcome": {"outcome": "selected", "optionId": a["option"]}}
@@ -104,7 +106,8 @@ def run(job: Job) -> None:
             out = rpc.call("session/new", where, 60, stopped)
             job.setNative((out or {}).get("sessionId"))
         now = out if isinstance(out, dict) else {}
-        for ident, value in (("model", job.model), ("thought_level", job.effort), ("mode", job.mode if job.mode != SKIP["id"] else "")):
+        mode = ("accept-edits" if job.rule["writes"] else "default") if job.rule else job.mode if job.mode != SKIP["id"] else ""  # a routine: never the user's own setting
+        for ident, value in (("model", job.model), ("thought_level", job.effort), ("mode", mode)):
             if value and not stopped():
                 now = {**now, **(rpc.call("session/set_config_option", {"sessionId": job.native, "configId": ident, "value": value}) or {})}
         if stopped():
@@ -122,6 +125,23 @@ def run(job: Job) -> None:
             raise Failed(str(out.get("stopReason")))
     with give.tool(job) as tool:
         guarded(job, lambda: work(tool))
+
+
+WEB = ("search_web", "read_url_content")
+
+
+def ruled(rule: dict, call: dict) -> bool:
+    """What a routine may use without a question."""
+    data = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
+    if call.get("name") == "call_mcp_tool":
+        return routines.allows(rule, str(data.get("ServerName")), str(data.get("ToolName")))
+    return call.get("name") in WEB and routines.WEB in rule["may"]
+
+
+def servers(cwd: str) -> list[dict]:
+    """The names in its settings; which tools they have it does not tell."""
+    found = journal.load(Path.home() / ".gemini/config/mcp_config.json", {}).get("mcpServers")
+    return [{"name": n, "ok": not (isinstance(s, dict) and s.get("disabled")), "tools": []} for n, s in (found if isinstance(found, dict) else {}).items()]
 
 
 def isOurs(call: dict) -> bool:

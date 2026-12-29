@@ -18,6 +18,7 @@ FLUSH = 0.4  # seconds between two pieces of an answer
 QUIET = 60  # seconds without a sign of the agent, no tool and no question open: the session says so
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 IMAGE_MAX = 5_000_000
+REFUSED = "This routine may not use that, and nobody is there to ask. Go on without it."
 
 
 class Failed(Exception):
@@ -40,6 +41,8 @@ class Job:
         self.hand, self.handed, self.closing, self.held = None, {}, False, False
         self.given = 0  # files for the chat
         self.lock = threading.RLock()
+        self.rule, self.tooLong = None, False  # a routine (routines.py): what it may do; nobody answers a question
+        self.begun = time.monotonic()
         self.give = lambda path: {"ok": False, "text": "Not possible here."}  # connector.give
 
     # --- what happens ---
@@ -121,6 +124,9 @@ class Job:
     def ask(self, what: str, **more) -> dict | None:
         """what: permission {tool, title, text, options: [{id, name, kind: allow|always|deny}]}, questions {questions}, plan {text}.
         Returns {option?, answers?, message?}; None: stopped."""
+        if self.rule:
+            self.add("note", text=f"Not allowed in this routine: {more.get('tool') or what}")
+            return {"option": "deny", "message": REFUSED}
         ident = str(uuid.uuid4())
         with self.changed:
             if self.over:
@@ -164,7 +170,7 @@ class Job:
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
         argv = [*command]
         self.proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     env=clean(self.id), **kw)
+                                     env={**clean(self.id), **({"BRAIN_ROUTINE": "1"} if self.rule else {})}, **kw)
         self.errors, self.heard = b"", time.monotonic()
 
         def drain(pipe) -> None:

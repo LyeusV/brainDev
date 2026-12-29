@@ -2,9 +2,16 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
-## 0.46.0 (2026-12-29)
+## 0.47.0 (2026-12-29)
 
 Update with `brain update`.
+
+New:
+- **Routines:** a screen of its own for work an agent does by itself at a time you choose: "look at my mails at nine, tell me only the important ones". Days, time, computer, agent, model; a switch, "Run now", the last run. The answer comes as a notification; with nothing to tell, none.
+- A routine asks nobody, so it may use only what you choose for it: MCP servers or single tools, the web, changing files, some commands. Without a choice it only reads.
+- Agents can write a draft (`routines/<name>.md`); it runs only after you have read it and switched it on. Needs [Agents from the phone](https://github.com/LyeusV/brainDev#sync-and-server).
+
+## 0.46.0 (2026-12-29)
 
 Update with `brain update`.
 

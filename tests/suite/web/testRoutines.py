@@ -1,0 +1,276 @@
+"""Routines (runtime/agent/routines.py): when they begin, what they may do, what the phone hears. The server, connector and stand-ins of testAgent.py."""
+
+import json
+from datetime import datetime, timedelta
+from unittest import mock
+
+from tests.suite.web import testAgent as A
+from agent import claude, connector, routinePanel, routines  # noqa: E402
+from devices import store  # noqa: E402
+
+R = {"key": "news", "name": "News", "text": "say hello there", "days": [], "time": "09:00", "agent": "claude", "model": "haiku", "effort": "", "folder": "", "writes": False, "may": [], "commands": []}
+DAY = datetime(2026, 12, 28, 8, 0)  # a Monday
+
+
+class Clock(datetime):
+    at = DAY
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at
+
+
+class TestTimes(A.unittest.TestCase):
+    def testLatest(self):
+        self.assertEqual(routines.latest(R, DAY), datetime(2026, 12, 27, 9))
+        self.assertEqual(routines.latest(R, DAY + timedelta(hours=1)), datetime(2026, 12, 28, 9))
+        self.assertEqual(routines.latest({**R, "days": [2]}, DAY), datetime(2026, 12, 23, 9))
+        self.assertEqual(routines.latest({**R, "days": [0]}, DAY), datetime(2026, 12, 21, 9))
+
+    def testWhatIsNotARoutine(self):
+        self.assertEqual(routines.clean({**R, "days": [4, 0, 0], "more": 1}), {**R, "days": [0, 4]})
+        for bad in ({"key": "../x"}, {"key": ""}, {"name": " "}, {"text": ""}, {"time": "9:00"}, {"time": "24:00"}, {"agent": "sh"}, {"model": "--x"}, {"days": [7]}, {"days": [True]}, {"days": ["mon"]},
+                    {"commands": ["gh; rm x"]}, {"commands": ["gh *"]}, {"commands": ["-x"]}, {"may": ["a,b"]}, {"may": "web"}, {"may": ["/x"]}, {"text": "x" * 8001}):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                routines.clean({**R, **bad})
+
+    def testCommandsAndTools(self):
+        rule = {**R, "commands": ["gh run list"], "may": ["claude.ai Gmail", "Files/read", "web"]}
+        for command, ok in (("gh run list", 1), ("gh run list --limit 5", 1), ("gh run listen", 0), ("gh run", 0), ("gh run list; rm x", 0), ("gh run list && x", 0), ("gh run list $(x)", 0),
+                            ("gh run list `x`", 0), ("gh run list\nx", 0), ("gh run list > a", 0), ("x gh run list", 0), (None, 0)):
+            self.assertEqual(routines.runs(rule, command), bool(ok), command)
+        for server, tool, ok in (("claude_ai_Gmail", "search", 1), ("Files", "read", 1), ("Files", "delete", 0), ("web", "x", 0), ("Gmail", "search", 0)):
+            self.assertEqual(routines.allows(rule, server, tool), bool(ok), (server, tool))
+
+    def testNothing(self):
+        self.assertTrue(routines.nothing(" **NOTHING**.\n"))
+        self.assertFalse(routines.nothing("NOTHING new, but look"))
+        self.assertFalse(routines.nothing(""))
+
+
+class Base(A.Base):
+    def setUp(self):
+        super().setUp()
+        Clock.at = DAY
+        p = mock.patch.object(connector, "datetime", Clock)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def there(self, key="news"):
+        return next((r for m in self.ask("GET", "/api/agent")[1]["machines"] for r in m["routines"] if r["key"] == key), {})
+
+    def on(self, **more):
+        r = {**R, **more}
+        self.give("routine", text=r["key"], routine=r)
+        self.until(lambda: self.there(r["key"]).get("on"))
+        return r
+
+    def ran(self, key="news", times=1):
+        """The sessions it made, when they are over."""
+        return self.until(lambda: len(found := [m for m in self.c.runs(key) if m["state"] in ("idle", "failed", "stopped") and m["id"] not in self.c.jobs]) >= times and found)
+
+    def call(self, session):
+        return json.loads((self.fake / f"{session}.txt").read_text("utf-8").splitlines()[0])
+
+
+class TestRoutines(Base):
+    def testAtItsTimeOnce(self):
+        self.run_()
+        self.on()
+        A.time.sleep(0.4)
+        self.assertEqual(self.c.runs("news"), [])  # yesterday's is past
+        Clock.at = DAY + timedelta(hours=1, seconds=5)
+        s = self.ran()[0]
+        A.time.sleep(0.4)
+        self.assertEqual(len(self.c.runs("news")), 1)
+        args, text, _ = self.call(s["id"])
+        self.assertTrue(text.startswith("say hello there\n"))
+        self.assertIn('the routine "News"', text)
+        self.assertEqual([args[args.index(k) + 1] for k in ("--model", "--permission-mode", "--tools")], ["haiku", "dontAsk", "Read,Glob,Grep,ToolSearch,Skill"])
+        found = self.until(lambda: self.state(s["id"]))
+        self.assertEqual((found["routine"], found["title"]), ("news", "News"))
+        self.until(lambda: ("routine", "News") in self.notices())
+        self.assertEqual(store.read(self.brain)["notices"][-1]["to"], f"agent/{s['id']}")
+        self.until(lambda: self.there()["last"]["session"] == s["id"])
+        Clock.at += timedelta(days=1)  # the next day it knows what it said
+        second = self.ran(times=2)[1]
+        self.assertIn("hello there\n</earlier>", self.call(second["id"])[1])
+
+    def testAfterARestartNotTwice(self):
+        self.run_()
+        self.on()
+        Clock.at = DAY + timedelta(hours=1)
+        self.ran()
+        self.end()
+        self.run_()
+        A.time.sleep(0.4)
+        self.assertEqual(len(self.c.runs("news")), 1)
+
+    def testTheComputerWasOff(self):
+        self.run_()
+        self.on()
+        self.end()
+        Clock.at = DAY + timedelta(hours=2, minutes=30)  # an hour and a half late: done
+        self.run_()
+        self.ran()
+        self.end()
+        Clock.at = datetime.now().replace(hour=23, minute=0)  # days later, eleven at night
+        self.run_()
+        skipped = self.until(lambda: self.there().get("skipped"))
+        self.assertEqual((skipped["why"], len(self.c.runs("news"))), ("late", 1))
+
+    def testASkippedOneIsTold(self):
+        from agent import link  # noqa: PLC0415
+        now = int(A.time.time())
+        r = {"key": "news", "name": "News", "skipped": {"at": now - 9000, "why": "late"}}
+        self.assertTrue(link.missed(r, []))
+        self.assertFalse(link.missed(r, [r]))
+        self.assertFalse(link.missed({**r, "skipped": {"at": now - 9000, "why": "works"}}, []))
+        self.assertFalse(link.missed({**r, "skipped": {"at": now - 90000, "why": "late"}}, []))
+
+    def testTheOneBeforeStillWorks(self):
+        self.run_()
+        self.on(text="say a;wait 30")
+        Clock.at = DAY + timedelta(hours=1)
+        s = self.until(lambda: self.c.runs("news") and self.c.jobs and self.c.runs("news"))[0]
+        self.refused("routineNow", "works", text="news", routine={**R})
+        Clock.at += timedelta(days=1)
+        self.assertEqual(self.until(lambda: self.there().get("skipped"))["why"], "works")
+        with mock.patch.object(routines, "LONGEST", 0):  # and what never ends is ended
+            self.assertEqual((self.ended(s["id"])[-1]["how"], self.ended(s["id"])[-1]["error"]), ("failed", "tooLong"))
+        self.until(lambda: ("failed", "News") in self.notices())
+
+    def testNothingToTell(self):
+        self.run_()
+        self.give("routineNow", text="news", routine={**R, "text": "say NOTHING"})  # never switched on: this once
+        s = self.ran()[0]
+        self.assertTrue(self.ended(s["id"])[-1]["quiet"])
+        self.until(lambda: self.state(s["id"])["state"] == "idle")
+        self.assertEqual(([n for n in self.notices() if n[0] != "machine"], self.there()), ([], {}))
+
+    def testWhatItMay(self):
+        self.run_()
+        steps = "use Bash gh run list;use Bash rm x;use Read x;use WebFetch x;use Write x;use mcp__Mail__search x;use mcp__Mail__send x;use Agent x;ask rm x;question;env BRAIN_ROUTINE"
+        self.on(text=steps, commands=["gh run list"], may=["Mail/search"])
+        self.give("routineNow", text="news", routine={**R, "text": steps, "commands": ["gh run list"], "may": ["Mail/search"]})
+        s = self.ran()[0]
+        found = self.ended(s["id"])
+        self.assertEqual([e["t"] for e in found if e["t"] == "ask"], [])
+        said = self.text(found)
+        self.assertTrue(said.startswith("[allow][deny][pass][deny][deny][allow][deny][deny][deny:"), said)
+        self.assertTrue(said.endswith('["deny", null]1'), said)
+        self.assertIn("Not allowed in this routine: Write", [e.get("text") for e in found if e["t"] == "note"])
+        self.assertIn("Bash,PowerShell", self.call(s["id"])[0][self.call(s["id"])[0].index("--tools") + 1])
+        # the user writes on: a session as any other, that asks again
+        self.say("ask ls;env BRAIN_ROUTINE", s["id"])
+        q = self.until(lambda: [e for e in self.seen(s["id"]) if e["t"] == "ask"])[0]
+        self.give("answer", session=s["id"], ask=q["id"], option="allow")
+        self.assertTrue(self.text(self.ended(s["id"], 2)).endswith("[allow:]-"))
+        self.until(lambda: self.state(s["id"])["routine"] == "")
+
+    def testWritesAndTheWeb(self):
+        self.run_()
+        self.give("routineNow", text="news", routine={**R, "text": "use Write x;use WebSearch x", "writes": True, "may": ["web"]})
+        s = self.ran()[0]
+        args = self.call(s["id"])[0]
+        self.assertEqual((self.text(self.ended(s["id"])), args[args.index("--permission-mode") + 1]), ("[pass][allow]", "acceptEdits"))
+
+    def testOffAndWithoutItsDevice(self):
+        self.run_()
+        self.on()
+        self.give("routineOff", text="news")
+        self.until(lambda: self.there()["on"] is False)
+        self.on()
+        self.ask("POST", "/api/devices/remove", {"id": self.device})
+        self.until(lambda: not self.c.routines.all["news"]["on"])
+        self.assertEqual(self.c.routines.all["news"]["why"], "notApproved")
+        Clock.at = DAY + timedelta(hours=1)
+        A.time.sleep(0.4)
+        self.assertEqual(self.c.runs("news"), [])
+
+    def testGone(self):
+        self.run_()
+        self.on()
+        self.give("routineOff", text="news", gone=True)
+        self.until(lambda: not self.there())
+
+    def testRefused(self):
+        self.run_()
+        self.refused("routine", "badInput", text="news", routine={**R, "time": "x"})
+        self.refused("routine", "noFolder", text="news", routine={**R, "folder": str(self.fake)})
+        with mock.patch.object(routines, "MOST", 0):
+            self.refused("routine", "tooMany", text="news", routine=R)
+
+    def testOnlySomeAreKept(self):
+        self.run_()
+        with mock.patch.object(routines, "KEEP", 2):
+            for n in range(3):
+                self.give("routineNow", text="news", routine=R)
+                self.until(lambda: len(self.ran()) >= min(n + 1, 2) and len(self.c.book.meta) == min(n + 1, 2) and not self.c.jobs)
+        self.assertEqual(len(self.c.runs("news")), 2)
+
+    def testAFileThatCannotBeRead(self):
+        folder = A.journal.home(self.brain)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "routines.json").write_text('{"news": {"key": "news", "on": true}, "x": 5}', "utf-8")
+        self.run_()
+        self.assertEqual(self.c.routines.all, {})
+
+    def testServersOfClaude(self):
+        self.run_()
+        start = A.subprocess.Popen
+        with mock.patch.object(claude.subprocess, "Popen", lambda c, **k: start(A.fake(c), **k)):
+            look = self.give("look", agent="claude", cwd=str(self.brain), what="servers")
+            found = self.until(lambda: self.ask("POST", "/api/agent/look", {"id": look})[1]["look"])["servers"]
+        self.assertEqual(found, [{"name": "claude.ai Mail", "ok": True, "tools": ["search", "send"]}, {"name": "Drive", "ok": False, "tools": []}])
+
+
+class TestOthers(Base):
+    """Codex and Antigravity (tests/fake/rpc.py)."""
+
+    def calls(self, method):
+        return [p for m, p in map(json.loads, (self.fake / "calls.txt").read_text("utf-8").splitlines()) if m == method]
+
+    def testRefusedWithoutAQuestion(self):
+        self.run_()
+        for agent, no in (("codex", "decline"), ("agy", "no")):
+            with self.subTest(agent):
+                self.give("routineNow", text=agent, routine={**R, "key": agent, "agent": agent, "model": "", "text": "say hi;ask rm x"})
+                found = self.ended(self.ran(agent)[0]["id"])
+                self.assertEqual(self.text(found), f"hi [{no}]")
+                self.assertEqual([e["t"] for e in found if e["t"] == "ask"], [])
+
+    def testCodexHasOnlyWhatWasChosen(self):
+        self.run_()
+        self.give("routineNow", text="news", routine={**R, "agent": "codex", "model": "", "may": ["mail/search"]})
+        self.ended(self.ran()[0]["id"])
+        p = self.calls("thread/start")[-1]
+        self.assertEqual((p["sandbox"], p["approvalsReviewer"]), ("read-only", "user"))
+        self.assertEqual({k: v for k, v in p["config"].items() if "brainChat" not in k}, {"web_search": "disabled", "mcp_servers.disk.enabled": False,
+                         "mcp_servers.mail.enabled": True, "mcp_servers.mail.enabled_tools": ["search"], "mcp_servers.mail.default_tools_approval_mode": "approve"})
+
+
+class TestPanel(Base):
+    def testNotes(self):
+        status, out = self.ask("POST", "/api/routines/save", {"routine": {**R, "days": [0, 2], "may": ["web", "Mail/search"], "commands": ["gh run list"]}, "computer": "Pc", "new": True})
+        self.assertEqual(status, 200, out)
+        text = (self.brain / "routines/news.md").read_text("utf-8")
+        self.assertTrue(text.startswith("---\ntype: routine\ndays: mon, wed\ntime: 09:00\nagent: claude\nmodel: haiku\neffort:\nfolder:\ncomputer: Pc\nwrites: no\nmay: web, Mail/search\ncommands: gh run list\n---\n\n# News\n\nsay hello"), text)
+        self.assertEqual(out["routines"], [{**R, "days": [0, 2], "may": ["web", "Mail/search"], "commands": ["gh run list"], "computer": "Pc", "bad": False, "path": "routines/news.md"}])
+        self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": {**R, "text": "other"}, "computer": "Pc", "new": True})[0], 409)
+        self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": {**R, "key": "../x"}, "computer": "Pc"})[0], 400)
+        self.assertEqual(self.ask("POST", "/api/routines/save", {"routine": R, "computer": "a\nb"})[0], 400)
+        status, out = self.ask("POST", "/api/routines/delete", {"key": "news"})
+        self.assertEqual((status, out["routines"]), (200, []))
+        self.assertEqual(self.ask("POST", "/api/trash/restore", {"id": out["trashed"]})[1]["restored"], "routines/news.md")
+
+    def testWrittenByHand(self):
+        r = routinePanel.parse("x", "---\ntype: routine\ndays: Monday, fri\ntime: 8:30\n---\n# Mails\n\nLook at them.\n")
+        self.assertEqual((r["name"], r["text"], r["days"], r["time"], r["agent"], r["bad"]), ("Mails", "Look at them.", [0, 4], "08:30", "claude", False))
+        for bad in ("days: someday\ntime: 08:30", "time: 25:00", "days: mon"):
+            self.assertTrue(routinePanel.parse("x", f"---\ntype: routine\n{bad}\n---\n# A\n\nB\n")["bad"], bad)
+        self.assertEqual(routinePanel.parse("x", routinePanel.write({**R, "key": "x"}, "")), {**R, "key": "x", "computer": "", "bad": False})
+
+
+if __name__ == "__main__":
+    A.unittest.main()

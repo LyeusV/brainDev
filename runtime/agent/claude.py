@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 import time
 from pathlib import Path
 
-from agent import give, journal
+from agent import give, journal, routines
 from agent.job import Failed, Job, clean, end, find, picture, withFiles
 
 NAME, NOW = "Claude", True  # NOW: takes a message while it works
@@ -26,6 +26,7 @@ MODES = [{"id": "manual", "name": "Manual"}, {"id": "acceptEdits", "name": "Acce
 WEEK = 7 * 86400
 ENDS = 60  # seconds after the result until its program is ended
 SHELLS = ("Bash", "PowerShell")
+READS, WEB, EDITS = ("Read", "Glob", "Grep", "ToolSearch", "Skill"), ("WebSearch", "WebFetch"), ("Edit", "Write", "NotebookEdit")  # the tools of a routine
 
 
 def options(cwd: str) -> dict:
@@ -86,6 +87,33 @@ def resetAt(text: str, now: datetime | None = None) -> int:
         return 0
 
 
+def servers(cwd: str) -> list[dict]:
+    """The MCP servers a session in this folder has: [{name, ok (signed in, running), tools}]. No model is asked: the session is opened, asked for
+    its servers until all are there or said no, and closed."""
+    p = subprocess.Popen([find("claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--settings", '{"disableAllHooks": true}'],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, env=clean("look"), **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}))
+    guard, found, end = threading.Timer(40, p.kill), {}, time.monotonic() + 20
+    guard.start()
+    try:
+        with p:
+            while True:
+                p.stdin.write(json.dumps({"type": "control_request", "request_id": "1", "request": {"subtype": "mcp_status"}}).encode() + b"\n")
+                p.stdin.flush()
+                said = next((d for d in map(load, p.stdout) if isinstance(d, dict) and d.get("type") == "control_response"), None)
+                if said is None:
+                    break
+                found = (said.get("response") or {}).get("response") or {}
+                if not found.get("connectorsPending") and not any(s.get("status") == "pending" for s in found.get("mcpServers") or []) or time.monotonic() > end:
+                    break
+                time.sleep(0.5)
+    except OSError:
+        pass  # it ended
+    finally:
+        guard.cancel()
+    return [{"name": s["name"], "ok": s.get("status") == "connected", "tools": sorted(t["name"] for t in s.get("tools") or [] if t.get("name") and "_meta" not in t)}
+            for s in found.get("mcpServers") or [] if isinstance(s.get("name"), str)]
+
+
 def load(line):
     try:
         return json.loads(line)
@@ -134,11 +162,16 @@ def run(job: Job) -> None:
     exe_, *args = give.bridge(box, "mcp")
     hook = " ".join(f'"{x}"' for x in give.bridge(box, "hook")).replace("\\", "/")
     journal.save(box / "mcp.json", {"mcpServers": {give.SERVER: {"command": exe_, "args": args, "timeout": WEEK * 1000}}})
-    journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
+    journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "*" if job.rule else "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
     command = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                "--replay-user-messages", "--permission-prompt-tool", f"mcp__{give.SERVER}__ask", "--allowedTools", f"mcp__{give.SERVER}__{give.TOOL}", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
     command += ["--resume", job.native] if job.native else ["--session-id", job.id]
-    for flag, value in (("--model", job.model), ("--effort", job.effort), ("--permission-mode", job.mode)):
+    mode = job.mode
+    if rule := job.rule:
+        tools = [*READS, *(WEB if routines.WEB in rule["may"] else ()), *(EDITS if rule["writes"] else ()), *(SHELLS if rule["commands"] else ())]
+        command += ["--tools", ",".join(tools)]
+        mode = "acceptEdits" if rule["writes"] else "dontAsk"
+    for flag, value in (("--model", job.model), ("--effort", job.effort), ("--permission-mode", mode)):
         command += [flag, value] if value else []
     files = job.book.dir / "files" / job.id  # also for those that come while it works
     files.mkdir(parents=True, exist_ok=True)
@@ -278,6 +311,8 @@ def question(job: Job, q: dict) -> dict | None:
     if q.get("via") == "file":
         return job.give(q.get("path"))
     name, data = str(q.get("tool_name")), q.get("input") if isinstance(q.get("input"), dict) else {}
+    if job.rule and q.get("via") == "hook":
+        return ruled(job, name, data)
     if q.get("via") == "hook" and name == "AskUserQuestion":
         asked = [x for x in data.get("questions", []) if isinstance(x, dict)]
         a = job.ask("questions", questions=[{"id": str(n), "question": x.get("question", ""), "header": x.get("header", ""), "multi": bool(x.get("multiSelect")),
@@ -302,6 +337,18 @@ def question(job: Job, q: dict) -> dict | None:
                 job.always.add(key)  # this tool (of a shell: this very command) until the session is closed
             say = verdict(a, data)
     return None if job.stopped.is_set() else say  # it is being ended: no answer, or it would go on for a moment
+
+
+def ruled(job: Job, name: str, data: dict) -> dict:
+    """In a routine each tool is looked at here first, whatever the user's own settings allow. pass: Claude's own rules decide (reading, files of its
+    folder)."""
+    _, server, tool = (name.split("__", 2) + ["", ""])[:3] if name.startswith("mcp__") else ("", "", "")
+    if (server, tool) == (give.SERVER, give.TOOL) or name in WEB and routines.WEB in job.rule["may"] or server and routines.allows(job.rule, server, tool) \
+            or name in SHELLS and routines.runs(job.rule, data.get("command")):
+        return {"behavior": "allow", "updatedInput": data}
+    if name in READS or name in EDITS and job.rule["writes"]:
+        return {"behavior": "pass"}
+    return verdict(job.ask("permission", tool=name), data)
 
 
 def verdict(a: dict | None, data: dict) -> dict:

@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.46.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.47.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -169,6 +169,7 @@ brain/
 ├── inbox/ (+ .raw/)         yakalananlar; sonra işlenir
 ├── notes/                   senin serbest notların
 ├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: yapılacaklar / yaşanan gün; plans/repeats.md: tekrar edenler
+├── routines/                ajanın seçtiğin saatte kendi yaptığı işler; ilki eklenince oluşur
 ├── projects/<p>/<p>.md      proje notu (+ rules.md)
 ├── tasks/, areas/, knowledge/, resources/, attachments/, archive/
 ├── memory/                  profile, soul, rules, threads, journal
@@ -553,6 +554,11 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 - **Yazmak:** ajan çalışırken gönderilen mesaj sırada bekler ya da hemen ulaşır ("Şimdi gönder", `Ctrl+Enter`; Antigravity'de yok). "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Model, çaba ve izinler oturum başına seçilir; sayfa çalıştığı modeli sürümüyle gösterir.
 - **Neyi değiştirdi:** her turdan sonra "3 dosya değişti", dokununca farklar; üstteki düğme bütün oturumun dosyalarını listeler. Oturumun klasörünün önceki ve sonraki halini karşılaştırır (o sırada senin değiştirdiklerin de içindedir); git'in yok saydıkları ve beynin `private/` klasörü dışarıda kalır; 20 MB'tan büyük dosyalar ve klasörün içindeki başka git depoları da. Git'siz klasör 3000 dosyaya ve 50 MB'a kadar izlenir. Farklar, sohbetler gibi, sunucunda ve bilgisayarda durur (90 gün).
 - **Sohbete dosya:** "raporu bana ver" de, ajan o bilgisayardaki dosyayı sohbete koyar, az önce ürettiğini de: adı, boyutu, "İndir"; resimler ve PDF'ler ayrıca açılır. Yalnız ajanların çalışabildiği klasörlerden, `private/` ve `trash/`tan hiçbir zaman, her biri en çok 20 MB. Sunucunda 30 gün durur, sonra sohbet artık olmadığını söyler. Bağlantısı olmayan bilgisayar sonra gönderir.
+- **Rutinler:** ajanın kendi başına başladığı iş, kendi ekranında: "dokuzda maillerime bak, yalnız önemlileri söyle". Ad, ne yapacağı, günler, saat, bilgisayar, ajan, model, çaba ve klasör; her birinin açık/kapalı düğmesi, "Şimdi çalıştır"ı ve son çalışması var. Cevabı bildirim olarak gelir ([Bildirimler](#eşitleme-ve-sunucu) açıksa); söyleyecek bir şey yoksa gelmez. brain hazır rutin getirmez.
+  - **Neye izni var:** o sırada soracak kimse yoktur, seçilmeyen reddedilir. Hiçbir şey seçilmezse yalnız okur. Form o ajana bağlı MCP'leri listeler: bir MCP'nin hepsini ya da bazı araçlarını, interneti, klasöründeki dosyaları değiştirmeyi, Claude'da çalıştırabileceği komutları (`gh run list`) seçersin. Bir mail ya da sayfa ajanı kandırmaya çalışabilir: böyle şeyler okuyan rutine yalnız gerekeni ver.
+  - **Nerede çalışır:** o bilgisayarda, onun saatiyle, giriş yapılmış ajanla. Kapalı kalan bilgisayar 2 saat içinde açılırsa yapar, yoksa atlar ve haber verir; önceki hâlâ sürüyorsa ikincisi başlamaz. Bir saat sonra durdurulur. Son 10 oturumu saklanır; birine yazarsan sıradan bir oturum olur.
+  - **Kim açar:** yalnız onaylı cihaz, bütün metni imzalayarak. Her rutin bir nottur, `routines/<ad>.md`; ajan oraya taslak yazabilir, ama sen sayfada okuyup açmadan çalışmaz, notun sonradan değişmesi de aynı onayı bekler. Cihazın onayı kalkınca onun rutinleri kapanır.
+  - **Not:** `type: routine`, `days: mon, wed` (ya da `daily`), `time: 08:30`, `agent: claude` (`codex`, `agy`), gerekirse `model`, `effort`, `folder`, `computer` (adı), `writes: yes`, `may: web, <MCP>, <MCP>/<araç>`, `commands: gh run list, gh issue list`; sonra `# Ad` ve ne yapacağı.
 - **Hazır mesajlar:** sık yazdıkların tek dokunuşla gider. Boş yazma kutusunun üstünde dururlar; şimşek düğmesiyle eklenir, çıkarılır. Uzun olan ya da başladığın bir metnin yanına gelen önce kutuya girer. Beynin bütün cihazlarında aynıdır (`settings.json`).
 - **Kullanım:** model ve çabanın yanında abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
 - **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
