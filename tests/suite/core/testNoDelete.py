@@ -51,7 +51,9 @@ ALLOW = {
     "agent/journal.py": (1, "agents from the phone: its own copy of a session in %LOCALAPPDATA%, taken off the list or 90 days old"),
     "agent/give.py": (1, "its own small files with the agents' questions in %LOCALAPPDATA%"),
     "agent/agy.py": (2, "Antigravity's own note of the tool brain gives it, when agents are switched off"),
-    "agent/connector.py": (2, "its own stop file and its copy of a file that is in the chat now, in %LOCALAPPDATA%"),
+    "agent/connector.py": (3, "its own stop file, an empty file with which brain sessions asked it to stop a session's work, and its copy of a "
+                              "file that is in the chat now, in %LOCALAPPDATA%"),
+    "agent/sessions.py": (1, "that empty file in %LOCALAPPDATA%, taken back when nobody answered it"),
     "agent/service.py": (1, "all it kept in %LOCALAPPDATA%, when it is switched off"),
     "agent/changes.py": (1, "its own folder for one turn in %LOCALAPPDATA%: the index and objects of the state before"),
     "agent/hub.py": (2, "the server's copies of sessions and sent files, outside the brain: taken off, too old, or switched off"),
