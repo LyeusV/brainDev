@@ -530,7 +530,8 @@ class TestWork(Base):
             (self.brain / name).write_text("secret", encoding="utf-8")
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent):
-                s = self.say(f"give {self.brain / 'out/Rapor \u0131\u015f.pdf'};give out/big.zip;give out/page.html", agent=agent)
+                report = self.brain / "out/Rapor \u0131\u015f.pdf"
+                s = self.say(f"give {report};give out/big.zip;give out/page.html", agent=agent)
                 found = [e for e in self.ended(s) if e["t"] == "file"]
                 self.assertEqual([(e["name"], e["size"], e["sha"]) for e in found], [(n, len(d), hashlib.sha256(d).hexdigest()) for n, d in (("Rapor \u0131\u015f.pdf", b"%PDF-1.4 x"), ("big.zip", big), ("page.html", b"<script>1</script>"))])
                 self.assertIn("is in the chat", self.text(self.seen(s)))

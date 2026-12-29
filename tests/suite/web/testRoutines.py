@@ -67,7 +67,7 @@ class Base(A.Base):
 
     def ran(self, key="news", times=1):
         """The sessions it made, when they are over."""
-        return self.until(lambda: len(found := [m for m in self.c.runs(key) if m["state"] in ("idle", "failed", "stopped") and m["id"] not in self.c.jobs]) >= times and found)
+        return self.until(lambda: len(found := [m for m in self.c.runs(key) if m["state"] in ("idle", "failed", "stopped") and not m.get("queue") and m["id"] not in self.c.jobs]) >= times and found)
 
     def call(self, session):
         return json.loads((self.fake / f"{session}.txt").read_text("utf-8").splitlines()[0])
