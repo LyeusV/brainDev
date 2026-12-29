@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.49.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.49.1` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -549,7 +549,7 @@ brain agent status                 # does it run, who may give work, where
 - **How much is used:** behind the same button as model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
 - **When a limit is used up** in the middle of the work: Settings > Agents > "Go on at the reset" (off at first) lets the session go on when the limit begins anew, once each time, with the permissions it had. The chat shows until when it waits; take it back or write something and you go on yourself. The computer must be on. Claude says the time itself, Codex and Antigravity are asked or read for it; without a time it waits for you.
 - **Sessions:** a list by day, busy ones on top, a dot where an answer is new. The search looks in names and in what was said. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
-- **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one. When it works on a message from the page, you choose: wait or stop it.
+- **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one. When it works on a message from the page, you choose: wait or stop it. What you write there comes to the page by itself, with the answers and marked "outside the page": Claude's within seconds, Codex's and Antigravity's when they pause. The steps in between stay in the terminal.
 - **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
 - **Permissions** are the agent's own; a new session takes your last choice for that agent, without one its own settings count. "Skip all permissions" is never the default until you choose it, asks once more when you do, and stays visible in red: the agent then runs commands and changes files without asking.
 - **Connection cut:** the work goes on, the rest comes later. A message for a computer that is off waits up to 7 days and can be removed.

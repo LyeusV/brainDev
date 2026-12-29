@@ -24,6 +24,7 @@ import host
 from agent import folders, give, journal, keep, orders, reset, routines, service
 from agent.changes import FILES, Changes, parts
 from agent.journal import short
+from agent.follow import Follow
 from agent.job import PLAIN, Failed, Job, find
 from core import features, fsUtil, hookSafe, lock, paths
 from devices import codes, connect
@@ -74,6 +75,7 @@ class Connector:
         self.gives.set()  # maybe one of before
         self.reached = 0.0  # when a request to the server worked last
         Changes("", self.dir / "changes").drop()  # of a program that was ended in the middle of it
+        self.follow = Follow(self, driver)
         self.clock = None  # (the server's time, ours then without jumps)
         for m in list(self.book.meta.values()):
             self.after(m)
@@ -175,7 +177,7 @@ class Connector:
         choice = self.chosen(order, agent)
         with self.lock:
             if m is None:
-                m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), **choice)
+                m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(text or files[0]["name"]), mark=0, **choice)
                 self.after(m)  # its entries may be there without it
             if m.get("routine") and not m.get("talked"):  # the user goes on with it: a session as any other
                 self.book.set(m["id"], talked=True)
@@ -410,7 +412,10 @@ class Connector:
         native, d = order.get("native"), driver(agent)
         if not isinstance(native, str) or not PLAIN.fullmatch(native) or native[0] == "-" or "session" not in order or "/" in native:
             raise orders.Refused("badInput")
-        said = d.history(cwd, native)
+        seen = self.follow.sign({"id": "", "agent": agent, "cwd": cwd, "native": native})  # before it is read
+        self.follow.files.pop("", None)
+        whole = d.history(cwd, native, 1 << 30)
+        said = whole[-60:]
         if not said:
             raise orders.Refused("noSession")
         with self.lock:
@@ -418,8 +423,10 @@ class Connector:
                 return
             title = next((t for k, t in said if k == "user"), "")
             m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(title), native=native, model="", effort="", mode="", asked=TRIES)
+            mark = {"seen": seen, "mark": seen[0] if hasattr(d, "since") else len(whole), "tail": len(whole[-1][1]) if whole[-1][0] == "text" else 0} if seen else {}
             for n, (kind, text) in enumerate(said):
                 self.book.add(m["id"], kind, **({"text": text, "old": True} if kind == "user" else {"id": f"old{n}", "add": text}))
+            self.book.set(m["id"], upTo=m["last"], **mark)
         self.learn(m["id"])
 
     def do_name(self, order: dict, name: str) -> None:
@@ -488,6 +495,8 @@ class Connector:
                 q = next((q for q in m["queue"] if not q.get("held")), None)
                 if known is None or not q or q.get("from", 0) > self.now():
                     continue
+                if self.follow.first(m, q["id"]):
+                    continue
                 rest = [x for x in m["queue"] if x is not q]
                 if q.get("auto") and not reset.isOn(self.brain):  # switched off meanwhile
                     self.book.set(m["id"], queue=rest)
@@ -544,6 +553,7 @@ class Connector:
                     how, error = "failed", "noAnswer"
                 quiet = routines.nothing(said)
                 job.add("end", how=how, **({"error": error} if error else {}), **({"quiet": True} if quiet else {}))
+                self.follow.ours(m)
             finally:
                 with self.lock:
                     with job.lock:
@@ -878,6 +888,7 @@ class Connector:
                     self.book.settle()
                     self.aside()
                     self.begin()
+                    self.follow.tick()
                     keep.awake(bool(self.jobs))
                     if time.time() - tidied > 6 * 3600:
                         tidied = time.time()

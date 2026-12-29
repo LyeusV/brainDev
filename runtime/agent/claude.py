@@ -383,7 +383,16 @@ def said(line: str) -> tuple[str, str] | None:
         d = json.loads(line)
     except ValueError:
         return None
-    if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("type") not in ("user", "assistant"):
+    return words(d)
+
+
+def words(d) -> tuple[str, str] | None:
+    if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("isCompactSummary"):
+        return None
+    q = d.get("attachment") if d.get("type") == "attachment" else None
+    if isinstance(q, dict) and q.get("type") == "queued_command" and q.get("commandMode") == "prompt":  # written while it worked
+        d = {"type": "user", "message": {"content": q.get("prompt")}}
+    if d.get("type") not in ("user", "assistant"):
         return None
     c = (d.get("message") or {}).get("content")
     text = c if isinstance(c, str) else "\n".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
@@ -483,6 +492,34 @@ def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
     except OSError:
         return []
     return [(k, journal.cut(t)) for k, t in filter(None, map(said, lines))][-limit:]
+
+
+def record(cwd: str, native: str) -> list[Path]:
+    """The files that change when something is said in it."""
+    return [folder(cwd) / f"{native}.jsonl"]
+
+
+def since(cwd: str, native: str, start: int | None, after: int) -> tuple[list[tuple], int]:
+    """([(kind, text, id, at)], where to read on): what other programs than ours wrote from that byte on; start None: what is newer than after."""
+    out, f = [], record(cwd, native)[0]
+    size = f.stat().st_size
+    if start is not None and start > size:  # written anew
+        start = None
+    if start is None and f.stat().st_mtime <= after:
+        return [], size
+    pos = start or 0
+    with open(f, "rb") as raw:
+        raw.seek(pos)
+        for line in raw:
+            if not line.endswith(b"\n"):  # it is being written
+                break
+            at, pos = pos, pos + len(line)
+            if b'"entrypoint":"sdk-cli"' in line or b'"entrypoint"' not in line:
+                continue
+            d = load(line)
+            if isinstance(d, dict) and d.get("entrypoint") not in (None, "sdk-cli") and (s := words(d)) and (start is not None or stamp(d.get("timestamp")) > after):
+                out.append((s[0], journal.cut(s[1]), f"there{at}", stamp(d.get("timestamp"))))
+    return out, pos
 
 
 def openElsewhere(native: str) -> bool:

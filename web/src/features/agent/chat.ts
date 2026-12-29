@@ -4,7 +4,7 @@ export type Choice = { id: string; name?: string; kind: "allow" | "always" | "de
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
 export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "file" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean; there?: boolean };
 /** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
 export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 

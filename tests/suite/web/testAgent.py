@@ -23,7 +23,7 @@ from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
-from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
+from agent import agy, claude, codex, connector, feature, folders, follow, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
 from web.app import Web  # noqa: E402
 
 FAKE = ROOT / "tests/fake"
@@ -663,6 +663,109 @@ class TestWork(Base):
                 self.give("answer", session=s, ask=a["id"], option="go")
                 self.ended(s)
             self.assertIn(native, json.loads((self.fake / f"{native}.txt").read_text("utf-8"))[0])
+
+
+class TestOutsideThePage(Base):
+    """What was said in a session of the page in a terminal comes to the page by itself (runtime/agent/follow.py)."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("EVERY", 0.1), ("QUIET", 0.3)):
+            p = mock.patch.object(follow, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def said(self, s):
+        """What the page shows, each message and each answer whole."""
+        out, at = [], {}
+        for e in self.seen(s):
+            if e["t"] == "user":
+                out.append(("there " if e.get("there") else "") + e["text"])
+                at = {k: n for k, n in at.items() if k.startswith("there")}  # the stand-ins use their ids again
+            elif e["t"] == "text" and e["id"] in at:
+                out[at[e["id"]]] += e["add"]
+            elif e["t"] == "text":
+                at[e["id"]] = len(out)
+                out.append(e["add"])
+        return [x.strip() for x in out]
+
+    def testClaude(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / "claudeHome")}):
+            self.run_()
+            s = self.say("say one")
+            self.ended(s)
+            native = self.until(lambda: self.c.book.meta[s]["native"])
+            f = claude.record(str(self.brain), native)[0]
+            f.parent.mkdir(parents=True, exist_ok=True)
+
+            def write(program, kind, text, **more):
+                line = {"type": kind, "entrypoint": program, "timestamp": "2026-12-29T13:37:38.000Z", "message": {"content": text}, **more}
+                with open(f, "a", encoding="utf-8") as out:
+                    out.write(json.dumps(line, separators=(",", ":")) + "\n")
+            write("sdk-cli", "user", "say one")
+            write("sdk-cli", "assistant", "one")
+            write("cli", "user", "from the terminal")
+            write("cli", "user", "a summary", isCompactSummary=True)
+            write("cli", "attachment", "", attachment={"type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": "and this"}]})
+            self.until(lambda: len(self.said(s)) >= 4)
+            write("cli", "assistant", [{"type": "text", "text": "I did it"}])
+            self.until(lambda: len(self.said(s)) >= 5)
+            self.assertEqual(self.said(s), ["say one", "one", "there from the terminal", "there and this", "I did it"])
+            self.assertEqual(next(e["at"] for e in self.seen(s) if e.get("there")), 1798551458)
+            write("cli", "user", "just before")  # a message of the page comes after it, however fast it is
+            self.say("say two", s)
+            self.ended(s, 2)
+            self.assertEqual(self.said(s)[5:], ["there just before", "say two", "two"])
+            write("sdk-cli", "user", "say two")
+            time.sleep(0.6)
+            self.assertEqual(len(self.said(s)), 8)
+            self.assertEqual(self.state(s)["state"], "idle")
+            self.end()  # what is said while the connector is off comes when it is on again, and nothing twice
+            write("cli", "user", "while it was off")
+            self.run_()
+            self.until(lambda: len(self.said(s)) >= 9)
+            self.assertEqual(self.said(s)[8:], ["there while it was off"])
+
+    def testTheOthers(self):
+        talk, f = [], Path(self.tmp.name) / "talk"
+
+        def write(*more):
+            talk.extend(more)
+            f.write_text(str(talk), encoding="utf-8")
+        for agent, d in (("codex", codex), ("agy", agy)):
+            talk.clear()
+            f.unlink(missing_ok=True)
+            with self.subTest(agent), mock.patch.object(d, "record", lambda *_: [f]), mock.patch.object(d, "history", lambda c, n, limit=60: talk[-limit:]):
+                self.run_()
+                s = self.say("say one", agent=agent)
+                self.ended(s)
+                write(("user", "say one"), ("text", "one"))
+                time.sleep(0.8)
+                self.assertEqual(self.said(s), ["say one", "one"])
+                write(("user", "go on"), ("text", "I be"))
+                self.until(lambda: len(self.said(s)) >= 4)
+                talk[-1] = ("text", "I began and ended")
+                write()
+                self.until(lambda: self.said(s)[-1] == "I began and ended")
+                write(("user", "go on"), ("text", "again"))
+                self.say("say two", s)
+                self.ended(s, 2)
+                write(("user", "say two"), ("text", "two"), ("user", "say two"), ("text", "that was there"))
+                self.until(lambda: len(self.said(s)) >= 10)
+                time.sleep(0.6)
+                self.assertEqual(self.said(s), ["say one", "one", "there go on", "I began and ended", "there go on", "again", "say two", "two", "there say two", "that was there"])
+                self.end()
+
+    def testAMessageDoesNotWaitForEver(self):
+        f = Path(self.tmp.name) / "talk"
+        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "history", side_effect=lambda *_: time.sleep(2) or []), mock.patch.object(follow, "PATIENCE", 0.5):
+            self.run_()
+            s = self.say("say one", agent="codex")
+            self.ended(s)
+            f.write_text("x", encoding="utf-8")
+            self.say("say two", s)
+            self.ended(s, 2)
+        self.assertEqual(self.said(s), ["say one", "one", "say two", "two"])
 
 
 class TestCodexAndAntigravity(Base):

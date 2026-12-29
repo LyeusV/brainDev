@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.49.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.49.1` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -563,7 +563,7 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 - **Kullanım:** model ve çabayla aynı düğmenin arkasında, abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
 - **Hak yarıda biterse:** Ayarlar > Ajanlar > "Hak yenilenince devam" (baştan kapalı) açıksa oturum, hak yenilenince kendiliğinden sürer; her yenilenmede bir kez, önceki izinleriyle. Sohbette ne zamana kadar beklediği yazar; geri alırsan ya da bir şey yazarsan sen devam edersin. Bilgisayar açık olmalı. Saati Claude kendisi söyler, Codex'e sorulur, Antigravity'nin mesajından okunur; saat yoksa seni bekler.
 - **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta. Arama adlara ve konuşulanlara bakar. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
-- **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar. O oturum sayfadan gelen bir mesaj üzerinde çalışıyorsa beklemeyi ya da durdurmayı seçersin.
+- **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar. O oturum sayfadan gelen bir mesaj üzerinde çalışıyorsa beklemeyi ya da durdurmayı seçersin. Orada yazdıkların cevaplarıyla birlikte kendiliğinden sayfaya gelir, "sayfanın dışında" diye işaretlidir: Claude'unki saniyeler içinde, Codex ve Antigravity'ninki ara verdiklerinde. Aradaki adımlar terminalde kalır.
 - **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
 - **İzinler** ajanın kendi modlarıdır; yeni oturum o ajanda son seçtiğinle başlar, seçim yoksa ajanın kendi ayarı geçerlidir. "Bütün izinleri atla" sen seçmeden gelmez, seçerken bir kez daha sorar ve hep kırmızı görünür: ajan sormadan komut çalıştırır, dosya değiştirir.
 - **Bağlantı kesilirse** iş sürer, kalanı sonra gelir. Kapalı bilgisayara yazılan mesaj en çok 7 gün bekler, çıkarılabilir.

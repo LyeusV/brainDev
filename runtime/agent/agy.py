@@ -223,5 +223,11 @@ def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
     return [(k, journal.cut(t)) for k, t in out if t][-limit:]
 
 
+def record(cwd: str, native: str) -> list[Path]:
+    """The files that change when something is said in it."""
+    f = Path.home() / ".gemini/antigravity-cli/conversations" / f"{native}.db"
+    return [f, f.with_name(f"{f.name}-wal")] if f.exists() else []
+
+
 def openElsewhere(native: str) -> bool:
     return False  # Antigravity does not tell

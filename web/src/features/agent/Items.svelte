@@ -43,7 +43,7 @@
         {#each x.items as y (y.key)}{@render step(y, true)}{/each}</details>
     {:else if x.k === "tool" || x.k === "think"}{@render step(x, false)}
     {:else if x.k === "user"}
-      <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.auto ? t("agent.auto") : x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, when(x.at), x.now ? t(session.handed?.includes(x.order ?? "") ? "agent.getsNow" : "agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
+      <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.auto ? t("agent.auto") : x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, x.there ? t("agent.there") : "", when(x.at), x.now ? t(session.handed?.includes(x.order ?? "") ? "agent.getsNow" : "agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
     {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>{#if said.has(x.key)}<Say id={`${session.id}.${x.key}`} title={session.title} text={() => x.text ?? ""} />{/if}
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
     {:else if x.k === "file"}<Given {x} />

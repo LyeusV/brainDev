@@ -1,6 +1,7 @@
 """Codex: `codex app-server` (https://learn.chatgpt.com/docs/app-server), one process for each turn; the thread goes on with thread/resume.
 Its own permission presets; none chosen: what the user's Codex settings say."""
 
+import os
 import threading
 from pathlib import Path
 
@@ -247,6 +248,11 @@ def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
                     out.append(("text", i.get("text", "")))
         return out
     return [(k, journal.cut(t)) for k, t in look(cwd, [find("codex"), "app-server"], False, run) if t][-limit:]
+
+
+def record(cwd: str, native: str) -> list[Path]:
+    """The files that change when something is said in it."""
+    return [*(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions").glob(f"*/*/*/rollout-*-{native}.jsonl")][:1]
 
 
 def openElsewhere(native: str) -> bool:

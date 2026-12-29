@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.49.1 (2026-12-29)
+
+Update with `brain update`.
+
+Fixed:
+- **A session of the page that you went on with in a terminal** stood still on the page, as if nothing had happened there. What was said there now comes by itself, marked "outside the page", in the order it happened: with Claude Code within seconds, with Codex and Antigravity when they pause. A message from the page waits a moment for it. What was written in a terminal before this version comes only when the page did not go on with the session since.
+- A session of the terminal opened on the page also shows the messages you wrote while Claude worked.
+
 ## 0.49.0 (2026-12-29)
 
 Update with `brain update`.
