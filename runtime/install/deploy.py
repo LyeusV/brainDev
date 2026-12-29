@@ -68,7 +68,7 @@ def gitCommit() -> str:
     try:
         out = subprocess.run(
             ["git", "-C", str(DEV_ROOT), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return out.stdout.strip()
     except (OSError, subprocess.CalledProcessError):
@@ -526,12 +526,14 @@ def trial(target: Path, folder: Path | None, keep: bool) -> None:
     env = {**os.environ, "BRAIN_HOOK_RAISE": "1", "BRAIN_NO_BACKGROUND": "1"}
     env.pop("BRAIN_SKIP", None)
     ctx = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / "sessionStart.py")], cwd=folder,
-                         input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
+                         input="{}", capture_output=True, text=True, encoding="utf-8", env=env,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if ctx.returncode != 0 or "# brain context" not in ctx.stdout:
         problems.append(f"hooks/sessionStart.py failed: {ctx.stderr.strip()[-300:]}")
     for hook in ("stop.py", "preToolUse.py", "userPrompt.py"):  # their own import chains; must exit 0 with empty input
         r = subprocess.run([sys.executable, "-I", str(folder / RUNTIME_DIR / "hooks" / hook)], cwd=folder, input="{}",
-                           capture_output=True, text=True, encoding="utf-8", env=env)
+                           capture_output=True, text=True, encoding="utf-8", env=env,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0:
             problems.append(f"hooks/{hook} failed (exit {r.returncode}): {r.stderr.strip()[-300:]}")
     problems += [f"doctor: {msg}" for level, msg in doctor.check(folder) if level == "error"]

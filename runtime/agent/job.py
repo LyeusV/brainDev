@@ -39,6 +39,7 @@ class Job:
         self.proc, self.text, self.flushed = None, {}, 0.0
         self.heard, self.tools, self.told = time.monotonic(), set(), False
         self.hand, self.handed, self.closing, self.held = None, {}, False, False
+        self.into: list[str] = []  # messages on their way to hand(), in the order they were sent
         self.given = 0  # files for the chat
         self.lock = threading.RLock()
         self.limited: int | None = None  # its limit is used up: when it begins anew (0: it did not say)

@@ -362,7 +362,7 @@ def readClipboard() -> str | None:
     script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
               "$f=Get-Clipboard -Format FileDropList -ErrorAction SilentlyContinue;"
               "if($f){$f|%{$_.FullName}}else{Get-Clipboard -Raw}")
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True)
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     text = r.stdout.decode("utf-8", "replace").strip()
     return text or None
 
@@ -372,7 +372,8 @@ def clipboardHasImage() -> bool:
     if sys.platform != "win32":
         return False
     script = "Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.Clipboard]::ContainsImage()"
-    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True)
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return r.stdout.decode("ascii", "replace").strip().lower() == "true"
 
 

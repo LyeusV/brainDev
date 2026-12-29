@@ -84,6 +84,7 @@ def agentNews(st, body: dict) -> dict:
             if h.owner(ident) not in (None, machine):
                 continue
             now = {**{k: devices.text(s.get(k), 500) for k in SESSION}, "made": number(s.get("made")), "at": number(s.get("at")),
+                   "handed": [devices.text(x, 40) for x in (s.get("handed") if isinstance(s.get("handed"), list) else [])[:50]],
                    "queue": [{"id": q["id"], "text": devices.text(q.get("text"), 300), "files": number(q.get("files")), "with": withs(q.get("with")), "held": q.get("held") is True, "from": number(q.get("from")), "auto": q.get("auto") is True} for q in s.get("queue") or [] if isinstance(q, dict) and isinstance(q.get("id"), str)]}
             news, m["sessions"][ident] = news or m["sessions"].get(ident) != now, now
         gone = body.get("gone") if isinstance(body.get("gone"), list) else []

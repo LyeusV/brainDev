@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.48.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.49.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -537,7 +537,7 @@ brain agent folder add ~/code/shop # more folders; the brain and linked projects
 brain agent status                 # does it run, who may give work, where
 ```
 
-- **Writing:** a message sent while the agent works waits in line, or reaches it at once ("Send now", `Ctrl+Enter`; not with Antigravity). "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. A new session begins with your last choices for that agent; the button under the text box shows them and opens the rest. The page shows the exact model it works with.
+- **Writing:** a message sent while the agent works reaches it when its present step is done, as in a terminal; with Antigravity, or for a command like `/compact`, it waits in line until the work is over. "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. A new session begins with your last choices for that agent; the button under the text box shows them and opens the rest. The page shows the exact model it works with.
 - **What it changed:** after each turn "Files changed: 3", with the differences behind a touch; the button at the top lists the files of the whole session. It compares the session's folder before and after (your own changes in the meantime are in it too); what git ignores and a brain's `private/` are left out, and so are files over 20 MB and git repositories inside the folder; a folder without git is watched up to 3000 files and 50 MB. Like the chats, the differences are kept on your server and the computer (90 days).
 - **Files into the chat:** say "give me the report" and the agent puts a file of that computer into the chat, also one it just made: its name, its size, "Save"; pictures and PDFs open too. Only from the folders agents may work in, never from `private/` or `trash/`, 20 MB each. Your server keeps it for 30 days, after that the chat says it is gone. A computer without a connection sends it later.
 - **Routines:** work an agent begins by itself, in its own screen: "look at my mails at nine, tell me only the important ones". A name, what to do, days, time, computer, agent, model, effort and folder; each one has a switch, "Run now" and its last run. Its answer comes as a notification (with [Notifications](#sync-and-server) on); with nothing to tell, none comes. brain brings no ready-made ones.
@@ -548,7 +548,7 @@ brain agent status                 # does it run, who may give work, where
 - **Ready messages:** what you write often, sent with one touch. They stand above the empty text box; the lightning button adds and removes them. A long one, or one beside a text you began, goes into the box first. Every device of the brain has the same ones (`settings.json`).
 - **How much is used:** behind the same button as model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
 - **When a limit is used up** in the middle of the work: Settings > Agents > "Go on at the reset" (off at first) lets the session go on when the limit begins anew, once each time, with the permissions it had. The chat shows until when it waits; take it back or write something and you go on yourself. The computer must be on. Claude says the time itself, Codex and Antigravity are asked or read for it; without a time it waits for you.
-- **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
+- **Sessions:** a list by day, busy ones on top, a dot where an answer is new. The search looks in names and in what was said. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
 - **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one.
 - **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.
 - **Permissions** are the agent's own; a new session takes your last choice for that agent, without one its own settings count. "Skip all permissions" is never the default and not remembered, asks once more and stays visible: the agent then runs commands and changes files without asking.

@@ -42,6 +42,7 @@ from clients import agents, hookFile
 from clients.hookFile import Skip
 from core import features, fsUtil, lock, paths
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # the sync service has no console: each git would open a terminal
 SETTINGS = Path(".claude") / "settings.local.json"
 CODEX_HOOKS = Path(".codex") / "hooks.json"
 CODEX_CONFIG = Path(".codex") / "config.toml"
@@ -394,14 +395,14 @@ def unlinkAgy(record: Record, brain: Path) -> None:
 # ---- git ----
 
 def git(project: Path, *args: str) -> int:
-    return subprocess.run(["git", "-C", str(project), *args], capture_output=True).returncode
+    return subprocess.run(["git", "-C", str(project), *args], capture_output=True, creationflags=NO_WINDOW).returncode
 
 
 def gitPlace(project: Path) -> tuple[Path, str] | None:
     """(the repo's info/exclude, project's path in the repo: "" or "sub/folder/"); None outside a git repo. The project may
     be a subfolder of a repo or a worktree (its .git is a file)."""
     r = subprocess.run(["git", "-C", str(project), "rev-parse", "--is-inside-work-tree", "--git-path", "info/exclude", "--show-prefix"],
-                       capture_output=True, text=True, encoding="utf-8")
+                       capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW)
     lines = r.stdout.split("\n")
     if r.returncode or lines[0] != "true":
         return None

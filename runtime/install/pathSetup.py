@@ -108,7 +108,8 @@ def makeExe(runtime: Path) -> bool:
         with zipfile.ZipFile(packed, "w") as z:
             z.writestr("__main__.py", MAIN)
         fsUtil.atomicWrite(exe, program + f'#!"{python()}"\r\n'.encode() + packed.getvalue(), root=runtime.parent)
-        if subprocess.run([str(exe), "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode == 0:
+        if subprocess.run([str(exe), "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0:
             return True
     except (OSError, subprocess.SubprocessError, fsUtil.WriteRefused):
         pass

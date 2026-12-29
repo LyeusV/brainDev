@@ -6,8 +6,7 @@
   import { show } from "../../lib/toast.svelte";
   import { t } from "../../lib/i18n";
   import { backCloses, go, nav } from "../../lib/nav.svelte";
-  import { base, changedIn, waitingOf } from "./chat";
-  import { works as works_ } from "./sessions";
+  import { changedIn, waitingOf } from "./chat";
   import Changes from "./Changes.svelte";
   import Composer from "./Composer.svelte";
   import Items from "./Items.svelte";
@@ -89,7 +88,6 @@
     }
   }
   let naming = $state<string | null>(null), renamed = $state("");
-  let model = $derived(one ? works_(one.session, one.machine.agents.find((a) => a.id === one!.session.agent)) : "");
   $effect(() => { id; naming = null; });
   const focused = (el: HTMLInputElement) => { el.focus(); el.select(); };
   /** An empty name: it finds one by itself again. */
@@ -118,10 +116,11 @@
     <header>
       <button class="iconBtn lists" aria-label={t("agent.sessions")} onclick={lists}>
         <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4zM9.5 5v14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></button>
+      {#if one}<span class="dot" class:up={one.machine.online} role="img" title={`${one.machine.name}: ${t(one.machine.online ? "agent.on" : "agent.off")}`} aria-label={t(one.machine.online ? "agent.on" : "agent.off")}></span>{/if}
       <div class="grow">{#if naming !== null}<input class="name" maxlength="80" bind:value={naming} aria-label={t("agent.rename")} use:focused onblur={rename} onkeydown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); else if (e.key === "Escape") { e.stopPropagation(); naming = null; } }} />
         {:else if one}<h1><button title={t("agent.rename")} onclick={() => (naming = one?.session.title ?? "")}>{going("name") && renamed || one.session.title || t("agent.new")}</button></h1>
         {:else}<h1>{first?.text || t(id ? "panel.agent" : "agent.new")}</h1>{/if}
-        {#if one}<div class="muted small line"><span class="dot" class:up={one.machine.online} role="img" aria-label={t(one.machine.online ? "agent.on" : "agent.off")}></span>{one.machine.online ? "" : `${t("agent.off")} · `}{nameOf(one.machine, one.session.agent)}{model ? ` · ${model}` : ""} · <span title={one.session.cwd}>{base(one.session.cwd)}</span>{live.machines.length > 1 ? ` · ${one.machine.name}` : ""}</div>{/if}</div>
+        </div>
       {#if one && danger(one.machine, one.session)}<span class="tag error">{t("agent.skips")}</span>{/if}
       {#if files.length}<button class="btn small ghost count" class:active={filesOpen} aria-expanded={filesOpen} title={t("agent.changed", { n: files.length })} aria-label={t("agent.changed", { n: files.length })} onclick={() => (filesOpen = !filesOpen)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM12 9v6M9 12h6M9 18h6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>{files.length}</button>{/if}
@@ -165,14 +164,14 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
 <style>
   .agent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.2rem; height: calc(var(--viewH, 100dvh) - var(--top, 81px) - 1rem); min-height: 320px; }
   aside { overflow-y: auto; border-right: 1px solid var(--c-divider); padding-right: 0.8rem; }
-  .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
-  header { display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--c-divider); }
+  .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; width: 100%; max-width: 62rem; margin-inline: auto; }
+  header { display: flex; align-items: center; gap: 0.5rem; min-height: 40px; padding-bottom: 0.15rem; border-bottom: 1px solid var(--c-divider); }
   header h1 button { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: left; }
   .name { width: 100%; padding: 0.25rem 0.5rem; font-weight: 600; }
   header h1 { font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .grow { min-width: 0; } .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grow { min-width: 0; }
   .noList { grid-template-columns: minmax(0, 1fr); } .noList aside { display: none; }
-  .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c-textMuted); margin: 0 0.3rem 0 0.2rem; } .dot.up { background: var(--c-success); }
+  .dot { flex: 0 0 auto; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--c-textMuted); } .dot.up { background: var(--c-success); }
   .flow { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; }
   .allFiles { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 0.2rem; } .allFiles h2 { font-size: 1rem; margin: 0 0 0.2rem; }
   .flow.gone { display: none; }
@@ -192,7 +191,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   @media (max-width: 860px) {
     .agent { grid-template-columns: minmax(0, 1fr); height: calc(var(--viewH, 100dvh) - var(--top, 67px) - var(--bottomH, 0px) - 0.4rem); }
     .noList aside { display: block; }
-    .listed { height: auto; } .alone { padding: 0.2rem 0.1rem; }
+    .listed { height: auto; } .alone { padding: 0.55rem 0.1rem 0.2rem; }
     aside.pulled { transition: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
     aside { position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
     aside.open { transform: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }

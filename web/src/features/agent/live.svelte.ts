@@ -10,7 +10,7 @@ import { me, sign } from "../devices/device";
 import { grown, type Item } from "./chat";
 
 export type Agent = { id: string; name: string; now?: boolean; limits?: boolean; models?: { id: string; name: string; efforts?: string[] }[]; efforts?: string[]; own?: string; modes?: { id: string; name: string; danger?: boolean }[] };
-export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[]; real?: string; realEffort?: string; named?: string; routine?: string };
+export type Session = { id: string; agent: string; cwd: string; title: string; model: string; effort: string; mode: string; state: string; at: number; made: number; queue: any[]; handed?: string[]; real?: string; realEffort?: string; named?: string; routine?: string };
 export type Machine = { id: string; name: string; os: string; seen: number; online: boolean; approved: boolean; folders: { path: string; name: string }[]; agents: Agent[]; sessions: Session[]; orders: any[]; since: string };
 /** An order on its way: signed, with an id of its own, so it may be sent again until the server has it. */
 type Out = { id: string; machine: string; kind: string; session: string; text: string; new?: any; mode?: string; order?: string; ask?: string; say?: string; with?: { name: string; sha: string }[]; at: number; body: any; refused?: string; sent?: number;

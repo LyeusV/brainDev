@@ -2,16 +2,23 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
-## Next
+## 0.49.0 (2026-12-29)
+
+Update with `brain update`.
 
 New:
 - **Swipe for the main menu (phone):** a swipe to the right opens it on every screen. In an agent's session the first one brings the sessions, the next one the menu; to the left they close again.
 - **A new session begins with one button:** computer, agent, folder, model, effort, permissions and limits are behind it. It starts with your last choices, the permissions too, for each agent its own. "Skip all permissions" is not remembered.
+- **The search in Agents** also looks in what was said in the sessions and shows the place. "New" is a small button beside it.
+- More room for the chat: thinner headers; model, effort and folder are only behind the button under the text box. On a wide screen the chat stands in the middle.
+- **A message sent while the agent works** reaches it when its present step is done, as in a terminal, in the order you wrote them. Until then the chat says so. Commands like `/compact` and Antigravity still wait until the work is over.
 - When an agent does not tell how much of its limit is used, or could not be asked, the page says so.
 
 Fixed:
-- Typing a text of several lines moved the chat above it up.
+- Typing a text of several lines moved the chat above it up, and made it jump while the agent worked. A step of the agent is one line until you open it.
+- The main menu opens over the list of sessions, not under it.
 - "To the end" slides down and leaves the keyboard open.
+- Windows: terminals no longer open and close by themselves when a feature is switched on or off and projects are linked.
 
 ## 0.48.0 (2026-12-29)
 

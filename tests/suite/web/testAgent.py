@@ -295,6 +295,20 @@ class TestWork(Base):
             self.assertEqual(claude.known("/x/y", "gone")["title"], "")
         self.assertEqual([claude.nameOf(x) for x in ("claude-haiku-4-5-20251001", "claude-opus-5", "claude-opus-4-20250514", "gem", "")], ["Haiku 4.5", "Opus 5", "Opus 4", "", ""])
 
+    def testSearchInWhatWasSaid(self):
+        self.run_()
+        a, b = self.say("Fix the İSTANBUL lamp"), self.say("something else")
+        self.until(lambda: all((self.state(s) or {}).get("state") == "idle" for s in (a, b)))
+        find = lambda words: [x["id"] for x in self.ask("POST", "/api/agent/find", {"words": words})[1]["found"]]  # noqa: E731
+        self.assertEqual(find("istanbul LAMP"), [a])
+        self.assertEqual(find("istanbul else"), [])
+        self.assertEqual([find(x) for x in ("", "x", None, ["lamp"])], [[]] * 4)
+        log = hub.of(self.brain).dir / "logs" / f"{b}.jsonl"
+        with open(log, "ab") as f:  # an answer in pieces, a step, a line that is just being written
+            f.write(b"".join(json.dumps(e, ensure_ascii=False).encode() + b"\n" for e in ({"n": 900, "t": "text", "id": "z", "add": "The but"}, {"n": 901, "t": "tool", "id": "y", "title": "hidden words"}, {"n": 902, "t": "text", "id": "z", "add": "terfly"})) + b'{"n": 903, "t": "text", "a')
+        self.assertEqual((find("butterfly"), find("hidden")), ([b], []))
+        self.assertIn("butterfly", self.ask("POST", "/api/agent/find", {"words": "butterfly"})[1]["found"][0]["piece"])
+
     def testChangedFiles(self):
         """What a turn changed in its folder is told before its end, of a stopped one too."""
         self.run_()
@@ -337,6 +351,25 @@ class TestWork(Base):
             self.until(lambda: self.text(self.seen(s)))
             self.say("say b", s, now=True)
             self.assertEqual(self.text(self.ended(s)).split(), ["a", "b"])
+
+    def testNowInOrder(self):
+        """Several at once arrive in the order they were sent, also when an earlier one takes longer; the page knows which the agent has not taken yet."""
+        c = self.run_()
+        s = self.say("say begun;wait 3")
+        self.until(lambda: self.text(self.seen(s)))
+        c.jobs[s].hand = lambda *_: True  # it never says that it has it
+        fetch = c.fetch
+        with mock.patch.object(c, "fetch", lambda *a: time.sleep(0.6) or fetch(*a)):
+            data = b"a file"
+            sha = self.upload(data)[1]["sha"]
+            self.say("say 1", s, now=True, files=[{"name": "a.txt", "sha": sha, "size": len(data)}])
+            self.say("say 2", s, now=True)
+            self.say("say 3", s, now=True)
+            got = self.until(lambda: [e for e in self.seen(s) if e.get("now")][2:] and [e for e in self.seen(s) if e.get("now")])
+        self.assertEqual([e["text"] for e in got], ["say 1", "say 2", "say 3"])
+        self.assertEqual(self.until(lambda: self.state(s)["handed"]), [e["order"] for e in got])
+        self.assertEqual(c.jobs[s].into, [])
+        self.give("stop", session=s)
 
     def testNowIsNotLost(self):
         """The agent ends before it took the message: it is first in the line again. The connector ends: the next one knows."""

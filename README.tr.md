@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.48.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.49.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -551,7 +551,7 @@ brain agent folder add ~/code/shop # başka klasörler; beyin ve bağlı projele
 brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 ```
 
-- **Yazmak:** ajan çalışırken gönderilen mesaj sırada bekler ya da hemen ulaşır ("Şimdi gönder", `Ctrl+Enter`; Antigravity'de yok). "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Yeni oturum o ajanda son seçtiklerinle başlar; yazma kutusunun altındaki düğme bunları gösterir, gerisini açar. Sayfa çalıştığı modeli sürümüyle gösterir.
+- **Yazmak:** ajan çalışırken gönderilen mesaj, süren adımı bitince ona ulaşır, terminaldeki gibi; Antigravity'de ya da `/compact` gibi bir komutta işin bitmesini sırada bekler. "Durdur" yalnız durdurur; sıradakiler "Devam et" diyene kadar kalır. `/` o klasörde ajanın komutlarını ve skill'lerini listeler. Resim ve dosya eklenir. Yeni oturum o ajanda son seçtiklerinle başlar; yazma kutusunun altındaki düğme bunları gösterir, gerisini açar. Sayfa çalıştığı modeli sürümüyle gösterir.
 - **Neyi değiştirdi:** her turdan sonra "3 dosya değişti", dokununca farklar; üstteki düğme bütün oturumun dosyalarını listeler. Oturumun klasörünün önceki ve sonraki halini karşılaştırır (o sırada senin değiştirdiklerin de içindedir); git'in yok saydıkları ve beynin `private/` klasörü dışarıda kalır; 20 MB'tan büyük dosyalar ve klasörün içindeki başka git depoları da. Git'siz klasör 3000 dosyaya ve 50 MB'a kadar izlenir. Farklar, sohbetler gibi, sunucunda ve bilgisayarda durur (90 gün).
 - **Sohbete dosya:** "raporu bana ver" de, ajan o bilgisayardaki dosyayı sohbete koyar, az önce ürettiğini de: adı, boyutu, "İndir"; resimler ve PDF'ler ayrıca açılır. Yalnız ajanların çalışabildiği klasörlerden, `private/` ve `trash/`tan hiçbir zaman, her biri en çok 20 MB. Sunucunda 30 gün durur, sonra sohbet artık olmadığını söyler. Bağlantısı olmayan bilgisayar sonra gönderir.
 - **Rutinler:** ajanın kendi başına başladığı iş, kendi ekranında: "dokuzda maillerime bak, yalnız önemlileri söyle". Ad, ne yapacağı, günler, saat, bilgisayar, ajan, model, çaba ve klasör; her birinin açık/kapalı düğmesi, "Şimdi çalıştır"ı ve son çalışması var. Cevabı bildirim olarak gelir ([Bildirimler](#eşitleme-ve-sunucu) açıksa); söyleyecek bir şey yoksa gelmez. brain hazır rutin getirmez.
@@ -562,7 +562,7 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
 - **Hazır mesajlar:** sık yazdıkların tek dokunuşla gider. Boş yazma kutusunun üstünde dururlar; şimşek düğmesiyle eklenir, çıkarılır. Uzun olan ya da başladığın bir metnin yanına gelen önce kutuya girer. Beynin bütün cihazlarında aynıdır (`settings.json`).
 - **Kullanım:** model ve çabayla aynı düğmenin arkasında, abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
 - **Hak yarıda biterse:** Ayarlar > Ajanlar > "Hak yenilenince devam" (baştan kapalı) açıksa oturum, hak yenilenince kendiliğinden sürer; her yenilenmede bir kez, önceki izinleriyle. Sohbette ne zamana kadar beklediği yazar; geri alırsan ya da bir şey yazarsan sen devam edersin. Bilgisayar açık olmalı. Saati Claude kendisi söyler, Codex'e sorulur, Antigravity'nin mesajından okunur; saat yoksa seni bekler.
-- **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
+- **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta. Arama adlara ve konuşulanlara bakar. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
 - **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar.
 - **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.
 - **İzinler** ajanın kendi modlarıdır; yeni oturum o ajanda son seçtiğinle başlar, seçim yoksa ajanın kendi ayarı geçerlidir. "Bütün izinleri atla" hiçbir zaman varsayılan değildir ve hatırlanmaz, bir kez daha sorar ve hep görünür: ajan sormadan komut çalıştırır, dosya değiştirir.

@@ -298,7 +298,7 @@
   .shell { min-height: 100%; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .top {
     grid-column: 1 / -1; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 0.5rem;
-    padding: 0.6rem 1rem; background: color-mix(in srgb, var(--c-bg) 88%, transparent); backdrop-filter: blur(10px);
+    padding: 0.15rem 1rem; background: color-mix(in srgb, var(--c-bg) 88%, transparent); backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--c-divider); transition: transform 0.2s;
   }
   .top.hidden { transform: translateY(-100%); }
@@ -313,7 +313,7 @@
   .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
   .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
   .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .menuBtn { display: inline-flex; }
+  .menuBtn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 42px; }
   .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: var(--headH, 57px); height: calc(100vh - var(--headH, 57px)); overflow-y: auto; }
   .side a {
     display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--c-textMuted);
@@ -324,6 +324,7 @@
   .idle { padding: 0.8rem 0.75rem; }
   .content { min-width: 0; }
   main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
+  main.fills { max-width: none; }  /* the agents: the chat stands in the middle of what is left */
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
@@ -350,11 +351,12 @@
     .side.pulled { transition: none; box-shadow: 4px 0 24px var(--c-shadow); }
     .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 32; background: rgba(0, 0, 0, 0.3); border: none; }
     main { padding: 1rem 0.9rem calc(var(--bottomH, 0px) + 1rem); }  /* the menu at the bottom lies over nothing */
-    main.fills { padding: 0.5rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
+    main.fills { padding: 0.15rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
     .bottom {
       display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;
       background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
-      border-top: 1px solid var(--c-divider); padding: 0.3rem 0 0.25rem;
+      border-top: 1px solid var(--c-divider);
+      padding: 0.3rem 0 calc(0.25rem + min(env(safe-area-inset-bottom, 0px), 0.75rem));  /* where the page reaches under the phone's own line: just off it, no empty strip */
     }
     .bottom.away { display: none; }
     /* equal shares of the width; at a very large font the labels stop growing instead of pushing each other out */
@@ -364,7 +366,7 @@
     .bottom a.active { color: var(--c-primaryText); }
     .toast { bottom: calc(var(--bottomH, 58px) + 1rem); }
     /* large fonts: the title shrinks (ellipsis), the buttons keep their size and stay on screen */
-    .top { gap: 0.3rem; padding-inline: 0.6rem; }
+    .top { gap: 0.3rem; padding: 0 0.6rem 0 0.4rem; }
     .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
     .top > :not(.brand):not(.grow) { flex-shrink: 0; }
     .name { max-width: none; min-width: 1.8em; }

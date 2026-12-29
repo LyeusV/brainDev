@@ -9,7 +9,7 @@ import time
 import zlib
 from urllib.parse import quote
 
-from agent import hub, orders, ready, reset
+from agent import hub, orders, ready, reset, sessions
 from agent.journal import ID
 from core import fsUtil
 from devices import p256, store
@@ -165,6 +165,28 @@ def look(st, body: dict) -> dict:
         return {"look": hub.of(st.brain).looks.get(body.get("id")) if isinstance(body.get("id"), str) else None}
 
 
+def find(st, body: dict) -> dict:
+    """{words}: the sessions in whose messages and answers (with the name) every word is, the newest first, each with a piece of the text."""
+    said = body.get("words")
+    words = sessions.plain(said[:200]).split() if isinstance(said, str) else []
+    if len("".join(words)) < 2:
+        return {"found": []}
+    h, approved = hub.of(st.brain), store.read(st.brain)["machines"]
+    with hub.CHANGED:
+        there = sorted(((s.get("at") or 0, i, str(s.get("title") or "")) for m, x in h.machines.items() if m in approved for i, s in x["sessions"].items() if not s.get("routine")), reverse=True)
+    out = []
+    for _, ident, title in there:
+        texts = hub.texts(h.dir / "logs" / f"{ident}.jsonl")  # not under CHANGED: the work goes on meanwhile
+        plain = [sessions.plain(x) for x in texts]
+        if all(w in sessions.plain(title) or any(w in x for x in plain) for w in words):
+            n, at = next(((n, x.find(w)) for w in (" ".join(words), *sorted(words, key=len, reverse=True)) for n, x in reversed(list(enumerate(plain))) if w in x), (-1, 0))
+            piece = " ".join(texts[n][max(0, at - 40):at + 120].split()) if n >= 0 else ""
+            out.append({"id": ident, "piece": f"… {piece}" if at > 40 else piece})
+            if len(out) == 50:
+                break
+    return {"found": out}
+
+
 def upload(st, body: dict) -> dict:
     """?device= &sig= over "brain-file|<sha256>": only from a device that some computer approved."""
     raw, device = body["bytes"], body.get("device")
@@ -201,6 +223,6 @@ def file(st, query: dict) -> tuple[bytes, str, dict]:
 
 
 PAGES = {"file": file}
-ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "upload": upload, "ready": ready.change, "goOnAtReset": reset.change}
+ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "find": find, "upload": upload, "ready": ready.change, "goOnAtReset": reset.change}
 READS = tuple(x for x in ACTIONS if x not in ("ready", "goOnAtReset"))  # nothing of these is written into the brain: also on a read-only page, and without the lock of the notes
 assert orders.LIFE < hub.FILE_DAYS * 86400

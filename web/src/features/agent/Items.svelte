@@ -39,11 +39,11 @@
   {#each shown as x (x.key)}<div data-key={x.key}>
     {#if x.k === "steps"}
       {@const at = now(x.items)}{@const bad = x.items.filter((y) => y.ok === false).length}
-      <details class="tool"><summary class="small"><span class="mark {at ? 'runs' : ''}"></span>{steps(x.items)}{#if bad}<span class="muted"> · {t("agent.steps.bad", { n: bad })}</span>{/if}{#if at} <span class="mono">{at.name} {brief(at.title ?? "")}</span>{/if}</summary>
+      <details class="tool"><summary class="small"><span class="mark {at ? 'runs' : ''}"></span>{steps(x.items)}{#if bad}<span class="muted"> · {t("agent.steps.bad", { n: bad })}</span>{/if}{#if at}<span class="muted"> · </span><span class="mono">{at.name} {brief(at.title ?? "")}</span>{/if}</summary>
         {#each x.items as y (y.key)}{@render step(y, true)}{/each}</details>
     {:else if x.k === "tool" || x.k === "think"}{@render step(x, false)}
     {:else if x.k === "user"}
-      <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.auto ? t("agent.auto") : x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, when(x.at), x.now ? t("agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
+      <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.auto ? t("agent.auto") : x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, when(x.at), x.now ? t(session.handed?.includes(x.order ?? "") ? "agent.getsNow" : "agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
     {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>{#if said.has(x.key)}<Say id={`${session.id}.${x.key}`} title={session.title} text={() => x.text ?? ""} />{/if}
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
     {:else if x.k === "file"}<Given {x} />
@@ -63,7 +63,9 @@
   .mine .text { background: var(--c-primarySoft); border-radius: 14px; padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mine .small { text-align: right; font-size: 0.75rem; overflow-wrap: anywhere; }
   .md { margin: 0.6rem 0; }
-  .tool { margin: 0.3rem 0; } .tool summary { color: var(--c-text); overflow-wrap: anywhere; } .tool .mono { color: var(--c-textMuted); }
+  .tool { margin: 0.3rem 0; } .tool summary { color: var(--c-text); overflow-wrap: anywhere; }
+  .tool:not([open]) > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* one line: a long command that comes and goes does not move the chat */
+  .tool .mono { color: var(--c-textMuted); }
   .tool[open] { border-left: 2px solid var(--c-divider); padding-left: 0.7rem; }
   .pre { white-space: pre-wrap; }
   .label { margin-top: 0.4rem; }

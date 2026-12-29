@@ -61,6 +61,30 @@ def load(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def texts(path: Path) -> list[str]:
+    """What was said in a session: the messages and the answers, not the steps. For searching; the end may just be written."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return []
+    out, open_ = [], {}
+    for line in raw.splitlines():
+        if b'"t": "text"' not in line and b'"t": "user"' not in line:
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("t") == "user":
+            out.append(str(e.get("text") or ""))
+        elif e.get("t") == "text":  # an answer comes in pieces
+            if e.get("id") not in open_:
+                open_[e.get("id")] = len(out)
+                out.append("")
+            out[open_[e.get("id")]] += str(e.get("add") or "")
+    return out
+
+
 class Log:
     """The copy of one journal: its lines, and where each number begins in the file."""
 

@@ -206,14 +206,15 @@ class Connector:
     def now_(self, ident: str, message: str) -> None:
         with self.lock:
             m, job = self.book.meta[ident], self.jobs.get(ident)
-            if job and getattr(driver(m["agent"]), "NOW", False):
+            if job and getattr(driver(m["agent"]), "NOW", False) and message not in job.into:
+                job.into.append(message)
                 threading.Thread(target=self.into, args=(job, m, message), daemon=True).start()
 
     def into(self, job: Job, m: dict, message: str) -> None:
         """Gives a waiting message to the agent at work. It stays in the line, or comes back to it, when that is not possible."""
         try:
-            while not job.hand and not job.stopped.wait(0.1) and self.jobs.get(m["id"]) is job:
-                pass  # its program starts
+            while (not job.hand or job.into[0] != message) and not job.stopped.wait(0.1) and self.jobs.get(m["id"]) is job:
+                pass  # its program starts, or one sent before this one is on its way
             q = next((q for q in m.get("queue", []) if q["id"] == message), None)
             if not q or not job.hand:
                 return
@@ -236,6 +237,8 @@ class Connector:
             pass  # a file that did not come: its own turn says so
         except Exception as e:  # noqa: BLE001
             hookSafe.record("agent.into", e)
+        finally:
+            job.into.remove(message)
 
     def back(self, ident: str, given: list[dict], left: list[dict] = (), held: bool = False) -> None:
         """Messages the agent did not take: first in the line again, under new names."""
@@ -727,7 +730,7 @@ class Connector:
     # ---- the server ----
     def public(self, m: dict) -> dict:
         out = {k: m.get(k) or "" for k in ("id", "agent", "cwd", "title", "model", "effort", "mode", "state", "real", "realEffort", "named")}
-        return {**out, "routine": "" if m.get("talked") else m.get("routine") or "", "made": m["made"], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held")), "from": q.get("from", 0), "auto": bool(q.get("auto"))} for q in m.get("queue", [])]}
+        return {**out, "routine": "" if m.get("talked") else m.get("routine") or "", "made": m["made"], "handed": [q["id"] for q in m.get("handed", [])], "queue": [{"id": q["id"], "text": short(q["text"], 300), "files": len(q["files"]), "with": withs(q)["with"], "held": bool(q.get("held")), "from": q.get("from", 0), "auto": bool(q.get("auto"))} for q in m.get("queue", [])]}
 
     def askOnce(self, conn: dict) -> None:
         """Orders. The results of the ones before go with it, until the server has them."""

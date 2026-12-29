@@ -47,7 +47,7 @@ def command(brain: Path, spec: str) -> tuple[str, list[str]]:
 
 def _powershell(script: str, env: dict) -> str:
     r = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True,
-                       env={**os.environ, **env})
+                       env={**os.environ, **env}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise RuntimeError(r.stderr.decode("utf-8", "replace").strip())
     return r.stdout.decode("utf-8", "replace").strip()
