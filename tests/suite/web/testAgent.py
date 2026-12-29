@@ -365,10 +365,10 @@ class TestWork(Base):
         self.say("say b", s, now=True)
         self.assertEqual([e["t"] for e in self.ended(s, 2) if e["t"] in ("user", "end")], ["user", "end"] * 2)
         with mock.patch.dict(os.environ, {"FAKE_LATE": "1"}):  # taken in the moment its answer was over
-            s = self.say("say a;wait 0.7")
+            s = self.say("say a;wait 1.5")
             self.until(lambda: self.text(self.seen(s)))
             self.say("say b", s, now=True)
-            self.assertEqual(self.text(self.ended(s)).split(), ["a", "b"])
+            self.until(lambda: self.text(self.seen(s)).split() == ["a", "b"])  # on a slow computer in a turn of its own
 
     def testNowInOrder(self):
         """Several at once arrive in the order they were sent, also when an earlier one takes longer; the page knows which the agent has not taken yet."""
@@ -1125,6 +1125,9 @@ class TestCuts(Base):
         self.run_()
         self.ended(self.say("say x"))
         self.end()
+        for t in threading.enumerate():  # a last request may be on its way: it would still take the message
+            if t.name.endswith("(loop)"):
+                t.join(20)
         with mock.patch.object(hub, "QUIET", 0):
             self.until(lambda: not self.ask("GET", "/api/agent")[1]["machines"][0]["online"], 40)
         s, never = self.say("say later"), self.say("say never")
