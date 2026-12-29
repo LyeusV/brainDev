@@ -148,7 +148,9 @@ def notice(h: hub.Hub, machine: str, ident: str, x: dict) -> tuple | None:
     watching = {d: t for d, t in h.watching.get(ident, {}).items() if time.monotonic() - t < WATCHED}
     folder = re.split(r"[/\\]", s["cwd"].rstrip("/\\"))[-1]
     title = s["title"] if s.get("routine") else f"{NAMES.get(s['agent'], s['agent'])} · {folder}"
-    kind = "routine" if s.get("routine") and kind == "done" else kind
+    if s.get("routine") and kind == "done":  # its answer from the beginning: it is told to begin with what matters
+        said = [e for e in last if e["t"] == "text"]
+        kind, text = "routine", plain("".join(e.get("add", "") for e in said if e.get("id") == said[-1].get("id"))) if said else ""
     return kind, title, devices.text(text, 300), max(watching, key=watching.get, default=""), f"agent-{ident}-{x['n']}", at
 
 

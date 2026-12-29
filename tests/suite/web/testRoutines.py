@@ -78,7 +78,7 @@ class Base(A.Base):
 class TestRoutines(Base):
     def testAtItsTimeOnce(self):
         self.run_()
-        self.on()
+        self.on(text="say hello there " + "and on " * 40)
         A.time.sleep(0.4)
         self.assertEqual(self.c.runs("news"), [])  # yesterday's is past
         Clock.at = DAY + timedelta(hours=1, seconds=5)
@@ -86,17 +86,18 @@ class TestRoutines(Base):
         A.time.sleep(0.4)
         self.assertEqual(len(self.c.runs("news")), 1)
         args, text, _ = self.call(s["id"])
-        self.assertTrue(text.startswith("say hello there\n"))
+        self.assertTrue(text.startswith("say hello there and on"))
         self.assertIn('the routine "News"', text)
         self.assertEqual([args[args.index(k) + 1] for k in ("--model", "--permission-mode", "--tools")], ["haiku", "dontAsk", "Read,Glob,Grep,ToolSearch,Skill"])
         found = self.until(lambda: self.state(s["id"]))
         self.assertEqual((found["routine"], found["title"]), ("news", "News"))
         self.until(lambda: ("routine", "News") in self.notices())
-        self.assertEqual(store.read(self.brain)["notices"][-1]["to"], f"agent/{s['id']}")
+        said = store.read(self.brain)["notices"][-1]
+        self.assertEqual((said["to"], said["text"][:18]), (f"agent/{s['id']}", "hello there and on"))
         self.until(lambda: self.there()["last"]["session"] == s["id"])
         Clock.at += timedelta(days=1)  # the next day it knows what it said
         second = self.ran(times=2)[1]
-        self.assertIn("hello there\n</earlier>", self.call(second["id"])[1])
+        self.assertIn("\nhello there and on", self.call(second["id"])[1])
 
     def testAfterARestartNotTwice(self):
         self.run_()

@@ -390,7 +390,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice); on a server the devices that open the page and their log of 90 days
   - `connect\` (this computer's Cloudflare token), `notify\` (what waits to be told), `features\`: only with notifications
-  - `agent\`: the sessions given from the page with the differences of changed files (90 days after the last word), the files of their messages, and what the comparison needs while an agent works: only with agents from the phone
+  - `agent\`: the sessions given from the page with the differences of changed files (90 days after the last word), the files of their messages, the routines switched on here, and what the comparison needs while an agent works: only with agents from the phone
   - `capture.json` and `captureListener.*`
 - `~/.gemini/antigravity-cli/mcp/brainChat/`: Antigravity's own note of the tool for files, when it works from the page (`brain feature off agent` removes it).
 - In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.

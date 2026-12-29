@@ -398,7 +398,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye); sunucuda sayfayı açan cihazlar ve 90 günlük kaydı
   - `connect\` (bu bilgisayarın Cloudflare anahtarı), `notify\` (haber verilmeyi bekleyenler), `features\`: yalnız bildirimler açıksa
-  - `agent\`: sayfadan verilen oturumlar ve değişen dosyaların farkları (son sözden sonra 90 gün), mesajlarının dosyaları, ajan çalışırken karşılaştırmanın gerektirdikleri: yalnız telefondan ajan açıksa
+  - `agent\`: sayfadan verilen oturumlar ve değişen dosyaların farkları (son sözden sonra 90 gün), mesajlarının dosyaları, burada açılan rutinler, ajan çalışırken karşılaştırmanın gerektirdikleri: yalnız telefondan ajan açıksa
   - `sync\`
   - `capture.json` ve `captureListener.*`
 - `~/.gemini/antigravity-cli/mcp/brainChat/`: sayfadan çalışan Antigravity'nin dosya aracı için kendi tuttuğu not (`brain feature off agent` siler).
