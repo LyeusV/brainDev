@@ -172,13 +172,15 @@ class Store:
         except Exception:
             pass
 
-    def trash(self, rel: str, lockName: str) -> str:
-        """Move a visible note to trash/ (K17); returns its trash path. TrashError when refused."""
+    def trash(self, rel: str, lockName: str, check=lambda: None) -> str:
+        """Move a visible note to trash/ (K17); returns its trash path. TrashError when refused. check: may refuse by raising; it
+        looks under the lock, so nothing the page writes comes between the look and the move."""
         from trash import trash  # noqa: PLC0415
         path = self.path(rel)
         with lock.held(self.brain, lockName):
             if not path.is_file():
                 raise trash.TrashError("notFound", rel)
+            check()
             self.journal([rel])
             dst = trash.moveOne(self.brain, path)
         return dst

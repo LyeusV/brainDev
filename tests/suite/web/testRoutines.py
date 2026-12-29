@@ -41,8 +41,19 @@ class TestTimes(A.unittest.TestCase):
                             ("gh run list 'a' ; rm 'b'", 0), ("gh run list \"a'b\" ; rm 'c\"", 0), ("gh run list \\' ; rm x '", 0), ("gh run list 'a", 0), ("gh run list 'a\u2019 ; rm x \u2018b'", 0),
                             ("gh run list \"a b\"", 1), ("gh run list 'a' \"$(x)\"", 0), ("gh run list '\n'", 0)):
             self.assertEqual(routines.runs(rule, command), bool(ok), command)
+        with mock.patch.object(routines.os, "name", "nt"), mock.patch.object(routines.shutil, "which", lambda x: {"gh": "C:/gh/gh.EXE", "mvn": "C:/m/mvn.CMD"}.get(x)):
+            for command, ok in (("gh run list --jq '.[] | .x'", 1), ("mvn test", 1), ("mvn test 'a b'", 1), ("mvn test 'x&whoami'", 0), ("mvn test x%PATH%", 0), ("mvn test 'x|y'", 0), ("own test 'x&y'", 0)):
+                self.assertEqual(routines.runs({**rule, "commands": ["gh run list", "mvn test", "own test"]}, command), bool(ok), command)
         for server, tool, ok in (("claude_ai_Gmail", "search", 1), ("Files", "read", 1), ("Files", "delete", 0), ("web", "x", 0), ("Gmail", "search", 0)):
             self.assertEqual(routines.allows(rule, server, tool), bool(ok), (server, tool))
+
+    def testWritingIsNotRunning(self):
+        """Who may change files does not change what starts by itself: hooks, brain's own code."""
+        job = mock.Mock(rule={**R, "writes": True}, cwd=str(A.Path(self.id()).absolute()), ask=lambda *_, **k: {"option": "deny"})
+        for path, ok in (("notes/a.md", 1), (".github/x.yml", 1), (".brain/brain.py", 0), (".Brain./web/serve.py", 0), ("notes/../.claude/settings.json", 0), ("sub/.git/hooks/x", 0)):
+            for tool, key in (("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path")):
+                for full in (path, str(A.Path(job.cwd) / path)):
+                    self.assertEqual(claude.ruled(job, tool, {key: full})["behavior"], "pass" if ok else "deny", full)
 
     def testNothing(self):
         self.assertTrue(routines.nothing(" **NOTHING**.\n"))

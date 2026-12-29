@@ -358,7 +358,7 @@ def ruled(job: Job, name: str, data: dict) -> dict:
     if (server, tool) == (give.SERVER, give.TOOL) or name in WEB and routines.WEB in job.rule["may"] or server and routines.allows(job.rule, server, tool) \
             or name in SHELLS and routines.runs(job.rule, data.get("command")):
         return {"behavior": "allow", "updatedInput": data}
-    if name in READS or name in EDITS and job.rule["writes"]:
+    if name in READS or name in EDITS and job.rule["writes"] and not routines.startsPrograms(job.cwd, data.get("file_path") or data.get("notebook_path")):
         return {"behavior": "pass"}
     return verdict(job.ask("permission", tool=name), data)
 

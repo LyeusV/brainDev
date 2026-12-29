@@ -26,7 +26,7 @@ Guards (link, unlink, doctor --fix and deploy through refresh):
 - link refuses the root of a drive, the home folder, the brain, a folder inside it and a folder holding it.
 refresh (doctor --fix, deploy) only rewrites the command of our handlers that are still there: it never adds back
 what the user removed (a hook, the brain in additionalDirectories, the config.toml block). The one addition:
-a hook event (or ASK) that link began writing after the link was made (HOOK_SET, addNewHooks), once.
+a hook event (or a question: ASK, ASK_SEARCH) that link began writing after the link was made (HOOK_SET, addNewHooks), once.
 """
 
 import copy
@@ -56,11 +56,11 @@ LINKS_FILE = paths.DATA_DIR / "links.json"
 # Bump HOOK_SET when link starts writing a new hook event (NEW_EVENTS: set -> agent -> events). links.json keeps the
 # set of each link (none: 1); doctor --fix adds the newer events once (addNewHooks), so a hook the user removes later
 # is never added back.
-HOOK_SET = 4
-ASK = "question before private/"  # no hook: askRule
+HOOK_SET = 5
+ASK, ASK_SEARCH = "question before private/", "question before search --private"  # no hooks: askRule
 NEW_EVENTS = {2: {"claude": ["UserPromptSubmit"], "codex": ["UserPromptSubmit"]},
               3: {"claude": ["SessionEnd"], "codex": ["SessionEnd"]},  # brain sync push at session end
-              4: {"claude": [ASK]}}
+              4: {"claude": [ASK]}, 5: {"claude": [ASK_SEARCH]}}
 
 
 def hookCommands(brain: Path, name: str) -> dict:
@@ -256,9 +256,11 @@ def removeOurs(settings: dict, brain: Path, mine=None) -> dict:
 
 
 def askRule(brain: Path) -> list[str]:
-    """Claude asks the user before it opens a file in the brain's private/ (agents.ASK is for the brain's own folder)."""
+    """Claude asks the user before it opens a file in the brain's private/, and before a search there (agents.ASK is for the brain's
+    own folder)."""
     path = brain.as_posix()
-    return [f"Read({f'//{path[0].lower()}{path[2:]}' if path[1:2] == ':' else f'/{path}'}/**/private/**)"]
+    return [f"Read({f'//{path[0].lower()}{path[2:]}' if path[1:2] == ':' else f'/{path}'}/**/private/**)",
+            f"Bash({agents.SEARCH})", f"PowerShell({agents.SEARCH})"]
 
 
 def removeAll(settings: dict, brain: Path) -> dict:
@@ -634,9 +636,9 @@ def addEvents(data: dict, brain: Path, name: str, agent: str, events: list[str])
     if agent not in ("claude", "codex") or not any(True for _ in ourHandlers(data, agent, brain)):
         return False
     groups, hooks, changed = groupsFor(brain, name, agent), data.setdefault("hooks", {}), False
-    if ASK in events:
+    if rules := [r for r in askRule(brain) if (ASK if r.startswith("Read(") else ASK_SEARCH) in events]:
         before = data.get("permissions")
-        changed = agents.withAsk(data, askRule(brain), askRule(brain)).get("permissions") != before
+        changed = agents.withAsk(data, rules, rules).get("permissions") != before
     for event in events:
         ours = featureHandler if event in features.hookEvents(agent) else ourHandler
         if event in groups and not any(ours(h, brain) for g in hooks.get(event, []) for h in g.get("hooks", [])):

@@ -165,8 +165,7 @@ def trashNote(store, body: dict) -> dict:
     from trash import trash  # noqa: PLC0415
     from web.panels.trash import refusal  # noqa: PLC0415
     try:
-        sameStill(store, rel, body.get("hash"))
-        dst = store.trash(rel, LOCK)
+        dst = store.trash(rel, LOCK, lambda: sameStill(store, rel, body.get("hash")))
     except NotAllowed:
         raise PanelError(403, "notAllowed")
     except trash.TrashError as e:  # memory/, root files ...: never to the trash

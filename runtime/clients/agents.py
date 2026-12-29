@@ -29,8 +29,9 @@ MATCHERS = {"PreToolUse": "Write|Edit|MultiEdit|NotebookEdit"}  # Claude, linked
 SHELL_TOO = "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"  # in the brain also on shell commands
 CLAUDE, CODEX, AGY = ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"  # in the brain
 # Claude asks the user before it opens a file in private/ (a Read rule covers no shell command); a search through all
-# folders skips private/ by the brain's .ignore file.
-ASK = ["Read(/**/private/**)", "Bash(*private/*)", "PowerShell(*private*)"]
+# folders skips private/ by the brain's .ignore file. SEARCH: `brain search --private` shows lines of those notes.
+SEARCH = "*search*--private*"
+ASK = ["Read(/**/private/**)", "Bash(*private/*)", "PowerShell(*private*)", f"Bash({SEARCH})"]
 GONE = "brain: its folder cannot be reached now, so nothing about the user is loaded. Tell the user (moved, or a disk not connected?)."
 
 

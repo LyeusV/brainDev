@@ -510,7 +510,7 @@ class TestReview4(Base):
             "Stop": [{"hooks": [user, {"type": "command", "command": f'python -I "{runtime}/hooks/stop.py"'}]}]}}), project)
         self.link(project, {"brain": str(self.brain), "name": "proj", "agents": ["claude"]})  # no hookSet: before 5.3
         found = self.items()
-        self.assertTrue([i for i in found if i["level"] == "fixable" and "lacks new brain hooks (UserPromptSubmit, SessionEnd, question before private/)" in i["message"]], found)
+        self.assertTrue([i for i in found if i["level"] == "fixable" and "lacks new brain hooks (UserPromptSubmit, SessionEnd, question before private/, question before search --private)" in i["message"]], found)
         self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))  # without --fix nothing changes
         self.items(fix=True)
         data = json.loads(settings.read_text(encoding="utf-8"))
@@ -524,6 +524,15 @@ class TestReview4(Base):
         found = self.items(fix=True)
         self.assertNotIn("UserPromptSubmit", settings.read_text(encoding="utf-8"))
         self.assertFalse([i for i in found if "new brain hooks" in i["message"]])
+
+    def testOldLinkGetsTheSearchQuestionOnce(self):
+        """A link of 0.49.3 or before: only the new question comes, one that the user took out stays out."""
+        project, runtime = self.root / "proj", (self.brain / ".brain").as_posix()
+        settings = self.write(".claude/settings.local.json", json.dumps({"hooks": {
+            "Stop": [{"hooks": [{"type": "command", "command": f'python -I "{runtime}/hooks/stop.py"'}]}]}}), project)
+        self.link(project, {"brain": str(self.brain), "name": "proj", "agents": ["claude"], "hookSet": 4})
+        self.items(fix=True)
+        self.assertEqual(json.loads(settings.read_text(encoding="utf-8"))["permissions"], {"ask": linkTool.askRule(self.brain)[1:]})
 
     def testUnlinkedAgentGetsNoNewHook(self):  # our other hooks gone: the agent is not linked any more
         project = self.root / "proj"

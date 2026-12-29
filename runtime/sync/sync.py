@@ -167,12 +167,23 @@ def state(brain: Path) -> dict:
 
 
 def updateState(brain: Path, **values) -> dict:
-    st = loadJson(home(brain) / "state.json")
-    if st is None:  # unreadable right now: writing {} + values would lose the rest (last Drive backup, ...)
-        return dict(values)
-    st.update(values)
-    writeJson(home(brain) / "state.json", st)
+    """values: what is new; one that is a function gets what is there now (a list that grows). One process at a time: two that wrote
+    at once lost the news of one, such as a conflict."""
+    path = home(brain) / "state.json"
+    with contextlib.ExitStack() as stack:
+        with contextlib.suppress(lock.Busy, OSError):  # better written without the lock than not at all
+            stack.enter_context(lock.heldPath(path.with_name("state.lock")))
+        st = loadJson(path)
+        now = {k: v((st or {}).get(k)) if callable(v) else v for k, v in values.items()}
+        if st is None:  # unreadable right now: writing {} + values would lose the rest (last Drive backup, ...)
+            return now
+        st.update(now)
+        writeJson(path, st)
     return st
+
+
+def addLost(brain: Path, paths: list[str]) -> None:
+    updateState(brain, lost=lambda old: [*(old or [])[-20:], *paths])
 
 
 def enabled(brain: Path) -> bool:
@@ -292,7 +303,7 @@ def keepLost(brain: Path, before: tree.Tree, new: str, deleted: str) -> str:
     elif gone or empty:
         kept = guard.keepCopies(brain, before, gone + empty)
         tree.put(brain, kept)
-        updateState(brain, lost=[*(state(brain).get("lost") or [])[-20:], *kept])
+        addLost(brain, kept)
     else:
         return new
     return git.text(brain, "write-tree")
@@ -340,7 +351,7 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
     if deleted == "restore":
         theirs.update({p: was[p] for p in gone})
     elif gone := [p for p in gone if ours.get(p) == was[p]]:  # that machine made no copies (an older brain): this one does
-        updateState(brain, lost=[*(state(brain).get("lost") or [])[-20:], *guard.keepCopies(brain, was, gone)])
+        addLost(brain, guard.keepCopies(brain, was, gone))
     out = tree.merge(brain, was, ours, theirs, cfg["machine"], remoteMachine(brain))
     real = tree.ls(brain, remote)
     made = tree.write(brain, remote, real, out.tree)
@@ -353,7 +364,7 @@ def takeRemote(brain: Path, cfg: dict, deleted: str = "") -> tuple[int, list[str
         with contextlib.suppress(OSError):
             hooks.background(brain, "code")
     if out.copies:
-        updateState(brain, conflicts=sorted({*(state(brain).get("conflicts") or []), *out.copies}))
+        updateState(brain, conflicts=lambda old: sorted({*(old or []), *out.copies}))
     return new, out.copies
 
 

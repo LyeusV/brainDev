@@ -111,15 +111,18 @@ def trashTask(store, body: dict) -> dict:
         raise PanelError(400, "badInput")
     path = store.path(rel)
     rel = store.rel(path)
-    t = taskNotes.load(store.brain, path) if path.is_file() else None
-    if t is None:
-        raise PanelError(404, "notFound")
-    if t["hash"] != version:
-        raise PanelError(409, "changedMeanwhile")
+
+    def check() -> None:
+        t = taskNotes.load(store.brain, path) if path.is_file() else None
+        if t is None:
+            raise PanelError(404, "notFound")
+        if t["hash"] != version:
+            raise PanelError(409, "changedMeanwhile")
+    check()
     from trash import trash  # noqa: PLC0415
     from web.panels.trash import refusal  # noqa: PLC0415
     try:
-        dst = store.trash(rel, taskNotes.LOCK)
+        dst = store.trash(rel, taskNotes.LOCK, check)
     except trash.TrashError as e:
         raise refusal(e) from None
     return {**data(store, {}), "trashed": dst.removeprefix("trash/")}  # the Trash id: the page offers Undo

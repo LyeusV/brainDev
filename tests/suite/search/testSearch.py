@@ -161,6 +161,8 @@ class TestIndex(unittest.TestCase):
         self.assertEqual([h["path"] for h in json.loads(r.stdout)["results"]], ["projects/shop/shop.md"])
         r = run("search", "pgbouncer", "--private", "--brain", str(self.brain))
         self.assertIn("private/keys.md", r.stdout)
+        for short in ("--priv", "--privat"):  # Claude asks before "--private" only
+            self.assertNotIn("private/keys.md", run("search", "pgbouncer", short, "--brain", str(self.brain)).stdout)
         r = run("search", "pgbouncer", "--folder", "knowledge", "--brain", str(self.brain))
         self.assertEqual(r.stdout.strip(), "no notes found")
 

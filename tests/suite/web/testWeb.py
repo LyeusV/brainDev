@@ -1,5 +1,6 @@
 """brain web: security gate, panels on a test brain, task writes, a real server over HTTP."""
 
+import contextlib
 import http.client
 import json
 import os
@@ -502,6 +503,25 @@ class TestTrashPanel(Brain):
                 notes.trashNote(self.store, {"path": "notes/a.md"})
         self.assertEqual((e.exception.status, e.exception.code), (503, "busy"))
         self.assertTrue(path.is_file())
+        self.assertFalse((self.brain / "trash").exists())
+
+    def testChangedWhileWaitingForTheLock(self):
+        """Saved elsewhere between the click and the lock: the note stays, its new text does not go to the trash unseen."""
+        from core import lock  # noqa: PLC0415
+        note, task = self.write("notes/a.md", "A"), self.brain / taskNotes.add(self.brain, "ship")
+        rel, real = self.store.rel(task), lock.held
+        for path, trashIt, version in ((note, notes.trashNote, notes.note(self.store, "notes/a.md")["hash"]),
+                                       (task, tasks.trashTask, taskNotes.find(self.brain, rel)["hash"])):
+            @contextlib.contextmanager
+            def held(*args, path=path, **kw):
+                with real(*args, **kw):
+                    if path.is_file() and b"new words" not in path.read_bytes():
+                        path.write_bytes(path.read_bytes() + b"\nnew words\n")
+                    yield
+            with mock.patch.object(lock, "held", held), self.assertRaises(PanelError) as e:
+                trashIt(self.store, {"path": self.store.rel(path), "hash": version})
+            self.assertEqual((e.exception.status, e.exception.code), (409, "changedMeanwhile"))
+            self.assertIn(b"new words", path.read_bytes())
         self.assertFalse((self.brain / "trash").exists())
 
     def testNotesTrashRefusals(self):

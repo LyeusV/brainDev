@@ -759,6 +759,20 @@ class TestService(unittest.TestCase):
             sync.updateState(self.brain, lastSync=1.0)
         self.assertEqual(sync.state(self.brain)["lastDrive"], {"ok": True, "stamp": 5.0})
 
+    def testStateOfManyAtOnce(self):
+        """The page, a session's hook and the service write at the same time: nobody's news is lost."""
+        def write(n: int) -> None:
+            for i in range(12):
+                sync.updateState(self.brain, conflicts=lambda old: [*(old or []), f"{n}-{i}"], **{f"key{n}": i})  # noqa: B023
+        threads = [threading.Thread(target=write, args=(n,)) for n in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        st = sync.state(self.brain)
+        self.assertEqual(len(st["conflicts"]), 60)
+        self.assertEqual([st.get(f"key{n}") for n in range(5)], [11] * 5)
+
     def testOneServicePerBrain(self):
         self.setOwner(os.getppid())  # a live process, fresh beat
         self.assertTrue(service.running(self.brain))

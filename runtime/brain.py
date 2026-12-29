@@ -161,7 +161,8 @@ def main() -> None:
     p = sub.add_parser("restore", help="list the trash, or put a trashed path back")
     p.add_argument("path", nargs="?", help="path as listed (stamp/old path) or the old path")
     p.add_argument("--brain", type=Path, help="brain folder")
-    p = sub.add_parser("search", help="ranked search of the notes (private/ only with --private)")
+    p = sub.add_parser("search", allow_abbrev=False,  # Claude asks before "--private" (clients/agents.py): "--priv" would pass by
+                       help="ranked search of the notes (private/ only with --private)")
     p.add_argument("words", nargs="*", help="words; \"a phrase\" in double quotes")
     p.add_argument("--reindex", action="store_true", help="only bring the index up to date (no search)")
     p.add_argument("--limit", type=int, default=10, help="most hits (default 10)")
