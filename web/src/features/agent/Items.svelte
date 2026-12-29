@@ -4,7 +4,7 @@
   import { render } from "../../lib/markdown";
   import Ask from "./Ask.svelte";
   import Changes from "./Changes.svelte";
-  import { answers, brief, changedIn, counted, folded, type Item } from "./chat";
+  import { answers, brief, changedIn, counted, folded, nowhere, type Item } from "./chat";
   import Pictures from "./Pictures.svelte";
   import Given from "./Given.svelte";
   import Say from "../../components/Say.svelte";
@@ -12,8 +12,7 @@
   import { show } from "../../lib/toast.svelte";
   let { items, machine, session }: { items: Item[]; machine: Machine; session: Session } = $props();
   let works = $derived(["running", "asks"].includes(session.state));
-  /** Links to files of that computer lead nowhere here. */
-  const click = (e: MouseEvent) => { if ((e.target as HTMLElement).matches?.('input[type="checkbox"]') && !(e.target as HTMLElement).closest(".ask")) e.preventDefault(); const a = (e.target as HTMLElement).closest?.("a"); if (a && !/^https?:/i.test(a.getAttribute("href") ?? "")) e.preventDefault(); };
+  const click = (e: MouseEvent) => { if ((e.target as HTMLElement).matches?.('input[type="checkbox"]') && !(e.target as HTMLElement).closest(".ask")) e.preventDefault(); if (nowhere(e.target as HTMLElement)) e.preventDefault(); };
   // The last message once more: when its agent failed or says nothing, and nothing came after it.
   let last = $derived([...items].reverse().find((x) => x.k === "user" && x.order && !x.now)), going = $derived([...machine.orders, ...live.out].some((o) => o.kind === "again" && o.session === session.id));
   const mayAgain = (x: Item) => x === items[items.length - 1] && !!last && machine.approved && !session.queue.length && (x.k === "end" ? !works : session.state === "running");

@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.49.3 (2026-12-30)
+
+Update with `brain update`.
+
+Fixed:
+- **"Save" on a file the agent put into the chat did nothing**, on the phone and on the computer; "Open" on a PDF neither. Both work now, also for files given before.
+- The word on "Save" no longer vanishes after a touch.
+
 ## 0.49.2 (2026-12-29)
 
 Update with `brain update`.

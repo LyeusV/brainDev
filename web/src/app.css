@@ -21,6 +21,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   font-weight: 500; transition: background 0.15s, transform 0.05s; white-space: nowrap;
 }
 .btn:hover { background: var(--c-primaryHover); }
+a.btn:not(.ghost):hover { color: var(--c-onPrimary); }  /* not the colour of a link, it is the button's own */
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn.ghost { background: transparent; color: var(--c-text); border-color: var(--c-border); }

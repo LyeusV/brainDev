@@ -41,6 +41,8 @@ export const FILE_DAYS = 30;  // the server's copy of a file (runtime/agent/hub.
 /** What the page can do with a file besides saving it. */
 export const opens = (name: string): "picture" | "pdf" | "" => (/\.(png|jpe?g|gif|webp)$/i.test(name) ? "picture" : /\.pdf$/i.test(name) ? "pdf" : "");
 export const sizeOf = (n: number): string => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
+/** A link in what the agent wrote that is no web address: files of that computer lead nowhere here. The page's own links (a given file) do. */
+export const nowhere = (at: Element): boolean => { const a = at.closest?.("a"); return !!a?.closest(".md") && !/^https?:/i.test(a.getAttribute("href") ?? ""); };
 
 /** The answer of each turn that is over: its last text. works: the last turn goes on. */
 export function answers(items: Item[], works: boolean): Set<string> {

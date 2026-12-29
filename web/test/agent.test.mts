@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import { works } from "../src/features/agent/sessions.ts";
 import assert from "node:assert/strict";
-const { base, brief, changedIn, counted, folded, grown, opens, plainly, sizeOf, waitingOf } = await import("../src/features/agent/chat.ts");
+const { base, brief, changedIn, counted, folded, grown, nowhere, opens, plainly, sizeOf, waitingOf } = await import("../src/features/agent/chat.ts");
 
 const entries = [
   { n: 1, at: 1, t: "user", text: "go", files: ["a.png"], by: "Phone" }, { n: 2, at: 1, t: "think", id: "a", add: "hm" }, { n: 3, at: 1, t: "text", id: "a", add: "One " },
@@ -92,4 +92,11 @@ test("a message that waits until the limit begins anew says so", () => {
   const w = waitingOf("s", [], [], [{ id: "a", text: "Go on", from: 1798507080, auto: true }, { id: "b", text: "x" }]);
   assert.deepEqual(w.map((x: any) => [x.id, x.from, x.auto]), [["a", 1798507080, true], ["b", undefined, undefined]]);
   assert.equal(grown([], [{ n: 1, at: 1, t: "user", text: "Go on", auto: true, order: "a" }])[0].auto, true);
+});
+
+test("a link in the agent's words to a file of that computer goes nowhere, a given file can be saved and opened", () => {
+  const link = (href: string, md: boolean) => { const a: any = { getAttribute: () => href, closest: (s: string) => (s === "a" || (s === ".md" && md) ? a : null) }; return a as Element; };
+  assert.deepEqual([link("C:/x/report.docx", true), link("/api/agent/file?sha=1", true), link("https://example.com", true)].map(nowhere), [true, true, false]);
+  assert.deepEqual([link("/api/agent/file?sha=1&save=report.docx", false), link("/api/agent/file?sha=1", false)].map(nowhere), [false, false]);
+  assert.equal(nowhere({ closest: () => null } as unknown as Element), false);
 });
