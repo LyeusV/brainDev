@@ -98,7 +98,7 @@
         {:else if x.there?.on && !moving && !same(x.r, x.there)}<p class="small warn">{t("rou.changed")} <button class="link" onclick={() => open(x, true)}>{t("rou.look")}</button></p>
         {:else if !x.there && !moving && x.m}<p class="small warn">{t("rou.draft")} <button class="link" onclick={() => open(x, true)}>{t("rou.look")}</button></p>{/if}
         {#if x.there?.why}<p class="small warn">{t("rou.why." + x.there.why)}</p>{/if}
-        {#if wait.some((o) => !o.refused) && x.m && !x.m.online || x.note?.waits}<p class="small muted">{t("rou.waits")}</p>{/if}
+        {#if wait.some((o) => !o.refused) && x.m && (!x.m.online || nav.offline) || x.note?.waits}<p class="small muted">{t("rou.waits")}</p>{/if}
         {#if live.known && !x.m && x.computer}<p class="small muted">{t("rou.noMachine", { name: x.computer })}</p>{/if}
         {#if x.there?.skipped && x.there.skipped.at > (x.there.last?.at ?? 0)}<p class="small muted">{t("rou.skipped." + x.there.skipped.why, { at: when(x.there.skipped.at) })}</p>{/if}
         {#if works(x)}<p class="small"><button class="link" onclick={() => go("agent", last!.id)}>{t("rou.running")}</button></p>

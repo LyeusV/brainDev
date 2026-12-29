@@ -23,7 +23,7 @@ from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
-from agent import agy, claude, codex, connector, feature, folders, follow, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
+from agent import agy, claude, codex, connector, feature, folders, follow, give, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
 from web.app import Web  # noqa: E402
 
 FAKE = ROOT / "tests/fake"
@@ -407,6 +407,27 @@ class TestWork(Base):
                 said = [e["text"].split("say ")[-1] if e["text"][0] != "/" else e["text"] for e in self.seen(s) if e["t"] == "user"]
                 self.assertEqual(said, ["hello", *want])
                 self.end()
+
+    def testLettersThroughTheBridge(self):
+        """The agents write UTF-8 as it is, whatever this computer's own encoding is: an allowed text goes back to the agent, and into the file, letter by letter."""
+        box = Path(self.tmp.name) / "box"
+        box.mkdir()
+        p = subprocess.Popen(give.bridge(box, "mcp"), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        done, got, words = threading.Event(), [], {"file_path": "ş/ığüİ.md", "content": "“Çok” iyi ✓ \u0081"}
+        threading.Thread(target=give.listen, args=(box, done, lambda q: got.append(q) or ({"ok": True, "text": "given"} if q["via"] == "file" else {"behavior": "allow", "updatedInput": q["input"]})), daemon=True).start()
+        try:
+            for n, (name, given) in enumerate((("giveFile", {"path": "araştırmaları.docx"}), ("ask", {"tool_name": "Write", "input": words}))):
+                p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": name, "arguments": given}}, ensure_ascii=False) + "\n").encode())
+                p.stdin.flush()
+                answer = json.loads(p.stdout.readline() or b"{}")
+                self.assertEqual(answer.get("id"), n)
+        finally:
+            done.set()
+            p.stdin.close()
+            p.wait(10)
+            p.stdout.close()
+        self.assertEqual(got[0]["path"], "araştırmaları.docx")
+        self.assertEqual(json.loads(answer["result"]["content"][0]["text"])["updatedInput"], words)
 
     def testKilledWhileAMessageGoesIn(self):
         """At each moment the disk says of it either that it waits or that it is on its way, never both: it would be given twice."""

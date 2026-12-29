@@ -72,7 +72,7 @@ def steps(text, sid):
 def give(path):
     p = subprocess.Popen(servers[-1], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     for i, (method, params) in enumerate((("initialize", {"protocolVersion": "2025-06-18"}), ("tools/list", {}), ("tools/call", {"name": "giveFile", "arguments": {"path": path}}))):
-        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n").encode())
+        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}, ensure_ascii=False) + "\n").encode())
     p.stdin.flush()
     got = [json.loads(p.stdout.readline())["result"] for _ in range(3)]
     p.stdin.close()

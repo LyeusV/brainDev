@@ -29,7 +29,7 @@ def out(**d):
 
 def give(path, name="giveFile"):
     server = json.loads(Path(opt["--mcp-config"]).read_text("utf-8"))["mcpServers"]["brainChat"]
-    said = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) + "\n" for i, (m, p) in enumerate(
+    said = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}, ensure_ascii=False) + "\n" for i, (m, p) in enumerate(
         (("initialize", {"protocolVersion": "2025-06-18"}), ("tools/list", {}), ("tools/call", {"name": name, "arguments": {"path": path}}))))
     p = subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     p.stdin.write(said.encode())
@@ -45,7 +45,7 @@ def bridge(name, data):
     p = subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def call(i, method, params):
-        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n").encode())
+        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}, ensure_ascii=False) + "\n").encode())
         p.stdin.flush()
         return json.loads(p.stdout.readline())["result"]
     call(1, "initialize", {"protocolVersion": "2025-06-18"})

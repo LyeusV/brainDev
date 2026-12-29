@@ -74,7 +74,7 @@ def mcp(folder: str, pid: int, tools=(ASK, GIVE)) -> None:
             send(m["id"], {"content": [{"type": "text", "text": out.get("text") or out.get("message") or ""}], "isError": not out.get("ok")})
         else:
             send(m["id"], {"content": [{"type": "text", "text": json.dumps(ask(folder, pid, {**given, "via": "tool"}))}]})
-    for line in sys.stdin:
+    for line in sys.stdin.buffer:  # UTF-8, also where Windows has an encoding of its own
         try:
             m = json.loads(line)
         except ValueError:

@@ -154,6 +154,8 @@ let sending: Promise<void> | null = null;
 export function sendAll(): Promise<void> { return (sending ??= alone(go).finally(() => { sending = null; })); }
 /** One tab at a time. */
 const alone = (run: () => Promise<void>): Promise<void> => (navigator.locks ? navigator.locks.request(KEY(), run) as Promise<void> : run());
+/** What is meant for this moment only: done much later it would surprise. Everything else goes when there is a connection again. */
+const SOON = new Set(["stop", "answer", "look", "again", "now", "goOn", "open", "routineNow"]);
 async function go(): Promise<void> {
   for (let x; (x = read().find((o) => o.gone || !o.refused && !o.sent));) {
     if (x.gone) {
@@ -161,7 +163,11 @@ async function go(): Promise<void> {
       forgetOut(x.id);
       continue;
     }
-    if (x.kind !== "send" && Date.now() - x.at > 120_000) { forgetOut(x.id); continue; }  // a stop or an answer from long ago
+    if (SOON.has(x.kind) && Date.now() - x.at > 120_000) {
+      forgetOut(x.id);
+      if (x.kind !== "look") show(t("agent.notSent"), "error");
+      continue;
+    }
     const it = x;
     keep({ ...x, tried: true });
     try {
