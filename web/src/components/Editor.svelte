@@ -11,6 +11,7 @@
   import { t } from "../lib/i18n";
   import { applyTool, applySlash, diffEdit, type ToolId, type Edit } from "../lib/editTools";
   import { errorText } from "../lib/i18n";
+  import { OUTSIDE } from "../lib/outside";
   import { sendPicture } from "../lib/pictures";
   import { show } from "../lib/toast.svelte";
 
@@ -220,7 +221,7 @@
     const text = now.replace(/\r\n?/g, "\n");
     if (view && text !== view.state.doc.toString()) {
       outside = true;
-      try { view.dispatch({ changes: diffEdit(view.state.doc.toString(), text, 0).changes }); } finally { outside = false; }
+      try { view.dispatch({ changes: diffEdit(view.state.doc.toString(), text, 0).changes, annotations: OUTSIDE }); } finally { outside = false; }
     }
   }
 </script>
