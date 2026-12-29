@@ -116,7 +116,7 @@ class Follow:
                     new, now = beyond(d.history(m["cwd"], m["native"], 1 << 30), self.c.book.read(m["id"], m.get("upTo", 0)), m.get("mark"), m.get("tail", 0))
             except Exception as e:  # noqa: BLE001  at its next change again, from the same place
                 hookSafe.record("agent.follow", e)
-                new, now = [], {}
+                new, now = [], {"upTo": m.get("upTo", 0)}  # what the page said since then is still to be found in the talk
             with self.c.lock:
                 if m["id"] in self.c.jobs or self.c.book.meta.get(m["id"]) is not m or m["last"] != last:
                     return  # the page works in it again: later
@@ -128,7 +128,7 @@ class Follow:
                     self.c.book.add(m["id"], kind, **({"text": text, "old": True, "there": True} if kind == "user" else {"id": ident, "add": text}), **when)
                 if new and all(x[3] for x in new):  # the list goes by when something was said, not by when it was found
                     now["at"] = max(was, *(x[3] for x in new))
-                self.c.book.set(m["id"], seen=s, upTo=m["last"], **now)
+                self.c.book.set(m["id"], **{"seen": s, "upTo": m["last"], **now})
 
 
 def placed(new: list, page: list) -> list:

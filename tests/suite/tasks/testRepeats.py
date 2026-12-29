@@ -121,6 +121,16 @@ class TestRepeats(Base):
         out, _ = merge.combine(repeats.REL, base.encode(), pc.encode(), repeats.add(repeats.change(base, "ra1b2c3", lambda r: None), repeats.Repeat("rnew", "yearly", "2027-01-05", "Birthday")).encode())
         self.assertEqual([r.key for r in repeats.parse(out.decode())], ["r2x", "rnew"])  # deleted is deleted
 
+    def testDeletedHereChangedThere(self):
+        """The user's change is not lost with the deletion on the other computer; as with an item of a plan it stays."""
+        base = repeats.START + RENT + "- weekly, 2026-12-30: Rubbish ^r2x\n\nA word of mine\n"
+        gone, changed = repeats.change(base, "ra1b2c3", lambda r: None), base.replace("Pay the rent", "Pay the rent, 900 from now")
+        for one, two in ((gone, changed), (changed, gone)):
+            out, other = merge.combine(repeats.REL, *(x.encode() for x in (base, one, two)))
+            self.assertIsNone(other)
+            self.assertEqual(sorted(r.text for r in repeats.parse(out.decode())), ["Pay the rent, 900 from now", "Rubbish"])
+            self.assertEqual(out.decode().count("A word of mine"), 1)
+
 
 class TestPage(Base):
     def add(self, **more):

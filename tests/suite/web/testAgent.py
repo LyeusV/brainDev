@@ -389,6 +389,40 @@ class TestWork(Base):
         self.assertEqual(c.jobs[s].into, [])
         self.give("stop", session=s)
 
+    def testNowGoesNotBefore(self):
+        """What waits already (sent while the computer was away) reaches the agent before a message written while it works; behind a
+        command, which waits for the end, that one waits too."""
+        for waiting, want in (("say B", ["A", "B", "C"]), ("/say B", ["A", "/say B", "C"])):
+            with self.subTest(waiting):
+                self.run_()
+                s = self.say("say hello")
+                self.ended(s)
+                self.end()
+                for words in ("wait 2;say A", waiting):
+                    self.sent(s, words)
+                self.run_()
+                self.until(lambda: self.state(s)["state"] == "running" and len(self.state(s)["queue"]) == 1)
+                self.sent(s, "say C", now=True)
+                self.until(lambda: not self.c.book.meta[s].get("queue") and s not in self.c.jobs)
+                said = [e["text"].split("say ")[-1] if e["text"][0] != "/" else e["text"] for e in self.seen(s) if e["t"] == "user"]
+                self.assertEqual(said, ["hello", *want])
+                self.end()
+
+    def testTwoNowKeepTheirOrder(self):
+        """"Send now" on two that wait, the first with a file; the work ends before the file is here: they go on in that order."""
+        c = self.run_()
+        s = self.say("say begun;wait 1")
+        self.until(lambda: self.text(self.seen(s)))
+        fetch, sha = c.fetch, self.upload(b"a file")[1]["sha"]
+        self.sent(s, "say 1", files=[{"name": "a.txt", "sha": sha, "size": 6}])
+        self.sent(s, "say 2")
+        one, two = [q["id"] for q in self.until(lambda: self.state(s)["queue"][1:] and self.state(s)["queue"])]
+        with mock.patch.object(c, "fetch", lambda *a: time.sleep(2) or fetch(*a)):
+            self.give("now", session=s, order=one)
+            self.give("now", session=s, order=two)
+            self.until(lambda: not c.book.meta[s].get("queue") and s not in c.jobs)
+        self.assertEqual([e["text"] for e in self.seen(s) if e["t"] == "user" and e["text"].startswith("say ") and "begun" not in e["text"]], ["say 1", "say 2"])
+
     def testNowIsNotLost(self):
         """The agent ends before it took the message: it is first in the line again. The connector ends: the next one knows."""
         c = self.run_()
@@ -782,6 +816,37 @@ class TestOutsideThePage(Base):
                 time.sleep(0.6)
                 self.assertEqual(self.said(s), ["say one", "one", "there go on", "I began and ended", "there go on", "again", "say two", "two", "there say two", "that was there"])
                 self.end()
+
+    def testOneLookFails(self):
+        """The agent's program does not answer once: at the next look the page's own messages do not come a second time."""
+        talk, f, fail = [], Path(self.tmp.name) / "talk", []
+
+        def write(*more):
+            talk.extend(more)
+            f.write_text(str(talk), encoding="utf-8")
+
+        def history(cwd, native, limit=60):
+            if fail:
+                raise TimeoutError("no answer")
+            return talk[-limit:]
+        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "history", history):
+            self.run_()
+            s = self.say("say one", agent="codex")
+            self.ended(s)
+            write(("user", "say one"), ("text", "one"))
+            self.until(lambda: self.c.book.meta[s].get("mark") == 2)
+            self.say("wait 1;say two", s)
+            self.until(lambda: self.state(s)["state"] == "running")
+            write(("user", "wait 1;say two"), ("text", "two"))
+            self.ended(s, 2)
+            fail.append(1)
+            write(("user", "from the terminal"), ("text", "yes"))
+            sign = self.c.follow.sign(self.c.book.meta[s])
+            self.until(lambda: self.c.book.meta[s].get("seen") == sign)
+            fail.clear()
+            write(("user", "again"), ("text", "ok"))
+            self.until(lambda: "ok" in self.said(s))
+            self.assertEqual(self.said(s), ["say one", "one", "wait 1;say two", "two", "there from the terminal", "yes", "there again", "ok"])
 
     def testAMessageDoesNotWaitForEver(self):
         f = Path(self.tmp.name) / "talk"

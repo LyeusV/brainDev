@@ -184,8 +184,11 @@ class Connector:
             line = [q for q in m.get("queue", []) if not q.get("auto")]  # the user goes on with it now
             if not any(q["id"] == order["id"] for q in line) and not any(e.get("order") == order["id"] for e in self.book.read(m["id"])):
                 self.book.set(m["id"], queue=[*line, {"id": order["id"], "text": text, "files": [{k: f[k] for k in ("name", "sha", "size")} for f in files], "by": name, "device": order["device"], **choice}])
-        if order.get("now"):
-            self.now_(m["id"], order["id"])
+        if order.get("now"):  # what the user wrote before it goes first; a command (/compact) there waits for the end, so this one does too
+            line = [q for q in m.get("queue", []) if not q.get("held")]
+            line = line[:next((n + 1 for n, q in enumerate(line) if q["id"] == order["id"]), 0)]
+            for q in line[:next((n for n, q in enumerate(line[:-1]) if q["text"].lstrip().startswith("/")), len(line))]:
+                self.now_(m["id"], q["id"])
 
     def do_unsend(self, order: dict, name: str) -> None:
         with self.lock:
@@ -202,7 +205,9 @@ class Connector:
             q = next((q for q in m.get("queue", []) if q["id"] == order.get("order")), None)
             if not q:
                 raise orders.Refused("tooLate")
-            self.book.set(m["id"], queue=[free(q), *(x for x in m["queue"] if x is not q)])
+            job, rest = self.jobs.get(m["id"]), [x for x in m["queue"] if x is not q]
+            before = [x for x in rest if job and x["id"] in job.into]  # sent at once before this one, on their way (a file takes time)
+            self.book.set(m["id"], queue=[*before, free(q), *(x for x in rest if x not in before)])
         self.now_(m["id"], q["id"])
 
     def now_(self, ident: str, message: str) -> None:

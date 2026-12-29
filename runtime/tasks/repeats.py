@@ -194,12 +194,15 @@ def planStart(brain: Path, day: str) -> str:
 
 def combine(byItem, *texts: str) -> str:
     """Three versions of the note (what both sides had, ours, theirs) made one, each repeat by its name: so a text changed on the phone and
-    a day brought on the computer both hold. byItem: puts the rest together (sync/merge.py)."""
+    a day brought on the computer both hold; deleted here and changed by the user there: it stays. byItem: puts the rest together
+    (sync/merge.py)."""
     sides, bare = [{r.key: r for r in parse(x)} for x in texts], []
-    for text in texts:
+    said = lambda r: (r.every, r.day, r.text, r.remind, r.notes)  # noqa: E731  what brain notes down itself (checked, skip) is no change
+    stays = {k for k, was in sides[0].items() for left in [[s[k] for s in sides[1:] if k in s]] if len(left) == 1 and said(left[0]) != said(was)}
+    for n, text in enumerate(texts):
         for r in reversed(parse(text)):
             lines = text.split("\n")
-            text = "\n".join([*lines[:r.start], f"- ^{r.key}", *lines[r.end:]])
+            text = "\n".join([*lines[:r.start], *([f"- ^{r.key}"] if n or r.key not in stays else []), *lines[r.end:]])
         bare.append(text)
 
     def one(m) -> str:
