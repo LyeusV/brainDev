@@ -143,7 +143,7 @@
       if (!sent) return;
       onSent();
       if (fresh) { last = { ...last, machine: m.id, agent: who.id, cwd: where }; }
-      last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort, ...(danger ? {} : { [`${who.id}.mode`]: mode }) };  // the one that asks nothing is chosen anew each time
+      last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort, [`${who.id}.mode`]: mode };
       set(LAST(), JSON.stringify(last));
       if (text === was) text = "";
       files.splice(0, with_);

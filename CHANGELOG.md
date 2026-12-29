@@ -8,7 +8,7 @@ Update with `brain update`.
 
 New:
 - **Swipe for the main menu (phone):** a swipe to the right opens it on every screen. In an agent's session the first one brings the sessions, the next one the menu; to the left they close again.
-- **A new session begins with one button:** computer, agent, folder, model, effort, permissions and limits are behind it. It starts with your last choices, the permissions too, for each agent its own. "Skip all permissions" is not remembered.
+- **A new session begins with one button:** computer, agent, folder, model, effort, permissions and limits are behind it. It starts with your last choices, the permissions too, for each agent its own. That holds for "Skip all permissions" too: it is asked about when you choose it, and stays marked in red.
 - **The search in Agents** also looks in what was said in the sessions and shows the place. "New" is a small button beside it.
 - More room for the chat: thinner headers; model, effort and folder are only behind the button under the text box. On a wide screen the chat stands in the middle.
 - **A message sent while the agent works** reaches it when its present step is done, as in a terminal, in the order you wrote them. Until then the chat says so. Commands like `/compact` and Antigravity still wait until the work is over.
