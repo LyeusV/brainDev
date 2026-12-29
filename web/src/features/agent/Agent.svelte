@@ -152,7 +152,8 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
         {#if held && !works && one?.machine.approved}<p class="held small" role="status">{t("agent.held", { n: held })} <button class="btn small" disabled={going("goOn")} onclick={() => say("goOn", { orders: waits.filter((w) => w.held).map((w) => w.id) })}>{t("agent.goOn")}</button></p>{/if}
       {/if}
     </div></div>
-    <div class="edge">{#if !place.end && open.items.length}<button class="toEnd btn small" onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => place.toEnd()}>↓ {t("agent.toEnd")}</button>{/if}</div>
+    <div class="edge">{#if !place.end && open.items.length}<button class="toEnd" aria-label={t("agent.toEnd")} title={t("agent.toEnd")} onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => place.toEnd()}>
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}</div>
     {#if live.known && (one ? one.machine.approved : approved && (!id || first))}
       {#key id}<Composer session={one?.session} machine={machine} place={one ? undefined : first?.new} id={id} {works} {turn} bind:put {nameOf} onSent={() => { filesOpen = false; place.toEnd(); }} />{/key}
     {:else if one && !one.machine.approved}
@@ -185,7 +186,9 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .link { background: none; border: none; color: var(--c-primaryText); cursor: pointer; padding: 0.2rem 0.3rem; text-decoration: underline; }
   .follows { overflow-anchor: none; }
   .edge { position: relative; height: 0; }  /* right above the text box, however high that is */
-  .toEnd { position: absolute; right: 0.4rem; bottom: 0.5rem; box-shadow: 0 2px 10px var(--c-shadow); }
+  .toEnd { position: absolute; right: 0.4rem; bottom: 0.5rem; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; color: var(--c-textMuted);
+    border: 1px solid var(--c-divider); background: color-mix(in srgb, var(--c-bgAlt) 55%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: color 0.15s, background 0.15s; }
+  .toEnd:hover, .toEnd:active { color: var(--c-text); background: color-mix(in srgb, var(--c-bgAlt) 85%, transparent); }
   .held { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; margin: 0.4rem 0; }
   .shade { display: none; }
   @media (max-width: 860px) {

@@ -18,7 +18,7 @@ New:
 Fixed:
 - Typing a text of several lines moved the chat above it up, and made it jump while the agent worked. A step of the agent is one line until you open it.
 - The main menu opens over the list of sessions, not under it.
-- "To the end" slides down and leaves the keyboard open.
+- "To the end" slides down and leaves the keyboard open; it is a small see-through arrow now.
 - Windows: terminals no longer open and close by themselves when a feature is switched on or off and projects are linked.
 
 ## 0.48.0 (2026-12-29)
