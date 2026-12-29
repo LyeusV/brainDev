@@ -463,6 +463,22 @@ class TestWork(Base):
         self.assertEqual([e["text"] for e in c.book.read(s) if e["t"] == "user" and e["text"].startswith("say ") and "begun" not in e["text"]], ["say 1", "say 2"])
         self.until(lambda: self.seen(s) and self.seen(s)[-1]["n"] == c.book.last(s))  # and the page hears of all
 
+    def testTwoNowWhileNobodyWorks(self):
+        """The work ended just before "Send now" on two: the next work has not begun, and the first one stays the first."""
+        c = self.run_()
+        s = self.say("say begun;wait 50")
+        self.until(lambda: self.text(self.seen(s)))
+        self.sent(s, "say 1")
+        self.sent(s, "say 2")
+        self.until(lambda: self.state(s)["queue"][1:])
+        self.give("stop", session=s)
+        one, two = [q["id"] for q in self.until(lambda: s not in c.jobs and [q for q in c.book.meta[s]["queue"] if q["held"]])]
+        with c.lock:
+            for ident in (one, two):
+                c.do_now({"session": s, "order": ident, "device": self.device}, "Phone")
+            self.assertEqual([q["id"] for q in c.book.meta[s]["queue"]], [one, two])
+        self.until(lambda: not c.book.meta[s].get("queue") and s not in c.jobs)
+
     def testNowIsNotLost(self):
         """The agent ends before it took the message: it is first in the line again. The connector ends: the next one knows."""
         c = self.run_()

@@ -49,7 +49,7 @@ def driver(agent: str):
 
 
 def free(q: dict) -> dict:
-    return {k: v for k, v in q.items() if k not in ("held", "from")}
+    return {k: v for k, v in q.items() if k not in ("held", "from", "first")}
 
 
 def withs(q: dict) -> dict:
@@ -206,8 +206,8 @@ class Connector:
             if not q:
                 raise orders.Refused("tooLate")
             job, rest = self.jobs.get(m["id"]), [x for x in m["queue"] if x is not q]
-            before = [x for x in rest if job and x["id"] in job.into]  # sent at once before this one, on their way (a file takes time)
-            self.book.set(m["id"], queue=[*before, free(q), *(x for x in rest if x not in before)])
+            before = [x for x in rest if x.get("first") and not x.get("held") or job and x["id"] in job.into]  # sent at once before this one: on their way (a file takes time), or next
+            self.book.set(m["id"], queue=[*before, {**free(q), "first": True}, *(x for x in rest if x not in before)])
         self.now_(m["id"], q["id"])
 
     def now_(self, ident: str, message: str) -> None:

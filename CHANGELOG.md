@@ -14,7 +14,7 @@ Fixed:
 - Codex and Antigravity: a talk that could not be read once no longer shows messages of the page a second time.
 - A note or task that is changed while you delete it stays. A routine's note that an agent changed while its form was open is kept in the trash when you save.
 - Sync: a repeat deleted on one computer and changed on another stays; notices about conflicts are not lost when several programs write at once.
-- Safer: routines keep more strictly to what you allowed them, and cannot change files that start programs by themselves (`.brain/`, `.claude/`, `.codex/`, `.agents/`, `.git/`). Claude asks before `brain search --private`, also in linked projects.
+- Safer: routines keep more strictly to what you allowed them, and cannot change files that start programs by themselves (`.brain/`, `.claude/`, `.codex/`, `.agents/`, `.git/`; Codex is only told so). Claude asks before `brain search --private`, also in linked projects.
 
 ## 0.49.3 (2026-12-30)
 
