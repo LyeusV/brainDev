@@ -95,7 +95,7 @@ async function fetchNew(ask: Ask): Promise<void> {
   const old = await readList(), got = await ask.panel("offline", { v: "2", ...(old ? { have: old.digest } : {}) }, LIMIT);
   if (!wanted()) return;
   const same = !!(got.same && old), day = today();
-  let list: List = same ? { ...old, at: Date.now() } : { digest: got.digest, files: got.files, folders: got.folders, at: Date.now(), screensAt: 0, day };
+  let list: List = same ? { ...old, at: Date.now() } : { digest: got.digest, files: got.files, folders: got.folders, pinned: got.pinned, at: Date.now(), screensAt: 0, day };
   const here = new Set(await box.ids()), need = new Map<string, FileRow>();
   for (const f of list.files) if (f[3] && !here.has(kept.rowOf(f))) need.set(kept.rowOf(f), f);
 

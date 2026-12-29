@@ -32,7 +32,7 @@
   type Entry = { path: string; folder: string; name: string; title: string; preview: string; modified: number; private: boolean; waits?: boolean };
   type Note = { path: string; title: string; text: string; hash: string; modified: number; private: boolean; kept?: number };
 
-  type Tree = { folders: string[]; notes: Entry[]; kept?: number };
+  type Tree = { folders: string[]; notes: Entry[]; pinned?: string[]; kept?: number };
   let given = $state.raw<Tree | null>(null), line = $state.raw(ops());  // the list as the server gave it; what waits to be sent (lib/queue.ts)
   let tree = $derived(given && overlay("notes", given, line) as Tree);
   $effect(() => onQueue(() => (line = ops())));
@@ -58,6 +58,7 @@
   let readOnly = $derived(!!nav.status?.readOnly);
   let later = $derived(nav.offline || isWaiting(note?.path ?? ""));  // no server, or the note is not there yet: what is typed stays in this browser and is sent later
   let openKey = $state(0);  // the editor stays when the open note gets its name
+  let past = $state.raw<{ state?: any }>({});  // what Undo knows of this note, also after Done
 
   loadEditor();  // the editor is ready before the first click
 
@@ -89,8 +90,20 @@
   let inFilter = $derived((tree?.notes ?? []).filter((n) => chosen.includes(top(n.path))));
   let list = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return inFilter.filter((n) => !q || matches(n, q)).sort((a, b) => b.modified - a.modified);
+    return inFilter.filter((n) => !isPinned(n.path) && (!q || matches(n, q))).sort((a, b) => b.modified - a.modified);
   });
+  // The ones on top: of every folder, whichever are shown below.
+  const isPinned = (path: string) => !!tree?.pinned?.includes(path);
+  let pinned = $derived.by(() => {
+    const q = query.trim().toLowerCase(), of = new Map((tree?.notes ?? []).map((n) => [n.path, n]));
+    return (tree?.pinned ?? []).flatMap((path) => of.get(path) ?? []).filter((n) => !q || matches(n, q));
+  });
+  async function pin() {
+    if (!note) return;
+    const path = note.path, on = !isPinned(path), out = await change("notes", "pin", { path, on }, note.title);
+    if (out?.notes) given = out;
+    if (out) show(t(on ? "notes.pinnedNow" : "notes.unpinned"), "ok");
+  }
   // Under a word that says when: today, yesterday, the last 7 and 30 days, older.
   let groups = $derived.by(() => {
     const midnight = new Date().setHours(0, 0, 0, 0) / 1000, day = 86400;
@@ -108,7 +121,7 @@
   let page = $derived(note ? pageOf(draft, note.title) : null);
   let shownBody = $derived(withPicture(page?.body ?? "", page?.props.find(([k]) => k === "file")?.[1] ?? ""));
   let inText = $derived.by(() => {  // full-text hits (in the filter) the list does not show already
-    const shown = new Set(list.map((n) => n.path));
+    const shown = new Set([...pinned, ...list].map((n) => n.path));
     const byPath = new Map(inFilter.map((n) => [n.path, n]));
     return found.filter((h) => !shown.has(h.path) && byPath.has(h.path)).map((h) => ({ ...h, entry: byPath.get(h.path)! }));
   });
@@ -230,7 +243,7 @@
     saving = false; basedOn = what === "ask" ? d!.hash ?? "" : fresh.hash;
     note = fresh; draft = what === "none" ? fresh.text : d!.text; conflict = what === "ask"; gone = failed = false;
     editing = what !== "none" || (same && editing);
-    if (!same) openKey++;
+    if (!same) { openKey++; past = {}; }
     if (what === "goOn" && !same && !fresh.kept) show(t("drafts.restored"));
   }
 
@@ -410,7 +423,7 @@
   }
   function searchKeys(e: KeyboardEvent) {
     if (e.key !== "Enter") return;
-    const first = list[0]?.path ?? inText[0]?.path;
+    const first = pinned[0]?.path ?? list[0]?.path ?? inText[0]?.path;
     if (first) { e.preventDefault(); select(first); searchBox?.blur(); }
   }
 
@@ -442,7 +455,7 @@
 <div class="notes" class:reading={!!nav.arg}>
   <aside class="side">
     <div class="head">
-      <h1>{t("panel.notes")}</h1><span class="muted small">{list.length}</span>
+      <h1>{t("panel.notes")}</h1><span class="muted small">{list.length + pinned.length}</span>
       <span class="grow"></span>
       {#if !readOnly}
         <button class="btn newBtn" onclick={startQuick} title={t("notes.newKey")} aria-label={t("notes.new")}>
@@ -481,12 +494,13 @@
           <button class="btn ghost small" onclick={() => discard(path)}>{t("tasks.delete")}</button></div></div>
     {/each}
     <div class="cards">
+      {#if pinned.length}<h2 class="section">{t("notes.pinned")}</h2>{#each pinned as n (n.path)}{@render card(n)}{/each}{/if}
       {#each groups as g (g.label)}
         <h2 class="section">{t(g.label)}</h2>
         {#each g.notes as n (n.path)}{@render card(n)}{/each}
       {/each}
       {#if list.length > limit}<button class="btn ghost more" onclick={() => (limit += PAGE)}>{t("more", { n: list.length - limit })}</button>{/if}
-      {#if tree && !list.length && !inText.length}
+      {#if tree && !list.length && !pinned.length && !inText.length}
         <div class="empty">
           <p class="muted">{query ? t("notes.noMatch") : chosen.length ? t("notes.none") : t("notes.noFolder")}</p>
           {#if !query && !readOnly}<button class="btn" onclick={startQuick}>{t("notes.new")}</button>{/if}
@@ -527,13 +541,14 @@
           <button class="btn ghost small" onclick={() => discard(note!.path)}>{t("tasks.delete")}</button></div>
       {/if}
       <div class="page">
-        <div class="titleRow"><h1 class="pageTitle grow">{note.title}</h1>{#if !editing}<Say id={"notes:" + note.path} title={note.title} text={() => page?.body ?? ""} />{/if}</div>
+        <div class="titleRow"><h1 class="pageTitle grow">{note.title}</h1>{#if !readOnly}<button class="iconBtn pin" class:on={isPinned(note.path)} aria-pressed={isPinned(note.path)} title={t(isPinned(note.path) ? "notes.unpin" : "notes.pin")} aria-label={t(isPinned(note.path) ? "notes.unpin" : "notes.pin")} onclick={pin}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6" stroke="currentColor" stroke-width="1.8" fill={isPinned(note.path) ? "currentColor" : "none"} stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}{#if !editing}<Say id={"notes:" + note.path} title={note.title} text={() => page?.body ?? ""} />{/if}</div>
         <p class="facts muted small">
           <span>{t("notes.modified", { d: when(note.modified) })}</span>
           {#if !editing}{#each page?.props ?? [] as [k, v]}<span><span class="factKey">{k}</span> {v}</span>{/each}{/if}
         </p>
       {#if editing}
-        {#key openKey}<NoteEditor value={draft} onChange={(v) => (draft = v)} onSave={save} focus={true} picturesPrivate={note.private} onLate={latePicture(note.path)} />{/key}
+        {#key openKey}<NoteEditor value={draft} onChange={(v) => (draft = v)} onSave={save} focus={true} {past} picturesPrivate={note.private} onLate={latePicture(note.path)} />{/key}
       {:else}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <article class="md paper" onclick={previewClick}>
@@ -598,6 +613,7 @@
   .back { display: none; }
   .page { max-width: 46rem; margin: 0 auto; }
   /* the file name: apart from the note's own headings by size, color and the frame around the text */
+  .pin { flex-shrink: 0; } .pin.on { color: var(--c-primaryText); }
   .titleRow { display: flex; align-items: flex-start; gap: 0.4rem; } .titleRow .grow { min-width: 0; }
   .pageTitle { font-size: 1.1rem; line-height: 1.3; letter-spacing: 0; color: var(--c-primaryText); overflow-wrap: anywhere; }
   .facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.15rem 0 0.9rem; }

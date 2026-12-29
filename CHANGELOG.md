@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.44.0 (2026-12-29)
+
+Update with `brain update`.
+
+New:
+- **Undo and redo in notes:** two buttons at the left of the editor's toolbar, for phones too. They go back through what you typed since you opened the note, also after "Done".
+- **Pinned notes:** the pin beside a note's name keeps it on top of the list, whichever folders are shown, on every device of the brain.
+
 ## 0.43.0 (2026-12-29)
 
 Update with `brain update`.

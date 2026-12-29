@@ -10,7 +10,7 @@ import json
 from core import fsUtil
 from web.panels import files
 from web.panels.base import PanelError, firstLine
-from web.panels.notes import digest
+from web.panels.notes import digest, pinned
 from web.store import MAX_READ, NotAllowed
 
 NAME = "offline"
@@ -46,6 +46,7 @@ def data(store, query: dict) -> dict:
     if query.get("v") != VERSION:
         raise PanelError(404, "notFound")
     found = {"files": entries(store), "folders": store.folders()}
+    found["pinned"] = pinned(store, [f[0] for f in found["files"] if f[0].lower().endswith(".md")])
     mark = hashlib.sha256(json.dumps(found, sort_keys=True).encode("utf-8", "surrogatepass")).hexdigest()[:32]
     return {"digest": mark, "same": True} if query.get("have") == mark else {"digest": mark, **found}
 

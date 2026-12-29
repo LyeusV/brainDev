@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.43.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.44.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -112,9 +112,9 @@ The downloaded folder is not needed afterwards.
   - With sync on, all notes, `private/` too, go into the git repo and the Drive backup as plain text.
 - **Checks itself:** `brain doctor` (broken links, a capture key that does not work, an update check that keeps failing, notes without links, near duplicates, templates, secrets ...), `brain doctor --tokenReport` for the token cost.
 - **Opens in the browser:** `brain web`
-  - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
+  - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. The pin beside its name keeps a note on top of the list, whichever folders are shown, on every device (`settings.json`). `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
   - **Read aloud and share:** two small buttons beside a note's name and under an agent's finished answer. Reading uses only a voice that is on the device itself, so the text goes to no company's server; without one the page says so. Code is left out, the screen stays on meanwhile (many phones fall silent when it goes off). Sharing opens the phone's Share menu (WhatsApp, mail ...) with the plain text; where there is none, the text is copied.
-  - **Editor:** a toolbar above the phone's keyboard, `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian; `[[report.pdf]]` opens the PDF in a new tab, any other file on the Files screen.
+  - **Editor:** a toolbar above the phone's keyboard, with undo and redo for what you typed since you opened the note (also after `Done`), `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian; `[[report.pdf]]` opens the PDF in a new tab, any other file on the Files screen.
   - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.

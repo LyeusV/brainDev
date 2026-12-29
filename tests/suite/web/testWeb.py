@@ -354,6 +354,55 @@ class TestTasks(Brain):
                          sorted(f"- [ ] task {n}" for n in range(16)))
 
 
+class TestPinned(Brain):
+    def pin(self, path, on=True):
+        return notes.pin(self.store, {"path": path, "on": on})["pinned"]
+
+    def testOnTopForEveryDevice(self):
+        a, b = "notes/note-2026-12-01.md", "private/private-2026-12-01.md"
+        for rel in (a, b):
+            self.write(rel, "x\n")
+        self.assertEqual(notes.tree(self.store)["pinned"], [])
+        self.assertEqual(self.pin(a), [a])
+        self.assertEqual(self.pin(b), [b, a])  # the last one first
+        self.assertEqual(self.pin(b), [b, a])
+        self.assertEqual(offline.data(self.store, {"v": "2"})["pinned"], [b, a])
+        self.assertEqual((self.brain / a).read_text(encoding="utf-8"), "x\n")  # the note itself is not touched
+        self.assertEqual(self.pin(b, False), [a])
+        self.assertEqual(self.pin(a, False), [])
+        self.assertNotIn("pinnedNotes", settings.read(self.brain))
+
+    def testMovedAndDeleted(self):
+        a, b = "notes/note-2026-12-01.md", "notes/note-2026-12-02.md"
+        for rel in (a, b):
+            self.write(rel, "x\n")
+            self.pin(rel)
+        (self.brain / "knowledge").mkdir(exist_ok=True)
+        os.replace(self.brain / a, self.brain / "knowledge/note-2026-12-01.md")
+        self.assertEqual(notes.tree(self.store)["pinned"], [b, "knowledge/note-2026-12-01.md"])
+        gone = notes.trashNote(self.store, {"path": b})
+        self.assertEqual(gone["pinned"], ["knowledge/note-2026-12-01.md"])
+        self.write("notes/note-2026-12-03.md", "x\n")
+        self.pin("notes/note-2026-12-03.md")
+        self.assertEqual(settings.read(self.brain)["pinnedNotes"], ["notes/note-2026-12-03.md", "knowledge/note-2026-12-01.md"])  # nothing empty stays
+        self.write("projects/x/note-2026-12-01.md", "x\n")
+        (self.brain / "knowledge/note-2026-12-01.md").rename(self.brain / "notes/note-2026-12-01.md")
+        self.assertEqual(notes.tree(self.store)["pinned"], ["notes/note-2026-12-03.md"])  # two of that name: nobody knows which
+
+    def testRefused(self):
+        for body, code in (({"path": "notes/no.md", "on": True}, "notFound"), ({"path": "trash/x.md", "on": True}, "notFound"), ({"path": "a.md"}, "badInput"), ({"on": True}, "badInput")):
+            with self.assertRaises(PanelError) as e:
+                notes.pin(self.store, body)
+            self.assertEqual(e.exception.code, code)
+        self.write("settings.json", '{"pinnedNotes": [7, null, "../x.md", {"a": 1}]}')
+        self.assertEqual(notes.tree(self.store)["pinned"], [])
+        self.write("settings.json", "broken")
+        self.write("notes/a.md", "x")
+        with self.assertRaises(PanelError) as e:
+            self.pin("notes/a.md")
+        self.assertEqual(e.exception.code, "badSettings")
+
+
 class TestUpload(Brain):
     def testInboxAndPrivate(self):
         from web.panels import capture as panel  # noqa: PLC0415

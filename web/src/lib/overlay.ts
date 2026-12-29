@@ -74,7 +74,9 @@ export const isGone = (x: Op, path: string): boolean => x.body?.path === path &&
 function notes(data: any, ops: Op[]): any {
   const all = data.notes.filter((n: any) => !ops.some((x) => isGone(x, n.path)));
   for (const x of ops) if (x.kind === "note" && !ops.some((y) => isGone(y, waitingPath(x.target, x.id)))) all.push(entry(x));
-  return { ...data, notes: all };
+  let pinned: string[] = data.pinned ?? [];
+  for (const x of ops) if (isAct(x, "notes", "pin")) pinned = [...(x.body.on ? [x.body.path] : []), ...pinned.filter((p) => p !== x.body.path)];
+  return { ...data, notes: all, pinned };
 }
 function entry(x: Op): any {
   const lines = x.text.split("\n").map((y) => y.trim()).filter(Boolean), title = (lines[0] ?? "...").replace(/^#+\s*/, "").slice(0, 60);

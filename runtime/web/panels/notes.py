@@ -6,7 +6,7 @@ through sync), 409 changedMeanwhile with the current text, and nothing is overwr
 
 import hashlib
 
-from core import lock, names
+from core import lock, names, settings
 from web import once
 from web.panels.base import PanelError, firstLine
 from web.store import NotAllowed
@@ -14,6 +14,7 @@ from web.store import NotAllowed
 NAME = "notes"
 LOCK = "notes"
 MAX_NOTE = 1_000_000  # characters of a note saved from the page
+PINNED, MOST = "pinnedNotes", 50  # settings.json: paths, the last pinned first
 
 
 def digest(text: str) -> str:
@@ -37,7 +38,39 @@ def tree(store) -> dict:
             known = store.previews[rel] = (st.st_mtime_ns, st.st_size, firstLine(path))
         notes.append({"path": rel, "folder": folder, "name": path.stem, "title": path.stem,
                       "preview": known[2], "modified": st.st_mtime, "private": store.isPrivate(rel)})
-    return {"folders": sorted(folders), "notes": notes}
+    return {"folders": sorted(folders), "notes": notes, "pinned": pinned(store, [n["path"] for n in notes])}
+
+
+def pinned(store, paths: list[str]) -> list[str]:
+    """The pinned notes that are there. One that was moved is known by its name, when only one note has it."""
+    said, there, out = settings.read(store.brain).get(PINNED), set(paths), []
+    for rel in said if isinstance(said, list) else []:
+        if isinstance(rel, str) and rel not in there:
+            same = [p for p in paths if p.rsplit("/", 1)[-1] == rel.rsplit("/", 1)[-1]]
+            rel = same[0] if len(same) == 1 else None
+        if isinstance(rel, str) and rel not in out:
+            out.append(rel)
+    return out[:MOST]
+
+
+def pin(store, body: dict) -> dict:
+    """{path, on}"""
+    rel, now = body.get("path"), tree(store)
+    if not isinstance(rel, str) or not isinstance(body.get("on"), bool):
+        raise PanelError(400, "badInput")
+    left = [p for p in now["pinned"] if p != rel]
+    if body["on"]:
+        if rel not in {n["path"] for n in now["notes"]}:
+            raise PanelError(404, "notFound")
+        if len(left) >= MOST:
+            raise PanelError(400, "tooMany")
+        left = [rel, *left]
+    if left != now["pinned"] or not body["on"]:
+        try:
+            settings.put(store.brain, PINNED, left or None)
+        except settings.SettingsError:
+            raise PanelError(409, "badSettings") from None
+    return {**now, "pinned": left}
 
 
 def note(store, rel: str) -> dict:
@@ -141,4 +174,4 @@ def trashNote(store, body: dict) -> dict:
     return {**tree(store), "trashed": dst.removeprefix("trash/")}  # the Trash id: the page offers Undo
 
 
-ACTIONS = {"save": save, "create": create, "trash": trashNote}
+ACTIONS = {"save": save, "create": create, "trash": trashNote, "pin": pin}

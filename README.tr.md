@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.43.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.44.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -112,9 +112,9 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - Eşitleme açıksa `private/` dahil bütün notlar git reposuna ve Drive yedeğine düz metin olarak girer.
 - **Kendini kontrol eder:** `brain doctor` (kırık link, çalışmayan yakalama kısayolu, günlerdir başarısız güncelleme kontrolü, linksiz not, kopya not çiftleri, şablon, gizli bilgi ...), token maliyeti `brain doctor --tokenReport`.
 - **Tarayıcıda açılır:** `brain web`
-  - **Notlar:** zamana göre sade bir liste (dosya adı, ilk satır, saat); klasörler açıp kapattığın etiketler. Not bir sayfa gibi açılır, okunur ve kopyalanır; `Düzenle` ile yazılır, kendiliğinden kaydeder. `+` ya da `n` hızlı not. Kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe ("Geri al" ile).
+  - **Notlar:** zamana göre sade bir liste (dosya adı, ilk satır, saat); klasörler açıp kapattığın etiketler. Not bir sayfa gibi açılır, okunur ve kopyalanır; `Düzenle` ile yazılır, kendiliğinden kaydeder. Adının yanındaki iğne notu, hangi klasörler açık olursa olsun, her cihazda listenin üstünde tutar (`settings.json`). `+` ya da `n` hızlı not. Kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe ("Geri al" ile).
   - **Sesli okuma ve paylaşma:** notun adının yanında ve ajanın biten cevabının altında iki küçük düğme. Yalnız cihazın kendi sesiyle okur, metin hiçbir şirketin sunucusuna gitmez; öyle bir ses yoksa sayfa söyler. Kod okunmaz; okurken ekran açık kalır (çoğu telefon ekran kapanınca susar). Paylaş, düz metinle telefonun Paylaş menüsünü açar (WhatsApp, mail ...); menü yoksa metin kopyalanır.
-  - **Düzenleyici:** telefonda klavyenin üstünde duran araç çubuğu, wiki link için `Ctrl+K`; yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) gider ve notta görünür. `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır; `[[rapor.pdf]]` PDF'i yeni sekmede, diğer dosyaları Dosyalar ekranında açar.
+  - **Düzenleyici:** telefonda klavyenin üstünde duran araç çubuğu, notu açtığından beri yazdıkların için geri al ve ileri al (`Bitti`den sonra da), wiki link için `Ctrl+K`; yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) gider ve notta görünür. `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır; `[[rapor.pdf]]` PDF'i yeni sekmede, diğer dosyaları Dosyalar ekranında açar.
   - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
   - **Görevler:** büyük işler, her biri kendi notu; sütunlar: yapılacak, aktif, bekliyor, engelli, bitti.
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.

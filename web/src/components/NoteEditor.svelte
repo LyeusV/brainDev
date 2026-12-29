@@ -5,7 +5,7 @@
   import { t } from "../lib/i18n";
 
   let props: { value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; compact?: boolean;
-    onSubmit?: (() => void) | null; picturesPrivate?: boolean; onLate: (insert: string, at: number, was: string) => void } = $props();
+    onSubmit?: (() => void) | null; picturesPrivate?: boolean; past?: { state?: any }; onLate: (insert: string, at: number, was: string) => void } = $props();
   let load = $state(loadEditor());
 </script>
 

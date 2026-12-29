@@ -1,7 +1,7 @@
 // What a device keeps, as the server would answer it: the list of all files (runtime/web/panels/offline.py) and their
 // contents by hash. No browser storage here: the page (offline.ts) and the service worker (sw.ts, pictures) both use it.
 export type FileRow = [path: string, size: number, modified: number, content: string, first: string];
-export type Copy = { digest: string; files: FileRow[]; folders: string[] };
+export type Copy = { digest: string; files: FileRow[]; folders: string[]; pinned?: string[] };
 export type Text = { text: string; hash: string; content: string; exact?: false };
 
 const TEXT = [".md", ".txt", ".json", ".csv", ".yml", ".yaml", ".log", ".ini", ".toml"];  // runtime/web/panels/files.py
@@ -20,7 +20,7 @@ export const rowOf = (f: FileRow): string => (isText(f[0]) ? TEXT_ROW : FILE_ROW
 export const fileAt = (k: Copy, path: string): FileRow | undefined => k.files.find((f) => f[0] === path);
 
 export function tree(k: Copy): any {
-  return { folders: k.folders, notes: k.files.filter(([path]) => suffix(path) === ".md").map(([path, , modified, , first]) =>
+  return { folders: k.folders, pinned: k.pinned ?? [], notes: k.files.filter(([path]) => suffix(path) === ".md").map(([path, , modified, , first]) =>
     ({ path, folder: parent(path), name: name(path).slice(0, -3), title: name(path).slice(0, -3), preview: first, modified, private: isPrivate(path) })) };
 }
 

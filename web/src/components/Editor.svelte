@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { EditorView, keymap, drawSelection, highlightSpecialChars, placeholder as cmPlaceholder } from "@codemirror/view";
   import { EditorState, Prec, type Extension } from "@codemirror/state";
-  import { history, historyKeymap, defaultKeymap, indentWithTab } from "@codemirror/commands";
+  import { history, historyField, historyKeymap, defaultKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
   import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
   import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
   import { autocompletion, completionKeymap, type CompletionContext, type Completion } from "@codemirror/autocomplete";
@@ -14,11 +14,12 @@
   import { sendPicture } from "../lib/pictures";
   import { show } from "../lib/toast.svelte";
 
-  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, picturesPrivate = false, onLate }: {
+  let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, picturesPrivate = false, onLate, past }: {
     value: string; onChange: (text: string) => void; onSave: () => void; focus?: boolean; placeholder?: string; autofocusEnd?: boolean;
     onSubmit?: (() => void) | null;  // Ctrl+Enter (else CodeMirror's own: a new line)
     picturesPrivate?: boolean;  // where a pasted picture goes: private/attachments/
     onLate: (insert: string, at: number, was: string) => void;  // a picture arrived after this editor closed: its text, the place in the last text
+    past?: { state?: any };  // what was typed since the note was opened, over several times of writing: Undo goes back through it
     compact?: boolean;  // in a popup: smaller, toolbar at the top of the popup
   } = $props();
   let host: HTMLDivElement;
@@ -26,6 +27,7 @@
   let view: EditorView | null = null;
   let focused = $state(false);
   let dock = $state<number | null>(null);   // px from the layout bottom while docked above the on-screen keyboard
+  let back = $state(0), forth = $state(0);  // steps that can be undone, done again
   let active = $state(0);                   // roving tabindex in the toolbar
 
   const MONO = "ui-monospace, 'Cascadia Code', Consolas, monospace";
@@ -74,6 +76,8 @@
     [{ id: "codeBlock", label: "```", key: "md.codeBlock" }, { id: "table", label: "|#|", key: "md.insertTable" }, { id: "rule", label: "---", key: "md.rule" }],
   ];
   const BUTTONS = GROUPS.flat();
+  const STEPS = [{ run: undo, key: "md.undo", short: "Z", d: "M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2" }, { run: redo, key: "md.redo", short: "Y", d: "M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 10h2" }];
+  const count = (s: EditorState) => { back = undoDepth(s); forth = redoDepth(s); };
   const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "Cmd" : "Ctrl";
   const title = (b: Btn) => t(b.key) + (b.short ? ` (${MOD}+${b.short})` : "");
 
@@ -148,7 +152,7 @@
   }
 
   function barKeys(e: KeyboardEvent) {
-    const n = BUTTONS.length;
+    const n = BUTTONS.length + STEPS.length;
     const next = e.key === "ArrowRight" ? active + 1 : e.key === "ArrowLeft" ? active - 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
     if (next === null) { if (e.key === "Escape") { e.preventDefault(); view?.focus(); } return; }
     e.preventDefault();
@@ -179,12 +183,17 @@
       }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) for (const x of places) x.at = u.changes.mapPos(x.at, -1);  // before what is typed there meanwhile
+        count(u.state);
         if (u.docChanged && !outside) onChange(u.state.doc.toString());
         if (u.focusChanged) { focused = u.view.hasFocus; place(); }
       }),
     ];
     if (placeholder) extensions.push(cmPlaceholder(placeholder));
-    view = new EditorView({ parent: host, doc: value, extensions });
+    let state: EditorState | undefined;
+    if (past?.state) try { state = EditorState.fromJSON(past.state, { extensions }, { history: historyField }); } catch { /* it begins anew */ }
+    view = new EditorView({ parent: host, state: state ?? EditorState.create({ doc: value, extensions }) });
+    follow(value);  // changed since, by a tick or another device
+    count(view.state);
     if (focus) {
       view.focus();
       if (autofocusEnd) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
@@ -196,6 +205,7 @@
     return () => {
       vv?.removeEventListener("resize", place); vv?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
+      if (past) past.state = view!.state.toJSON({ history: historyField });
       last = view!.state.doc.toString();
       view!.destroy();
       view = null;
@@ -205,13 +215,14 @@
   // A reload from outside (another version of the note). CodeMirror keeps "\n" only: a CRLF file is the same text,
   // and the reload itself is no edit (outside: no onChange, so opening never marks the note changed).
   let outside = false;
-  $effect(() => {
-    const text = value.replace(/\r\n?/g, "\n");
+  $effect(() => follow(value));
+  function follow(now: string): void {
+    const text = now.replace(/\r\n?/g, "\n");
     if (view && text !== view.state.doc.toString()) {
       outside = true;
       try { view.dispatch({ changes: diffEdit(view.state.doc.toString(), text, 0).changes }); } finally { outside = false; }
     }
-  });
+  }
 </script>
 
 <div class="wrap" class:compact>
@@ -220,10 +231,15 @@
   <div class="toolRow" class:docked={dock !== null} style:bottom={dock !== null ? `${dock}px` : null} style:--barH={`${BAR_H}px`}
     role="toolbar" aria-label={t("md.toolbar")} tabindex="-1" bind:this={bar} onkeydown={barKeys}
     onpointerdown={(e) => { if (e.pointerType === "mouse") e.preventDefault(); }} onmousedown={(e) => e.preventDefault()}>
-    {#each GROUPS as group, g}
-      {#if g > 0}<span class="sep" aria-hidden="true"></span>{/if}
+    {#each STEPS as s, i}
+      <button type="button" class="step" title={`${t(s.key)} (${MOD}+${s.short})`} aria-label={t(s.key)} aria-disabled={!(i ? forth : back)} tabindex={i === active ? 0 : -1}
+        onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => { active = i; if (view) s.run(view); }}>
+        <svg viewBox="0 0 24 26" width="18" height="18" aria-hidden="true"><path d={s.d} stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    {/each}
+    {#each GROUPS as group}
+      <span class="sep" aria-hidden="true"></span>
       {#each group as b}
-        {@const i = BUTTONS.indexOf(b)}
+        {@const i = STEPS.length + BUTTONS.indexOf(b)}
         <button type="button" class={b.id} title={title(b)} aria-label={title(b)} tabindex={i === active ? 0 : -1}
           onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()}
           onclick={() => { active = i; run(b.id); }}>{b.label}</button>
@@ -249,6 +265,7 @@
   .toolRow button:hover { background: var(--c-bg); border-color: var(--c-border); }
   .toolRow button:active { background: var(--c-primarySoft); color: var(--c-primary); }
   .toolRow button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+  .toolRow .step { display: inline-flex; align-items: center; justify-content: center; } .toolRow .step[aria-disabled="true"] { opacity: 0.35; }
   .toolRow .bold { font-weight: 800; }
   .toolRow .italic { font-style: italic; }
   .toolRow .strike { text-decoration: line-through; }

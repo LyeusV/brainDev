@@ -47,6 +47,13 @@ test("notes, files and trash", () => {
   assert.deepEqual(overlay("trash", { items: [{ id: "1" }, { id: "2" }], count: 2 }, [act("trash", "restore", { id: "1" })]).items, [{ id: "2" }]);
 });
 
+test("a note that is pinned here is on top at once", () => {
+  const note = (path: string) => ({ path }), d = { folders: [], notes: [note("a.md"), note("b.md")], pinned: ["a.md"] };
+  assert.deepEqual(overlay("notes", d, [act("notes", "pin", { path: "b.md", on: true })]).pinned, ["b.md", "a.md"]);
+  assert.deepEqual(overlay("notes", d, [act("notes", "pin", { path: "a.md", on: false }), act("notes", "pin", { path: "b.md", on: true })]).pinned, ["b.md"]);
+  assert.deepEqual(overlay("notes", { folders: [], notes: [] }, [act("notes", "pin", { path: "b.md", on: true })]).pinned, ["b.md"]);
+});
+
 test("a delete the server refused: the thing is shown again, as it is there", () => {
   const no = { refused: "changedMeanwhile" };
   assert.deepEqual(rows(overlay("plans", plans(), [act("plans", "deleteItem", { day: "2026-12-27", line: 4, text: "bread" }, no), act("plans", "moveOpen", { day: "2026-12-26", newDay: "2026-12-27" }, no)]), "2026-12-27"), ["  milk", "x bread", "  milk"]);
