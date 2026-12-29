@@ -94,7 +94,7 @@ class TestSessions(unittest.TestCase):
         b.make(ident, agent="claude", cwd="/x", title="t", native="a", state="running")
         x, asked = {"agent": "claude", "native": "a"}, journal.home(self.brain) / journal.ASIDE / ident
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
-            self.assertFalse(sessions.freed(self.brain, x, lambda _: ""))
+            self.assertFalse(sessions.freed(self.brain, x, mock.Mock(side_effect=["", "x", KeyboardInterrupt])))  # only w and s count, Ctrl+C leaves it
             self.assertFalse(asked.exists())
             with mock.patch.object(sessions, "STOPS", 0):  # nobody there who stops it: the wish does not stay for later
                 self.assertFalse(sessions.freed(self.brain, x, lambda _: "s"))

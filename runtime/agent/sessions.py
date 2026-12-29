@@ -293,14 +293,13 @@ def working(brain: Path, x: dict) -> str:
 
 def freed(brain: Path, x: dict, ask=input) -> bool:
     """The user says whether its work is waited for or stopped; True when nobody works in it any more."""
-    print(f"{WORKS[0].upper()}{WORKS[1:]}.\n  w      wait, and open it here when it is done\n  s      stop that work and open it here now\n  Enter  leave it", flush=True)
+    print(f"{WORKS[0].upper()}{WORKS[1:]}.\n  w  wait, and open it here when it is done\n  s  stop that work and open it here now", flush=True)
     try:
-        say = ask("> ").strip().lower()
-        if say not in ("w", "s"):
-            return False
+        while (say := ask("> ").strip().lower()) not in ("w", "s"):  # Ctrl+C leaves it
+            pass
         ident, end = working(brain, x), time.monotonic() + STOPS
         if say == "w":
-            print("waiting (Ctrl+C: leave it)", flush=True)
+            print("waiting", flush=True)
         elif ident:
             fsUtil.atomicWrite(folder(brain) / ident, b"")
         while working(brain, x):
