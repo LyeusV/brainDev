@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 from datetime import datetime
 import json
 import os
@@ -13,6 +14,7 @@ import threading
 import time
 import unittest
 import uuid
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -21,7 +23,7 @@ from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
-from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, panel, rpc, service  # noqa: E402
+from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
 from web.app import Web  # noqa: E402
 
 FAKE = ROOT / "tests/fake"
@@ -203,6 +205,22 @@ class TestWork(Base):
         with mock.patch.object(c.book, "meta", type("Late", (dict,), {"values": lambda d: [old]})()):
             c.begin()  # it looked at the sessions just before
         self.assertEqual(c.jobs, {})
+
+    def testStoppedFromATerminal(self):
+        """`brain sessions` stops the work of the session it opens, and only that; what waits in line stays there."""
+        self.run_()
+        a, b = self.say("say one;wait 50"), self.say("say two;wait 50")
+        for s in (a, b):
+            self.until(lambda s=s: self.text(self.seen(s)))
+        self.say("say later", a)
+        self.until(lambda: self.state(a)["queue"])
+        native = self.until(lambda: self.c.book.meta[a].get("native"))
+        with redirect_stdout(io.StringIO()):
+            self.assertTrue(sessions.freed(self.brain, {"agent": "claude", "native": native}, lambda _: "s"))
+        self.assertEqual([(m["state"], [q.get("held") for q in m.get("queue", [])]) for m in (self.c.book.meta[a], self.c.book.meta[b])], [("stopped", [True]), ("running", [])])
+        self.assertEqual(list((self.c.dir / journal.ASIDE).iterdir()), [])
+        self.give("stop", session=b)
+        self.ended(b)
 
     def testStopAndGoOn(self):
         self.run_()

@@ -29,6 +29,7 @@ KEEP_DONE = 9 * 86400
 KEEP_DAYS = 90  # sessions nobody touched for so long go; the agent's own copy stays
 LONG = 12_000  # characters of one input or output of a tool
 HELD = 10  # seconds a file that cannot be written is waited for; then work goes on without it (a full disk)
+ASIDE = "aside"  # a file named as a session: a terminal asks the connector to stop its work
 STATES = ("idle", "running", "asks", "failed", "stopped")
 
 

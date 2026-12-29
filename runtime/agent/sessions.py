@@ -1,5 +1,6 @@
 """brain sessions: the sessions of all agents of this computer in one list, whatever folder they were made in; the chosen one opens in its
-own program and folder. Read only: it asks each agent for its list, and takes the names given on the web page from the journal."""
+own program and folder. It asks each agent for its list, and takes the names given on the web page from the journal. One that works on a
+message of the page is opened when it is done, or its work is stopped first: two programs in one session would spoil it."""
 
 import os
 import signal
@@ -12,10 +13,12 @@ from pathlib import Path
 
 from agent import connector, journal
 from agent.job import PLAIN, Failed
-from core import hookSafe
+from core import fsUtil, hookSafe
 
 ALL = 5000
 LIFE = 40  # seconds an agent may take for its list
+STOPS = 30  # seconds the connector may take to stop the work
+WORKS = "it works on a message from the web page now"
 
 
 class Sessions:
@@ -273,10 +276,48 @@ def refuse(x: dict) -> str:
     if not x["cwd"] or not os.path.isdir(x["cwd"]):
         return f"its folder is not there any more: {x['cwd'] or 'unknown'}"
     if x["works"]:
-        return "it works on a message from the web page now: open it when it is done"
+        return WORKS
     if d.openElsewhere(x["native"]):
         return "it is open in another terminal"
     return ""
+
+
+def working(brain: Path, x: dict) -> str:
+    """The page's id of this session while it works or has the next message in line; else ""."""
+    for f in (journal.home(brain) / "sessions").glob("*.json"):
+        m = journal.load(f, {})
+        if m.get("native") == x["native"] and m.get("agent") == x["agent"]:
+            return f.stem if m.get("state") in ("running", "asks") or any(not q.get("held") and not q.get("from") for q in m.get("queue") or []) else ""
+    return ""
+
+
+def freed(brain: Path, x: dict, ask=input) -> bool:
+    """The user says whether its work is waited for or stopped; True when nobody works in it any more."""
+    print(f"{WORKS[0].upper()}{WORKS[1:]}.\n  w      wait, and open it here when it is done\n  s      stop that work and open it here now\n  Enter  leave it", flush=True)
+    try:
+        say = ask("> ").strip().lower()
+        if say not in ("w", "s"):
+            return False
+        ident, end = working(brain, x), time.monotonic() + STOPS
+        if say == "w":
+            print("waiting (Ctrl+C: leave it)", flush=True)
+        elif ident:
+            fsUtil.atomicWrite(folder(brain) / ident, b"")
+        while working(brain, x):
+            if say == "s" and time.monotonic() > end:
+                (folder(brain) / ident).unlink(missing_ok=True)
+                print("error: its work could not be stopped; is the connector running? brain agent status", file=sys.stderr)
+                return False
+            time.sleep(0.3)
+    except (KeyboardInterrupt, EOFError):
+        return False
+    return True
+
+
+def folder(brain: Path) -> Path:
+    f = journal.home(brain) / journal.ASIDE
+    f.mkdir(parents=True, exist_ok=True)
+    return f
 
 
 def openIt(x: dict) -> int:
@@ -307,7 +348,12 @@ def run(brain: Path, words: list[str], json_: bool = False) -> int:
     x = choose(all_, words)
     if not x:
         return 0
-    if why := refuse(x):
+    why = refuse(x)
+    if why == WORKS:
+        if not freed(brain, x):
+            return 1
+        why = refuse({**x, "works": False})
+    if why:
         print(f"error: {why}", file=sys.stderr)
         return 1
     return openIt(x)

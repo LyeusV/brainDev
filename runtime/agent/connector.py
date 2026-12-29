@@ -273,6 +273,13 @@ class Connector:
                 job.held = True
                 job.stop()
 
+    def aside(self) -> None:
+        """`brain sessions` wants to open a session in a terminal: its work is stopped as from the page."""
+        for f in (self.dir / journal.ASIDE).glob("*"):
+            if f.name in self.jobs:
+                self.do_stop({"session": f.name}, "")
+            f.unlink(missing_ok=True)
+
     def do_again(self, order: dict, name: str) -> None:
         """The last message once more: its agent failed, or says nothing (then it is ended first)."""
         with self.lock:
@@ -869,6 +876,7 @@ class Connector:
                     if not self.jobs and version(self.brain) not in (None, code) and self.book.settle():
                         return "new code"
                     self.book.settle()
+                    self.aside()
                     self.begin()
                     keep.awake(bool(self.jobs))
                     if time.time() - tidied > 6 * 3600:

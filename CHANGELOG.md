@@ -12,6 +12,7 @@ New:
 - **The search in Agents** also looks in what was said in the sessions and shows the place. "New" is a small button beside it.
 - More room for the chat: thinner headers; model, effort and folder are only behind the button under the text box. On a wide screen the chat stands in the middle.
 - **A message sent while the agent works** reaches it when its present step is done, as in a terminal, in the order you wrote them. Until then the chat says so. Commands like `/compact` and Antigravity still wait until the work is over.
+- **`brain sessions`** no longer refuses a session that works on a message from the page: it waits for the end or stops the work, as you say, and opens it in the terminal.
 - When an agent does not tell how much of its limit is used, or could not be asked, the page says so.
 
 Fixed:

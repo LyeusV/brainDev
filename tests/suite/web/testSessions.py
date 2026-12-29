@@ -4,6 +4,7 @@ import io
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -86,6 +87,30 @@ class TestSessions(unittest.TestCase):
         with mock.patch.object(claude, "find", return_value="claude"), mock.patch.object(claude, "openElsewhere", return_value=True):
             self.assertIn("another terminal", sessions.refuse({**row, "agent": "claude"}))
         self.assertEqual([d.resume("x")[1:] for d in (claude, codex, agy)], [["--resume", "x"], ["resume", "x"], ["--conversation", "x"]])
+
+    def testOneThatWorks(self):
+        """It is waited for or stopped, as the user says; the one of another session goes on."""
+        b, ident = journal.Journal(self.brain), "1" * 8 + "-1111-4111-8111-" + "1" * 12
+        b.make(ident, agent="claude", cwd="/x", title="t", native="a", state="running")
+        x, asked = {"agent": "claude", "native": "a"}, journal.home(self.brain) / journal.ASIDE / ident
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(sessions.freed(self.brain, x, lambda _: ""))
+            self.assertFalse(asked.exists())
+            with mock.patch.object(sessions, "STOPS", 0):  # nobody there who stops it: the wish does not stay for later
+                self.assertFalse(sessions.freed(self.brain, x, lambda _: "s"))
+            self.assertFalse(asked.exists())
+            self.assertIn("could not be stopped", err.getvalue())
+            for say in "sw":
+                b.set(ident, state="running")
+                got = []
+                t = threading.Thread(target=lambda say=say, got=got: got.append(sessions.freed(self.brain, x, lambda _: say)), daemon=True)
+                t.start()
+                time.sleep(0.6)
+                self.assertEqual((got, asked.exists()), ([], say == "s"))
+                asked.unlink(missing_ok=True)
+                b.set(ident, state="idle")
+                t.join(10)
+                self.assertEqual(got, [True])
 
     def testScreen(self):
         rows = [{"agent": "claude", "name": "Claude", **one(str(n), f"title {n}", n)} for n in range(50)]
