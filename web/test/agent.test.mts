@@ -36,6 +36,14 @@ test("steps that follow each other are one line", () => {
   assert.deepEqual(folded(grown(all, [say(9)])).map((x) => x.k), ["text", "steps", "text", "tool", "text"]);  // it was heard again
   assert.deepEqual(["C:\\a\\b.md", "/x/y.ts", "ls -la /x", "/bin/x -a", "words"].map(brief), ["b.md", "y.ts", "ls -la /x", "/bin/x -a", "words"]);
 });
+test("what was said in a terminal and found later stands where it belongs", () => {
+  const user = (n: number, more = {}) => ({ n, at: n, t: "user", text: "u" + n, ...more }), say = (n: number, more = {}) => ({ n, at: n, t: "text", id: "m" + n, add: "t" + n, ...more });
+  const list = [user(1), say(2), { n: 3, at: 3, t: "end", how: "done" }, user(4), say(5), user(6, { place: 3 }), say(7, { place: 3 }), { ...say(8), id: "m7", add: "+" }, user(9, { place: 0 }), user(10)];
+  const all = grown([], list);
+  assert.deepEqual(all.map((x) => x.key), ["9", "1", "2", "3", "6", "7", "4", "5", "10"]);
+  assert.equal(all[5].text, "t7+");
+  for (let cut = 1; cut < list.length; cut++) assert.deepEqual(grown(grown([], list.slice(0, cut)), list.slice(cut)), all);
+});
 test("a message the agent did not get while it worked waits again", () => {
   const all = grown([], [{ n: 1, at: 1, t: "user", text: "go", order: "a" }, { n: 2, at: 1, t: "user", text: "now", order: "b", now: true }]);
   assert.deepEqual(grown(all, [{ n: 3, at: 1, t: "back", order: "b" }]).map((x) => x.order), ["a"]);

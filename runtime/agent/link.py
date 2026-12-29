@@ -103,7 +103,7 @@ def agentNews(st, body: dict) -> dict:
                 continue
             fresh = h.log(ident).add(number(e.get("after")), e["entries"])
             if fresh:
-                m["sessions"][ident]["at"] = fresh[-1].get("at", 0)
+                m["sessions"][ident]["at"] = max(m["sessions"][ident]["at"] if "place" in fresh[-1] else 0, number(fresh[-1].get("at")))
                 tell += [(ident, x) for x in fresh if x["t"] in ("ask", "end")]
         for ident, look in (body.get("looks") or {}).items() if isinstance(body.get("looks"), dict) else ():
             if isinstance(look, dict) and ID.fullmatch(ident):

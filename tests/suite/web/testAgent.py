@@ -3,7 +3,7 @@
 import base64
 import hashlib
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 import random
@@ -698,8 +698,8 @@ class TestOutsideThePage(Base):
             f = claude.record(str(self.brain), native)[0]
             f.parent.mkdir(parents=True, exist_ok=True)
 
-            def write(program, kind, text, **more):
-                line = {"type": kind, "entrypoint": program, "timestamp": "2026-12-29T13:37:38.000Z", "message": {"content": text}, **more}
+            def write(program, kind, text, at=0, **more):
+                line = {"type": kind, "entrypoint": program, "timestamp": datetime.fromtimestamp(at or time.time(), timezone.utc).isoformat(), "message": {"content": text}, **more}
                 with open(f, "a", encoding="utf-8") as out:
                     out.write(json.dumps(line, separators=(",", ":")) + "\n")
             write("sdk-cli", "user", "say one")
@@ -711,7 +711,6 @@ class TestOutsideThePage(Base):
             write("cli", "assistant", [{"type": "text", "text": "I did it"}])
             self.until(lambda: len(self.said(s)) >= 5)
             self.assertEqual(self.said(s), ["say one", "one", "there from the terminal", "there and this", "I did it"])
-            self.assertEqual(next(e["at"] for e in self.seen(s) if e.get("there")), 1798551458)
             write("cli", "user", "just before")  # a message of the page comes after it, however fast it is
             self.say("say two", s)
             self.ended(s, 2)
@@ -725,6 +724,34 @@ class TestOutsideThePage(Base):
             self.run_()
             self.until(lambda: len(self.said(s)) >= 9)
             self.assertEqual(self.said(s)[8:], ["there while it was off"])
+
+    def testWhatWasMissed(self):
+        """Said in the terminal before brain looked for that: it comes to its place, once, and the session stays where it was in the list."""
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / "claudeHome")}), mock.patch.object(follow, "EVERY", 1e9):
+            self.run_()
+            s = self.say("say one")
+            self.ended(s)
+            self.say("say two", s)
+            self.ended(s, 2)
+            self.end()
+            b, m = self.c.book, self.c.book.meta[s]
+            end = next(e["n"] for e in b.read(s) if e["t"] == "end")
+            old = [{**e, "at": (1000 if e["n"] <= end else 3000) + e["n"]} for e in b.read(s)]
+            b.file(s, "jsonl").write_text("".join(json.dumps(e) + "\n" for e in old), encoding="utf-8")
+            f = claude.record(str(self.brain), m["native"])[0]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("".join(json.dumps({"type": k, "entrypoint": p, "timestamp": datetime.fromtimestamp(at, timezone.utc).isoformat(), "message": {"content": t}}, separators=(",", ":")) + "\n"
+                                 for k, p, at, t in (("user", "cli", 500, "before the page"), ("user", "sdk-cli", 1001, "say one"), ("user", "cli", 2000, "in between"), ("assistant", "cli", 2001, "yes"), ("user", "sdk-cli", 3001, "say two"),
+                                                     ("user", "cli", 4000, "at the end"))), encoding="utf-8")
+            b.set(s, at=3010, mark=f.stat().st_size, seen=self.c.follow.sign(m))  # 0.49.1 looked here already
+            look = self.c.follow
+            self.c.ending.clear()
+            for _ in range(2):
+                look.look()
+            new = [(e.get("text") or e.get("add"), e.get("place"), e["at"]) for e in b.read(s, old[-1]["n"])]
+            self.assertEqual(new, [("in between", end, 2000), ("yes", end, 2001), ("at the end", None, 4000)])
+            self.assertEqual((m["at"], m["filled"]), (4000, True))
+            self.c.ending.set()
 
     def testTheOthers(self):
         talk, f = [], Path(self.tmp.name) / "talk"

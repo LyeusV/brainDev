@@ -2,6 +2,14 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.49.2 (2026-12-29)
+
+Update with `brain update`.
+
+Fixed:
+- **What you said in a terminal before 0.49.1** in a session of the page now comes too, also when the page went on with the session afterwards: it stands at the place where it was said (Claude Code; Codex and Antigravity do not tell when something was said).
+- A session that got such messages keeps its place in the list, by when something was last said in it.
+
 ## 0.49.1 (2026-12-29)
 
 Update with `brain update`.

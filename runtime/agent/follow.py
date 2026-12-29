@@ -3,7 +3,8 @@
 Whether there is something: the agent's own file of the session changed. Claude's says of each line which program wrote it; it is read on from
 where the last look ended. Codex and Antigravity are asked for the whole talk; what the page knows is found in it by the user's messages.
 In the session: seen (its file at the last look), mark (Claude: bytes, the others: messages read so far), upTo (our number then), tail (how
-much of the last text)."""
+much of the last text), filled (what was said there before the page looked is in too). What is older than something the page has says after which
+number it belongs (place): the journal only grows, the page puts it there."""
 
 import threading
 import time
@@ -15,7 +16,7 @@ from core import hookSafe
 EVERY = 3  # seconds
 QUIET = 6  # seconds a file does not change before a program is started to read it
 PATIENCE = 15  # seconds a message of the page waits for this at most
-MOST = 200  # entries at once
+MOST = 2000  # entries at once
 
 
 class Follow:
@@ -40,6 +41,9 @@ class Follow:
                 out += [0, 0]
         return out if any(out) else None
 
+    def known(self, m: dict, s: list) -> bool:
+        return s == m.get("seen") and bool(m.get("filled") or not hasattr(self.driver(m["agent"]), "since"))
+
     # ---- when ----
     def tick(self) -> None:
         if time.monotonic() - self.at >= EVERY and not (self.thread and self.thread.is_alive()):
@@ -53,7 +57,7 @@ class Follow:
                 return
             try:
                 s = self.sign(m)
-                if s is None or s == m.get("seen") or m["id"] in self.c.jobs:
+                if s is None or self.known(m, s) or m["id"] in self.c.jobs:
                     continue
                 if not hasattr(self.driver(m["agent"]), "since"):
                     was = self.still.get(m["id"])
@@ -95,12 +99,19 @@ class Follow:
     # ---- what ----
     def take(self, m: dict, s: list) -> None:
         with self.one:
-            if s == m.get("seen") or not folders.allowed(self.c.brain, m["cwd"]):
+            if self.known(m, s) or not folders.allowed(self.c.brain, m["cwd"]):
                 return
             d, new, now, last = self.driver(m["agent"]), [], {}, m["last"]
             try:
                 if hasattr(d, "since"):
-                    new, now["mark"] = d.since(m["cwd"], m["native"], m.get("mark"), m["at"])
+                    page = self.c.book.read(m["id"])
+                    if m.get("filled"):
+                        new, now["mark"] = d.since(m["cwd"], m["native"], m.get("mark"), m["at"])
+                    else:
+                        new, now["mark"] = d.since(m["cwd"], m["native"], None, page[0]["at"] - 1 if page else 0)
+                        there = {e.get("id") or (e.get("text"), e["at"]) for e in page if e.get("there") or str(e.get("id")).startswith("there")}
+                        new, now["filled"] = [x for x in new if (x[2] if x[0] == "text" else (x[1], x[3])) not in there], True
+                    new = placed(new, page)
                 elif m.get("mark") is not None or s[1] // 10**9 > m["at"] + 60:
                     new, now = beyond(d.history(m["cwd"], m["native"], 1 << 30), self.c.book.read(m["id"], m.get("upTo", 0)), m.get("mark"), m.get("tail", 0))
             except Exception as e:  # noqa: BLE001  at its next change again, from the same place
@@ -111,10 +122,23 @@ class Follow:
                     return  # the page works in it again: later
                 if new and m.get("routine") and not m.get("talked"):
                     now["talked"] = True
-                for kind, text, ident, at in new[-MOST:]:
-                    when = {"at": at} if at else {}
+                was = m["at"]
+                for kind, text, ident, at, *place in new[-MOST:]:
+                    when = {**({"at": at} if at else {}), **({"place": place[0]} if place else {})}
                     self.c.book.add(m["id"], kind, **({"text": text, "old": True, "there": True} if kind == "user" else {"id": ident, "add": text}), **when)
+                if new and all(x[3] for x in new):  # the list goes by when something was said, not by when it was found
+                    now["at"] = max(was, *(x[3] for x in new))
                 self.c.book.set(m["id"], seen=s, upTo=m["last"], **now)
+
+
+def placed(new: list, page: list) -> list:
+    """Each that is older than something of the page with the number it comes after."""
+    own = [(e["at"], e["n"]) for e in page if not e.get("there") and not str(e.get("id")).startswith("there")]
+    out = []
+    for x in new:
+        n = next((n for at, n in reversed(own) if at <= x[3]), 0)
+        out.append((*x, n) if own and x[3] and n < own[-1][1] else x)
+    return out
 
 
 def same(text: str, e: dict) -> bool:

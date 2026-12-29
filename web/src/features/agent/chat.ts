@@ -4,7 +4,7 @@ export type Choice = { id: string; name?: string; kind: "allow" | "always" | "de
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
 export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "file" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean; there?: boolean };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean; there?: boolean; place?: number };
 /** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
 export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 
@@ -13,12 +13,16 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
   const out = [...items];
   const find = (k: string, id: string) => { for (let n = out.length - 1; n >= 0; n--) if (out[n].k === k && out[n].id === id) return n; return -1; };
   const change = (n: number, now: Partial<Item>) => { if (n >= 0) out[n] = { ...out[n], ...now }; };
+  const put = (x: Item) => {  // place: found later than it was said, it belongs after the entry with that number
+    const at = x.place === undefined ? -1 : out.findIndex((y) => (y.place ?? Number(y.key)) > x.place!);
+    if (at < 0) out.push(x); else out.splice(at, 0, x);
+  };
   for (const e of entries) {
     const { n, at, t, add, from, ...more } = e, key = String(from ?? n);  // from: the server put some pieces together; the key is the same either way
     if (t === "text" || t === "think") {
       const there = find(t, e.id);
       if (there >= 0) change(there, { text: out[there].text + (add ?? "") });
-      else out.push({ key, k: t, at, id: e.id, text: add ?? "" });
+      else put({ key, k: t, at, id: e.id, text: add ?? "", ...(e.place === undefined ? {} : { place: e.place }) });
     } else if (t === "toolEnd") change(find("tool", e.id), { ok: !!e.ok, out: e.out ?? "" });
     else if (t === "answered") change(find("ask", e.id), { answered: { by: e.by ?? "", say: e.say ?? "" } });
     else if (t === "back") { const was = out.findIndex((x) => x.k === "user" && x.order === e.order); if (was >= 0) out.splice(was, 1); }  // it waits again
@@ -28,7 +32,7 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
       else out.push({ key, k: "changed", at, id: e.id, changed: files, all: e.all });
     } else if (t === "file") {  // told once, also when its computer was cut off in between
       if (find("file", e.id) < 0) out.push({ ...more, key, k: "file", at } as Item);
-    } else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key, k: t as Item["k"], at } as Item);
+    } else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) put({ ...more, key, k: t as Item["k"], at } as Item);
   }
   return out;
 }
