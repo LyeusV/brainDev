@@ -384,13 +384,13 @@ class Connector:
         return [(at, x) for at, x in found if x and not routines.nothing(x)][-routines.TOLD:]
 
     def answer(self, ident: str) -> str:
-        """The last text of the first turn."""
+        """What a routine said last, before the user wrote on in it."""
         texts, begun = {}, False
         for e in self.book.read(ident):
             if e["t"] == "user" and not e.get("now"):
-                if begun:
+                if begun and not e.get("auto"):
                     break
-                begun = True
+                texts, begun = {}, True
             elif e["t"] == "text":
                 texts[e["id"]] = texts.pop(e["id"], "") + e.get("add", "")
         return [*texts.values()][-1].strip() if texts else ""

@@ -37,7 +37,9 @@ class TestTimes(A.unittest.TestCase):
     def testCommandsAndTools(self):
         rule = {**R, "commands": ["gh run list"], "may": ["claude.ai Gmail", "Files/read", "web"]}
         for command, ok in (("gh run list", 1), ("gh run list --limit 5", 1), ("gh run listen", 0), ("gh run", 0), ("gh run list; rm x", 0), ("gh run list && x", 0), ("gh run list $(x)", 0),
-                            ("gh run list `x`", 0), ("gh run list\nx", 0), ("gh run list > a", 0), ("x gh run list", 0), (None, 0)):
+                            ("gh run list `x`", 0), ("gh run list\nx", 0), ("gh run list > a", 0), ("x gh run list", 0), (None, 0), ("gh run list --jq '.[] | select(.x==\"a\") | \"\\(.b)\"'", 1),
+                            ("gh run list 'a' ; rm 'b'", 0), ("gh run list \"a'b\" ; rm 'c\"", 0), ("gh run list \\' ; rm x '", 0), ("gh run list 'a", 0), ("gh run list 'a\u2019 ; rm x \u2018b'", 0),
+                            ("gh run list \"a b\"", 1), ("gh run list 'a' \"$(x)\"", 0), ("gh run list '\n'", 0)):
             self.assertEqual(routines.runs(rule, command), bool(ok), command)
         for server, tool, ok in (("claude_ai_Gmail", "search", 1), ("Files", "read", 1), ("Files", "delete", 0), ("web", "x", 0), ("Gmail", "search", 0)):
             self.assertEqual(routines.allows(rule, server, tool), bool(ok), (server, tool))
@@ -139,6 +141,15 @@ class TestRoutines(Base):
         with mock.patch.object(routines, "LONGEST", 0):  # and what never ends is ended
             self.assertEqual((self.ended(s["id"])[-1]["how"], self.ended(s["id"])[-1]["error"]), ("failed", "tooLong"))
         self.until(lambda: ("failed", "News") in self.notices())
+
+    def testTheClockWasWrong(self):
+        self.run_()
+        self.on()
+        self.c.routines.set("news", seen="2031-01-01T09:00")
+        self.until(lambda: self.c.routines.all["news"]["seen"] == "2026-12-27T09:00")
+        self.assertEqual(self.c.runs("news"), [])
+        Clock.at = DAY + timedelta(hours=1)
+        self.ran()
 
     def testNothingToTell(self):
         self.run_()
@@ -327,6 +338,7 @@ class TestReset(Base):
             self.give("routineNow", text="news", routine={**R, "text": f"limit {int(A.time.time()) + 2}"})
             s = self.until(lambda: self.c.runs("news"))[0]
             self.assertIn("[deny]", self.text(self.ended(s["id"], 2)))
+            self.assertIn("[deny]", self.c.answer(s["id"]))
 
 
 class TestPanel(Base):

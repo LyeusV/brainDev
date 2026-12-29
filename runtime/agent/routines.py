@@ -105,6 +105,8 @@ class Routines:
         out = []
         for r in self.all.values():
             at = latest(r, now) if r["on"] else None
+            if at and r.get("seen", "") > stamp(now + timedelta(days=1)):  # the clock was wrong and is right again
+                self.set(r["key"], seen=stamp(at))
             if at and stamp(at) > r.get("seen", ""):
                 out.append((r, stamp(at), (now - at).total_seconds() <= LATE))
         return out
@@ -143,7 +145,7 @@ def prompt(q: dict, told: list[tuple[int, str]]) -> str:
 def allowed(rule: dict) -> str:
     servers = [x for x in rule["may"] if x != WEB]
     return ("You may read files" + (", change files in this folder" if rule["writes"] else "") + (", use the web" if WEB in rule["may"] else "")
-            + (f", use these MCP servers or tools: {', '.join(servers)}" if servers else "") + (f", run commands that begin with: {'; '.join(rule['commands'])}" if rule["commands"] else "") + ".")
+            + (f", use these MCP servers or tools: {', '.join(servers)}" if servers else "") + (f", run commands that begin with: {'; '.join(rule['commands'])} (one plain command each time: no pipe, no redirect, no loop, no variable)" if rule["commands"] else "") + ".")
 
 
 def nothing(answer: str) -> bool:
@@ -151,8 +153,12 @@ def nothing(answer: str) -> bool:
 
 
 def runs(rule: dict, command) -> bool:
-    """One command that begins like one of the list, with nothing behind or inside it."""
-    return isinstance(command, str) and not re.search(r"[;&|<>$`(){}\r\n]", command) and any(f"{command.strip()} ".startswith(f"{x} ") for x in rule["commands"])
+    """One command that begins like one of the list, with nothing behind or inside it. What stands between two ' is only text for Bash and
+    PowerShell, as long as nothing else there can turn a quote around (" \\ and, for PowerShell, the quotes of a text processor)."""
+    if not isinstance(command, str) or re.search("[\r\n\0\u2018-\u201f]", command) or not any(f"{command.strip()} ".startswith(f"{x} ") for x in rule["commands"]):
+        return False
+    bare = re.sub("'[^']*'", "", command)
+    return not re.search(r"[;&|<>$`(){}']" if bare == command else r"[;&|<>$`(){}'\"\\]", bare)
 
 
 def allows(rule: dict, server: str, tool: str) -> bool:

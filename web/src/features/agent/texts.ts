@@ -25,7 +25,7 @@ export const texts = {
     "error.notApproved": "This device is not approved for that computer (any more): Settings > Devices", "error.tooOld": "It waited longer than 7 days, or agents were switched off there in between", "error.diskFull": "The server's disk is nearly full", "error.noAgent": "This agent is not there on the computer",
     "error.noFolder": "Agents may not work in this folder: brain agent folder add <path>", "error.noSession": "The session is not there any more", "error.noMode": "The agent does not know this permission mode", "error.tooLate": "Too late: it is on its way or answered already",
     "error.works": "The agent works on it now: stop it first", "error.failed": "The computer could not do it (brain doctor shows why)",
-    "devices.log.agentWork": "gave work", "devices.log.agentSkip": "gave work WITHOUT permission questions", "devices.log.agentAnswer": "answered an agent", "devices.log.agentOpen": "opened a session of the terminal", "devices.log.agentRefused": "order refused by the computer",
+    "devices.log.agentWork": "gave work", "devices.log.agentRoutine": "switched a routine on", "devices.log.agentSkip": "gave work WITHOUT permission questions", "devices.log.agentAnswer": "answered an agent", "devices.log.agentOpen": "opened a session of the terminal", "devices.log.agentRefused": "order refused by the computer",
   },
   tr: {
     "panel.agent": "Ajanlar", "agent.new": "Yeni oturum", "agent.sessions": "Oturumlar", "agent.none": "Henüz oturum yok.", "agent.noneFound": "Uyan oturum yok.", "agent.search": "Oturumlarda ara", "agent.now.group": "Şimdi", "agent.today": "Bugün", "agent.yesterday": "Dün", "agent.isNew": "yeni cevap", "agent.off": "kapalı", "agent.on": "açık",
@@ -53,6 +53,6 @@ export const texts = {
     "error.notApproved": "Bu cihaz o bilgisayar için onaylı değil (ya da artık değil): Ayarlar > Cihazlar", "error.tooOld": "7 günden uzun bekledi ya da orada ajanlar arada kapatılıp açıldı", "error.diskFull": "Sunucunun diski dolmak üzere", "error.noAgent": "Bu ajan o bilgisayarda yok",
     "error.noFolder": "Ajanlar bu klasörde çalışamaz: brain agent folder add <yol>", "error.noSession": "Oturum artık yok", "error.noMode": "Ajan bu izin modunu tanımıyor", "error.tooLate": "Geç kaldı: yola çıktı ya da cevaplandı",
     "error.works": "Ajan şu an onun üzerinde çalışıyor: önce durdur", "error.failed": "Bilgisayar bunu yapamadı (nedeni brain doctor'da)",
-    "devices.log.agentWork": "iş verdi", "devices.log.agentSkip": "izin SORULMADAN çalışan iş verdi", "devices.log.agentAnswer": "ajana cevap verdi", "devices.log.agentOpen": "terminaldeki bir oturumu açtı", "devices.log.agentRefused": "bilgisayar işi reddetti",
+    "devices.log.agentWork": "iş verdi", "devices.log.agentRoutine": "rutin açtı", "devices.log.agentSkip": "izin SORULMADAN çalışan iş verdi", "devices.log.agentAnswer": "ajana cevap verdi", "devices.log.agentOpen": "terminaldeki bir oturumu açtı", "devices.log.agentRefused": "bilgisayar işi reddetti",
   },
 };
