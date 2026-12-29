@@ -30,12 +30,12 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from core import fsUtil, names, paths, settings
+from core import fsUtil, lock, names, paths, settings
 from core.sections import blockSpan
 from install import update
 from memory import cardReminder, cards, corrections
 from safety import textClean
-from tasks import planItems
+from tasks import planItems, repeats
 from undo import journal
 
 BRAIN = paths.ROOT
@@ -631,6 +631,10 @@ def main() -> None:
                 cards.archive(BRAIN, written=written)
         except (OSError, ValueError, AttributeError):
             pass  # never break session start
+        try:  # what comes again today goes into the plan before it is shown
+            written += [BRAIN / rel for rel in repeats.bring(BRAIN)]
+        except (OSError, ValueError, lock.Busy):
+            pass
         try:  # the archive's writes are no session's work, also not for a session already open (card reminder)
             cardReminder.recordWrites(written)
         except (OSError, ValueError):

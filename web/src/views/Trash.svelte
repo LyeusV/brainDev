@@ -56,7 +56,7 @@
         <li class="row wrap">
           <div class="grow">
             <div class:path={!item.item} class="name">{item.item || item.path}</div>
-            <div class="small muted">{#if item.item}{t("trash.planItem", { day: item.day }) + " · "}{/if}{t("trash.when", { when: deleted(item.stamp) })}{#if !item.item} · {size(item.size)}{/if}</div>
+            <div class="small muted">{#if item.item}{(item.path === "plans/repeats.item.md" ? t("plans.repeat") : t("trash.planItem", { day: item.day })) + " · "}{/if}{t("trash.when", { when: deleted(item.stamp) })}{#if !item.item} · {size(item.size)}{/if}</div>
           </div>
           {#if !readOnly}
             <button class="btn small" onclick={() => restore(item)}>{t("trash.restore")}</button>

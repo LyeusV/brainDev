@@ -8,9 +8,9 @@ import json
 import re
 from datetime import timedelta
 
-from core import fsUtil, names
+from core import features, fsUtil, names
 from core.sections import closed
-from tasks import planItems
+from tasks import planItems, repeats
 from tasks import tasks as taskNotes
 from tasks.planItems import addLines
 from trash import trash
@@ -74,9 +74,27 @@ def older(store, days: dict) -> list[dict]:
     return [d for d in fsUtil.sideBySide(look, list(days.items())) if d]
 
 
+def monthOf(store, month: str) -> dict:
+    """The days of one month, for the calendar: those before what the page has already."""
+    if day(f"{month}-01") is None:
+        raise PanelError(400, "badInput")
+    out = []
+    for path in sorted((store.brain / "plans").glob(f"plan-{month}-*.md")):
+        if not (when := names.dayOf(path.name, "plans")) or not day(when):
+            continue
+        rel = names.dayRel("plans", when)
+        try:
+            out.append({"day": when, "path": rel, "items": itemsOf(store.read(rel))})
+        except (OSError, NotAllowed):
+            out.append({"day": when, "path": rel, "items": [], "busy": True})
+    return {"month": month, "days": out}
+
+
 def data(store, query: dict) -> dict:
-    """days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
+    """repeats: what comes again (tasks/repeats.py); remind: a notice before an item is possible. ?month=: only monthOf. days: today first, then later days (soonest first), then earlier ones (newest first); each with every item,
     done ones too (they stay, ticked). older: what is not done of the days before those (more than DAYS ago). `open`: items not done; `rest`: moveOpen has something to move; `busy`: cannot be read now."""
+    if query.get("month"):
+        return monthOf(store, str(query["month"]))
     today = f"{store.today():%Y-%m-%d}"
     days = {today: {"day": today, "path": names.dayRel("plans", today), "items": []}}
     known, since = planDays(store), f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
@@ -96,8 +114,87 @@ def data(store, query: dict) -> dict:
     order = [days[today]] + sorted((d for d in days.values() if d["later"]), key=lambda d: d["day"]) \
         + sorted((d for d in days.values() if d["day"] < today), key=lambda d: d["day"], reverse=True)
     old = older(store, {d: rel for d, rel in known.items() if d < since})
-    return {"today": today, "days": order, "older": old, "openCount": sum(d["open"] for d in order) + sum(len(d["items"]) for d in old),
-            "projects": taskNotes.projects(store.brain)}
+    return {"today": today, "since": since, "days": order, "older": old, "openCount": sum(d["open"] for d in order) + sum(len(d["items"]) for d in old),
+            "projects": taskNotes.projects(store.brain), "repeats": again(store), "remind": features.isOn(store.brain, "notify")}
+
+
+def again(store) -> list[dict]:
+    try:
+        return [r.data() for r in repeats.read(store.brain)]
+    except OSError:  # held by another program: the plans still show
+        return []
+
+
+def repeatOf(body: dict, was: repeats.Repeat | None = None) -> repeats.Repeat:
+    """What the page sends of one that comes again: {key, text, every, day, remind}."""
+    key, text, every, first, remind = (body.get(k) for k in ("key", "text", "every", "day", "remind"))
+    if not isinstance(key, str) or not repeats.KEY.fullmatch(key) or every not in repeats.EVERY or day(first) is None \
+            or remind is not None and (type(remind) is not int or not 0 <= remind <= 366):
+        raise PanelError(400, "badInput")
+    return repeats.Repeat(key, every, f"{day(first):%Y-%m-%d}", oneLine(text), remind, *((was.skip, was.checked, was.notes) if was else ()))
+
+
+def addRepeat(store, body: dict) -> dict:
+    """Comes again from body.day on; what is before today is past, a first day today is in the plan at once."""
+    new = repeatOf(body)
+    new.checked = f"{store.today() - timedelta(days=1):%Y-%m-%d}"
+
+    def change(old: str) -> str:
+        if len(repeats.parse(old)) >= repeats.MAX:
+            raise PanelError(409, "tooMany")
+        return repeats.add(old, new)
+    store.update(repeats.REL, change, LOCK, repeats.START)
+    return bring(store)
+
+
+def bring(store) -> dict:
+    repeats.bring(store.brain, store.today(), lambda path, change, root, start: fsUtil.rewrite(path, change, root, start, lambda: store.journal([store.rel(path)])))
+    return data(store, {})
+
+
+def editRepeat(store, body: dict) -> dict:
+    """Its text, how often, its first day, its notice; days that are in a plan already stay as they are there."""
+    new = repeatOf(body)
+
+    def change(r: repeats.Repeat) -> repeats.Repeat:
+        same = (r.every, r.day) == (new.every, new.day)
+        return repeatOf(body, r if same else repeats.Repeat(r.key, "", "", "", checked=r.checked, notes=r.notes))
+    changeRepeat(store, body, change)
+    return bring(store)
+
+
+def changeRepeat(store, body: dict, do) -> None:
+    if not isinstance(body.get("key"), str):
+        raise PanelError(400, "badInput")
+
+    def change(old: str) -> str:
+        if not any(r.key == body["key"] for r in repeats.parse(old)):
+            raise PanelError(409, "changedMeanwhile")
+        return repeats.change(old, body["key"], do)
+    store.update(repeats.REL, change, LOCK, repeats.START)
+
+
+def skipRepeat(store, body: dict) -> dict:
+    """Not on this one day (body.on false: again on it)."""
+    if day(body.get("day")) is None:
+        raise PanelError(400, "badInput")
+    on = f"{day(body['day']):%Y-%m-%d}"
+
+    def change(r: repeats.Repeat) -> repeats.Repeat:
+        r.skip = r.skip - {on} if body.get("on") is False else r.skip | {on}
+        return r
+    changeRepeat(store, body, change)
+    return data(store, {})
+
+
+def deleteRepeat(store, body: dict) -> dict:
+    """All days to come; those in a plan already stay. It is in the trash (`trashed`)."""
+    out = {"trashed": ""}
+
+    def change(r: repeats.Repeat) -> None:
+        out["trashed"] = out["trashed"] or trash.keepText(store.brain, "plans/repeats.item.md", "\n".join(r.lines()) + "\n")
+    changeRepeat(store, body, change)
+    return {**data(store, {}), **out}
 
 
 def add(store, body: dict) -> dict:
@@ -366,4 +463,5 @@ def deleteItem(store, body: dict) -> dict:
     return {**data(store, {}), "trashed": trashed}
 
 
-ACTIONS = {"add": add, "setDone": setDone, "editItem": editItem, "moveOpen": moveOpen, "promote": promote, "deleteItem": deleteItem}
+ACTIONS = {"add": add, "setDone": setDone, "editItem": editItem, "moveOpen": moveOpen, "promote": promote, "deleteItem": deleteItem, "addRepeat": addRepeat, "editRepeat": editRepeat,
+           "skipRepeat": skipRepeat, "deleteRepeat": deleteRepeat}

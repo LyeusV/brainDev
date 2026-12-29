@@ -14,7 +14,7 @@ DELETE = re.compile(r"(?<!links)\.(unlink|rmtree|rmdir)\(|\bos\.remove\(")
 # Files that may delete: number of delete calls and why. Everything else in runtime/ must never delete;
 # a new delete call in a listed file fails too until its count is raised here (review every new one).
 ALLOW = {
-    "trash/trash.py": (4, "trash empty (user command), the shown files on the web Trash screen (user, confirmed), empty trash folders, a "
+    "trash/trash.py": (5, "trash empty (user command), the shown files on the web Trash screen (user, confirmed), empty trash folders, a "
                            "trashed plan item once its lines are back in the plan"),
     "install/deploy.py": (5, "__pycache__, empty runtime folders, trial copy, a rollback's own copy of the backup (.btRollback.tmp/)"),
     "install/swap.py": (1, "files deploy wrote that a version no longer has (changed ones are in trash/ before), an unchanged template"),

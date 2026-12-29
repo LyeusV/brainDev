@@ -1,5 +1,6 @@
 """Notifications: a phone or a computer hears that an agent finished, waits for an answer, that a new device came, that a wrong
-code was typed; also when the page is closed (Web Push). On the server: panel.py (which device wants them), push.py (sends).
+code was typed; also when the page is closed (Web Push). On the server: panel.py (which device wants them), push.py (sends),
+plans.py (what the plan reminds of).
 On the computer where the agent runs: hook.py (when), sender.py (carries it to the server)."""
 
 from pathlib import Path
@@ -15,6 +16,11 @@ HOOKS = {"claude": {"Notification": "permission_prompt|elicitation_dialog|elicit
 def tell(brain: Path, kind: str, title: str, text: str = "", **more) -> bool:
     from notify import push  # noqa: PLC0415
     return push.tell(brain, kind, title, text, **more)
+
+
+def minute(brain: Path) -> None:
+    from notify import plans  # noqa: PLC0415
+    plans.look(brain)
 
 
 def turnBegin(brain: Path, agent: str, data: dict) -> None:

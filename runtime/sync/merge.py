@@ -3,7 +3,7 @@
 combine(rel, base, ours, theirs) -> (text, other): the text for the note, and the other side's version when the two
 could not be put together (the caller saves it next to the note as a conflict copy), else None.
 
-plans/ and diary/ are merged by item, not by line: a checkbox item is known by its text and the items it stands under, so one side's tick, the other
+plans/repeats.md: by repeat (tasks/repeats.py combine). plans/ and diary/ are merged by item, not by line: a checkbox item is known by its text and the items it stands under, so one side's tick, the other
 side's new item and a deletion all hold (the git union merge used until 0.21.0 kept both versions of a changed line:
 a ticked item came back unticked, a deleted one came back). Every other note: git's own three-way merge.
 Nothing written on one side is ever dropped: an item both sides changed keeps both notes, an item one side deleted and
@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.sections import BLOCKS, cutBlocks
+from tasks import repeats
 
 DAYS = ("plans/", "diary/", "panels/done/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
@@ -315,7 +316,8 @@ def together(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[
         return theirs, None
     if rel.startswith(DAYS) and rel.endswith(".md"):
         try:
-            return byItem(*(x.decode("utf-8-sig") for x in (base or b"", ours, theirs))).encode("utf-8"), None
+            texts = [x.decode("utf-8-sig") for x in (base or b"", ours, theirs)]
+            return (repeats.combine(byItem, *texts) if rel == repeats.REL else byItem(*texts)).encode("utf-8"), None
         except UnicodeDecodeError:
             return ours, theirs
     if rel == "settings.json" and (whole := byKey(base, ours, theirs)):

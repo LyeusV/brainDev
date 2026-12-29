@@ -60,6 +60,7 @@
 | K44 | Sesli okuma ve paylaşma (0.43.0, 2026-12-29, kullanıcı): tarayıcının `speechSynthesis`'i, yalnız `localService` sesle: öbür sesler metni bir şirketin sunucusuna yollar, `private/` notu da okunabilir. Uygun ses yoksa okunmaz, söylenir. Dışarıya Markdown işaretsiz düz metin verilir (`lib/words.ts`). |
 | K45 | Not sabitleme (0.44.0, 2026-12-29, kullanıcı): `settings.json` `pinnedNotes`, son sabitlenen başta; notun metnine ve tarihine dokunulmaz (frontmatter olsaydı not "bugün değişti" görünürdü). Taşınan not dosya adından bulunur, ad tekse. Geri al yalnız açık notun o anki yazımıdır; eski sürümler sayfada gösterilmez. |
 | K46 | Sohbete dosya (0.45.0, 2026-12-29, kullanıcı): üç ajana da turun MCP sunucusuyla tek araç verilir: `giveFile` (`agent/give.py`, `bridge.py`). Klasöre ajan değil bağlayıcı bakar; dosyanın o anki kopyası alınır, sunucuya parça parça gider, sohbete ancak orada olunca düşer. Sayfada yalnız ilk baytlarından tanınan resim ve PDF açılır, gerisi sadece indirilir. Sunucuda 30 gün, hepsi en çok 2 GB. |
+| K47 | Planlarda takvim (0.46.0, 2026-12-29, kullanıcı): tekrarlar tek notta, `plans/repeats.md`; günü gelince günün planına bir kez yazılır (`tasks/repeats.py bring`: sayfanın saati ve oturum başı) ve `checked` ile işaretlenir, yani plandaki madde sıradan bir maddedir, silinince geri gelmez. Eşitleme tekrarı adıyla birleştirir. Bildirim maddenin altındaki `remind: 7 days before` satırıdır, sunucu 09:00'da söyler (`notify/plans.py`). Saat ve çok günlü madde yok. Google Takvim yok. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -100,7 +101,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
   - Yazma sırası: önce hedefler, kart dosyası en son. Ayrıştırma: `runtime/memory/cards.py`.
 
 **Diğer biçimler:**
-- `plans/`: `# YYYY-MM-DD`, `## Plan` (`- [ ]`), `## Notes`. Son 14 günün yapılmamış maddeleri oturum başında listelenir, daha eskilerin (en çok 1 yıl) yalnızca sayısı yazılır; Planlar ekranında "Daha eski" altında durur.
+- `plans/`: `# YYYY-MM-DD`, `## Plan` (`- [ ]`), `## Notes`. Son 14 günün yapılmamış maddeleri oturum başında listelenir, daha eskilerin (en çok 1 yıl) yalnızca sayısı yazılır; Planlar ekranında "Daha eski" altında durur. `plans/repeats.md`: `- monthly, 2027-01-31: Kira ^r1a2b3c` (weekly, monthly, yearly), altında `remind:`, `not on:`, `checked:`.
 - `diary/`: `## Done`, `## Notes`, `## Sessions`.
 - Proje notu: ön bilgi `status`, `started`, `reviewAt`; `- goal:`, `## Next`, `## Notes`, `## Decisions` (`- YYYY-MM-DD: decision. Why: reason.`).
 - `knowledge/index.md`: her kavram notu bir satır `- [[noteName]]: one line`. Kavram notunda `type: knowledge`, `source:`, `tags:` bulunur.

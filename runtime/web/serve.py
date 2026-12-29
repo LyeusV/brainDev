@@ -20,7 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
 
-from core import features  # noqa: E402
+from core import features, hookSafe, lock  # noqa: E402
+from tasks import repeats  # noqa: E402
 from web import control, security  # noqa: E402
 from web.app import Request, Web, maxBody  # noqa: E402
 from web.panels import overview  # noqa: E402
@@ -200,8 +201,16 @@ def main() -> int:
     web.onStop = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     folder = control.stateDir(brain)
     stopped = threading.Event()
-    again = False
+    newer = False
+
+    def again():  # what comes again today, into its plan
+        if not args.readOnly:
+            try:
+                repeats.bring(brain)
+            except (OSError, ValueError, lock.Busy) as e:
+                hookSafe.record("web.repeats", e)
     try:
+        again()
         control.writeRunning(folder, port, gate.token, args.readOnly, brain)
         if args.server:
             if access.odd:  # never the value: it may be a secret
@@ -210,15 +219,17 @@ def main() -> int:
             print(f"brain web (server): http://{args.host}:{port}/ for https://{access.host} (Cloudflare Access)")
 
             def codeWatch():
-                nonlocal again
+                nonlocal newer
                 if newCode(brain, stopped):
-                    again = True
+                    newer = True
                     server.shutdown()
             threading.Thread(target=codeWatch, daemon=True).start()
 
             def clock():  # what a switched-on part does by the time (reminders)
                 while not stopped.wait(CLOCK):
+                    again()
                     features.call(brain, "panel", "minute")
+                    features.call(brain, "notify", "minute")
                     features.dropUnused(brain)
             threading.Thread(target=clock, daemon=True).start()
         else:
@@ -228,6 +239,7 @@ def main() -> int:
 
             def watchdog():
                 while not stopped.wait(15):
+                    again()
                     if gate.idle():
                         server.shutdown()
                         return
@@ -241,7 +253,7 @@ def main() -> int:
         control.clearRunning(folder, gate.token)
         control.clearLaunchFiles(folder)
         control.removeEmpty(folder)
-    if again:
+    if newer:
         print("brain web: new code, starting again")
         BUSY.wait(60)
         return restart()

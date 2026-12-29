@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.45.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.46.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -115,7 +115,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
   - **Notlar:** zamana göre sade bir liste (dosya adı, ilk satır, saat); klasörler açıp kapattığın etiketler. Not bir sayfa gibi açılır, okunur ve kopyalanır; `Düzenle` ile yazılır, kendiliğinden kaydeder. Adının yanındaki iğne notu, hangi klasörler açık olursa olsun, her cihazda listenin üstünde tutar (`settings.json`). `+` ya da `n` hızlı not. Kısayollar: `n` yeni, `/` ya da `Ctrl+K` ara, `e` düzenle, `Esc` geri, `Delete` çöpe ("Geri al" ile).
   - **Sesli okuma ve paylaşma:** notun adının yanında ve ajanın biten cevabının altında iki küçük düğme. Yalnız cihazın kendi sesiyle okur, metin hiçbir şirketin sunucusuna gitmez; öyle bir ses yoksa sayfa söyler. Kod okunmaz; okurken ekran açık kalır (çoğu telefon ekran kapanınca susar). Paylaş, düz metinle telefonun Paylaş menüsünü açar (WhatsApp, mail ...); menü yoksa metin kopyalanır.
   - **Düzenleyici:** telefonda klavyenin üstünde duran araç çubuğu, notu açtığından beri yazdıkların için geri al ve ileri al (`Bitti`den sonra da), wiki link için `Ctrl+K`; yapıştırılan (`Ctrl+V`) ya da sürüklenen resim `attachments/`'a (private notta `private/attachments/`'a) gider ve notta görünür. `![[resim.png]]` ve `![[resim.png|300]]` (genişlik) Obsidian'daki gibi çalışır; `[[rapor.pdf]]` PDF'i yeni sekmede, diğer dosyaları Dosyalar ekranında açar.
-  - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir.
+  - **Planlar:** hafta şeridi ve her günün `- [ ]` maddeleri; geciken maddeler tek yerde (14 günden eskiler katlanmış), tek düğmeyle bugüne alınır; bugün bitmeyenler tek düğmeyle yarına gider (altındaki her şeyle birlikte; biten yerinde kalır); madde göreve çevrilebilir. Takvim düğmesi ayı açar: dolu günlerde nokta (kare olan: Görevler'deki son gün), dokununca o günün planı, oradan ekleme. Eklerken seçilir: her hafta, ay ya da yıl (31'i olmayan ayda son gün); Bildirimler açıksa o gün, 1, 7 ya da 15 gün önceden haber (09:00'da). Tekrar edenin tek günü ya da hepsi silinebilir.
   - **Görevler:** büyük işler, her biri kendi notu; sütunlar: yapılacak, aktif, bekliyor, engelli, bitti.
   - **Dosyalar:** bütün beyin bir klasör ağacı; metin dosyaları düzenlenir, resim ve PDF açılır.
   - **Yakala:** link, metin ya da dosya (her biri en çok 20 MB), telefondan da; `inbox/` ya da `private/inbox/`'a. Fotoğraf göndermeden önce, listede ve kartında görünür; herhangi bir resme dokununca büyür. Sayfa Android'e uygulama olarak yüklüyse (sunucudaki web) brain telefonun Paylaş menüsündedir: paylaştığın şey burada açılır, tek dokunuşla bunun yerine bir ajan oturumuna gider.
@@ -168,7 +168,7 @@ brain/
 ├── AGENTS.md, CLAUDE.md     talimatlar (CLAUDE.md yalnız @AGENTS.md)
 ├── inbox/ (+ .raw/)         yakalananlar; sonra işlenir
 ├── notes/                   senin serbest notların
-├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: yapılacaklar / yaşanan gün
+├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: yapılacaklar / yaşanan gün; plans/repeats.md: tekrar edenler
 ├── projects/<p>/<p>.md      proje notu (+ rules.md)
 ├── tasks/, areas/, knowledge/, resources/, attachments/, archive/
 ├── memory/                  profile, soul, rules, threads, journal
@@ -365,7 +365,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 | Hatırlama (recall) | her mesajda ajana ona uyan en çok 3 not verilir | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
 | Yeni sürüm bildirimi | günde bir kez yeni sürüme bakılır; varsa ajan söyler | `brain update --notice on` | `brain update --notice off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Kendi panelin | kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim | `brain feature on panel` | `brain feature off panel` | açık | - (beyinde `panels/`) |
-| Bildirimler | ajan işini bitirince ya da sorunca, paneldeki hatırlatmaların saati gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
+| Bildirimler | ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
 | Telefondan ajanlar | kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye sayfadan iş verir; sayfanın sunucuda olması gerekir | `brain feature on agent` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\`; sonra `brain connect <adres>` ve `brain device add` |
 | Eşitleme | bilgisayarlarını ve sunucunu kendi özel GitHub depon üzerinden aynı tutar | `brain sync init <repo>` | `brain sync off` | kapalı | beyinde `.git/`; Görev Zamanlayıcı / systemd'de bir servis |
 | Drive yedeği | beynin bir kopyası Google Drive'da (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | kapalı | Drive'da klasör |

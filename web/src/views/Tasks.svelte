@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   // Tasks: bigger jobs, each its own note (tasks/, projects/<p>/), in columns by status (phone: one under the other).
   // Enter in the top line adds one; a click opens it in TaskSheet; on a PC a card can be dragged to another status.
   import { panel } from "../lib/load.svelte";
@@ -48,6 +49,10 @@
   const startOf = (task: any, status = ""): Draft => ({ kind: "task", title: task.title, notes: task.description ?? "", date: task.due || "",
     status: status || task.status, project: task.project || "", doneWhen: task.doneWhen || "", proof: "", was: task.status });
   function openTask(task: any, status = "") { sheet = { task, start: startOf(task, status) }; }
+  $effect(() => {  // #tasks/<file>: from the calendar
+    const task = nav.arg && (p.data?.tasks ?? []).find((x: any) => x.path === nav.arg);
+    if (task) untrack(() => { nav.arg = ""; history.replaceState(history.state, "", "#tasks"); openTask(task); });
+  });
   const fileOf = (x: any) => x.path.slice(x.path.lastIndexOf("/") + 1);
   async function saveSheet(d: Draft): Promise<boolean> {
     const { task, start, gone } = sheet!;

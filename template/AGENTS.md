@@ -38,7 +38,7 @@ Save on your own (never ask, pick the file yourself), then one line: `saved: <pa
 - Fact about the user (who, goals, tools, preferences): `memory/profile.md`.
 - Correction or "do it this way": one line in `memory/rules.md` (project-only: `projects/<name>/rules.md`): `- rule. Why: reason.` (`Why: unknown` if not said); same correction again: add ` [permanent]`. Max 35 rules.
 - Unfinished topic: `memory/threads.md`, `### <topic>`, `Status: <state> (YYYY-MM-DD)`, `Next step: <step>`; when done move it under `## Closed`.
-- Plan or todo for a day: `plans/plan-YYYY-MM-DD.md`. What happened: `diary/diary-YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
+- Plan or todo for a day: `plans/plan-YYYY-MM-DD.md` (comes again: a line in `plans/repeats.md`: `- monthly, 2027-01-31: Pay the rent`, also weekly, yearly; a notice: under either `  - remind: 7 days before`). What happened: `diary/diary-YYYY-MM-DD.md`. Loose idea: `inbox/`. Project info: `projects/<name>/<name>.md`. Learned: `knowledge/`. Reference: `resources/`. New notes start from `templates/<kind>.md`.
 - Person: one note each, `areas/people/<name>.md`. Never write health, intimate, political or financial details.
 - User says undo a session's changes: `python <brain>/.brain/brain.py undo [<session>]` shows them; after the user's yes add `--apply`.
 - User says archive or trash a project: `python <brain>/.brain/brain.py unlink <name> --archive` (or `--trash`).

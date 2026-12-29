@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import fsUtil, names
-from tasks import planItems
+from tasks import planItems, repeats
 
 TRASH = "trash"
 
@@ -53,6 +53,10 @@ def keepText(brain: Path, rel: str, text: str) -> str:
 
 def putItemBack(brain: Path, rel: str, f: Path) -> str | None:
     """rel is a deleted plan item: its lines go back into that day's plan; the plan's path. None: an ordinary file."""
+    if repeats.TRASHED.match(rel):
+        out = repeats.putBack(brain, fsUtil.readNote(f))
+        fsUtil.unlink(f)
+        return out
     m = planItems.TRASHED.match(rel)
     if not m:
         return None
@@ -149,8 +153,12 @@ def entries(brain: Path) -> list[dict]:
             text = planItems.ITEM.match(fsUtil.readNote(f).split("\n")[0]) if item else None
         except OSError:  # held by another program: listed by its name
             text = None
+        try:
+            again = repeats.parse(fsUtil.readNote(f).replace("\r\n", "\n")) if repeats.TRASHED.match(rel) else []
+        except OSError:
+            again = []
         out.append({"id": f"{stamp}/{rel}", "stamp": stamp, "path": rel, "size": st.st_size, "modified": st.st_mtime,
-                    "item": text.group(4) if text else "", "day": item.group(1) if item else ""})
+                    "item": text.group(4) if text else again[0].text if again else "", "day": item.group(1) if item else again[0].day if again else ""})
     return out
 
 

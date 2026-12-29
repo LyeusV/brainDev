@@ -61,3 +61,17 @@ test("a delete the server refused: the thing is shown again, as it is there", ()
   assert.equal(overlay("tasks", data, [act("tasks", "trashTask", { path: "tasks/a.md" }, no)]).tasks.length, 1);
   assert.equal(overlay("tasks", data, [act("tasks", "trashTask", { path: "tasks/a.md" })]).tasks.length, 0);
 });
+
+test("what comes again: added, changed, left out on a day and deleted before it is sent; the changes of one keep together", () => {
+  const act = (id: string, action: string, body: any) => ({ id, kind: "act", panel: "plans", action, body, text: "x", at: "2026-12-29T09:00:00Z" }) as any;
+  const add = act("1", "addRepeat", { key: "ra", text: "Rent", every: "monthly", day: "2026-12-31", remind: 7 });
+  const edit = act("2", "editRepeat", { key: "ra", text: "House rent", every: "monthly", day: "2026-12-31", remind: null });
+  const skip = act("3", "skipRepeat", { key: "ra", day: "2027-01-31" });
+  const given = { today: "2026-12-29", days: [], older: [], repeats: [] };
+  const [r] = overlay("plans", given, [add, edit, skip]).repeats;
+  assert.deepEqual([r.text, r.remind, r.skip, r.checked, r.waits], ["House rent", null, ["2027-01-31"], "2026-12-28", true]);
+  assert.deepEqual(overlay("plans", given, [add, edit, skip, act("4", "skipRepeat", { key: "ra", day: "2027-01-31", on: false })]).repeats[0].skip, []);
+  assert.equal(overlay("plans", given, [add, edit, act("4", "deleteRepeat", { key: "ra" })]).repeats.length, 0);
+  const known = { ...given, repeats: [{ ...r, waits: false }] };
+  assert.equal(overlay("plans", known, [{ ...act("4", "deleteRepeat", { key: "ra" }), refused: "changedMeanwhile" }]).repeats.length, 1);  // refused: it is still there
+});

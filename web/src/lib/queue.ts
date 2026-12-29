@@ -183,13 +183,15 @@ export function hold(on: boolean, run = onHeld): void { held = on; onHeld = run;
 export const isFresh = (id: string): boolean => fresh.has(id);
 
 /** It takes something away, and the server refused: the thing is still there (the screens show it again). */
-export const isStillThere = (x: Item): boolean => !!x.refused && x.kind === "act" && ["trash", "trashTask", "deleteItem"].includes(x.action!);
+export const isStillThere = (x: Item): boolean => !!x.refused && x.kind === "act" && ["trash", "trashTask", "deleteItem", "deleteRepeat"].includes(x.action!);
 
 /** What an item stands on: the ids of those before it in the line. held: those are not refused, only late; then the order counts too. */
 function under(item: Item, before: Item[], held = false): string[] {
-  const path = item.body?.path, of = item.body?.of ?? item.body?.itemId;
-  return before.filter((x) => !isStillThere(x) && (held || !otherRow(item, x)) && (x.id === of || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
+  const path = item.body?.path, of = item.body?.of ?? item.body?.itemId, key = repeatOf(item);
+  return before.filter((x) => !isStillThere(x) && (held || !otherRow(item, x)) && (x.id === of || (!!key && repeatOf(x) === key) || (!!path && (makes(x) === path || x.body?.path === path)))).map((x) => x.id);
 }
+/** The repeating plan item it is about. */
+const repeatOf = (x: Item): string => (x.panel === "plans" && x.action!.endsWith("Repeat") ? x.body.key : "");
 /** Two changes of a panel, each on a row of its own: the one goes when the other is refused. */
 const otherRow = (a: Item, b: Item): boolean => [a, b].every((x) => x.panel === "panel" && x.action === "edit" && !x.big)
   && (a.body.do === "front" ? b.body.key !== a.body.key : ![a.body.line, a.body.text].some((x) => x && [b.body.line, b.body.text].includes(x)));
@@ -226,7 +228,8 @@ function change(id: string, now: Partial<Item>): void {
 
 /** A delete of something that was made here and never sent: what makes it. */
 function neverSent(item: Item, items: Item[]): Item | undefined {
-  if (item.kind !== "act" || !["deleteItem", "trashTask", "trash"].includes(item.action!)) return undefined;
+  if (item.kind !== "act" || !["deleteItem", "trashTask", "trash", "deleteRepeat"].includes(item.action!)) return undefined;
+  if (item.action === "deleteRepeat") return items.find((x) => x.action === "addRepeat" && !x.tried && repeatOf(x) === repeatOf(item));
   let of = item.body.of, path = item.body.path;
   for (const x of [...items].reverse()) {
     if (x.id !== of && !(path && makes(x) === path)) continue;
@@ -244,7 +247,7 @@ export function putBack(items: Item[]): void {
 
 /** With "use without a connection" off (offline.ts) only new texts wait here, as they always did: a change of what is there
  *  is done now or not at all (one whose file is held there does wait: a part of it may be done), and no file is written on this device. */
-const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask"].includes(x.action!) : x.kind !== "file");
+const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask", "addRepeat"].includes(x.action!) : x.kind !== "file");
 
 /** Send one new item. saved, out: the server's answer; queued: it waits here; refused: it stays here, marked. Throws when
  *  it was not sent and this browser cannot keep it: the text is only with the caller. */

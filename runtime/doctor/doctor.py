@@ -35,6 +35,7 @@ from memory import cards
 from safety import secretScan
 from safety.textClean import neutralize
 from search import index
+from tasks import repeats
 from trash import trash
 
 FOLDERS = ["inbox", "plans", "diary", "projects", "areas", "knowledge", "resources", "attachments", "archive", "templates",
@@ -516,7 +517,7 @@ def checkNames(d: Doctor) -> None:
         if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
             d.add("warn", f"name with space or special character: {n.rel}")
         if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix.lower() == ".md" \
-                and not names.dayOf(n.path.name, n.parts[0]):
+                and not names.dayOf(n.path.name, n.parts[0]) and n.rel != repeats.REL:
             d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
 

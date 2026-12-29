@@ -2,6 +2,17 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.46.0 (2026-12-29)
+
+Update with `brain update`.
+
+Update with `brain update`.
+
+New:
+- **Calendar in Plans:** the calendar button beside the week opens the month, with a dot on the days that have something and the due dates of Tasks. A touch shows a day and adds to it.
+- **What comes again:** when adding, choose every week, month or year. It stands in its day's plan when the day comes; one day or all can be deleted. Kept in one note, `plans/repeats.md`, where agents can write too.
+- **Notices for plan items:** with Notifications on, choose on the day, 1, 7 or 15 days before. Off unless you choose one.
+
 ## 0.45.0 (2026-12-29)
 
 Update with `brain update`.

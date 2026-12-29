@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.45.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.46.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -115,7 +115,7 @@ The downloaded folder is not needed afterwards.
   - **Notes:** a plain list by time (file name, first line, hour), folders as labels you switch on and off. A note opens like a page, for reading and copying; `Edit` writes and saves by itself. The pin beside its name keeps a note on top of the list, whichever folders are shown, on every device (`settings.json`). `+` or `n` is a quick note. Keys: `n` new, `/` or `Ctrl+K` search, `e` edit, `Esc` back, `Delete` to the trash (with "Undo").
   - **Read aloud and share:** two small buttons beside a note's name and under an agent's finished answer. Reading uses only a voice that is on the device itself, so the text goes to no company's server; without one the page says so. Code is left out, the screen stays on meanwhile (many phones fall silent when it goes off). Sharing opens the phone's Share menu (WhatsApp, mail ...) with the plain text; where there is none, the text is copied.
   - **Editor:** a toolbar above the phone's keyboard, with undo and redo for what you typed since you opened the note (also after `Done`), `Ctrl+K` for a wiki link; a picture pasted (`Ctrl+V`) or dropped goes to `attachments/` (of a private note: `private/attachments/`) and shows in the note. `![[picture.png]]` and `![[picture.png|300]]` (width) work as in Obsidian; `[[report.pdf]]` opens the PDF in a new tab, any other file on the Files screen.
-  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task.
+  - **Plans:** the `- [ ]` items of each day with a week strip; late items in one place (those over 14 days old folded in), moved to today with one button; what is not done today goes to tomorrow with one button (with everything under it; what is done stays); an item can become a task. The calendar button opens the month: a dot on days with something on them (a square one: a due date of Tasks), a touch shows the day and adds to it. When adding: every week, month or year (the 31st in a short month: its last day), and with Notifications on a notice on the day, 1, 7 or 15 days before (told at 09:00). Of what repeats, one day or all can be deleted.
   - **Tasks:** bigger work, one note each, in columns: to do, active, waiting, blocked, done.
   - **Files:** the whole brain as a folder tree; text files can be edited, pictures and PDFs open.
   - **Capture:** a link, a text or files (20 MB each), from the phone too, into `inbox/` or `private/inbox/`. A photo shows before you send it, in the list and in its card; a tap on any picture shows it large. With the page installed as an app on Android (server mode), brain is in the phone's Share menu: what you share opens here, and one tap sends it to an agent's session instead.
@@ -168,7 +168,7 @@ brain/
 ├── AGENTS.md, CLAUDE.md     instructions (CLAUDE.md only holds @AGENTS.md)
 ├── inbox/ (+ .raw/)         captures, sorted later
 ├── notes/                   your own free notes
-├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: to do / what happened
+├── plans/, diary/           plan-YYYY-MM-DD.md / diary-YYYY-MM-DD.md: to do / what happened; plans/repeats.md: what comes again
 ├── projects/<p>/<p>.md      project note (+ rules.md)
 ├── tasks/, areas/, knowledge/, resources/, attachments/, archive/
 ├── memory/                  profile, soul, rules, threads, journal
@@ -359,7 +359,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 | Recall | with each message the agent gets up to 3 notes that fit it | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
 | New version notice | once a day a look for a new version; the agent tells you when there is one | `brain update --notice on` | `brain update --notice off` | on | `%LOCALAPPDATA%\brain\update.json` |
 | Your own panel | a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar | `brain feature on panel` | `brain feature off panel` | on | - (`panels/` in the brain) |
-| Notifications | your phone tells you when an agent is done or asks, and of the reminders in your panel; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
+| Notifications | your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
 | Agents from the phone | gives Claude Code, Codex and Antigravity on your own computers work from the page; needs the web page on a server | `brain feature on agent` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\`; then `brain connect <address>` and `brain device add` |
 | Sync | keeps your computers and the server the same over your own private GitHub repo | `brain sync init <repo>` | `brain sync off` | off | `.git/` in the brain; a service in Task Scheduler / systemd |
 | Drive backup | a copy of the brain in Google Drive (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | off | a folder in Drive |

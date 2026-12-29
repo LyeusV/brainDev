@@ -1,6 +1,7 @@
 <script lang="ts" module>
-  export type Draft = { kind: "item" | "task"; title: string; notes: string; date: string; status: string; project: string;
-    doneWhen: string; proof: string; was?: string };  // was: the task's status on disk (a drag to Done opens as done)
+  // every, remind: of a repeat (kind "repeat"), and the notice before it; remind also of a plan item.
+  export type Draft = { kind: "item" | "task" | "repeat"; title: string; notes: string; date: string; status: string; project: string;
+    doneWhen: string; proof: string; was?: string; every?: string; remind?: number | null };  // was: the task's status on disk (a drag to Done opens as done)
 </script>
 
 <script lang="ts">
@@ -12,10 +13,11 @@
   import { backCloses } from "../lib/nav.svelte";
   import { allKept, keep, adopt, forget, merge } from "../lib/drafts";
   import { show } from "../lib/toast.svelte";
+  import { EVERY, REMIND } from "../lib/repeats";
 
-  let { name, start, projects, today, readOnly: closedNow = false, onSave, onDelete, onClose, openNote = null }: {
+  let { name, start, projects, today, readOnly: closedNow = false, onSave, onDelete, onClose, openNote = null, canRemind = false, onSkip = null }: {
     name: string; start: Draft; projects: string[]; today: string; readOnly?: boolean;
-    onSave: (d: Draft) => Promise<boolean>; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null;
+    onSave: (d: Draft) => Promise<boolean>; onDelete: () => void; onClose: () => void; openNote?: (() => void) | null; canRemind?: boolean; onSkip?: (() => void) | null;
   } = $props();
 
   const BOARD = ["inbox", "active", "waiting", "blocked"];
@@ -122,7 +124,7 @@
       <button type="button" class="iconBtn" onclick={close} aria-label={t("close")}>
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
-      <span class="kind small muted">{start.kind === "task" ? t("taskSheet.taskNote") : t("taskSheet.planItem")}</span>
+      <span class="kind small muted">{t(start.kind === "task" ? "taskSheet.taskNote" : start.kind === "repeat" ? "plans.repeat" : "taskSheet.planItem")}</span>
       <span class="grow"></span>
       {#if !readOnly}<button class="btn" type="submit" disabled={sending || !d.title.trim()}>{sending ? t("notes.saving") : t("save")}</button>{/if}
     </header>
@@ -135,18 +137,18 @@
         placeholder={t("taskSheet.titleHint")} readonly={readOnly}></textarea>
       </label>
 
-      <label class="field">
+      {#if d.kind !== "repeat"}<label class="field">
         <span class="lbl">{t("taskSheet.notes")}</span>
         <textarea class="notes" rows="4" maxlength="4000" bind:value={d.notes} use:grow placeholder={t("taskSheet.notesHint")} readonly={readOnly}></textarea>
-      </label>
+      </label>{/if}
 
       <fieldset class="grid2" disabled={readOnly}>
         <div class="field">
-          <span class="lbl" id="dateLbl">{d.kind === "item" ? t("taskSheet.day") : t("board.due")}</span>
+          <span class="lbl" id="dateLbl">{t(d.kind === "item" ? "taskSheet.day" : d.kind === "repeat" ? "plans.firstDay" : "board.due")}</span>
           <div class="dateRow">
             <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, -1))} aria-label={t("tasks.dayBefore")}>&#8592;</button>
             <label class="dateShown"><span>{d.date || t("taskSheet.noDate")}</span>
-              <input type="date" bind:value={d.date} aria-labelledby="dateLbl" required={d.kind === "item"} /></label>
+              <input type="date" bind:value={d.date} aria-labelledby="dateLbl" required={d.kind !== "task"} /></label>
             <button type="button" class="btn ghost small" onclick={() => (d.date = shift(d.date, 1))} aria-label={t("tasks.dayAfter")}>&#8594;</button>
           </div>
           <div class="chips">
@@ -155,7 +157,22 @@
             {#if d.kind === "task"}<button type="button" class="chip" class:on={!d.date} onclick={() => (d.date = "")}>{t("taskSheet.noDate")}</button>{/if}
           </div>
         </div>
-        <label class="field">
+        {#if d.kind === "repeat"}
+          <label class="field">
+            <span class="lbl">{t("plans.repeat")}</span>
+            <select bind:value={d.every}>{#each EVERY as e}<option value={e}>{t("plans." + e)}</option>{/each}</select>
+          </label>
+        {/if}
+        {#if d.kind !== "task" && (canRemind || typeof d.remind === "number")}
+          <label class="field">
+            <span class="lbl">{t("plans.remind")}</span>
+            <select bind:value={d.remind}>
+              <option value={null}>{t("plans.remind.no")}</option>
+              {#each [...new Set([...REMIND, ...(typeof start.remind === "number" ? [start.remind] : [])])].sort((a, b) => a - b) as n}<option value={n}>{n < 2 ? t("plans.remind." + n) : t("plans.remind.n", { n })}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        {#if d.kind !== "repeat"}<label class="field">
           <span class="lbl">{t("board.status")}</span>
           <select bind:value={d.status}>
             {#if d.kind === "item"}
@@ -165,7 +182,7 @@
               {#each becomesTask ? BOARD : [...BOARD, "done", "cancelled"] as s}<option value={s}>{t("board." + s)}</option>{/each}
             {/if}
           </select>
-        </label>
+        </label>{/if}
         {#if d.kind === "task"}
           <label class="field">
             <span class="lbl">{t("board.project")}</span>
@@ -195,7 +212,8 @@
         {#if d.kind === "item" && !readOnly}<button type="button" class="btn small" onclick={() => makeTask(true)}>{t("taskSheet.makeTask")}</button>{/if}
         {#if openNote}<button type="button" class="btn ghost small" onclick={openNote}>{t("taskSheet.openNote")}</button>{/if}
         <span class="grow"></span>
-        {#if !readOnly}<button type="button" class="btn danger small" onclick={onDelete}>{t("tasks.delete")}</button>{/if}
+        {#if !readOnly && onSkip}<button type="button" class="btn ghost small" onclick={onSkip}>{t("plans.skip")}</button>{/if}
+        {#if !readOnly}<button type="button" class="btn danger small" onclick={onDelete}>{t(start.kind === "repeat" ? "plans.deleteAll" : "tasks.delete")}</button>{/if}
       </div>
       <p class="keys small muted">{t("taskSheet.keys")}</p>
     </div>

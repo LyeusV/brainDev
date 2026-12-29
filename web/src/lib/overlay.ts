@@ -3,6 +3,7 @@
 // (it is not sent yet, for the user to see) and `refused`. Pure: data in, data out; putting one on twice changes nothing more.
 import { folderOf, isStillThere, waitingPath, type Item } from "./queue";
 import { isPrivate, lateOn, plansOn } from "./kept";
+import { shift, type Repeat } from "./repeats";
 
 export type Op = Item & { fresh?: boolean };  // fresh: on its way for a moment only
 // group: it cannot be changed before it is sent (moved with others; too long for the line, so only a part of it is here).
@@ -46,10 +47,23 @@ function plans(data: any, ops: Op[]): any {
       day(b.newDay).items.push(...open.map((i: any) => ({ ...i, line: -1, ...mark(x), group: true })));
     }
   }
+  d.repeats = repeats(d.repeats ?? [], d.today, ops);
   d.older = d.older.filter((x: any) => x.items.length);
   for (const x of d.days) { x.open = x.items.filter((i: any) => !i.done).length; x.rest = x.open > 0; }
   d.openCount = [...d.days, ...d.older].reduce((n: number, x: any) => n + x.items.filter((i: any) => !i.done).length, 0);
   return plansOn(d, d.today);
+}
+
+function repeats(all: Repeat[], today: string, ops: Op[]): Repeat[] {
+  for (const x of ops) {
+    const b = x.body ?? {}, now = (do_: (r: Repeat) => Partial<Repeat>) => { all = all.map((r) => (r.key === b.key ? { ...r, ...do_(r), ...mark(x) } : r)); };
+    const { text, every, day, remind } = b;
+    if (isAct(x, "plans", "addRepeat") && !all.some((r) => r.key === b.key)) all = [...all, { key: b.key, text, every, day, remind, skip: [], checked: shift(today, -1), notes: "", ...mark(x) }];
+    else if (isAct(x, "plans", "editRepeat")) now((r) => ({ text, every, day, remind, skip: r.every === every && r.day === day ? r.skip : [] }));
+    else if (isAct(x, "plans", "skipRepeat")) now((r) => ({ skip: [...r.skip.filter((d) => d !== day), ...(b.on === false ? [] : [day])] }));
+    else if (isAct(x, "plans", "deleteRepeat")) all = all.filter((r) => r.key !== b.key);
+  }
+  return all;
 }
 
 function tasks(data: any, ops: Op[]): any {
