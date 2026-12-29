@@ -1,7 +1,7 @@
 <script lang="ts">
   // The agents of the user's computers: sessions on the left (on a phone behind a button), the open one in the middle, the text box below.
   import { onMount, untrack } from "svelte";
-  import { errorText } from "../../lib/i18n";
+  import { errorText, when } from "../../lib/i18n";
   import { recall, remember } from "../../lib/settings.svelte";
   import { show } from "../../lib/toast.svelte";
   import { t } from "../../lib/i18n";
@@ -143,8 +143,8 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
         {:else if missing}<p class="muted">{t("agent.gone")} <button class="btn small ghost" onclick={() => pick("")}>{t("agent.new")}</button></p>
         {:else if !first}<p class="muted small">{t("agent.loading")}</p>{/if}
         {#each waits as w (w.id)}
-          <div class="mine waits">{#if w.with?.length}<Pictures files={w.with} />{/if}{#if w.text}<div class="text">{w.text}{w.text.length === 300 ? "…" : ""}</div>{/if}
-            <div class="small muted">{w.refused ? t("agent.failed", { e: t("error." + w.refused) }) : t(w.held ? "agent.waits.held" : "agent.waits." + w.where)}
+          <div class="mine waits">{#if w.with?.length}<Pictures files={w.with} />{/if}{#if w.text}<div class="text">{w.auto ? t("agent.auto") : w.text}{!w.auto && w.text.length === 300 ? "…" : ""}</div>{/if}
+            <div class="small muted">{w.refused ? t("agent.failed", { e: t("error." + w.refused) }) : w.from && !w.held ? t("agent.waits.from", { at: when(w.from) }) : t(w.held ? "agent.waits.held" : "agent.waits." + w.where)}
               {#if canNow && w.where === "machine" && !w.refused}<button class="btn small ghost" disabled={going("now", w.id)} onclick={() => say("now", { order: w.id })}>{t("agent.now")}</button>{/if}
               {#if w.refused || w.where !== "server" || !w.given || !machine?.online}<button class="link" onclick={() => (w.refused ? again(w) : takeBack(id, w))}>{t(w.refused ? "agent.again" : "agent.takeBack")}</button>{/if}</div></div>
         {/each}

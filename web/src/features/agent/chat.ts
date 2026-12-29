@@ -4,7 +4,7 @@ export type Choice = { id: string; name?: string; kind: "allow" | "always" | "de
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
 export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "file" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean };
 /** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
 export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 
@@ -89,11 +89,11 @@ export function changedIn(items: Item[]): Total[] {
 /** A step's title without the folders of a path. */
 export const brief = (title: string): string => (/^(?:[a-z]:[\\/]|[\\/~.]).*$/i.test(title) && !title.includes("\n") && !/\s-|[|;&]/.test(title) ? base(title) : title);
 
-export type Waiting = { id: string; text: string; files: number; with?: { name: string; sha: string }[]; held?: boolean; refused?: string; where: "here" | "server" | "machine"; given?: boolean };
+export type Waiting = { id: string; text: string; files: number; with?: { name: string; sha: string }[]; held?: boolean; refused?: string; where: "here" | "server" | "machine"; given?: boolean; from?: number; auto?: boolean };  // from: not before then
 /** What waits for this session, oldest first: on this device, on the server, at the computer. Each once: it moves on while we look. */
 export function waitingOf(session: string, here: any[], orders: any[], queue: any[], items: Item[] = []): Waiting[] {
   const all: Waiting[] = [
-    ...queue.map((q) => ({ id: q.id, text: q.text, files: q.files ?? 0, with: q.with, held: !!q.held, where: "machine" as const })),
+    ...queue.map((q) => ({ id: q.id, text: q.text, files: q.files ?? 0, with: q.with, held: !!q.held, ...(q.from ? { from: q.from, auto: !!q.auto } : {}), where: "machine" as const })),
     ...orders.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, with: o.with, refused: o.refused ?? undefined, given: !!o.given, where: "server" as const })),
     ...here.filter((o) => o.kind === "send" && o.session === session).map((o) => ({ id: o.id, text: o.text, files: 0, with: o.with, refused: o.refused, given: !!o.sent, where: (o.sent ? "server" : "here") as Waiting["where"] }))];
   return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n && !items.some((i) => i.order === x.id));

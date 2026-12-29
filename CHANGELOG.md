@@ -2,6 +2,13 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.48.0 (2026-12-29)
+
+Update with `brain update`.
+
+New:
+- **When a limit is used up:** Settings > Agents > "Go on at the reset". A session whose limit ran out in the middle of the work goes on when the limit begins anew, with the permissions it had. Off at first. Claude Code, Codex and Antigravity.
+
 ## 0.47.0 (2026-12-29)
 
 Update with `brain update`.

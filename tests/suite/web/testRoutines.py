@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 from tests.suite.web import testAgent as A
-from agent import claude, connector, routinePanel, routines  # noqa: E402
+from agent import claude, codex, connector, reset, routinePanel, routines  # noqa: E402
 from devices import store  # noqa: E402
 
 R = {"key": "news", "name": "News", "text": "say hello there", "days": [], "time": "09:00", "agent": "claude", "model": "haiku", "effort": "", "folder": "", "writes": False, "may": [], "commands": []}
@@ -248,6 +248,85 @@ class TestOthers(Base):
         self.assertEqual((p["sandbox"], p["approvalsReviewer"]), ("read-only", "user"))
         self.assertEqual({k: v for k, v in p["config"].items() if "brainChat" not in k}, {"web_search": "disabled", "mcp_servers.disk.enabled": False,
                          "mcp_servers.mail.enabled": True, "mcp_servers.mail.enabled_tools": ["search"], "mcp_servers.mail.default_tools_approval_mode": "approve"})
+
+
+class TestReset(Base):
+    """An agent whose limit was used up goes on when it begins anew (runtime/agent/reset.py)."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(reset, "AFTER", 0)
+        p.start()
+        self.addCleanup(p.stop)
+        self.run_()
+
+    def switch(self, on=True):
+        self.assertEqual(self.ask("POST", "/api/agent/goOnAtReset", {"on": on})[1], {"goOn": on})
+
+    def waits(self, s):
+        return self.until(lambda: (x := self.state(s)) and x["state"] == "failed" and x["queue"])
+
+    def testGoesOnOnce(self):
+        self.switch()
+        with mock.patch.object(reset, "SAY", f"say again;limit {int(A.time.time()) + 3}"):  # and it is used up once more, before it did anything
+            s = self.say(f"say a;limit {int(A.time.time()) + 3}")
+            found = self.ended(s, 2)
+        self.assertEqual([(e.get("auto"), e.get("by")) for e in found if e["t"] == "user"], [(None, "Phone"), (True, "")])
+        self.assertEqual([e["how"] for e in found if e["t"] == "end"], ["failed", "failed"])
+        self.until(lambda: self.state(s)["state"] == "failed")
+        A.time.sleep(0.5)
+        self.assertEqual(self.state(s)["queue"], [])
+
+    def testWaitsForItsTime(self):
+        self.switch()
+        at = int(A.time.time()) + 5000
+        s = self.say(f"say a;limit {at}")
+        q = self.waits(s)[0]
+        self.assertEqual((q["from"], q["auto"], q["text"]), (at, True, reset.SAY))
+        self.say("say b", s)  # the user goes on: nothing waits any more
+        self.assertIn("b", self.text(self.ended(s, 2)))
+        self.assertEqual(self.state(s)["queue"], [])
+
+    def testSwitchedOffMeanwhile(self):
+        self.switch()
+        s = self.say(f"limit {int(A.time.time()) + 3}")
+        self.waits(s)
+        self.switch(False)
+        self.until(lambda: not self.state(s)["queue"])
+        self.assertEqual(sum(e["t"] == "user" for e in self.seen(s)), 1)
+
+    def testOffAndNoTime(self):
+        s = self.say(f"limit {int(A.time.time()) + 1}")
+        self.ended(s)
+        self.switch()
+        t = self.say(f"limit {int(A.time.time()) + 90 * 86400}")
+        self.ended(t)
+        A.time.sleep(1.5)
+        for x in (s, t):
+            self.assertEqual((self.state(x)["queue"], len(self.seen(x))), ([], 3 if "text" in [e["t"] for e in self.seen(x)] else 2))
+
+    def testTheOthersSayItInTheirWay(self):
+        self.switch()
+        now = int(A.time.time())
+        with mock.patch.object(codex, "limits", lambda cwd: [{"of": "session", "model": "", "used": 40, "resets": now + 50}, {"of": "week", "model": "", "used": 100, "resets": now + 7000}]):
+            s = self.say("tool;limit", agent="codex")
+            self.assertEqual(self.waits(s)[0]["from"], now + 7000)
+        s = self.say("tool;limit", agent="agy")
+        self.assertAlmostEqual(self.waits(s)[0]["from"], now + 2 * 3600 + 51 * 60 + 52, delta=30)
+
+    def testItsWords(self):
+        for text, n in (("Resets in 2h51m52s.: RESOURCE", 10312), ("resets in 3d 4h", 273600), ("Resets in 45s", 45), ("resets at 5", 0), ("", 0)):
+            self.assertEqual(reset.seconds(text), n, text)
+        self.switch()
+        s = self.say("limit 5:40am")
+        self.assertEqual(datetime.fromtimestamp(self.waits(s)[0]["from"]).strftime("%H:%M"), "05:40")
+
+    def testARoutineKeepsItsLimits(self):
+        self.switch()
+        with mock.patch.object(reset, "SAY", "use Write x"):
+            self.give("routineNow", text="news", routine={**R, "text": f"limit {int(A.time.time()) + 2}"})
+            s = self.until(lambda: self.c.runs("news"))[0]
+            self.assertIn("[deny]", self.text(self.ended(s["id"], 2)))
 
 
 class TestPanel(Base):

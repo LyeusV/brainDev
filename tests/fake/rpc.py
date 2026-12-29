@@ -64,8 +64,8 @@ def steps(text, sid):
             sys.stderr.flush()
             time.sleep(0.2)
             os._exit(3)
-        elif what == "fail":
-            return "failed"
+        elif what in ("fail", "limit"):
+            return "failed" if what == "fail" else "limit"
     return "stopped" if stop.is_set() else "done"
 
 
@@ -111,10 +111,10 @@ def turn(m, sid, text):
     how = steps(text, sid)
     active.clear()
     if CODEX:
-        send({"method": "turn/completed", "params": {"threadId": sid, "turn": {"id": "u", "status": {"done": "completed", "failed": "failed"}.get(how, "interrupted"),
-                                                                              "error": {"message": "no more tokens"} if how == "failed" else None}}})
+        send({"method": "turn/completed", "params": {"threadId": sid, "turn": {"id": "u", "status": {"done": "completed", "failed": "failed", "limit": "failed"}.get(how, "interrupted"),
+                                                                              "error": {"message": "no more tokens"} if how == "failed" else {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"} if how == "limit" else None}}})
     else:
-        send({"id": m["id"], "error": {"code": 1, "message": "no more tokens"}} if how == "failed" else {"id": m["id"], "result": {"stopReason": "end_turn" if how == "done" else "cancelled"}})
+        send({"id": m["id"], "error": {"code": 1, "message": "no more tokens" if how == "failed" else "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h51m52s."}} if how in ("failed", "limit") else {"id": m["id"], "result": {"stopReason": "end_turn" if how == "done" else "cancelled"}})
     stop.clear()
 
 

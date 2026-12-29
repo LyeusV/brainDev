@@ -4,10 +4,12 @@ session/resume. Google's terms allow the unmodified program behind an interface 
 import base64
 import contextlib
 import os
+import re
 import threading
+import time
 from pathlib import Path
 
-from agent import give, journal, routines
+from agent import give, journal, reset, routines
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 from core import fsUtil
@@ -124,7 +126,13 @@ def run(job: Job) -> None:
         elif out.get("stopReason") not in ("end_turn", "cancelled"):
             raise Failed(str(out.get("stopReason")))
     with give.tool(job) as tool:
-        guarded(job, lambda: work(tool))
+        try:
+            guarded(job, lambda: work(tool))
+        except Failed as e:
+            if re.search(r"(?i)quota (reached|exceeded)|RESOURCE_EXHAUSTED", words := f"{e}\n{job.said()}"):
+                left = reset.seconds(words)
+                job.limited = int(time.time()) + left if left else 0
+            raise
 
 
 WEB = ("search_web", "read_url_content")

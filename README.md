@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.47.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.48.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -547,6 +547,7 @@ brain agent status                 # does it run, who may give work, where
   - **The note:** `type: routine`, `days: mon, wed` (or `daily`), `time: 08:30`, `agent: claude` (`codex`, `agy`), and if needed `model`, `effort`, `folder`, `computer` (its name), `writes: yes`, `may: web, <MCP server>, <MCP server>/<tool>`, `commands: gh run list, gh issue list`; then `# Name` and what to do.
 - **Ready messages:** what you write often, sent with one touch. They stand above the empty text box; the lightning button adds and removes them. A long one, or one beside a text you began, goes into the box first. Every device of the brain has the same ones (`settings.json`).
 - **How much is used:** next to model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
+- **When a limit is used up** in the middle of the work: Settings > Agents > "Go on at the reset" (off at first) lets the session go on when the limit begins anew, once each time, with the permissions it had. The chat shows until when it waits; take it back or write something and you go on yourself. The computer must be on. Claude says the time itself, Codex and Antigravity are asked or read for it; without a time it waits for you.
 - **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
 - **On the computer,** `brain sessions` lists all sessions, those of the page too, and opens the chosen one.
 - **Who may:** only a device approved with that code. It signs each message with a key that cannot be taken out of it, and the computer checks the signature itself: a stolen login or service token gives no work (a stolen login reads what is on the page, the chats too). Who takes over the server itself could change the page your phone opens, and the page signs: keep the server as safe as the computers. An approval ends after 30 days without use. What was given is in Settings > Devices > What happened.

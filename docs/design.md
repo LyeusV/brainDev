@@ -62,6 +62,7 @@
 | K46 | Sohbete dosya (0.45.0, 2026-12-29, kullanıcı): üç ajana da turun MCP sunucusuyla tek araç verilir: `giveFile` (`agent/give.py`, `bridge.py`). Klasöre ajan değil bağlayıcı bakar; dosyanın o anki kopyası alınır, sunucuya parça parça gider, sohbete ancak orada olunca düşer. Sayfada yalnız ilk baytlarından tanınan resim ve PDF açılır, gerisi sadece indirilir. Sunucuda 30 gün, hepsi en çok 2 GB. |
 | K47 | Planlarda takvim (0.46.0, 2026-12-29, kullanıcı): tekrarlar tek notta, `plans/repeats.md`; günü gelince günün planına bir kez yazılır (`tasks/repeats.py bring`: sayfanın saati ve oturum başı) ve `checked` ile işaretlenir, yani plandaki madde sıradan bir maddedir, silinince geri gelmez. Eşitleme tekrarı adıyla birleştirir. Bildirim maddenin altındaki `remind: 7 days before` satırıdır, sunucu 09:00'da söyler (`notify/plans.py`). Saat ve çok günlü madde yok. Google Takvim yok. |
 | K48 | Rutinler (0.47.0, 2026-12-29, kullanıcı): tanım bir nottur, `routines/<ad>.md`; çalışan ise onaylı cihazın imzaladığı kopyadır (`%LOCALAPPDATA%\brain\agent\<beyin>\routines.json`). Not tek başına hiçbir şey başlatmaz: ajan taslak yazabilir, onay sayfadadır. Saat bağlayıcıda (`connector.py clockwork`), her çalışma kendi oturumudur; kimliği rutin ve saatten türer, yani yeniden başlayınca iki kez olmaz. Soru sorulmaz: seçilmeyen araç reddedilir (`routines.rule`; Claude hook'u, Codex ayarları, Antigravity cevabı). Söyleyecek şey yoksa ajan `NOTHING` der, bildirim gitmez. Hazır rutin yok, hak sınırı yok, kapalı bilgisayar uyandırılmaz. |
+| K49 | Hak yenilenince devam (0.48.0, 2026-12-29, kullanıcı): `settings.json` `goOnAtReset`, baştan kapalı (`agent/reset.py`). Hakkın bittiği ajanın kendi hatasından anlaşılır (`job.limited`): Claude `rate_limit_event` ya da mesajı, Codex `usageLimitExceeded` (saat `rateLimits/read`), Antigravity "Resets in ...". Sıraya saatli bir mesaj girer; kullanıcı yazarsa düşer. Hiçbir araç kullanmadan yine biten devam tekrarlanmaz. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -83,7 +84,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
 - `areas/` (kişiler `areas/people/<ad>.md`), `knowledge/` (+ `index.md`), `resources/`, `attachments/`, `archive/`.
 - `memory/`: `profile.md`, `soul.md`, `rules.md`, `threads.md`, `journal.md`. `lastSessions/`: oturum kartları.
 - `templates/`, `private/` (kullanıcı istemedikçe AI okumaz, aramaz), `trash/` (yalnız kullanıcı boşaltır), `skillsLocal/` (kullanıcının beceri ekleri).
-- `settings.json`: beynin ayarları (`title`, `features`, `agentMachines`, `panelReads`, `readyMessages`); kullanıcının dosyası, eşitlenir, deploy dokunmaz (0.11.0).
+- `settings.json`: beynin ayarları (`title`, `features`, `agentMachines`, `panelReads`, `readyMessages`, `goOnAtReset`); kullanıcının dosyası, eşitlenir, deploy dokunmaz (0.11.0).
 - `.brain/` (deploy'un kodu, `version.txt`, `manifest.json`), `.ignore` (`private/`, `trash/`, `inbox/.raw/`), `.gitattributes` (LF; `.cmd`/`.bat`/`.ps1` CRLF).
 
 **Hafıza dosyaları:**

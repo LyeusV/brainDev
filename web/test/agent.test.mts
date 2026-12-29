@@ -79,3 +79,9 @@ test("a file for the chat: told twice it is there once", () => {
   assert.deepEqual(["a.PNG", "b.pdf", "c.svg", "pdf"].map(opens), ["picture", "pdf", "", ""]);
   assert.deepEqual([8, 1500, 1_250_000].map(sizeOf), ["8 B", "2 KB", "1.3 MB"]);
 });
+
+test("a message that waits until the limit begins anew says so", () => {
+  const w = waitingOf("s", [], [], [{ id: "a", text: "Go on", from: 1798507080, auto: true }, { id: "b", text: "x" }]);
+  assert.deepEqual(w.map((x: any) => [x.id, x.from, x.auto]), [["a", 1798507080, true], ["b", undefined, undefined]]);
+  assert.equal(grown([], [{ n: 1, at: 1, t: "user", text: "Go on", auto: true, order: "a" }])[0].auto, true);
+});

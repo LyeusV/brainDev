@@ -88,12 +88,16 @@ def run(job: Job) -> None:
             job.toolEnd(ident, item.get("status") not in ("failed", "declined"), result(item))
         elif method == "error" and not p.get("willRetry"):
             state["error"] = (p.get("error") or {}).get("message", "error")
+            if (p.get("error") or {}).get("codexErrorInfo") == "usageLimitExceeded":
+                job.limited = 0
         elif method == "error":
             job.add("note", text=(p.get("error") or {}).get("message", ""))
         elif method == "turn/completed":
             turn = p.get("turn") or {}
             state["status"] = turn.get("status", "")
             state["error"] = (turn.get("error") or {}).get("message", "") or state["error"]
+            if (turn.get("error") or {}).get("codexErrorInfo") == "usageLimitExceeded":
+                job.limited = 0
             over.set()
 
     def begin(rpc: Rpc, command: list[str], method: str, params: dict) -> dict | None:

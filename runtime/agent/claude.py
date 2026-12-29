@@ -253,6 +253,9 @@ def listen(job: Job, proc, close) -> str | None:
             job.setNative(d.get("session_id"))
         elif kind == "system" and d.get("subtype") == "api_retry":
             job.add("note", text=f"{d.get('error') or 'no answer'}; try {d.get('attempt')} of {d.get('max_retries')}")
+        elif kind == "rate_limit_event":
+            now = d.get("rate_limit_info") or {}
+            job.limited = int(now.get("resetsAt") or 0) if now.get("status") == "rejected" else None
         elif kind == "user" and d.get("isReplay"):
             job.took(str(d.get("uuid")))
         elif d.get("parent_tool_use_id"):
@@ -282,6 +285,8 @@ def listen(job: Job, proc, close) -> str | None:
         elif kind == "result":
             job.flush()
             error = "" if not d.get("is_error") else str(d.get("result") or d.get("subtype") or "error") if d.get("result") else job.said() or str(d.get("subtype"))
+            if error and not job.limited and (m := re.search(r"(?i)\bhit your [^.\n]*limit(?:.*?\bresets ([^(\n]*))?|\blimit reached\b", error)):
+                job.limited = resetAt(m[1] or "")
             if not error and not job.close():  # a message came too late for this answer: it begins with that one now
                 continue
             job.closing = True

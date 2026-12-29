@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.47.0` · Windows, Linux · Python 3.10+, ek paket yok
+`0.48.0` · Windows, Linux · Python 3.10+, ek paket yok
 
 [Kurulum](#kurulum) · [Ne yapar](#ne-yapar) · [Kullanım](#kullanım) · [Komutlar](#komutlar) · [Ek özellikler](#ek-özellikler) · [Eşitleme ve sunucu](#eşitleme-ve-sunucu) · [Geliştirme](#geliştirme)
 
@@ -561,6 +561,7 @@ brain agent status                 # çalışıyor mu, kim iş verebilir, nerede
   - **Not:** `type: routine`, `days: mon, wed` (ya da `daily`), `time: 08:30`, `agent: claude` (`codex`, `agy`), gerekirse `model`, `effort`, `folder`, `computer` (adı), `writes: yes`, `may: web, <MCP>, <MCP>/<araç>`, `commands: gh run list, gh issue list`; sonra `# Ad` ve ne yapacağı.
 - **Hazır mesajlar:** sık yazdıkların tek dokunuşla gider. Boş yazma kutusunun üstünde dururlar; şimşek düğmesiyle eklenir, çıkarılır. Uzun olan ya da başladığın bir metnin yanına gelen önce kutuya girer. Beynin bütün cihazlarında aynıdır (`settings.json`).
 - **Kullanım:** model ve çabanın yanında abonelik sınırlarının ne kadar dolu olduğu ve ne zaman sıfırlandığı (Claude ve Codex; Antigravity söylemiyor). Sormak mesaj harcamaz.
+- **Hak yarıda biterse:** Ayarlar > Ajanlar > "Hak yenilenince devam" (baştan kapalı) açıksa oturum, hak yenilenince kendiliğinden sürer; her yenilenmede bir kez, önceki izinleriyle. Sohbette ne zamana kadar beklediği yazar; geri alırsan ya da bir şey yazarsan sen devam edersin. Bilgisayar açık olmalı. Saati Claude kendisi söyler, Codex'e sorulur, Antigravity'nin mesajından okunur; saat yoksa seni bekler.
 - **Oturumlar:** güne göre liste, çalışanlar üstte, yeni cevapta nokta, arama. Ad ajanın verdiği addır; sayfadan başlayan Claude oturumu için Claude'un küçük modeline bir kez sorulur (birkaç yüz token). Ada dokununca değiştirilir; senin verdiğin değişmez.
 - **Bilgisayarda** `brain sessions` sayfadakilerle birlikte bütün oturumları listeler, seçileni açar.
 - **Kim verebilir:** yalnız o kodla onaylanan cihaz. Her mesajı dışarı alınamayan bir anahtarla imzalar, imzaya bilgisayarın kendisi bakar: çalınan bir giriş ya da service token iş veremez (çalınan giriş sayfadakileri, sohbetleri de okur). Sunucunun kendisini ele geçiren, telefonunun açtığı sayfayı değiştirebilir, imzayı da sayfa atar: sunucuyu bilgisayarların kadar koru. 30 gün kullanılmayan onay biter. Verilen işler Ayarlar > Cihazlar > Olanlar'da.

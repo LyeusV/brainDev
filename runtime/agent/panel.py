@@ -9,7 +9,7 @@ import time
 import zlib
 from urllib.parse import quote
 
-from agent import hub, orders, ready
+from agent import hub, orders, ready, reset
 from agent.journal import ID
 from core import fsUtil
 from devices import p256, store
@@ -53,7 +53,7 @@ def data(st, query: dict) -> dict:
         if there and last > after:
             out["entries"] = h.log(session).read(after, PART)
         if not query.get("rev"):
-            out["ready"] = ready.all_(st.brain)
+            out["ready"], out["goOn"] = ready.all_(st.brain), reset.isOn(st.brain)
         if rev != query.get("rev"):
             out["machines"] = [one(h, i, m, approved, device) for i, m in h.machines.items() if i in approved]
     return out
@@ -201,6 +201,6 @@ def file(st, query: dict) -> tuple[bytes, str, dict]:
 
 
 PAGES = {"file": file}
-ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "upload": upload, "ready": ready.change}
-READS = tuple(x for x in ACTIONS if x != "ready")  # nothing of these is written into the brain: also on a read-only page, and without the lock of the notes
+ACTIONS = {"away": away, "order": order, "drop": drop, "look": look, "upload": upload, "ready": ready.change, "goOnAtReset": reset.change}
+READS = tuple(x for x in ACTIONS if x not in ("ready", "goOnAtReset"))  # nothing of these is written into the brain: also on a read-only page, and without the lock of the notes
 assert orders.LIFE < hub.FILE_DAYS * 86400

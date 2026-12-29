@@ -41,6 +41,7 @@ class Job:
         self.hand, self.handed, self.closing, self.held = None, {}, False, False
         self.given = 0  # files for the chat
         self.lock = threading.RLock()
+        self.limited: int | None = None  # its limit is used up: when it begins anew (0: it did not say)
         self.rule, self.tooLong = None, False  # a routine (routines.py): what it may do; nobody answers a question
         self.begun = time.monotonic()
         self.give = lambda path: {"ok": False, "text": "Not possible here."}  # connector.give

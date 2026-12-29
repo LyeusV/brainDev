@@ -131,6 +131,10 @@ while steps:
         sys.stderr.write("it broke\n")
         sys.stderr.flush()
         os._exit(3)
+    elif what == "limit":  # limit <when it begins anew, or: text>
+        if rest.isdigit():
+            out(type="rate_limit_event", rate_limit_info={"status": "rejected", "resetsAt": int(rest), "rateLimitType": "five_hour"})
+        result, error = "You've hit your 5-hour limit" + ("" if rest.isdigit() else f" · resets {rest} (Europe/Istanbul)"), True
     elif what == "fail":
         result, error = "no more tokens", True
     while True:  # what was said meanwhile: taken after a step, or, too late for this answer, with an answer of its own
