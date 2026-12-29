@@ -42,6 +42,7 @@ class Job:
         self.given = 0  # files for the chat
         self.lock = threading.RLock()
         self.limited: int | None = None  # its limit is used up: when it begins anew (0: it did not say)
+        self.brain = meta["cwd"]  # the connector says which one it is
         self.rule, self.tooLong = None, False  # a routine (routines.py): what it may do; nobody answers a question
         self.begun = time.monotonic()
         self.give = lambda path: {"ok": False, "text": "Not possible here."}  # connector.give

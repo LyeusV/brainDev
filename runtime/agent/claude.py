@@ -162,7 +162,8 @@ def run(job: Job) -> None:
     exe_, *args = give.bridge(box, "mcp")
     hook = " ".join(f'"{x}"' for x in give.bridge(box, "hook")).replace("\\", "/")
     journal.save(box / "mcp.json", {"mcpServers": {give.SERVER: {"command": exe_, "args": args, "timeout": WEEK * 1000}}})
-    journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "*" if job.rule else "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
+    closed = {"permissions": {"deny": [f"Read({asRule(b)}/**/private/**)" for b in dict.fromkeys([job.brain, job.cwd])]}} if job.rule else {}  # nobody is there to be asked for it
+    journal.save(box / "settings.json", {**closed, "hooks": {"PreToolUse": [{"matcher": "*" if job.rule else "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
     command = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                "--replay-user-messages", "--permission-prompt-tool", f"mcp__{give.SERVER}__ask", "--allowedTools", f"mcp__{give.SERVER}__{give.TOOL}", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
     command += ["--resume", job.native] if job.native else ["--session-id", job.id]
@@ -342,6 +343,12 @@ def question(job: Job, q: dict) -> dict | None:
                 job.always.add(key)  # this tool (of a shell: this very command) until the session is closed
             say = verdict(a, data)
     return None if job.stopped.is_set() else say  # it is being ended: no answer, or it would go on for a moment
+
+
+def asRule(path) -> str:
+    """A folder as Claude's permission rules write it: C:\\a is //c/a."""
+    text = str(path).replace("\\", "/").rstrip("/")
+    return f"//{text[0].lower()}{text[2:]}" if text[1:2] == ":" else f"/{text}"
 
 
 def ruled(job: Job, name: str, data: dict) -> dict:

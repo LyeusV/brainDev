@@ -488,7 +488,7 @@ class Connector:
                     self.book.add(m["id"], "end", how="failed", error="notApproved")
                     continue
                 job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, routines.prompt(q, self.told(m["routine"])) if q.get("routine") else q["text"], [])
-                job.rule = q.get("routine")
+                job.rule, job.brain = q.get("routine"), str(self.brain)
                 job.give = lambda path, job=job: self.give(job, path)
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"], **({"auto": True} if q.get("auto") else {}))

@@ -180,6 +180,14 @@ class TestRoutines(Base):
         self.assertTrue(self.text(self.ended(s["id"], 2)).endswith("[allow:]-"))
         self.until(lambda: self.state(s["id"])["routine"] == "")
 
+    def testThePrivateFolderIsClosed(self):
+        self.run_()
+        self.give("routineNow", text="news", routine={**R, "text": "closed"})
+        self.assertIn("/**/private/**)", self.text(self.ended(self.ran()[0]["id"])))
+        self.assertEqual(self.text(self.ended(self.say("closed"))), "[]")  # in a session the user is there
+        for path, rule in (("C:\\a b\\c", "//c/a b/c"), ("/home/a/", "//home/a")):
+            self.assertEqual(claude.asRule(path), rule)
+
     def testWritesAndTheWeb(self):
         self.run_()
         self.give("routineNow", text="news", routine={**R, "text": "use Write x;use WebSearch x", "writes": True, "may": ["web"]})

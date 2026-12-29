@@ -115,6 +115,9 @@ while steps:
     elif what == "use":  # use <tool> <command>
         name, _, command = rest.partition(" ")
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": f"[{hook(name, {'command': command})['permissionDecision']}]"}})
+    elif what == "closed":
+        said = json.loads(Path(opt["--settings"]).read_text("utf-8")).get("permissions", {}).get("deny", [])
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": json.dumps(said)}})
     elif what == "env":
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": os.environ.get(rest, "-")}})
     elif what == "write":
