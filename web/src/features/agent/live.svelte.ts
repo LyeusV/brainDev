@@ -139,11 +139,13 @@ export function commandsOf(machine: string, agent: string, cwd: string, first: (
   return commands.get(key)!;
 }
 export type Limit = { of: "session" | "week"; model: string; used: number; resets: number };
-const limits = new Map<string, { at: number; found: Promise<Limit[]> }>();
-export function limitsOf(machine: string, agent: string, cwd: string): Promise<Limit[]> {
+const limits = new Map<string, { at: number; found: Promise<Limit[] | null> }>();
+/** null: the agent or its computer did not answer. */
+export function limitsOf(machine: string, agent: string, cwd: string): Promise<Limit[] | null> {
   const key = `${machine}.${agent}`, was = limits.get(key);
   if (was && Date.now() - was.at < 60_000) return was.found;
-  const found = lookup(machine, { agent, cwd, what: "limits" }, () => true).then((out) => (Array.isArray(out?.limits) ? out.limits : [])).catch(() => []);
+  const found = lookup(machine, { agent, cwd, what: "limits" }, () => true).then((out) => (Array.isArray(out?.limits) ? out.limits : null)).catch(() => null);
+  found.then((x) => { if (!x) limits.delete(key); });
   limits.set(key, { at: Date.now(), found });
   return found;
 }

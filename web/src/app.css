@@ -1,6 +1,6 @@
 /* Layout and type. Colors come only from CSS variables set by src/lib/colors.ts (--c-*). */
 *, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; overscroll-behavior-x: none; }  /* a swipe in the page is not the browser's Back */
 body {
   font-family: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px; line-height: 1.55; background: var(--c-bg); color: var(--c-text);

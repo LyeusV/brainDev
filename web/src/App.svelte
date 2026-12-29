@@ -38,6 +38,7 @@
   import Settings from "./views/Settings.svelte";
   import Trash from "./views/Trash.svelte";
   import Off from "./views/Off.svelte";
+  import { swipe } from "./lib/swipe";
   import { head, toTop, watchHead } from "./lib/head.svelte";
   import { aloud, hush } from "./lib/aloud.svelte";
 
@@ -71,6 +72,9 @@
     side = !side;
     remember("side", side ? "1" : "0");
   }
+  // On a phone a swipe to the right brings it too, following the finger.
+  let sideEl: HTMLElement | undefined = $state(), pulled = $state<number | null>(null);
+  const pull = { open: () => moreOpen, usable: () => !wide.matches, pull: (part: number | null) => { pulled = part; }, done: (now: boolean) => { moreOpen = now; }, width: () => sideEl?.offsetWidth ?? 260 };
   $effect(() => { document.documentElement.style.setProperty("--bottomH", `${bottomH}px`); });
   const OWN = FEATURES.filter((f) => f.view).map((f) => f.panel);  // the switched-on parts come right after Overview
   let off = $derived((nav.status?.off ?? []).filter((p) => VIEWS[p]));  // they stay in the menu, pale; their screen says how they go on
@@ -145,6 +149,7 @@
     looking = false;
   }
 
+  onMount(() => swipe(document.body, pull));  // not the shell: below a short page there is only the body
   onMount(() => {
     tabLives();
     follow();
@@ -241,7 +246,7 @@
     {/if}
   </header>
 
-  <nav class="side" class:open={moreOpen}>
+  <nav class="side" class:open={moreOpen} class:pulled={pulled !== null} bind:this={sideEl} style={pulled === null ? "" : `transform: translateX(${(pulled - 1) * 100}%)`}>
     {#each panels as p}
       <a href={"#" + p} class:active={nav.panel === p} class:off={off.includes(p)} onclick={(e) => { e.preventDefault(); go(p); moreOpen = false; }}>
         <svg viewBox="0 0 24 24" width="19" height="19"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -252,7 +257,7 @@
       <p class="muted small idle">{t("idle", { n: nav.status.idleMinutes })}</p>
     {/if}
   </nav>
-  {#if moreOpen}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
+  {#if moreOpen || pulled !== null}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
 
   <div class="content">
   <main class:fills={nav.panel === "agent"}>
@@ -334,15 +339,16 @@
   @media (min-width: 861px) { .noSide { grid-template-columns: minmax(0, 1fr); } .noSide .side { display: none; } }
   @media (prefers-reduced-motion: reduce) { .top { transition: none; } }
   @media (max-width: 860px) {
-    .shell { grid-template-columns: minmax(0, 1fr); }
+    .shell { grid-template-columns: minmax(0, 1fr); touch-action: pan-y pinch-zoom; }  /* sideways: the drawers (lib/swipe.ts) */
     .up.over { bottom: calc(var(--bottomH, 0px) + 1.6rem + 56px); right: 1.3rem; }
     .meta { display: none; }
     .side {
-      position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--c-bg);
-      transform: translateX(-105%); transition: transform 0.2s; height: auto;
+      position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 33; background: var(--c-bg);
+      transform: translateX(-105%); transition: transform 0.2s; height: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;  /* else a swipe in it is the browser's Back */
     }
     .side.open { transform: none; box-shadow: 4px 0 24px var(--c-shadow); }
-    .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 25; background: rgba(0, 0, 0, 0.3); border: none; }
+    .side.pulled { transition: none; box-shadow: 4px 0 24px var(--c-shadow); }
+    .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 32; background: rgba(0, 0, 0, 0.3); border: none; }
     main { padding: 1rem 0.9rem calc(var(--bottomH, 0px) + 1rem); }  /* the menu at the bottom lies over nothing */
     main.fills { padding: 0.5rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
     .bottom {

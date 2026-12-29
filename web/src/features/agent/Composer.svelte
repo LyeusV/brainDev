@@ -26,11 +26,11 @@
   let m = $derived(machine ?? machines.find((x) => x.id === at) ?? machines.find((x) => x.online) ?? machines[0]);
   let who = $derived(m?.agents.find((a) => a.id === (session?.agent ?? place?.agent ?? agent)) ?? (session || place ? undefined : m?.agents[0]));
   let where = $derived(session?.cwd ?? place?.cwd ?? (m?.folders.find((f) => f.path === cwd) ?? m?.folders[0])?.path ?? "");
-  // What is chosen here; else what the session has; else, for model and effort of a new one, the last choice. A permission mode is never carried over.
-  const choice = (key: "model" | "effort" | "mode"): string => own[key] ?? (session ? session[key] : key === "mode" ? "" : last[`${who?.id}.${key}`]) ?? "";
+  // What is chosen here; else what the session has; else, for a new one, the last choice with this agent.
+  const choice = (key: "model" | "effort" | "mode"): string => own[key] ?? (session ? session[key] : last[`${who?.id}.${key}`]) ?? "";
   let models = $derived(who?.models ?? []), model = $derived(models.some((x) => x.id === choice("model")) || session ? choice("model") : "");
   let efforts = $derived(models.find((x) => x.id === model)?.efforts ?? who?.efforts ?? []), effort = $derived(efforts.includes(choice("effort")) ? choice("effort") : "");
-  let modes = $derived(who?.modes ?? []), mode = $derived(choice("mode")), danger = $derived(!!modes.find((x) => x.id === mode)?.danger);
+  let modes = $derived(who?.modes ?? []), mode = $derived(session || modes.some((x) => x.id === choice("mode")) ? choice("mode") : ""), danger = $derived(!!modes.find((x) => x.id === mode)?.danger);
 
   $effect(() => { if (text) set(TEXT, text); else remove(TEXT); });
   $effect(() => { if (files.length) set(FILES, JSON.stringify(files)); else remove(FILES); });
@@ -42,9 +42,12 @@
   // As high as its text: six lines, and with the keyboard open never more than a third of what is seen. Then it scrolls inside.
   function fit() {
     if (!input) return;
+    const all = input.closest<HTMLElement>(".composer")!;
+    all.style.minHeight = `${all.offsetHeight}px`;  // the chat above must not feel the measuring: with more room for a moment it loses its place
     input.style.height = "auto";
     const line = parseFloat(getComputedStyle(input).lineHeight) || 22, room = window.visualViewport?.height ?? window.innerHeight;
     input.style.height = `${Math.round(Math.min(input.scrollHeight, line * 6 + 14, Math.max(room / 3, line * 2 + 14)))}px`;
+    all.style.minHeight = "";
   }
   $effect(() => { text; tick().then(fit); });
 
@@ -73,8 +76,6 @@
   }
   const moved = () => { caret = input?.selectionStart ?? 0; };
 
-  // Low (a phone on its side, the keyboard open): what a new session begins with is behind the button too.
-  const flat = matchMedia("(max-height: 560px), (max-width: 860px) and (max-height: 740px)");
   // Back with a text in the box: it says so first (on a phone it comes by accident). The text itself is kept in any case.
   let warned = $state(false), leaving = 0;
   $effect(() => { text; untrack(() => { warned = false; }); });
@@ -100,10 +101,9 @@
     if (empty && x.length <= 80 && !x.includes("\n") && !works) send(); else input?.focus();
   }
 
-  let sheet = $state(false), low = $state(flat.matches), begins = $derived(!session && !place);
-  onMount(() => { const look = () => { low = flat.matches; }; flat.addEventListener("change", look); return () => flat.removeEventListener("change", look); });
+  let sheet = $state(false), begins = $derived(!session && !place);
   backCloses(() => sheet, () => { sheet = false; });
-  let said = $derived([...(begins ? [who?.name, m?.folders.find((f) => f.path === where)?.name] : []), models.find((x) => x.id === model)?.name ?? model, effort].filter(Boolean).join(" · ") || t("agent.choices"));
+  let said = $derived([...(begins ? [who?.name, m?.folders.find((f) => f.path === where)?.name] : []), models.find((x) => x.id === model)?.name ?? model, effort, begins && !danger && modes.find((x) => x.id === mode)?.name].filter(Boolean).join(" · ") || t("agent.choices"));
 
   function setMode(e: Event & { currentTarget: HTMLSelectElement }) {
     const want = e.currentTarget.value;
@@ -139,7 +139,7 @@
       if (!sent) return;
       onSent();
       if (fresh) { last = { ...last, machine: m.id, agent: who.id, cwd: where }; }
-      last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort };
+      last = { ...last, [`${who.id}.model`]: model, [`${who.id}.effort`]: effort, ...(danger ? {} : { [`${who.id}.mode`]: mode }) };  // the one that asks nothing is chosen anew each time
       set(LAST(), JSON.stringify(last));
       if (text === was) text = "";
       files.splice(0, with_);
@@ -171,7 +171,7 @@
   {#if models.length}<label>{t("agent.model")}<select value={model} onchange={(e) => { own.model = e.currentTarget.value; }}><option value="">{t("agent.own")}{who?.own ? ` (${who.own})` : ""}</option>{#if model && !models.some((x) => x.id === model)}<option value={model}>{model}</option>{/if}{#each models as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
   {#if efforts.length}<label>{t("agent.effort")}<select value={effort} onchange={(e) => { own.effort = e.currentTarget.value; }}><option value="">{t("agent.own")}</option>{#each efforts as x}<option value={x}>{x}</option>{/each}</select></label>{/if}
   {#if modes.length}<label class="mode">{t("agent.mode")}<select value={mode} onchange={setMode}><option value="">{t("agent.own")}</option>{#each modes as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select></label>{/if}
-  {#if m?.online && who?.limits && where}<Limits machine={m.id} agent={who.id} cwd={where} />{/if}
+  {#if m?.online && who && where}<Limits machine={m.id} agent={who.id} cwd={where} tells={!!who.limits} name={who.name} />{/if}
 {/snippet}
 
 <svelte:window onresize={fit} onkeydown={(e) => { if (e.key === "Escape") sheet = ready = false; }} />
@@ -185,14 +185,13 @@
   {#if m && !m.online}<p class="muted small">{t("agent.offNote", { name: m.name })}</p>{/if}
   {#if m && !m.agents.length}<p class="muted small">{t("agent.noAgents", { name: m.name })}</p>{/if}
   {#if near.length}<div class="near">{#each near as x (x)}<button class="chip" title={x} disabled={busy} onclick={() => use(x)}>{x.length > 80 || x.includes("\n") ? x.slice(0, 40).split("\n")[0] + " …" : x}</button>{/each}</div>{/if}
-  {#if begins && !low}<div class="choices">{@render choices()}</div>{/if}
   {#if files.length || up}<div class="with"><Pictures {files} onRemove={(n) => files.splice(n, 1)} />{#if up}<span class="muted small">{t("agent.uploading")}</span>{/if}</div>{/if}
   <textarea rows="1" bind:this={input} bind:value={text} onkeydown={keys} onkeyup={moved} onclick={moved} oninput={moved} onpaste={paste} maxlength="200000" placeholder={t("agent.write", { name: nameOf(m, who?.id) })} aria-label={t("agent.write", { name: nameOf(m, who?.id) })}></textarea>
   {#if session?.state === "asks" && (text.trim() || files.length)}<p class="muted small" role="status">{t("agent.asksNote")}</p>{/if}
   <div class="line">
     <button class="iconBtn round" title={t("agent.attach")} aria-label={t("agent.attach")} disabled={nav.offline} onclick={() => chooser?.click()}><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     <input type="file" multiple hidden bind:this={chooser} onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
-    {#if (low || !begins) && (begins || models.length || efforts.length || modes.length)}<button class="set" aria-expanded={sheet} title={t("agent.choices")} onclick={() => (sheet = !sheet)}>{said}</button>{/if}
+    {#if begins || models.length || efforts.length || modes.length}<button class="set" aria-expanded={sheet} title={t("agent.choices")} onclick={() => (sheet = !sheet)}>{said}</button>{/if}
     <button class="iconBtn round" title={t("agent.ready")} aria-label={t("agent.ready")} aria-expanded={ready} onclick={() => { ready = !ready; sheet = false; }}><svg viewBox="0 0 24 24" width="20" height="20"><path d="M13 3L5 14h6l-1 7 8-11h-6z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg></button>
     {#if danger}<span class="tag error">{t("agent.skips")}</span>{/if}
     <span class="grow"></span>
@@ -203,7 +202,7 @@
     <button class="scrim" aria-label={t("close")} onclick={() => (ready = false)}></button>
     <div class="sheet" role="dialog" aria-label={t("agent.ready")}><Ready {text} {use} /></div>
   {/if}
-  {#if sheet && (low || !begins)}
+  {#if sheet}
     <button class="scrim" aria-label={t("close")} onclick={() => (sheet = false)}></button>
     <div class="sheet" role="dialog" aria-label={t("agent.choices")}>{@render choices()}<p class="muted small">{t("agent.choicesNote")}</p></div>
   {/if}
@@ -230,7 +229,6 @@
   @media (pointer: coarse) { .round { width: 44px; height: 44px; } .set { min-height: 44px; } }
   label { display: grid; gap: 0.15rem; min-width: 0; font-size: 0.75rem; color: var(--c-textMuted); }
   label select { padding: 0.35rem 0.5rem; font-size: 0.86rem; color: var(--c-text); text-overflow: ellipsis; }
-  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.4rem 0.5rem; padding: 0.3rem 0.4rem 0.4rem; }
   .danger .mode select { border-color: var(--c-danger); color: var(--c-danger); }
   .sheet { position: absolute; z-index: 41; left: 0; bottom: calc(100% + 0.4rem); width: min(24rem, 100%); max-height: 60vh; overflow-y: auto; display: grid; gap: 0.6rem; padding: 0.9rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 16px; box-shadow: 0 8px 28px var(--c-shadow); }
   .scrim { position: fixed; inset: 0; z-index: 40; background: none; border: none; }

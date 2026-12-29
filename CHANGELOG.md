@@ -2,6 +2,17 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## Next
+
+New:
+- **Swipe for the main menu (phone):** a swipe to the right opens it on every screen. In an agent's session the first one brings the sessions, the next one the menu; to the left they close again.
+- **A new session begins with one button:** computer, agent, folder, model, effort, permissions and limits are behind it. It starts with your last choices, the permissions too, for each agent its own. "Skip all permissions" is not remembered.
+- When an agent does not tell how much of its limit is used, or could not be asked, the page says so.
+
+Fixed:
+- Typing a text of several lines moved the chat above it up.
+- "To the end" slides down and leaves the keyboard open.
+
 ## 0.48.0 (2026-12-29)
 
 Update with `brain update`.
