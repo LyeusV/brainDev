@@ -1,6 +1,7 @@
 """Started by Claude Code, not by brain: carries its questions to the connector and the answers back. Uses nothing of brain, only two folders.
 
-  python -I bridge.py mcp  <folder> <pid of the connector>   an MCP server with one tool, "ask" (--permission-prompt-tool)
+  python -I bridge.py mcp  <folder> <pid of the connector>   an MCP server: "ask" (--permission-prompt-tool) and "giveFile" (give.py)
+  python -I bridge.py give <folder> <pid of the connector>   the same with giveFile alone
   python -I bridge.py hook <folder> <pid of the connector>   a PreToolUse hook for AskUserQuestion and ExitPlanMode
 
 A question: <folder>/<id>.ask.json, its answer <id>.answer.json. The connector is gone: the answer is no."""
@@ -49,7 +50,15 @@ def ask(folder: str, pid: int, body: dict) -> dict:
         time.sleep(0.25)
 
 
-def mcp(folder: str, pid: int) -> None:
+ASK = {"name": "ask", "description": "Asks the user for a permission", "inputSchema": {"type": "object", "additionalProperties": True}}
+GIVE = {"name": "giveFile", "description": "Puts a file of this computer into this chat, where the user reads along on the phone and can open or save it. Call it when the user "
+        "asks for a file, or when you made one for them (a report, a picture, an archive). One file, at most 20 MB.",
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "the file, best with its whole path"}}, "required": ["path"]},
+        "annotations": {"title": "Give a file", "readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}
+HOW = "The user reads this chat on the phone and sees no files of this computer: giveFile puts one into the chat."
+
+
+def mcp(folder: str, pid: int, tools=(ASK, GIVE)) -> None:
     import threading
     lock = threading.Lock()
 
@@ -59,7 +68,12 @@ def mcp(folder: str, pid: int) -> None:
             sys.stdout.flush()
 
     def call(m: dict) -> None:
-        send(m["id"], {"content": [{"type": "text", "text": json.dumps(ask(folder, pid, {"via": "tool", **m["params"].get("arguments", {})}))}]})
+        given = m["params"].get("arguments") or {}
+        if m["params"].get("name") == GIVE["name"]:
+            out = ask(folder, pid, {"via": "file", "path": given.get("path")})
+            send(m["id"], {"content": [{"type": "text", "text": out.get("text") or out.get("message") or ""}], "isError": not out.get("ok")})
+        else:
+            send(m["id"], {"content": [{"type": "text", "text": json.dumps(ask(folder, pid, {**given, "via": "tool"}))}]})
     for line in sys.stdin:
         try:
             m = json.loads(line)
@@ -68,9 +82,9 @@ def mcp(folder: str, pid: int) -> None:
         if "id" not in m or "method" not in m:
             continue
         if m["method"] == "initialize":
-            send(m["id"], {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "brain", "version": "1"}})
+            send(m["id"], {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "brainChat", "version": "1"}, "instructions": HOW})
         elif m["method"] == "tools/list":
-            send(m["id"], {"tools": [{"name": "ask", "description": "Asks the user for a permission", "inputSchema": {"type": "object", "additionalProperties": True}}]})
+            send(m["id"], {"tools": [*tools]})
         elif m["method"] == "tools/call":
             threading.Thread(target=call, args=(m,), daemon=True).start()  # several may wait at once
         else:
@@ -89,4 +103,4 @@ def hook(folder: str, pid: int) -> None:
 
 
 if __name__ == "__main__":
-    {"mcp": mcp, "hook": hook}[sys.argv[1]](sys.argv[2], int(sys.argv[3]))
+    {"mcp": mcp, "give": lambda *a: mcp(*a, (GIVE,)), "hook": hook}[sys.argv[1]](sys.argv[2], int(sys.argv[3]))

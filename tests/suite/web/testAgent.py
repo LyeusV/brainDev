@@ -1,5 +1,6 @@
 """Agents from the phone (runtime/agent/): a real server, the real connector, a stand-in for Claude Code (tests/fake/claude.py)."""
 
+import base64
 import hashlib
 from datetime import datetime
 import json
@@ -20,7 +21,7 @@ from tests.suite.web import testDevices as D
 from core import features, settings  # noqa: E402
 from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
-from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, rpc, service  # noqa: E402
+from agent import agy, claude, codex, connector, feature, folders, hub, job, journal, orders, panel, rpc, service  # noqa: E402
 from web.app import Web  # noqa: E402
 
 FAKE = ROOT / "tests/fake"
@@ -306,6 +307,9 @@ class TestWork(Base):
         self.give("stop", session=s)
         self.assertEqual([(e["t"], e.get("how")) for e in self.ended(s, 2)][-2:], [("changed", None), ("end", "stopped")])
         self.assertEqual([e["t"] for e in self.ended(self.say("say nothing"))][-2:], ["text", "end"])
+        self.assertEqual([(e["t"], [x["diff"] for x in e.get("files", [])]) for e in self.ended(self.say("empty notes/three.md"))][-2:], [("changed", [""]), ("end", [])])
+        with mock.patch.object(connector, "parts", side_effect=IndexError), mock.patch.object(connector.hookSafe, "record"):  # the turn has its end in any case
+            self.assertEqual(self.ended(self.say("write notes/one.md other"))[-1]["how"], "done")
 
     def testNow(self):
         """A message goes to the agent while it works, without stopping it; one that comes too late for that begins by itself."""
@@ -350,7 +354,7 @@ class TestWork(Base):
         ident = json.loads(self.sent(s, "say mine", now=True))["id"]
         self.until(lambda: any(e.get("order") == ident for e in self.seen(s)))
         self.give("stop", session=s)  # stopped: it waits with the others
-        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
+        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: [q for q in self.state(s)["queue"] if q["held"]])], [("say mine", True)])
         self.until(lambda: s not in c.jobs)  # else the next lines take the old one for the new one
         m = c.book.meta[s]
         c.book.set(s, queue=[])
@@ -360,7 +364,7 @@ class TestWork(Base):
         self.say("say mine", s, now=True)
         self.until(lambda: m.get("handed"))
         self.give("stop", session=s)
-        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: self.state(s)["queue"])], [("say mine", True)])
+        self.assertEqual([(q["text"], q["held"]) for q in self.until(lambda: [q for q in self.state(s)["queue"] if q["held"]])], [("say mine", True)])
         self.until(lambda: s not in c.jobs)
         c.book.set(s, handed=[{**m["queue"][0], "id": ident}], queue=[])
         c.after(m)
@@ -512,6 +516,75 @@ class TestWork(Base):
         self.assertEqual(self.ask("GET", f"/api/agent/file?sha={shas[0]}"), (200, png))
         for sha, status in ((shas[1], 404), ("0" * 64, 404), ("../server.json", 400), ("", 400)):
             self.assertEqual(self.ask("GET", f"/api/agent/file?sha={sha}")[0], status, sha)
+
+    def testAFileForTheChat(self):
+        """Each agent has the tool; the file is there as soon as the chat names it, and only from where agents may work."""
+        self.run_()
+        (self.brain / "out").mkdir()
+        big = random.Random(3).randbytes(1_700_000)
+        for name, data in (("Rapor \u0131\u015f.pdf", b"%PDF-1.4 x"), ("big.zip", big), ("page.html", b"<script>1</script>"), ("empty.txt", b"")):
+            (self.brain / "out" / name).write_bytes(data)
+        (self.brain / "private").mkdir(exist_ok=True)
+        (self.brain / "trash").mkdir(exist_ok=True)
+        for name in ("private/key.txt", "trash/old.txt"):
+            (self.brain / name).write_text("secret", encoding="utf-8")
+        for agent in ("claude", "codex", "agy"):
+            with self.subTest(agent):
+                s = self.say(f"give {self.brain / 'out/Rapor \u0131\u015f.pdf'};give out/big.zip;give out/page.html", agent=agent)
+                found = [e for e in self.ended(s) if e["t"] == "file"]
+                self.assertEqual([(e["name"], e["size"], e["sha"]) for e in found], [(n, len(d), hashlib.sha256(d).hexdigest()) for n, d in (("Rapor \u0131\u015f.pdf", b"%PDF-1.4 x"), ("big.zip", big), ("page.html", b"<script>1</script>"))])
+                self.assertIn("is in the chat", self.text(self.seen(s)))
+                self.assertFalse([e for e in self.seen(s) if e["t"] == "ask"])
+                self.assertEqual(list((self.c.dir / "files" / s).glob("*")), [])
+        self.assertEqual(self.ask("GET", f"/api/agent/file?sha={found[1]['sha']}&save=big.zip"), (200, big))
+        self.assertEqual(self.ask("GET", f"/api/agent/file?sha={found[0]['sha']}"), (200, b"%PDF-1.4 x"))
+        self.assertEqual(self.ask("GET", f"/api/agent/file?sha={found[2]['sha']}")[0], 404)  # never opened as a page
+        _, kind, headers = panel.file(self.web.store, {"sha": found[2]["sha"], "save": "a\"\r\nb\u202e.html"})
+        self.assertEqual((headers["Content-Disposition"], kind), ("attachment; filename*=UTF-8''a%22b.html", "application/octet-stream"))
+        s = self.say(f"give Private/key.txt;give trash/old.txt;give {self.brain / 'out/../private/key.txt'};give {self.fake / 'calls.txt'};give out/empty.txt;give out;give no.txt")
+        said = self.text(self.ended(s))
+        self.assertEqual([said.count(x) for x in ("of a private", "Only files in these", "It is empty", "no such file", "[ok ")], [3, 1, 1, 2, 0])
+        self.assertFalse([e for e in self.seen(s) if e["t"] == "file"])
+
+    def testAFileWithoutAConnection(self):
+        """The agent goes on; the file comes later, once, also when the program was ended meanwhile."""
+        self.run_()
+        s = self.say("say one")
+        self.ended(s)
+        (self.brain / "a.txt").write_text("words", encoding="utf-8")
+        ask, off = connect.ask, threading.Event()
+        off.set()
+
+        def cut(conn, action, *more, **kw):
+            if action == "agentGive" and off.is_set():
+                raise connect.LinkError("offline")
+            return ask(conn, action, *more, **kw)
+        with mock.patch.object(connect, "ask", cut), mock.patch.object(connector, "GIVE_WAIT", 0.3):
+            self.say("give a.txt", s)
+            self.assertIn("by itself", self.text(self.ended(s, 2)))
+            (self.brain / "a.txt").unlink()
+            self.end()
+            self.run_()
+            off.clear()
+            e = self.until(lambda: [e for e in self.seen(s) if e["t"] == "file"])
+        self.assertEqual([(x["name"], self.ask("GET", f"/api/agent/file?sha={x['sha']}&save=a.txt")[1]) for x in e], [("a.txt", b"words")])
+
+    def testPiecesOfAFile(self):
+        data = b"abcdef"
+        sha = hashlib.sha256(data).hexdigest()
+
+        def give(at, part, more=None):
+            return connect.ask(connect.read(self.brain), "agentGive", {"sha": sha, "size": 6, "at": at, "data": base64.b64encode(part).decode(), **(more or {})})["at"]
+        self.assertEqual([give(0, b"abc"), give(0, b"abc"), give(5, b"f"), give(3, b"def")], [3, 3, 3, 6])
+        files = hub.of(self.brain).dir / "files"
+        self.assertEqual([f.name for f in files.iterdir()], [sha])
+        for bad in ({"sha": "../x"}, {"size": 5}, {"size": 1 << 40}, {"at": -1, "size": 2}, {"data": "?"}, {"sha": "0" * 64}):
+            with self.assertRaises(connect.LinkError):
+                give(0, data, bad)
+        with mock.patch.object(hub, "FILES_MAX", 10), self.assertRaises(connect.LinkError) as e:
+            give(0, b"abcde", {"sha": "1" * 64})
+        self.assertEqual(e.exception.code, "diskFull")
+        self.assertEqual([f.name for f in files.iterdir()], [sha])
 
     def testASessionOfTheTerminal(self):
         config = Path(self.tmp.name) / "claudeHome"
@@ -1032,7 +1105,15 @@ class TestSwitch(Base):
         self.ended(self.say("say x"))
         self.assertIn("agent", self.ask("GET", "/api/status")[1]["panels"])
         self.end()
-        features.run(self.brain, "off", "agent")
+        home = Path(self.tmp.name) / "home"
+        noted, other = (home / ".gemini/antigravity-cli/mcp" / n for n in ("brainChat", "other"))
+        for folder in (noted, other):  # what Antigravity writes down of a server
+            folder.mkdir(parents=True)
+            for name in ("giveFile.json", "instructions.md"):
+                (folder / name).write_text("x", encoding="utf-8")
+        with mock.patch.object(Path, "home", return_value=home):
+            features.run(self.brain, "off", "agent")
+        self.assertEqual((noted.exists(), other.exists()), (False, True))
         self.assertEqual((settings.read(self.brain), journal.home(self.brain).exists()), ({"features": {"notify": True}}, False))
         self.assertEqual(self.ask("GET", "/api/agent")[0], 404)
         features.dropUnused(self.brain)

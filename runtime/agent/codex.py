@@ -3,7 +3,7 @@ Its own permission presets; none chosen: what the user's Codex settings say."""
 
 import threading
 
-from agent import journal
+from agent import give, journal
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
 
@@ -72,16 +72,26 @@ def run(job: Job) -> None:
             state["error"] = (turn.get("error") or {}).get("message", "") or state["error"]
             over.set()
 
+    def begin(rpc: Rpc, command: list[str], method: str, params: dict) -> dict | None:
+        """With the tool for files; a Codex that does not take it this way works without."""
+        tool = {"command": command[0], "args": command[1:], "tool_timeout_sec": 120, "default_tools_approval_mode": "approve"}
+        try:
+            return rpc.call(method, {**params, "config": {f"mcp_servers.{give.SERVER}": tool}}, 60, job.stopped.is_set)
+        except Failed:
+            if rpc.ended:
+                raise
+            return rpc.call(method, params, 60, job.stopped.is_set)
+
     rpc = Rpc(job.start([exe, "app-server"]), heard, lambda method, p: asked(job, method, p), False, job.sound)
 
-    def work() -> None:
+    def work(tool: list[str]) -> None:
         hello(rpc)
         policy, sandbox, turnSandbox = PRESETS.get(job.mode, ("", "", None))
         more = {"cwd": job.cwd, **({"approvalPolicy": policy, "sandbox": sandbox} if policy else {}), **({"model": job.model} if job.model else {})}
         if job.native:
-            out = rpc.call("thread/resume", {"threadId": job.native, "excludeTurns": True, **more}, 60, job.stopped.is_set)
+            out = begin(rpc, tool, "thread/resume", {"threadId": job.native, "excludeTurns": True, **more})
         else:
-            out = rpc.call("thread/start", more, 60, job.stopped.is_set)
+            out = begin(rpc, tool, "thread/start", more)
             job.setNative(((out or {}).get("thread") or {}).get("id"))
         if job.stopped.is_set():
             return
@@ -110,7 +120,8 @@ def run(job: Job) -> None:
                 raise Failed("")
         if state["status"] not in ("completed", "interrupted"):
             raise Failed(state["error"] or state["status"])
-    guarded(job, work)
+    with give.tool(job) as tool:
+        guarded(job, lambda: work(tool))
 
 
 def content(text: str, files: list[str]) -> list[dict]:

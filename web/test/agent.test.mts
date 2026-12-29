@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import { works } from "../src/features/agent/sessions.ts";
 import assert from "node:assert/strict";
-const { base, brief, changedIn, counted, folded, grown, plainly, waitingOf } = await import("../src/features/agent/chat.ts");
+const { base, brief, changedIn, counted, folded, grown, opens, plainly, sizeOf, waitingOf } = await import("../src/features/agent/chat.ts");
 
 const entries = [
   { n: 1, at: 1, t: "user", text: "go", files: ["a.png"], by: "Phone" }, { n: 2, at: 1, t: "think", id: "a", add: "hm" }, { n: 3, at: 1, t: "text", id: "a", add: "One " },
@@ -70,4 +70,12 @@ test("changed files: a turn's list in parts, each file once over the turns", () 
     { n: 4, at: 3, t: "changed", id: "t2", files: [f("c", { was: "b", minus: 2 }), f("tmp", { how: "gone", plus: 0 }), f("pic", { plus: null, minus: null, diff: "" })] }]);
   assert.deepEqual(items.map((x) => x.changed?.length), [3, undefined, 3]);
   assert.deepEqual(changedIn(items).map((x) => [x.path, x.how, x.plus, x.minus, x.turns.length]), [["pic", "", 0, 0, 1], ["c", "new", 2, 2, 2], ["a", "", 1, 0, 1]]);
+});
+
+test("a file for the chat: told twice it is there once", () => {
+  const e = { n: 4, at: 9, t: "file", id: "g", name: "Rapor.pdf", sha: "ab", size: 1_250_000 };
+  const items = grown(grown([], [e]), [{ ...e, n: 5 }, { ...e, n: 6, id: "h", name: "b.zip", error: "diskFull" }]);
+  assert.deepEqual(items.map((x) => [x.key, x.k, x.name, x.error]), [["4", "file", "Rapor.pdf", undefined], ["6", "file", "b.zip", "diskFull"]]);
+  assert.deepEqual(["a.PNG", "b.pdf", "c.svg", "pdf"].map(opens), ["picture", "pdf", "", ""]);
+  assert.deepEqual([8, 1500, 1_250_000].map(sizeOf), ["8 B", "2 KB", "1.3 MB"]);
 });

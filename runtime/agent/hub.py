@@ -4,7 +4,7 @@ outside the brain, not synced. It carries and copies; a computer checks every or
   server.json            {id}: a new one tells the computers that this server knows nothing
   <computer>.json        {folders, agents, sessions: {id: what journal.py knows of it}, orders: [...]}
   logs/<session>.jsonl   the copy of its journal
-  files/<sha256>         files of messages, until the computer has them (FILE_DAYS)
+  files/<sha256>         files of messages and files the agents gave (FILE_DAYS); <sha256>.<computer>: one that is on its way
 
 An order that waits: {id, device, order, sig, at, kind, session, text, given, refused?}; the first four go to the computer as they came."""
 
@@ -22,7 +22,9 @@ from core import fsUtil
 from devices import store
 from web.panels.base import PanelError
 
-FILE_DAYS = 30  # also how long the page can show the pictures of a message
+FILE_DAYS = 30  # also how long the page can show the pictures of a message and give out a file (web/src/features/agent/chat.ts)
+FILE_MAX, FILES_MAX = 20 * 1024 * 1024, 2 << 30  # bytes of one, of all: an agent that gives files without end stops there
+FILES = threading.Lock()
 QUIET = 30  # seconds without a request: the computer is off or has no connection
 FORGET = 90 * 86400
 FREE = 500_000_000  # bytes that stay free on the server

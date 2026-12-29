@@ -104,7 +104,9 @@ def off(brain: Path) -> list[str]:
         if not stop(brain):
             return [str(journal.home(brain))]  # tried again later
     if journal.home(brain).exists():
+        from agent import agy  # noqa: PLC0415
         from devices import connect  # noqa: PLC0415
+        agy.clear()
         if conn := connect.read(brain):
             try:
                 connect.ask(conn, "agentOff", {}, 15)

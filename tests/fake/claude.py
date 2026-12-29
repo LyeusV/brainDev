@@ -1,5 +1,5 @@
 """Stands for `claude -p --input-format stream-json`: the same lines, no model. What it does is written in the message:
-say <words> | tool | write <file> <words> | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
+say <words> | tool | give <path> | write <file> <words> | empty <file> | ask <command> | question | plan | wait <seconds> | crash | leave (it ends while it asks) | fail, one after the other with ";". It keeps its sessions in
 FAKE_CLAUDE like the real one keeps its transcripts, and refuses an id that is used already."""
 
 import json
@@ -27,8 +27,21 @@ def out(**d):
     sys.stdout.flush()
 
 
+def give(path, name="giveFile"):
+    server = json.loads(Path(opt["--mcp-config"]).read_text("utf-8"))["mcpServers"]["brainChat"]
+    said = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) + "\n" for i, (m, p) in enumerate(
+        (("initialize", {"protocolVersion": "2025-06-18"}), ("tools/list", {}), ("tools/call", {"name": name, "arguments": {"path": path}}))))
+    p = subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    p.stdin.write(said.encode())
+    p.stdin.flush()
+    got = [json.loads(p.stdout.readline())["result"] for _ in range(3)]
+    p.stdin.close()
+    p.wait(10)
+    return ("" if got[2]["isError"] else "ok ") + got[2]["content"][0]["text"]
+
+
 def bridge(name, data):
-    server = json.loads(Path(opt["--mcp-config"]).read_text("utf-8"))["mcpServers"]["brain"]
+    server = json.loads(Path(opt["--mcp-config"]).read_text("utf-8"))["mcpServers"]["brainChat"]
     p = subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def call(i, method, params):
@@ -87,12 +100,16 @@ while steps:
     elif what == "ask":
         a = bridge("Bash", {"command": rest})
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": f"[{a['behavior']}:{a.get('message', '')}]"}})
+    elif what == "give":
+        out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": f"[{give(rest)}]"}})
     elif what in ("question", "plan"):
         a = hook("AskUserQuestion", {"questions": [{"question": "Which?", "header": "H", "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}) \
             if what == "question" else hook("ExitPlanMode", {"plan": "# Do it"})
         out(type="stream_event", event={"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": json.dumps([a["permissionDecision"], a.get("updatedInput", {}).get("answers")])}})
     elif what == "write":
         Path(rest.split(" ", 1)[0]).write_text(rest.split(" ", 1)[1] + "\n", encoding="utf-8")
+    elif what == "empty":
+        Path(rest).write_bytes(b"")
     elif what == "wait":
         time.sleep(float(rest))
     elif what == "crash":

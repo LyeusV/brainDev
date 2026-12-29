@@ -2,9 +2,9 @@
 export type Entry = { n: number; at: number; t: string; [key: string]: any };
 export type Choice = { id: string; name?: string; kind: "allow" | "always" | "deny" };
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
-export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
+export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "file" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number };
 /** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
 export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 
@@ -26,10 +26,17 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
       const there = find("changed", e.id), files = Array.isArray(e.files) ? e.files : [];
       if (there >= 0) change(there, { changed: [...out[there].changed!, ...files] });
       else out.push({ key, k: "changed", at, id: e.id, changed: files, all: e.all });
+    } else if (t === "file") {  // told once, also when its computer was cut off in between
+      if (find("file", e.id) < 0) out.push({ ...more, key, k: "file", at } as Item);
     } else if (["user", "tool", "ask", "note", "quiet", "end"].includes(t)) out.push({ ...more, key, k: t as Item["k"], at } as Item);
   }
   return out;
 }
+
+export const FILE_DAYS = 30;  // the server's copy of a file (runtime/agent/hub.py)
+/** What the page can do with a file besides saving it. */
+export const opens = (name: string): "picture" | "pdf" | "" => (/\.(png|jpe?g|gif|webp)$/i.test(name) ? "picture" : /\.pdf$/i.test(name) ? "pdf" : "");
+export const sizeOf = (n: number): string => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 
 /** The answer of each turn that is over: its last text. works: the last turn goes on. */
 export function answers(items: Item[], works: boolean): Set<string> {

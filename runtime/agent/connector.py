@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 
 import host
-from agent import folders, journal, keep, orders, service
+from agent import folders, give, journal, keep, orders, service
 from agent.changes import FILES, Changes, parts
 from agent.journal import short
 from agent.job import PLAIN, Failed, Job, find
@@ -35,7 +35,8 @@ PIECE = 2_000_000  # bytes of a file in one request
 FULL_AGAIN = 600
 WAITS = (2, 4, 8, 15, 30, 60)
 TEXT = 200_000
-FILE_MAX = 20 * 1024 * 1024
+FILE_MAX = give.FILE_MAX
+GIVE_PIECE, GIVE_WAIT = 700_000, 20  # bytes of a file for the chat in one request; seconds its agent waits for it to be there
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -67,6 +68,8 @@ class Connector:
         self.sent, self.said, self.fullAt, self.greeted, self.server, self.options = {}, {}, 0.0, 0.0, "", {}
         self.began = {i: m["last"] for i, m in self.book.meta.items()}  # until the server said which numbers it has
         self.limits, self.limitLocks = {}, {}
+        self.gives = threading.Event()  # a file for the chat waits
+        self.gives.set()  # maybe one of before
         self.reached = 0.0  # when a request to the server worked last
         Changes("", self.dir / "changes").drop()  # of a program that was ended in the middle of it
         self.clock = None  # (the server's time, ours then without jumps)
@@ -388,6 +391,7 @@ class Connector:
                     self.book.add(m["id"], "end", how="failed", error="notApproved")
                     continue
                 job = self.jobs[m["id"]] = Job(self.book, {**m, **{k: q[k] for k in ("model", "effort", "mode", "device")}, "turn": q["id"]}, q["text"], [])
+                job.give = lambda path, job=job: self.give(job, path)
                 job.always = self.always.setdefault(m["id"], set())
                 self.book.add(m["id"], "user", text=q["text"], **withs(q), by=q["by"], order=q["id"], mode=q["mode"], model=q["model"], effort=q["effort"])
                 self.book.set(m["id"], queue=rest, state="running", given=q, **{k: q[k] for k in ("model", "effort", "mode")})
@@ -421,10 +425,7 @@ class Connector:
                 job.kill()
                 job.finish()
                 if seen:
-                    found = [] if self.ending.is_set() else seen.end()
-                    seen.drop()
-                    for part in parts(found):
-                        job.add("changed", id=job.turn, files=part, **({"all": len(found)} if len(found) > FILES else {}))
+                    self.changes(job, seen)
                 if job.stopped.is_set():
                     how, error = ("failed", "connectorEnded") if self.ending.is_set() else ("stopped", "")
                 job.add("end", how=how, **({"error": error} if error else {}))
@@ -439,6 +440,15 @@ class Connector:
                     del self.jobs[m["id"]]
         if how == "done":
             self.learn(m["id"])
+
+    def changes(self, job: Job, seen: Changes) -> None:
+        try:
+            found = [] if self.ending.is_set() else seen.end()
+            seen.drop()
+            for part in parts(found):
+                job.add("changed", id=job.turn, files=part, **({"all": len(found)} if len(found) > FILES else {}))
+        except Exception as e:  # noqa: BLE001  the turn has its end in any case
+            hookSafe.record("agent.changes", e)
 
     def fetch(self, session: str, f: dict, job: Job) -> str:
         """A file that came with a message, from the server; what the device signed is its hash."""
@@ -468,6 +478,72 @@ class Connector:
         path.parent.mkdir(parents=True, exist_ok=True)
         fsUtil.atomicWrite(path, data)
         return str(path)
+
+    def give(self, job: Job, path) -> dict:
+        """A file for the chat (give.py): it is in it as soon as the server has it. {ok, text for the agent}"""
+        try:
+            with self.lock:
+                job.given += 1
+                if job.given > give.A_TURN:
+                    raise give.No(f"No more than {give.A_TURN} files with one message: make an archive of them.")
+            name, data = give.read(self.brain, job.cwd, path)
+            sha, ident = give.keep(self.dir / "files" / job.id, data), str(uuid.uuid4())
+            with self.lock:
+                self.book.set(job.id, gives=[*self.book.meta[job.id].get("gives", []), {"id": ident, "name": name, "sha": sha, "size": len(data)}])
+        except give.No as e:
+            return {"ok": False, "text": str(e)}
+        except (OSError, KeyError) as e:
+            return {"ok": False, "text": f"It did not work: {type(e).__name__}"}
+        self.gives.set()
+        end = time.monotonic() + GIVE_WAIT
+        while time.monotonic() < end and not job.stopped.wait(0.1):
+            if not any(g["id"] == ident for g in self.book.meta.get(job.id, {}).get("gives", [])):
+                return {"ok": True, "text": f"{name} is in the chat."}
+        return {"ok": True, "text": f"{name} comes into the chat by itself when this computer reaches the server again."}
+
+    def giveAll(self, conn: dict) -> None:
+        for m in list(self.book.meta.values()):
+            for g in list(m.get("gives", [])):
+                path, error = self.dir / "files" / m["id"] / g["sha"], ""
+                try:
+                    data, at = path.read_bytes(), 0
+                    while at < len(data) and m["id"] in self.book.meta and not self.ending.is_set():
+                        at = connect.ask(conn, "agentGive", {"sha": g["sha"], "size": len(data), "at": at, "data": base64.b64encode(data[at:at + GIVE_PIECE]).decode()}, 60)["at"]
+                    if at < len(data):
+                        continue
+                except FileNotFoundError:
+                    error = "noFile"
+                except connect.LinkError as e:
+                    if e.code in ("offline", "access", "noAccess", "off"):  # later again; off: the server has an older version
+                        raise
+                    error = e.code
+                with self.lock:
+                    self.book.add(m["id"], "file", **g, **({"error": error} if error else {}))
+                    left = [x for x in m.get("gives", []) if x["id"] != g["id"]]
+                    self.book.set(m["id"], gives=left)
+                    if not any(x["sha"] == g["sha"] for x in left):
+                        path.unlink(missing_ok=True)
+
+    def givesLoop(self) -> None:
+        """Beside the others: a large file holds nothing up."""
+        tries = 0
+        while not self.ending.is_set():
+            self.gives.wait(1)
+            if not self.gives.is_set():
+                continue
+            self.gives.clear()
+            try:
+                if conn := connect.read(self.brain):
+                    self.giveAll(conn)
+                    tries = 0
+                    continue
+            except connect.LinkError:
+                pass
+            except Exception as e:  # noqa: BLE001
+                hookSafe.record("agent.give", e)
+            self.gives.set()
+            self.rest(WAITS[min(tries, len(WAITS) - 1)])
+            tries += 1
 
     # ---- what the agents offer ----
     def limitsOf(self, agent: str, cwd: str) -> list[dict]:
@@ -650,6 +726,7 @@ class Connector:
             self.ending.wait(step)
         for once, pause in ((self.askOnce, lambda: None), (self.tellAll, self.afterTold)):
             threading.Thread(target=self.loop, args=(once, pause), daemon=True).start()
+        threading.Thread(target=self.givesLoop, daemon=True).start()
         try:
             while True:
                 try:

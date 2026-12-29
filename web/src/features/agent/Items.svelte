@@ -6,6 +6,7 @@
   import Changes from "./Changes.svelte";
   import { answers, brief, changedIn, counted, folded, type Item } from "./chat";
   import Pictures from "./Pictures.svelte";
+  import Given from "./Given.svelte";
   import Say from "../../components/Say.svelte";
   import { live, order, type Machine, type Session } from "./live.svelte";
   import { show } from "../../lib/toast.svelte";
@@ -45,6 +46,7 @@
       <div class="mine">{#if x.with?.length}<Pictures files={x.with} />{/if}{#if x.text}<div class="text">{x.text}</div>{/if}<div class="muted small">{[x.with?.length ? "" : x.files?.join(", "), x.by, when(x.at), x.now ? t("agent.gotNow") : ""].filter(Boolean).join(" · ")}</div></div>
     {:else if x.k === "text"}<div class="md">{@html render(x.text ?? "", "", false)}</div>{#if said.has(x.key)}<Say id={`${session.id}.${x.key}`} title={session.title} text={() => x.text ?? ""} />{/if}
     {:else if x.k === "ask"}<Ask {x} {machine} {session} />
+    {:else if x.k === "file"}<Given {x} />
     {:else if x.k === "note"}<p class="muted small">{x.text}</p>
     {:else if x.k === "quiet"}{#if mayAgain(x)}<p class="quiet small" role="status">{t("agent.quiet", { n: x.seconds ?? 60 })} {@render retry()}</p>{/if}
     {:else if x.k === "changed"}{@const files = changedIn([x])}

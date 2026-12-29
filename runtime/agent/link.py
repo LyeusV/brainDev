@@ -1,13 +1,15 @@
 """The computers' side of the server (devices/link.py lets them in): orders go there, news come back (connector.py is the other end)."""
 
 import base64
+import hashlib
+import os
 import re
 import time
 
 from agent import hub
 from agent.journal import ID
 from agent.panel import NAMES, withs
-from core import features
+from core import features, fsUtil
 from devices import panel as devices
 from devices import store
 from devices.link import WAIT, heard, known
@@ -161,6 +163,39 @@ def agentFile(st, body: dict) -> dict:
         raise PanelError(410, "noFile") from None
 
 
+def agentGive(st, body: dict) -> dict:
+    """A piece of a file an agent put into the chat: {sha, size, at, data}. The answer: how much of it is here."""
+    machine, _ = known(st, body)
+    sha, at, size = body.get("sha"), number(body.get("at")), number(body.get("size"))
+    try:
+        data = base64.b64decode(body.get("data") or "", validate=True)
+    except (TypeError, ValueError):
+        data = b""
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha) or not data or not at + len(data) <= size <= hub.FILE_MAX:
+        raise PanelError(400, "badInput")
+    hub.room(st.brain)
+    folder = hub.of(st.brain).dir / "files"
+    folder.mkdir(parents=True, exist_ok=True)
+    part = folder / f"{sha}.{machine}"
+    with hub.FILES:
+        here = part.stat().st_size if part.exists() else 0
+        if at != here and at:  # an answer was lost, or this server its data
+            return {"at": here if here < size else 0}
+        if not at and sum(f.stat().st_size for f in folder.iterdir() if f != part) + size > hub.FILES_MAX:
+            raise PanelError(409, "diskFull")
+        with open(part, "ab" if at else "wb") as f:
+            f.write(data)
+        store.private(part)
+        if at + len(data) < size:
+            return {"at": at + len(data)}
+        if hashlib.sha256(part.read_bytes()).hexdigest() != sha:
+            hub.Hub.remove(part)
+            raise PanelError(400, "badInput")
+        fsUtil.replace(part, folder / sha)
+        os.utime(folder / sha)  # its days begin now
+    return {"at": size}
+
+
 def agentOff(st, body: dict) -> dict:
     """Switched off there: nothing of it stays here."""
     machine, _ = known(st, body)
@@ -169,4 +204,4 @@ def agentOff(st, body: dict) -> dict:
     return {"ok": True}
 
 
-ACTIONS = {"agent": heard(agent), "agentNews": heard(agentNews), "agentFile": agentFile, "agentOff": agentOff}
+ACTIONS = {"agent": heard(agent), "agentNews": heard(agentNews), "agentFile": agentFile, "agentGive": agentGive, "agentOff": agentOff}

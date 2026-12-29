@@ -1,8 +1,9 @@
 """Stands for `codex app-server` and `agy acp` (first argument): the same messages, no model. What it does is written in the message, as in
-claude.py: say <words> | tool | ask <command> | wait <seconds> | crash | fail, one after the other with ";". Sessions: files in FAKE_CLAUDE."""
+claude.py: say <words> | tool | give <path> | ask <command> | wait <seconds> | crash | fail, one after the other with ";". Sessions: files in FAKE_CLAUDE."""
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -11,6 +12,7 @@ from pathlib import Path
 
 CODEX = sys.argv[1] == "app-server"
 home = Path(os.environ["FAKE_CLAUDE"])
+servers = []  # the MCP servers it was given
 answers, wake, stop, lock, line, active = {}, threading.Condition(), threading.Event(), threading.Lock(), [], threading.Event()  # line: the steps to come
 
 
@@ -50,6 +52,11 @@ def steps(text, sid):
             tool(sid, f"t{n}")
         elif what == "ask":
             words(sid, n, f"[{permission(sid, f't{n}', rest)}]")
+        elif what == "give":
+            if not CODEX:  # it asks before each tool of an MCP server; the connector knows its own
+                ask("session/request_permission", {"sessionId": sid, "toolCall": {"name": "call_mcp_tool", "title": "MCP Tool giveFile", "rawInput": {"ServerName": "brainChat", "ToolName": "giveFile"}},
+                                                   "options": [{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}]})
+            words(sid, n, f"[{give(rest)}]")
         elif what == "wait":
             stop.wait(float(rest))
         elif what == "crash":
@@ -60,6 +67,17 @@ def steps(text, sid):
         elif what == "fail":
             return "failed"
     return "stopped" if stop.is_set() else "done"
+
+
+def give(path):
+    p = subprocess.Popen(servers[-1], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    for i, (method, params) in enumerate((("initialize", {"protocolVersion": "2025-06-18"}), ("tools/list", {}), ("tools/call", {"name": "giveFile", "arguments": {"path": path}}))):
+        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n").encode())
+    p.stdin.flush()
+    got = [json.loads(p.stdout.readline())["result"] for _ in range(3)]
+    p.stdin.close()
+    p.wait(10)
+    return f"{[t['name'] for t in got[1]['tools']]} {got[2]['isError']} {got[2]['content'][0]['text']}"
 
 
 def words(sid, n, text):
@@ -109,6 +127,9 @@ for raw in sys.stdin:
             wake.notify_all()
         continue
     note([method, p])
+    for x in [(p.get("config") or {}).get("mcp_servers.brainChat"), *(p.get("mcpServers") or [])]:
+        if x:
+            servers.append([x["command"], *x["args"]])
     if method in ("turn/interrupt", "session/cancel"):
         stop.set()
     elif method in ("turn/start", "session/prompt"):

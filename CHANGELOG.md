@@ -2,6 +2,16 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.45.0 (2026-12-29)
+
+Update with `brain update`.
+
+New:
+- **Files into the chat:** tell an agent on the page "give me the report" and the file is in the chat, to save; pictures and PDFs open too. Also a file it just made. Only from the folders agents may work in, never from `private/` or `trash/`, at most 20 MB each; your server keeps it for 30 days.
+
+Fixed:
+- A turn whose first changed file was empty or no text had no end on the page, and no notification.
+
 ## 0.44.0 (2026-12-29)
 
 Update with `brain update`.

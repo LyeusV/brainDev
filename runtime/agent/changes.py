@@ -144,9 +144,9 @@ def parsed(stat: str, patch: str) -> list[dict]:
 
 def parts(found: list[dict]) -> list[list[dict]]:
     """In entries that are not too long."""
-    out, size = [], PART
+    out, size = [], 0
     for x in found[:FILES]:
-        if size + len(x["diff"]) > PART:
+        if not out or size + len(x["diff"]) > PART:
             out.append([])
             size = 0
         out[-1].append(x)

@@ -59,6 +59,7 @@
 | K43 | Kullanım ve hazır mesajlar (0.41.0-0.42.0, 2026-12-28, kullanıcı): doluluk ajanın kendisine sorulur (Claude `/usage`, Codex `account/rateLimits/read`), modele sorulmaz, dakikada en çok bir kez. Hazır mesajlar `settings.json` `readyMessages`'tadır; dokununca gider, ekranda bütünü görünmeyen önce kutuya girer: gönderilen, görülmüş olandır. |
 | K44 | Sesli okuma ve paylaşma (0.43.0, 2026-12-29, kullanıcı): tarayıcının `speechSynthesis`'i, yalnız `localService` sesle: öbür sesler metni bir şirketin sunucusuna yollar, `private/` notu da okunabilir. Uygun ses yoksa okunmaz, söylenir. Dışarıya Markdown işaretsiz düz metin verilir (`lib/words.ts`). |
 | K45 | Not sabitleme (0.44.0, 2026-12-29, kullanıcı): `settings.json` `pinnedNotes`, son sabitlenen başta; notun metnine ve tarihine dokunulmaz (frontmatter olsaydı not "bugün değişti" görünürdü). Taşınan not dosya adından bulunur, ad tekse. Geri al yalnız açık notun o anki yazımıdır; eski sürümler sayfada gösterilmez. |
+| K46 | Sohbete dosya (0.45.0, 2026-12-29, kullanıcı): üç ajana da turun MCP sunucusuyla tek araç verilir: `giveFile` (`agent/give.py`, `bridge.py`). Klasöre ajan değil bağlayıcı bakar; dosyanın o anki kopyası alınır, sunucuya parça parça gider, sohbete ancak orada olunca düşer. Sayfada yalnız ilk baytlarından tanınan resim ve PDF açılır, gerisi sadece indirilir. Sunucuda 30 gün, hepsi en çok 2 GB. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 

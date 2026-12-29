@@ -7,6 +7,7 @@ import json
 import re
 import time
 import zlib
+from urllib.parse import quote
 
 from agent import hub, orders, ready
 from agent.journal import ID
@@ -183,11 +184,16 @@ PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")
 
 
 def file(st, query: dict) -> tuple[bytes, str, dict]:
-    """?sha=: a picture that came with a message, while the server has it (hub.FILE_DAYS). Known by its first bytes; nothing else is shown."""
+    """?sha=: a picture or PDF of a session, while the server has it (hub.FILE_DAYS). Known by its first bytes; nothing else is shown.
+    &save=<name>: any file, only to be saved."""
     sha = query.get("sha") or ""
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise PanelError(400, "badInput")
     raw = (hub.of(st.brain).dir / "files" / sha).read_bytes()
+    if name := devices.text(query.get("save"), 200):
+        return raw, "application/octet-stream", {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    if raw.startswith(b"%PDF-"):  # the browser's own viewer; it does not run in a sandbox
+        return raw, "application/pdf", {"Cache-Control": "private, max-age=86400"}
     kind = next((k for start, k in PICTURES if raw.startswith(start) and (k != "image/webp" or raw[8:12] == b"WEBP")), "")
     if not kind:
         raise PanelError(404, "notFound")

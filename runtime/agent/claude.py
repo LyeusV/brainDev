@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 import time
 from pathlib import Path
 
-from agent import journal
+from agent import give, journal
 from agent.job import Failed, Job, clean, end, find, picture, withFiles
 
 NAME, NOW = "Claude", True  # NOW: takes a message while it works
@@ -124,26 +124,19 @@ def titleOf(name: str, data) -> str:
     return ""
 
 
-def python() -> str:
-    """python, not pythonw: its input and output are pipes."""
-    exe = Path(sys.executable)
-    return str(exe.with_name("python.exe")) if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").exists() else str(exe)
-
-
 def run(job: Job) -> None:
     exe = find("claude")
     if not exe:
         raise Failed("claude is not installed here")
     box = job.book.dir / "asks" / job.id
     box.mkdir(parents=True, exist_ok=True)
-    clear(box)
-    bridge = [python(), "-I", str(Path(__file__).with_name("bridge.py"))]
-    tail = [str(box), str(os.getpid())]
-    hook = " ".join(f'"{x}"' for x in [*bridge, "hook", *tail]).replace("\\", "/")
-    journal.save(box / "mcp.json", {"mcpServers": {"brain": {"command": bridge[0], "args": [*bridge[1:], "mcp", *tail], "timeout": WEEK * 1000}}})
+    give.clear(box)
+    exe_, *args = give.bridge(box, "mcp")
+    hook = " ".join(f'"{x}"' for x in give.bridge(box, "hook")).replace("\\", "/")
+    journal.save(box / "mcp.json", {"mcpServers": {give.SERVER: {"command": exe_, "args": args, "timeout": WEEK * 1000}}})
     journal.save(box / "settings.json", {"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": hook, "timeout": WEEK}]}]}})
     command = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-               "--replay-user-messages", "--permission-prompt-tool", "mcp__brain__ask", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
+               "--replay-user-messages", "--permission-prompt-tool", f"mcp__{give.SERVER}__ask", "--allowedTools", f"mcp__{give.SERVER}__{give.TOOL}", "--mcp-config", str(box / "mcp.json"), "--settings", str(box / "settings.json")]
     command += ["--resume", job.native] if job.native else ["--session-id", job.id]
     for flag, value in (("--model", job.model), ("--effort", job.effort), ("--permission-mode", job.mode)):
         command += [flag, value] if value else []
@@ -152,7 +145,7 @@ def run(job: Job) -> None:
     command += ["--add-dir", str(files)]
     proc = job.start(command)
     done = threading.Event()
-    threading.Thread(target=questions, args=(job, box, done), daemon=True).start()
+    threading.Thread(target=give.listen, args=(box, done, lambda q: question(job, q)), daemon=True).start()
     threading.Thread(target=watch, args=(job, done), daemon=True).start()
     line: queue.Queue = queue.Queue()
     threading.Thread(target=write, args=(proc, line), daemon=True).start()
@@ -176,7 +169,7 @@ def run(job: Job) -> None:
         except subprocess.TimeoutExpired:
             pass
         end(proc)
-        clear(box)
+        give.clear(box)
     if job.stopped.is_set():
         return
     if error is None and not job.native and "already in use" in job.said():  # stopped before it said who it is: it goes on with that one
@@ -281,27 +274,9 @@ def watch(job: Job, done: threading.Event) -> None:
 
 
 # ---- its questions ----
-def clear(box: Path) -> None:
-    for f in box.glob("*.json"):
-        try:
-            f.unlink()
-        except OSError:
-            pass
-
-
-def questions(job: Job, box: Path, done: threading.Event) -> None:
-    seen = set()
-    while not done.is_set():
-        for f in box.glob("*.ask.json"):
-            if f.name not in seen:
-                q = journal.load(f, {})
-                if q:
-                    seen.add(f.name)
-                    threading.Thread(target=question, args=(job, q, f.with_name(f.name.replace(".ask.", ".answer."))), daemon=True).start()
-        done.wait(0.2)
-
-
-def question(job: Job, q: dict, out: Path) -> None:
+def question(job: Job, q: dict) -> dict | None:
+    if q.get("via") == "file":
+        return job.give(q.get("path"))
     name, data = str(q.get("tool_name")), q.get("input") if isinstance(q.get("input"), dict) else {}
     if q.get("via") == "hook" and name == "AskUserQuestion":
         asked = [x for x in data.get("questions", []) if isinstance(x, dict)]
@@ -326,14 +301,7 @@ def question(job: Job, q: dict, out: Path) -> None:
             if a and a.get("option") == "always":
                 job.always.add(key)  # this tool (of a shell: this very command) until the session is closed
             say = verdict(a, data)
-    if job.stopped.is_set():
-        return  # it is being ended: no answer, or it would go on for a moment
-    try:
-        temp = out.with_suffix(".tmp")
-        temp.write_text(json.dumps(say), encoding="utf-8")
-        os.replace(temp, out)
-    except OSError:
-        pass
+    return None if job.stopped.is_set() else say  # it is being ended: no answer, or it would go on for a moment
 
 
 def verdict(a: dict | None, data: dict) -> dict:

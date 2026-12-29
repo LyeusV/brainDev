@@ -38,7 +38,9 @@ class Job:
         self.proc, self.text, self.flushed = None, {}, 0.0
         self.heard, self.tools, self.told = time.monotonic(), set(), False
         self.hand, self.handed, self.closing, self.held = None, {}, False, False
+        self.given = 0  # files for the chat
         self.lock = threading.RLock()
+        self.give = lambda path: {"ok": False, "text": "Not possible here."}  # connector.give
 
     # --- what happens ---
     def add(self, t: str, **more) -> None:

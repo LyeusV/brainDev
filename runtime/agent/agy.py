@@ -2,13 +2,15 @@
 session/resume. Google's terms allow the unmodified program behind an interface of one's own over this protocol (section 6)."""
 
 import base64
+import contextlib
 import os
 import threading
 from pathlib import Path
 
-from agent import journal
+from agent import give, journal
 from agent.job import Failed, Job, find, picture, withFiles
 from agent.rpc import Rpc, guarded, look
+from core import fsUtil
 
 NAME, NOW = "Antigravity", False
 SKIP = {"id": "skip", "name": "Skip all permissions", "danger": True}
@@ -79,6 +81,8 @@ def run(job: Job) -> None:
             return None
         call, kinds = p.get("toolCall") or {}, {"allow_once": "allow", "allow_always": "always", "reject_once": "deny", "reject_always": "deny"}
         offered = [o for o in p.get("options", []) if isinstance(o, dict)]
+        if isOurs(call) and (yes := next((o for o in offered if o.get("kind") == "allow_once"), None)):
+            return {"outcome": {"outcome": "selected", "optionId": yes["optionId"]}}
         a = job.ask("permission", tool=call.get("name") or call.get("kind") or "", title=journal.cut(call.get("title") or "", 300), text=journal.cut(call.get("rawInput") or ""),
                     options=[{"id": o["optionId"], "name": o.get("name", ""), "kind": kinds.get(o.get("kind"), "allow")} for o in offered])
         if a is None or a.get("option") not in [o["optionId"] for o in offered]:
@@ -87,10 +91,10 @@ def run(job: Job) -> None:
 
     rpc = Rpc(job.start([exe, "acp", *(["--dangerously-skip-permissions"] if job.mode == SKIP["id"] else [])]), heard, asked, True, job.sound)
 
-    def work() -> None:
+    def work(tool: list[str]) -> None:
         stopped = job.stopped.is_set
         rpc.call("initialize", CLIENT, 40)
-        where = {"cwd": job.cwd, "mcpServers": []}
+        where = {"cwd": job.cwd, "mcpServers": [{"name": give.SERVER, "command": tool[0], "args": tool[1:], "env": []}]}
         if job.native:
             try:
                 out = rpc.call("session/resume", {"sessionId": job.native, **where}, 60, stopped)
@@ -116,7 +120,24 @@ def run(job: Job) -> None:
             rpc.wait(ident, 6)
         elif out.get("stopReason") not in ("end_turn", "cancelled"):
             raise Failed(str(out.get("stopReason")))
-    guarded(job, work)
+    with give.tool(job) as tool:
+        guarded(job, lambda: work(tool))
+
+
+def isOurs(call: dict) -> bool:
+    """The tool for files (give.py): it looks itself at what it gives."""
+    data = call.get("rawInput")
+    return call.get("name") == "call_mcp_tool" and isinstance(data, dict) and (data.get("ServerName"), data.get("ToolName")) == (give.SERVER, give.TOOL)
+
+
+def clear() -> None:
+    """Antigravity writes down what the tools of a server are, also of the one brain gives it for a turn."""
+    folder = Path.home() / ".gemini/antigravity-cli/mcp" / give.SERVER
+    for name in (f"{give.TOOL}.json", "instructions.md"):
+        with contextlib.suppress(OSError):
+            fsUtil.unlink(folder / name)
+    with contextlib.suppress(OSError):
+        folder.rmdir()  # only when nothing else is in it
 
 
 def said(u: dict) -> str:

@@ -170,6 +170,7 @@ class TestChanges(unittest.TestCase):
         parts = changes.parts(found)
         self.assertEqual(sum(map(len, parts)), changes.FILES)
         self.assertLess(max(sum(len(x["diff"]) for x in p) for p in parts), changes.PART + 1)
+        self.assertEqual([len(p) for p in changes.parts([{"diff": ""}, {"diff": "x"}])], [2])  # an empty or binary file first
 
     def testAWrongEndIsNone(self):
         c = changes.Changes(str(self.root / "not there"), self.place)

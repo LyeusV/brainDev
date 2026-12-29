@@ -8,7 +8,7 @@
 
 Claude Code · Codex · Antigravity
 
-`0.44.0` · Windows, Linux · Python 3.10+, no extra packages
+`0.45.0` · Windows, Linux · Python 3.10+, no extra packages
 
 [Install](#install) · [What it does](#what-it-does) · [Use](#use) · [Commands](#commands) · [Extras](#extras) · [Sync and server](#sync-and-server) · [Development](#development)
 
@@ -391,6 +391,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `connect\` (this computer's Cloudflare token), `notify\` (what waits to be told), `features\`: only with notifications
   - `agent\`: the sessions given from the page with the differences of changed files (90 days after the last word), the files of their messages, and what the comparison needs while an agent works: only with agents from the phone
   - `capture.json` and `captureListener.*`
+- `~/.gemini/antigravity-cli/mcp/brainChat/`: Antigravity's own note of the tool for files, when it works from the page (`brain feature off agent` removes it).
 - In linked project folders: `.claude\settings.local.json`, `.codex\hooks.json` and a marked block in `config.toml`, `.agents\hooks.json`, marked lines in git's `info\exclude`, `.bak` copies from before a change. `brain unlink` takes them out and leaves your files as they were; delete the `.bak` files yourself. A project belongs to one brain: linking it to another takes the first one out. When the brain is not there (moved, a disk not connected), its hooks do nothing and block nothing.
 - User PATH: one line `<brain>\.brain`, written by the installer (`brain path off`). `brain.exe` beside it is made on your computer from the small starter that comes with Python's pip, so that PowerShell passes every argument on as typed; it is not synced. It starts your Python by its full path; after a new Python in another folder the next session makes it anew.
 - Task Scheduler `brainSync-<hash>` (checks the service at sign-in and every 4 hours); on Linux `~/.config/systemd/user/brainSync-<hash>.service` and `.timer` (`brain sync service off`).
@@ -537,6 +538,7 @@ brain agent status                 # does it run, who may give work, where
 
 - **Writing:** a message sent while the agent works waits in line, or reaches it at once ("Send now", `Ctrl+Enter`; not with Antigravity). "Stop" only stops; what waits stays until "Go on". `/` lists the agent's commands and skills for that folder. Pictures and files can be added. Model, effort and permissions are chosen for each session; the page shows the exact model it works with.
 - **What it changed:** after each turn "Files changed: 3", with the differences behind a touch; the button at the top lists the files of the whole session. It compares the session's folder before and after (your own changes in the meantime are in it too); what git ignores and a brain's `private/` are left out, and so are files over 20 MB and git repositories inside the folder; a folder without git is watched up to 3000 files and 50 MB. Like the chats, the differences are kept on your server and the computer (90 days).
+- **Files into the chat:** say "give me the report" and the agent puts a file of that computer into the chat, also one it just made: its name, its size, "Save"; pictures and PDFs open too. Only from the folders agents may work in, never from `private/` or `trash/`, 20 MB each. Your server keeps it for 30 days, after that the chat says it is gone. A computer without a connection sends it later.
 - **Ready messages:** what you write often, sent with one touch. They stand above the empty text box; the lightning button adds and removes them. A long one, or one beside a text you began, goes into the box first. Every device of the brain has the same ones (`settings.json`).
 - **How much is used:** next to model and effort, how full the limits of the subscription are and when they begin anew (Claude and Codex; Antigravity does not tell). Asking costs no message.
 - **Sessions:** a list by day, busy ones on top, a dot where an answer is new, search. The name is the agent's own one; a Claude session begun on the page asks Claude's small model for one, once (a few hundred tokens). Touch the name to change it; yours is not replaced.
