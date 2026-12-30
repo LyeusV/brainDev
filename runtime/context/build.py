@@ -19,7 +19,7 @@ its own budget, so none can push out the rest; what goes first when all of it is
 between items and leave `[truncated: read <path>]`, for open plan items their number; only a Status or Next step that
 has grown long is cut inside the line (SHORTENED).
 Invisible characters are removed and harness-like tags neutralized. Files in a private/ folder are skipped.
-Once a day it adds one line if a new brain version exists (update.notice; off with `brain update --notice off`).
+A new session gets one line while a newer brain version is out (update.notice; off with `brain update --notice off`).
 """
 
 import argparse
@@ -454,7 +454,8 @@ def shortRule(rule: str) -> str:
 
 def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None = None,
           checkUpdate: bool = False, session: str | None = None, agent: str = "claude", report: dict | None = None,
-          correction: str = "", card: str | None = None, warnings: tuple | list = ()) -> str:
+          correction: str = "", card: str | None = None, warnings: tuple | list = (),
+          fresh: bool = True) -> str:
     """Session context that fits TOTAL_BUDGET and the client's cap (agent). Nothing is cut silently; what goes first:
       1. per-section budgets: older cards (CARDS_BUDGET), threads with the oldest Status date (THREADS_BUDGET), the end
          of the project note (PROJECT_BUDGET) and of today's plan (PLAN_BUDGET), the oldest open items of earlier
@@ -484,7 +485,7 @@ def build(brain: Path = BRAIN, now: datetime | None = None, project: str | None 
         head.append(ONBOARDING)
     if not settings.titleSet(brain):
         head.append(TITLE_LINE)
-    if checkUpdate and (line := update.notice(brain, now)):
+    if checkUpdate and (line := update.notice(brain, now, fresh)):
         head.append(line)
     cardSource, cardText = cards.liveText(brain)
     cardText = OWN_HEADING.sub("### ", neutralize(cardText.strip()))
@@ -619,7 +620,15 @@ def main() -> None:
     args = parser.parse_args()
     data = {} if args.show else readHookInput()  # by hand there is no hook JSON: an agent's shell may keep stdin open for ever
     syncLines: list[str] = []
+    fresh = True
     if not args.show:
+        try:  # not in a session that goes on: the page starts the agent anew for each message
+            state = cardReminder.statePath(args.agent, data)
+            fresh = state is None or not state.exists()
+        except (OSError, ValueError):
+            pass
+        if fresh and not os.environ.get("BRAIN_ROUTINE"):
+            update.lookAhead()  # answered while the rest runs
         try:  # brain sync (optional): pull before the agent writes anything
             from sync import hooks as syncHooks  # noqa: PLC0415
             syncLines = syncHooks.start(BRAIN)
@@ -668,7 +677,7 @@ def main() -> None:
     except (OSError, ValueError):
         correction = ""
     text = build(project=args.project, checkUpdate=True, session=session, agent=args.agent,
-                 correction=correction, card=card, warnings=syncLines)
+                 correction=correction, card=card, warnings=syncLines, fresh=fresh)
     out = output(text, args.agent)
     if not args.show:
         try:

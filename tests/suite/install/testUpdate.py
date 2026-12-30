@@ -5,8 +5,11 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 from datetime import date, datetime, timedelta
@@ -479,7 +482,6 @@ class TestUpdate(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only")
     def testCmdKeepsExitCode(self):
-        import subprocess
         cmd = self.brain / ".brain" / "brain.cmd"
         for args, code in ((["title"], 0), (["update", "--check"], 1)):
             # env is given: on Windows a child that only inherits loses an empty variable, and would ask the real GitHub
@@ -487,16 +489,90 @@ class TestUpdate(unittest.TestCase):
             self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         self.assertIn("release check is off", r.stdout + r.stderr)
 
-    def testNoticeOncePerDayAndOff(self):
+    @contextlib.contextmanager
+    def releases(self, *answers):
+        """GitHub says these, one after the other (the last one from then on); how often it was asked."""
+        left, asked = list(answers), []
+
+        def release(**_):
+            asked.append(1)
+            if isinstance(now := left.pop(0) if len(left) > 1 else left[0], Exception):
+                raise now
+            return {"version": now}
         with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"), \
-                mock.patch.object(update, "release", return_value={"version": "99.0.0"}):
-            day = datetime(2026, 12, 10, 9, 0)
-            self.assertIn("99.0.0", update.notice(self.brain, day))
-            self.assertEqual(update.notice(self.brain, day), "")
+                mock.patch.object(update, "release", release), mock.patch.dict(os.environ):
+            os.environ.pop("BRAIN_ROUTINE", None)
+            yield asked
+
+    def testNoticeInEverySessionUntilItIsInstalled(self):
+        day = datetime(2026, 12, 10, 9, 0)
+        with self.releases("99.0.0") as asked:
+            for hours in (0, 1, 2, 30):
+                self.assertIn("99.0.0", update.notice(self.brain, day + timedelta(hours=hours)), hours)
+            self.assertEqual(len(asked), 2)  # not at every start
+            day += timedelta(hours=31)
+            self.assertEqual(update.notice(self.brain, day, fresh=False), "")  # the same session goes on
+            with mock.patch.dict(os.environ, {"BRAIN_ROUTINE": "1"}):
+                self.assertEqual(update.notice(self.brain, day), "")
             self.assertEqual(update.health(self.brain, day.date())[0], "remind")
+            self.assertEqual(update.newer(self.brain), "99.0.0")
+            with mock.patch.object(update, "installed", return_value={"version": "99.0.0"}):
+                self.assertEqual((update.notice(self.brain, day), update.newer(self.brain)), ("", ""))
             update.setNotice(False)
-            self.assertEqual(update.notice(self.brain, datetime(2026, 12, 11, 9, 0)), "")
+            self.assertEqual((update.notice(self.brain, day + timedelta(days=1)), update.newer(self.brain)), ("", ""))
             self.assertIsNone(update.health(self.brain, day.date()))
+            self.assertEqual(len(asked), 2)
+
+    def testAReleaseOfTheSameDayIsSeen(self):
+        day = datetime(2026, 12, 10, 9, 0)
+        with self.releases("0.0.1", "99.0.0"):
+            self.assertEqual(update.notice(self.brain, day), "")
+            self.assertIn("99.0.0", update.notice(self.brain, day + timedelta(hours=5)))
+
+    def testAFailedLookDoesNotUseUpTheDay(self):
+        day = datetime(2026, 12, 10, 9, 0)
+        with self.releases(update.UpdateError("slow"), "99.0.0") as asked:
+            self.assertEqual(update.notice(self.brain, day), "")
+            self.assertEqual(update.notice(self.brain, day + timedelta(minutes=2)), "")
+            self.assertEqual(len(asked), 1)  # not at every start of a computer without a connection
+            self.assertIn("99.0.0", update.notice(self.brain, day + timedelta(hours=1)))
+
+    def testASlowAnswerDoesNotHoldTheSession(self):
+        """It is asked for while the rest of the start runs; no answer yet: a process of its own waits for it."""
+        go = threading.Event()
+        self.addCleanup(go.set)
+        with self.releases("99.0.0"), mock.patch.object(update, "WAIT", 0.2), mock.patch("host.detach") as detach, mock.patch.dict(os.environ):
+            os.environ.pop("BRAIN_NO_BACKGROUND", None)
+            quick = update.release
+            with mock.patch.object(update, "release", lambda **k: go.wait(20) and quick()):
+                update.lookAhead()
+                start = time.monotonic()
+                self.assertEqual(update.notice(self.brain), "")
+                self.assertLess(time.monotonic() - start, 5)
+                self.assertIn("--look", detach.call_args[0][0])
+                go.set()
+                update.LOOKING.join(20)
+            self.assertIn("99.0.0", update.notice(self.brain))
+
+    def testEachAgentsHook(self):
+        """The hook as each agent starts it: a new session says it, the same one started again (each message from the page,
+        compact) and a routine do not."""
+        hook = self.brain / ".brain" / "hooks" / "sessionStart.py"
+        answers = {}
+        with updateCheck.github(answers) as base:
+            answers["/latest"] = updateCheck.latest("99.0.0", base)
+            env = {**os.environ, "BRAIN_RELEASE_API": f"{base}/latest", "LOCALAPPDATA": str(self.data), "XDG_DATA_HOME": str(self.data)}
+            env.pop("BRAIN_ROUTINE", None)
+
+            def start(agent, session, **more):
+                key = "conversationId" if agent == "antigravity" else "session_id"
+                r = subprocess.run([sys.executable, "-I", str(hook), "--agent", agent], input=json.dumps({key: session, "source": "startup"}),
+                                   capture_output=True, text=True, encoding="utf-8", cwd=self.brain, env={**env, **more})
+                self.assertIn("brain context", r.stdout, r.stderr)
+                return "99.0.0" in r.stdout
+            for agent in ("claude", "codex", "antigravity"):
+                got = [start(agent, "one-1111"), start(agent, "one-1111"), start(agent, "two-2222"), start(agent, "three-33", BRAIN_ROUTINE="1")]
+                self.assertEqual(got, [True, False, True, False], agent)
 
     def testFailingCheckReachesTheDoctorAfterDays(self):
         with mock.patch.object(update, "STATE_FILE", self.root / "state.json"), mock.patch.object(update, "API", "x"):

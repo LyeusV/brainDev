@@ -251,7 +251,7 @@ An update writes the `brain-*` skills in `.claude/skills/` and `.agents/skills/`
 |---|---|
 | `init <folder>` | makes a new brain in an empty (or new) folder; does nothing if the folder is not empty |
 | `update [--check] [--force] [--to <version>]` | backs up and installs the newest release; `--to`: that release instead, not older than the installed one; `--check`: only shows it; `--force`: also when the version is the same (never an older one). On synced machines once is enough, the code travels with `brain sync` |
-| `update --notice on\|off` | one "new version" line a day at session start (default on; one anonymous request to GitHub a day) |
+| `update --notice on\|off` | the "new version" line in new sessions and on the page, until it is installed (default on; an anonymous request to GitHub every few hours) |
 | `rollback [--list] [--from <name>] [--all]` | puts back the system files of the last (or a chosen) backup; `--all`: the whole brain; `--list`: the backups |
 | `setup` | this machine's hook files, in a cloned or copied brain; also the brain's Obsidian settings if you use it |
 | `path on\|off\|status` | the short `brain` command, in new terminals (Windows: one line in the PATH and `.brain\brain.exe`; Linux: `~/.local/bin/brain`) |
@@ -358,7 +358,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 |---|---|---|---|---|---|
 | The short `brain` command | `brain doctor`, `brain update` ... work in every terminal | `brain path on` | `brain path off` | on | user PATH and `.brain\brain.exe` / `~/.local/bin/brain` |
 | Recall | with each message the agent gets up to 3 notes that fit it | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
-| New version notice | once a day a look for a new version; the agent tells you when there is one | `brain update --notice on` | `brain update --notice off` | on | `%LOCALAPPDATA%\brain\update.json` |
+| New version notice | every few hours a look for a new version; the agent and the page tell you when there is one | `brain update --notice on` | `brain update --notice off` | on | `%LOCALAPPDATA%\brain\update.json` |
 | Your own panel | a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar | `brain feature on panel` | `brain feature off panel` | on | - (`panels/` in the brain) |
 | Notifications | your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
 | Agents from the phone | gives Claude Code, Codex and Antigravity on your own computers work from the page; needs the web page on a server | `brain feature on agent` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\`; then `brain connect <address>` and `brain device add` |
@@ -387,7 +387,7 @@ One command removes it all: `brain delete` (linked projects, capture key, sync s
   - `doctor\`: which unchanged notes hold a secret (their names, never the secret), so that they are not read again
   - `recall\`, `recall.json`, `links\`, `links.json`, `sessions\`, `corrections\`, `locks\`, `sync\`
   - `planSeen\`: the items of today's plan each open session has seen, 7 days
-  - `update.json` (day of the check, newest version seen), `update\` (a download, removed after installing), `hookError.json`
+  - `update.json` (the last look, newest version seen), `update\` (a download, removed after installing), `hookError.json`
   - `web\`: run record, ids of what was sent (so nothing is saved twice); on a server the devices that open the page and their log of 90 days
   - `connect\` (this computer's Cloudflare token), `notify\` (what waits to be told), `features\`: only with notifications
   - `agent\`: the sessions given from the page with the differences of changed files (90 days after the last word), the files of their messages, the routines switched on here, and what the comparison needs while an agent works: only with agents from the phone

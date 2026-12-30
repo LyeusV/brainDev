@@ -260,7 +260,7 @@ Beceriler brainDev'de `skills/` klasöründe; deploy onları beynin `.claude/ski
 | `deploy <klasör> --check` | yalnız gösterir: eski → yeni sürüm, değişecek dosyalar |
 | `deploy <klasör> --trial [kopya] [--keep]` | beynin kopyasında dener (varsayılan beynin yanında `testBrain`), kontrol eder, kopyayı siler; kopyada git yoktur, hiç eşitlenmez; `--keep`: kopya kalır |
 | `update [--check] [--force] [--to <sürüm>]` | GitHub'daki son release'i yedekleyip kurar; `--to`: onun yerine o sürümü, kurulu olandan eski olamaz; `--check`: yalnız gösterir; `--force`: sürüm aynı olsa da (eskisine hiç dönmez). Eşitlenen makinelerden birinde yapmak yeter, kod diğerine `brain sync` ile gider. |
-| `update --notice on\|off` | oturum başında günde bir "yeni sürüm var" satırı (varsayılan açık; GitHub'a günde bir isimsiz istek) |
+| `update --notice on\|off` | yeni oturumlarda ve sayfada, kurulana kadar "yeni sürüm" satırı (varsayılan açık; birkaç saatte bir GitHub'a isimsiz istek) |
 | `rollback [--list] [--from <ad>] [--all]` | son (ya da seçilen) yedekteki sistem dosyalarını geri koyar; `--all`: bütün beyin; `--list`: yedekler |
 | `setup` | klonlanan / kopyalanan beyinde bu makinenin hook dosyaları; Obsidian kullanıyorsan onun ayarları da |
 | `path on\|off\|status` | kısa `brain` komutu, yeni açılan terminallerde (Windows: PATH'e tek satır ve `.brain\brain.exe`; Linux: `~/.local/bin/brain`) |
@@ -364,7 +364,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 |---|---|---|---|---|---|
 | Kısa `brain` komutu | `brain doctor`, `brain update` ... her terminalde çalışır | `brain path on` | `brain path off` | açık | kullanıcı PATH'i ve `.brain\brain.exe` / `~/.local/bin/brain` |
 | Hatırlama (recall) | her mesajda ajana ona uyan en çok 3 not verilir | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
-| Yeni sürüm bildirimi | günde bir kez yeni sürüme bakılır; varsa ajan söyler | `brain update --notice on` | `brain update --notice off` | açık | `%LOCALAPPDATA%\brain\update.json` |
+| Yeni sürüm bildirimi | birkaç saatte bir yeni sürüme bakılır; varsa ajan ve sayfa söyler | `brain update --notice on` | `brain update --notice off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Kendi panelin | kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim | `brain feature on panel` | `brain feature off panel` | açık | - (beyinde `panels/`) |
 | Bildirimler | ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
 | Telefondan ajanlar | kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye sayfadan iş verir; sayfanın sunucuda olması gerekir | `brain feature on agent` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\`; sonra `brain connect <adres>` ve `brain device add` |
@@ -395,7 +395,7 @@ Hepsini tek komut kaldırır: `brain delete` (bağlı projeler, kısayol, eşitl
   - `links\` ve `links.json`
   - `sessions\`, `corrections\`, `locks\`
   - `planSeen\`: açık oturumların bugünün planında gördüğü maddeler, 7 gün
-  - `update.json` (bildirim günü, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
+  - `update.json` (son bakış, görülen son sürüm), `update\` (indirilen sürüm, kurulunca silinir), `hookError.json`
   - `web\`: çalışma kaydı, gönderilenlerin kimlikleri (iki kez kaydedilmesin diye); sunucuda sayfayı açan cihazlar ve 90 günlük kaydı
   - `connect\` (bu bilgisayarın Cloudflare anahtarı), `notify\` (haber verilmeyi bekleyenler), `features\`: yalnız bildirimler açıksa
   - `agent\`: sayfadan verilen oturumlar ve değişen dosyaların farkları (son sözden sonra 90 gün), mesajlarının dosyaları, burada açılan rutinler, ajan çalışırken karşılaştırmanın gerektirdikleri: yalnız telefondan ajan açıksa

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from core import features, fsUtil, lock, settings
 from core.fsUtil import wellFormed
+from install import update
 from search import index
 from web import caller, once, parts, security
 from web.panels import PANELS, files
@@ -149,6 +150,11 @@ class Web:
     def title(self) -> str:
         return settings.title(self.store.brain)
 
+    def newer(self) -> str:
+        """A newer version of brain, for the page; it looks for one now and then (the next answer has it)."""
+        update.lookAhead()
+        return update.newer(self.store.brain)
+
     def titled(self, template: str) -> bytes:
         return template.replace("{title}", html.escape(self.title())).encode("utf-8")
 
@@ -262,7 +268,7 @@ class Web:
         name = path[len("/api/"):]
         if name == "status":
             csrf = self.csrfFor(who) if server and who else self.gate.sessions.get(who or "", "")
-            return self.json(200, {"brain": self.store.brain.name, "brainId": index.brainKey(self.store.brain), "title": self.title(), "version": self.version, "readOnly": self.readOnly,
+            return self.json(200, {"brain": self.store.brain.name, "brainId": index.brainKey(self.store.brain), "title": self.title(), "version": self.version, "newer": self.newer(), "readOnly": self.readOnly,
                                    "mode": "server" if server else "local", "user": who if server else "",
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
                                    "panels": list(self.panels()), "off": [n for n in features.NAMES if features.there(n) and n not in self.panels()], "csrf": csrf})

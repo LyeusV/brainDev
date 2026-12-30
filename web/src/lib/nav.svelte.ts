@@ -4,7 +4,7 @@ import { toHash, readHash } from "./hash";
 import { openLayer, type Close } from "./layers";
 import { begin, move, moving } from "./steps";
 
-export type Status = { brain: string; brainId: string; title: string; version: string; readOnly: boolean; mode: "local" | "server"; user: string;
+export type Status = { brain: string; brainId: string; title: string; version: string; newer?: string; readOnly: boolean; mode: "local" | "server"; user: string;
   idleMinutes: number; panels: string[]; off?: string[]; csrf: string };
 
 /** offline: the page came from this device (sw.js) and the server does not answer. kept: when what this device keeps to read

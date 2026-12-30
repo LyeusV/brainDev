@@ -3,7 +3,7 @@
   import { view } from "../lib/view";
   import { panel } from "../lib/load.svelte";
   import { t, errorText } from "../lib/i18n";
-  import { go } from "../lib/nav.svelte";
+  import { go, nav } from "../lib/nav.svelte";
   const p = panel("overview");
   let health = $state<any>(null), healthError = $state("");
   let asked = false;  // Refresh: not the answer of a moment ago
@@ -25,6 +25,7 @@
       <div class="label">{t("overview.brain")}</div>
       <div class="big">{d.brain}</div>
       <div class="muted small">{t("overview.version")} {d.version}</div>
+      {#if nav.status?.newer}<div class="small newer">{t("newer", { v: nav.status.newer })} · <span class="muted">{t("newer.how")}</span></div>{/if}
     </div>
     <button class="card tile" onclick={() => go("review")}>
       <div class="label">{t("overview.inbox")}</div>
@@ -79,6 +80,7 @@
 <style>
   .tile { text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color 0.15s, transform 0.1s; }
   .tile:hover { border-color: var(--c-primary); transform: translateY(-1px); }
+  .newer { color: var(--c-primary); margin-top: 0.2rem; }
   .health { font-size: 1.2rem; margin-bottom: 0.4rem; color: var(--c-warning); }
   .health.fine { color: var(--c-primary); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1rem; }

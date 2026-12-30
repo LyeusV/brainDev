@@ -6,7 +6,8 @@ the installed and the newest; its files are the source archive GitHub makes of t
 Data that can be lost without harm lives in DATA_DIR (K6):
   backups/<brain key>/YYYY-MM-DD-HHmm/   full brain copies, last KEEP_BACKUPS per brain, and the last one of another version
   backups/<brain key>/unfinished.json    while an update runs: its backup, and what version.txt said (unfinished)
-  update.json                            notice on/off, the last check date per brain (path), the newest version seen
+  update.json                            notice on/off, the last look (when, answered or not), the newest version seen, the
+                                         last day each brain (path) was used
   update/                                a downloaded release while it is being installed, then removed
 """
 
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -38,7 +40,12 @@ REPO = "LyeusV/brainDev"
 API = os.environ.get("BRAIN_RELEASE_API", f"https://api.github.com/repos/{REPO}/releases/latest")  # "": never ask
 MAX_ZIP, MAX_UNPACKED = 30 * 1024 * 1024, 150 * 1024 * 1024
 GONE_DAYS = 30  # what brain keeps on this computer for a brain that is gone goes after this
-FAIL_DAYS = 3  # doctor: the daily check has failed this long
+FAIL_DAYS = 3  # doctor: the check has failed this long
+LOOK_EVERY, RETRY = timedelta(hours=4), timedelta(minutes=30)  # for a new version: after an answer, after none
+WAIT = 1.5  # seconds a session start gives the answer, counted from the question
+MINUTE = "%Y-%m-%dT%H:%M"
+LOOKING, STARTED = None, 0.0  # the look of this process (a thread), and since when
+CHANGING = threading.Lock()  # update.json: that thread and the others
 
 
 def parse(version: str) -> tuple[int, ...]:
@@ -141,7 +148,7 @@ def opened(found: dict):
             pass
 
 
-# ---- update notice (SessionStart, at most once a day) ----
+# ---- update notice (new sessions and the page) ----
 
 def loadState() -> dict:
     try:
@@ -167,55 +174,116 @@ def forget(brain: Path) -> None:
 
 
 def setNotice(on: bool) -> None:
+    with CHANGING:
+        state = loadState()
+        state["noticeOff"] = not on
+        saveState(state)
+
+
+def noteCheck(newest: str = "", error: str = "", now: datetime | None = None) -> None:
+    """Keep the result of a check. No published release yet is no failure."""
+    failed = bool(error) and error != NO_RELEASE
+    with CHANGING:
+        state = loadState()
+        if failed:
+            state["failing"] = {"since": f"{date.today():%Y-%m-%d}", **state.get("failing", {}), "error": error}
+        else:
+            state.pop("failing", None)
+            state["newest"] = newest
+        state["tried"], state["answered"] = f"{now or datetime.now():{MINUTE}}", not failed
+        saveState(state)
+
+
+def due(state: dict, now: datetime) -> bool:
+    """Time for another look: LOOK_EVERY after an answer, RETRY after none (a look that was killed is none either)."""
+    if not API or state.get("noticeOff"):
+        return False
+    try:
+        since = now - datetime.strptime(state["tried"], MINUTE)
+    except (KeyError, TypeError, ValueError):
+        return True
+    return not timedelta(0) <= since < (LOOK_EVERY if state.get("answered") else RETRY)
+
+
+def look(now: datetime | None = None) -> None:
+    """Ask GitHub for the newest release and keep the answer. Never raises."""
+    with suppress(Exception):
+        try:
+            found = {"newest": release(timeout=10)["version"]}
+        except UpdateError as e:
+            found = {"error": str(e)}
+        noteCheck(**found, now=now)
+
+
+def lookAhead(now: datetime | None = None) -> None:
+    """If it is time for a look, start it beside everything else (a session start and the page never wait for the network
+    longer than WAIT). Never raises."""
+    global LOOKING, STARTED
+    with suppress(Exception):
+        now = now or datetime.now()
+        with CHANGING:
+            state = loadState()
+            if not due(state, now):
+                return
+            state["tried"], state["answered"] = f"{now:{MINUTE}}", False  # others that start now do not ask too
+            saveState(state)
+        LOOKING, STARTED = threading.Thread(target=look, args=(now,), daemon=True), time.monotonic()
+        LOOKING.start()
+
+
+def newer(brain: Path) -> str:
+    """The newest version seen, when it is newer than the installed one; "" when the notice is off."""
     state = loadState()
-    state["noticeOff"] = not on
-    saveState(state)
+    new = str(state.get("newest") or "")
+    return new if not state.get("noticeOff") and parse(new) > parse(installed(brain).get("version", "0")) else ""
 
 
-def noteCheck(newest: str = "", error: str = "") -> None:
-    """Keep the result of a check for the doctor. No published release yet is no failure."""
-    state = loadState()
-    if error and error != NO_RELEASE:
-        state["failing"] = {"since": f"{date.today():%Y-%m-%d}", **state.get("failing", {}), "error": error}
-    else:
-        state.pop("failing", None)
-        state["newest"] = newest
-    saveState(state)
+def sweepGone(brain: Path, now: datetime) -> None:
+    """Once a day: this brain was used today; what is kept here for brains that are gone for long goes."""
+    today, old = f"{now:%Y-%m-%d}", f"{now - timedelta(days=GONE_DAYS):%Y-%m-%d}"
+    with CHANGING:
+        state = loadState()
+        checked = state.setdefault("checked", {})
+        if checked.get(str(brain)) == today:
+            return
+        checked[str(brain)] = today
+        away = [p for p, day in checked.items() if str(day) < old and gone(Path(p))]
+        for path in away:
+            del checked[path]
+        saveState(state)
+    for path in away:
+        from install import remove  # noqa: PLC0415  (only now and then)
+        remove.dropData(Path(path))
 
 
-def notice(brain: Path, now: datetime | None = None) -> str:
-    """One line if the last update was cut short or a newer version exists; checks at most once a day per brain. Never raises."""
+def notice(brain: Path, now: datetime | None = None, fresh: bool = True) -> str:
+    """One line if the last update was cut short, or, in a new session (fresh) that is no routine, if a newer version is
+    out: in every one until it is installed. Never raises."""
     try:
         if unfinished(brain):
             return "brain: its last update or rollback was cut short; tell the user to run `brain update --force`."
-        state = loadState()
-        today = f"{(now or datetime.now()):%Y-%m-%d}"
-        checked = state.setdefault("checked", {})
-        if not API or state.get("noticeOff") or checked.get(str(brain)) == today:
+        now = now or datetime.now()
+        if not API or loadState().get("noticeOff"):
             return ""
-        checked[str(brain)] = today
-        old = f"{(now or datetime.now()) - timedelta(days=GONE_DAYS):%Y-%m-%d}"
-        for path in [p for p, day in checked.items() if str(day) < old and gone(Path(p))]:
-            from install import remove  # noqa: PLC0415  (only now and then)
-            del checked[path]
-            remove.dropData(Path(path))
-        saveState(state)
-        try:
-            new = release(timeout=2)["version"]
-        except UpdateError as e:
-            noteCheck(error=str(e))
+        sweepGone(brain, now)
+        if not fresh or os.environ.get("BRAIN_ROUTINE"):
             return ""
-        noteCheck(new)
-        have = installed(brain).get("version", "0")
-        if parse(new) > parse(have):
-            return f"brain: new version {new} available (installed {have}); tell the user once: say 'update my brain'."
+        lookAhead(now)
+        if LOOKING:
+            LOOKING.join(max(0, STARTED + WAIT - time.monotonic()))
+            if LOOKING.is_alive() and not os.environ.get("BRAIN_NO_BACKGROUND"):  # it would end with this process
+                import host  # noqa: PLC0415
+                host.detach(["-I", str(paths.RUNTIME / "brain.py"), "update", "--look", "--brain", str(brain)])
+        if new := newer(brain):
+            return (f"brain: new version {new} available (installed {installed(brain).get('version', '0')}); "
+                    "tell the user once: say 'update my brain'.")
     except Exception:  # a notice must never break session start
         pass
     return ""
 
 
 def health(brain: Path, today: date) -> tuple[str, str] | None:
-    """For the doctor, without the network: (level, message) when the daily check keeps failing or a newer version was seen."""
+    """For the doctor, without the network: (level, message) when the check keeps failing or a newer version was seen."""
     state = loadState()
     if state.get("noticeOff"):
         return None
@@ -226,7 +294,7 @@ def health(brain: Path, today: date) -> tuple[str, str] | None:
         except ValueError:
             days = 0
         if days >= FAIL_DAYS:
-            return "warn", f"the daily update check has failed since {failing['since']}: {failing.get('error')} (brain update --check)"
+            return "warn", f"the update check has failed since {failing['since']}: {failing.get('error')} (brain update --check)"
     have, new = installed(brain).get("version", "0"), state.get("newest") or ""
     if parse(new) > parse(have):
         return "remind", f"new brain version {new} (installed {have}): brain update"

@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runtime folder; also under python -I
 
 from core import features, hookSafe, lock  # noqa: E402
+from install import update  # noqa: E402
 from tasks import repeats  # noqa: E402
 from web import control, security  # noqa: E402
 from web.app import Request, Web, maxBody  # noqa: E402
@@ -211,6 +212,7 @@ def main() -> int:
                 hookSafe.record("web.repeats", e)
     try:
         again()
+        update.lookAhead()
         control.writeRunning(folder, port, gate.token, args.readOnly, brain)
         if args.server:
             if access.odd:  # never the value: it may be a secret

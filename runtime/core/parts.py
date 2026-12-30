@@ -15,8 +15,8 @@ PARTS = {
         "en": ("Recall", "with each message the agent gets up to 3 notes that fit it"),
         "tr": ("Hatırlama (recall)", "her mesajda ajana ona uyan en çok 3 not verilir")}),
     "notice": (True, "brain update --notice on", "brain update --notice off", {
-        "en": ("New version notice", "once a day a look for a new version; the agent tells you when there is one"),
-        "tr": ("Yeni sürüm bildirimi", "günde bir kez yeni sürüme bakılır; varsa ajan söyler")}),
+        "en": ("New version notice", "every few hours a look for a new version; the agent and the page tell you when there is one"),
+        "tr": ("Yeni sürüm bildirimi", "birkaç saatte bir yeni sürüme bakılır; varsa ajan ve sayfa söyler")}),
     "panel": (True, "brain feature on panel", "brain feature off panel", {
         "en": ("Your own panel", "a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar"),
         "tr": ("Kendi panelin", "kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim")}),

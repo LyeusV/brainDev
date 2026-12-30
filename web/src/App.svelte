@@ -253,6 +253,7 @@
         <span>{t("panel." + p)}</span>{#if off.includes(p)}<span class="small state">{t("part.off")}</span>{/if}
       </a>
     {/each}
+    {#if nav.status?.newer}<p class="small idle newer" title={t("newer.how")}>{t("newer", { v: nav.status.newer })}</p>{/if}
     {#if nav.status?.mode === "local" && nav.status.idleMinutes}
       <p class="muted small idle">{t("idle", { n: nav.status.idleMinutes })}</p>
     {/if}
@@ -322,6 +323,7 @@
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
   .side a.active { background: var(--c-primarySoft); color: var(--c-primaryText); }
   .idle { padding: 0.8rem 0.75rem; }
+  .newer { color: var(--c-primary); }
   .content { min-width: 0; }
   main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
   main.fills { max-width: none; padding-bottom: 1rem; }  /* the agents: the chat stands in the middle of what is left; as much below it as its height leaves free (Agent.svelte) */

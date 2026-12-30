@@ -221,7 +221,8 @@ def main() -> None:
     p.add_argument("--check", action="store_true", help="only check and show what would change")
     p.add_argument("--force", action="store_true", help="deploy even if the version is the same")
     p.add_argument("--to", metavar="VERSION", help="this release instead of the newest (never older than the installed one)")
-    p.add_argument("--notice", choices=["on", "off"], help="daily new-version line at session start")
+    p.add_argument("--notice", choices=["on", "off"], help="the new-version line in new sessions and on the page")
+    p.add_argument("--look", action="store_true", help=argparse.SUPPRESS)  # a session start whose look took too long
     p.add_argument("--brain", type=Path, help="brain folder")
     for name, helpText in [("link", "use the brain in a project folder"), ("unlink", "undo link")]:
         p = sub.add_parser(name, help=helpText)
@@ -411,6 +412,9 @@ def main() -> None:
         return
     if args.command == "rollback":
         rollback.rollback(resolveBrain(args.brain), args.name, args.list, args.whole)
+        return
+    if args.command == "update" and args.look:
+        update.look()
         return
     if args.command == "update":
         update.run(resolveBrain(args.brain), args.check, args.force, args.notice, args.to)
