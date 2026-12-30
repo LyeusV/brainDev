@@ -523,6 +523,18 @@ class TestUpdate(unittest.TestCase):
             self.assertIsNone(update.health(self.brain, day.date()))
             self.assertEqual(len(asked), 2)
 
+    def testADamagedStateStillTellsWhatIsKnown(self):
+        for damaged in ({"checked": None}, {"checked": []}, {"failing": "x"}, {"tried": 5}):
+            with self.subTest(damaged), self.releases("99.0.0"):
+                update.saveState({"newest": "99.0.0", **damaged})
+                self.assertIn("99.0.0", update.notice(self.brain))
+                update.noteCheck(error="slow")
+                with mock.patch.object(update, "saveState", side_effect=PermissionError):
+                    self.assertIn("99.0.0", update.notice(self.brain))
+        with self.releases("99.0.0"):
+            update.saveState({"newest": 5})
+            self.assertEqual(update.health(self.brain, date.today())[0], "remind")  # no crash
+
     def testAReleaseOfTheSameDayIsSeen(self):
         day = datetime(2026, 12, 10, 9, 0)
         with self.releases("0.0.1", "99.0.0"):

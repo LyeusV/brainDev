@@ -179,6 +179,7 @@
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
       if (hiddenAt && Date.now() - hiddenAt > 60000 && !nav.offline) window.dispatchEvent(new Event(SHOWN));
       hiddenAt = 0;
+      if (Date.now() - triedAt > 3600_000 && !nav.offline) connect();  // a new version, the server's settings
       sendWaiting();
     };
     const tick = window.setInterval(() => {

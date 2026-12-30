@@ -271,7 +271,7 @@ def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, 
         note = path.lower().endswith(".md")
         if SYSTEM.match(path) or path == "settings.json" or {ours[path][0], theirs[path][0]} & {LINK, REPO} or note and not names.MADE_NAME.match(path.rsplit("/", 1)[-1]):
             continue
-        if not note or not notes.longer(blob(brain, ours[path][1]), blob(brain, theirs[path][1])):
+        if not note or not notes.longer(blob(brain, ours[path][1]), blob(brain, theirs[path][1]), isCard(path)):
             renamed[path] = free(path, [ours, theirs, dict.fromkeys(renamed.values())])
     if not renamed:
         return ours, {}
@@ -282,6 +282,10 @@ def sameNames(brain: Path, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, 
             if (new := newNames(text, renamed, path.rpartition("/")[0])) != text:
                 out[renamed.get(path, path)] = (mode, keep(brain, new))
     return out, renamed
+
+
+def isCard(path: str) -> bool:
+    return bool(names.MOVED_CARD.match(path.rsplit("/", 1)[-1]))
 
 
 def newNames(text: bytes, renamed: dict[str, str], folder: str) -> bytes:
@@ -332,7 +336,7 @@ def one(brain: Path, path: str, base: Tree, ours: Tree, theirs: Tree, mine: str,
         out.tree[path] = o
         return
     mineText, otherText = blob(brain, o[1]), blob(brain, t[1])
-    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]) and (whole := notes.longer(mineText, otherText)):
+    if was is None and names.MADE_NAME.match(path.rsplit("/", 1)[-1]) and (whole := notes.longer(mineText, otherText, isCard(path))):
         out.tree[path] = (mode, keep(brain, whole))
         return
     text, left = notes.combine(path, was, mineText, otherText)

@@ -186,7 +186,7 @@ def noteCheck(newest: str = "", error: str = "", now: datetime | None = None) ->
     with CHANGING:
         state = loadState()
         if failed:
-            state["failing"] = {"since": f"{date.today():%Y-%m-%d}", **state.get("failing", {}), "error": error}
+            state["failing"] = {"since": f"{date.today():%Y-%m-%d}", **(was if isinstance(was := state.get("failing"), dict) else {}), "error": error}
         else:
             state.pop("failing", None)
             state["newest"] = newest
@@ -243,7 +243,7 @@ def sweepGone(brain: Path, now: datetime) -> None:
     today, old = f"{now:%Y-%m-%d}", f"{now - timedelta(days=GONE_DAYS):%Y-%m-%d}"
     with CHANGING:
         state = loadState()
-        checked = state.setdefault("checked", {})
+        checked = state["checked"] = state["checked"] if isinstance(state.get("checked"), dict) else {}
         if checked.get(str(brain)) == today:
             return
         checked[str(brain)] = today
@@ -265,7 +265,8 @@ def notice(brain: Path, now: datetime | None = None, fresh: bool = True) -> str:
         now = now or datetime.now()
         if not API or loadState().get("noticeOff"):
             return ""
-        sweepGone(brain, now)
+        with suppress(Exception):  # it cannot be written: what is known is told all the same
+            sweepGone(brain, now)
         if not fresh or os.environ.get("BRAIN_ROUTINE"):
             return ""
         lookAhead(now)
@@ -295,7 +296,7 @@ def health(brain: Path, today: date) -> tuple[str, str] | None:
             days = 0
         if days >= FAIL_DAYS:
             return "warn", f"the update check has failed since {failing['since']}: {failing.get('error')} (brain update --check)"
-    have, new = installed(brain).get("version", "0"), state.get("newest") or ""
+    have, new = installed(brain).get("version", "0"), str(state.get("newest") or "")
     if parse(new) > parse(have):
         return "remind", f"new brain version {new} (installed {have}): brain update"
     return None

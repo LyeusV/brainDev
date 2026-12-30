@@ -14,7 +14,7 @@ DAYS = 14
 LIMIT = 40
 CARD_CHARS = 4000
 ENTRY = re.compile(r"(?m)^### (.+)$")
-TIME = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}(?: ·|\s*$)")
+HEAD = re.compile(r"\s*(?:(\d{4}-\d{2}-\d{2}) )?(\d{2}:\d{2})(?: ·\s*(.*?)(?:\s*·\s*([0-9A-Fa-f]{8}|-{8}))?)?\s*$")
 
 
 def shown(store, found: list[dict]) -> list[dict]:
@@ -36,8 +36,9 @@ def live(store) -> list[dict]:
 def diary(store) -> list[dict]:
     since = f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
     out, files = [], []
+    there = {f.name.removeprefix("session-") for f in (store.brain / cards.DIR).glob("*.md")}  # not taken away yet (held open)
     for rel, path in store.notes("diary"):
-        if cards.isMoved(rel) and f"{datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d}" >= since:  # the name says when it began, it may have gone on for days
+        if cards.isMoved(rel) and path.name.removeprefix("diary-") not in there and f"{datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d}" >= since:  # the name says when it began, it may have gone on for days
             files.append(path)
         when = names.dayOf(path.name, "diary")
         if rel.count("/") != 1 or not when or when < since:
@@ -52,8 +53,8 @@ def diary(store) -> list[dict]:
         for i, m in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(part)
             body, short = cut(part[m.end():end].strip(), CARD_CHARS)
-            time, _, topic = m.group(1).strip().partition(" · ") if TIME.match(m.group(1)) else ("", "", m.group(1).strip())
-            out.append({"date": when, "time": time, "topic": topic, "agent": "", "path": rel, "text": body, "truncated": short})
+            day, time, topic, session = h.groups() if (h := HEAD.match(m.group(1))) else (None, "", m.group(1), None)
+            out.append({"date": day or when, "time": time, "topic": (topic or "").strip(), "agent": "", "session": session or "", "path": rel, "text": body, "truncated": short})
     out += [c for c in shown(store, cards.load(store.brain, files)) if c["date"] >= since]
     out.sort(key=lambda e: (e["date"], e["time"], e["topic"]), reverse=True)
     return out[:LIMIT]

@@ -240,16 +240,22 @@ def quiet(text: str) -> str:
     return re.sub(r"<!-- brain:(?=(?:related|contents) )", lambda m: m.group() if code(m.start()) else "<!-- brain ", text)
 
 
+def agentIn(name: str) -> str:
+    """The agent in a card name of the agent's own making (session-2026-12-31-claude-abcd1234.md)."""
+    return next((a for a in AGENTS if a in re.split(r"[^a-z]+", name.lower())), UNKNOWN_NAME)
+
+
 def home(brain: Path, card: dict, text: str, taken) -> Path:
     """Where the card goes in the diary. The place may have it already (a move that was cut off, the other computer); a card that
-    has grown since takes its older text's place. Else a free name. taken: places of this run."""
+    has grown since takes its older text's place (its heading says when it was last written). Else a free name. taken: places of this run."""
     m, i = NAME.match(card["path"].name), card["info"]
-    day, hh, mm, agent, sid, n = m.groups() if m else (i["date"], *i["time"].split(":"), UNKNOWN_NAME, nameSession(i["session"] or ""), None)
+    day, hh, mm, agent, sid, n = m.groups() if m else (i["date"], *i["time"].split(":"), agentIn(card["path"].name), nameSession(i["session"] or ""), None)
     n = int(n or 1)
+    lines = lambda x: {line for line in x.splitlines() if sid == UNKNOWN_NAME or not parse(line)}  # noqa: E731
     while True:
         path = brain / MOVED / (f"diary-{day}-{hh}{mm}-{agent}-{sid}" + (f"-{n}" if n > 1 else "") + ".md")
         there = fsUtil.readNote(path) if path.is_file() else None
-        if path not in taken and (there is None or set(there.splitlines()) <= set(text.splitlines())):
+        if path not in taken and (there is None or lines(there) <= lines(text)):
             return path
         n += 1
 
@@ -293,6 +299,7 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
         lines.append(f"move {rel(c['path'])} ({'over ' + str(CAP) + ' chars' if c['why'] == 'cap' else 'older day'})"
                      + (f": already there as {rel(diary)}" if there else f" -> {rel(diary)}"))
         texts[diary] = moved
+        c["into"] = [diary]
         opens = said(content, "Open")
         if opens:
             topic = i["topic"] or f"session {i['date']} {i['time']}"
@@ -306,6 +313,7 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
                 lines.append(f"  open: ### {topic} was closed since ({before})")
             else:
                 entry = f"### {topic}\nStatus: open ({i['date']})\nNext step: {'; '.join(opens)}\n"
+                c["into"].append(threads)
                 texts[threads] = (current[:m.start()].rstrip("\n") + "\n\n" + entry + "\n" + current[m.start():]
                                   if m else current.rstrip("\n") + "\n\n" + entry)
                 lines.append(f"  open -> memory/threads.md ### {topic}")
@@ -323,6 +331,7 @@ def plan(brain: Path, now: datetime | None = None) -> dict | None:
                 if same(d) in {same(x) for x in LISTED.findall(current)}:
                     lines.append(f"  decision: already in {rel(note)}")
                     continue
+                c["into"].append(note)
                 texts[note] = appendTo(current, "Decisions", f"- {i['date']}: {d}\n")
                 lines.append(f"  decision -> {rel(note)} ## Decisions")
     if moves:
@@ -337,19 +346,25 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
     from undo import journal  # noqa: PLC0415
     try:
         with lock.held(brain, "cards"), journal.others(brain, "cards"):  # no session's work (brain undo)
-            first = {}  # card path: its text at the first look
+            first, refused = {}, set()  # card path: its text at the first look; files that cannot be written now
             for _ in range(TRIES):
                 result = plan(brain, now)
                 if not result or not result["moves"]:
                     return 0
                 for c in result["moves"]:
                     first.setdefault(c["path"], c["text"])
-                todo = [(path, text) for path, text in result["writes"].items() if text != result["read"][path]]
+                todo = [(path, text) for path, text in result["writes"].items() if text != result["read"][path] and path not in refused]
                 if not todo:  # all of it is there, read again after the writes: a parallel edit may have undone them
                     break
                 try:
                     for path, text in todo:
-                        fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
+                        try:
+                            fsUtil.atomicWrite(path, text, root=brain, keepNewlines=True, expect=result["read"][path])
+                        except fsUtil.Changed:
+                            raise
+                        except OSError:  # read-only, or another program holds it: its cards wait, the others move
+                            refused.add(path)
+                            continue
                         if written is not None:
                             written.append(path)
                 except fsUtil.Changed:  # a parallel edit: plan again with the new text
@@ -358,6 +373,8 @@ def archive(brain: Path, now: datetime | None = None, written: list | None = Non
                 return 0
             moved = 0
             for c in result["moves"]:
+                if refused.intersection(c["into"]):
+                    continue
                 try:
                     if not fsUtil.readText(c["path"]) == c["text"] == first[c["path"]]:
                         continue  # its session wrote meanwhile: stays, the next run moves the new text

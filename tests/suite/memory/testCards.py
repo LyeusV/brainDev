@@ -297,10 +297,14 @@ class TestArchive(unittest.TestCase):
 
         def crash(path, *a, **k):
             if Path(path).name == "threads.md":
-                raise OSError("killed")
+                raise kind("killed")
             return real(path, *a, **k)
         with mock.patch.object(cards.fsUtil, "atomicWrite", crash):
-            self.assertRaises(OSError, cards.archive, self.brain, NOW)
+            kind = PermissionError  # threads.md cannot be written: the card keeps its open work and waits
+            self.assertEqual(cards.archive(self.brain, NOW), 0)
+            self.assertEqual(self.live(), before)
+            kind = KeyboardInterrupt
+            self.assertRaises(KeyboardInterrupt, cards.archive, self.brain, NOW)
         self.assertEqual(self.live(), before)
         cards.archive(self.brain, NOW)
         self.assertEqual(self.diary("2026-12-01").count("10:00 · t\n"), 1)
@@ -476,6 +480,44 @@ class TestArchive(unittest.TestCase):
         self.assertIn("yesterday", text)
         self.assertNotIn("old ", text)
         self.assertEqual(len(list((self.brain / "diary").glob("*.md"))), 9)
+
+    def testGrownCardWithANewHeadingTakesItsPlace(self):
+        folder, diary = self.brain / "lastSessions", self.brain / "diary"
+        name = "2026-12-04-1000-claude-aaaa0001.md"
+        (folder / "session-2026-12-12-1000-claude-aaaa0009.md").write_text(card("2026-12-12", "last", session="aaaa0009"), encoding="utf-8")
+        for time, body in (("10:00", "- one"), ("18:00", "- one\n- two")):
+            (folder / f"session-{name}").write_text(card("2026-12-04", "shop", body, "aaaa0001", time), encoding="utf-8")
+            self.assertEqual(cards.archive(self.brain, NOW), 1)
+        self.assertEqual([p.name for p in diary.glob("diary-*")], [f"diary-{name}"])
+        self.assertIn("18:00", (diary / f"diary-{name}").read_text(encoding="utf-8"))
+
+    def testAFileThatCannotBeWrittenHoldsOnlyItsOwnCard(self):
+        folder, diary = self.brain / "lastSessions", self.brain / "diary"
+        for n in (1, 2):
+            (folder / f"session-2026-12-0{n}-1000-claude-aaaa000{n}.md").write_text(card(f"2026-12-0{n}", f"t{n}", f"- x\n**Open:** pay {n}", f"aaaa000{n}"), encoding="utf-8")
+        (folder / "session-2026-12-12-1000-claude-aaaa0009.md").write_text(card("2026-12-12", "last", session="aaaa0009"), encoding="utf-8")
+        write, refuse = cards.fsUtil.atomicWrite, "diary-2026-12-01-1000-claude-aaaa0001.md"
+
+        def stubborn(path, *a, **k):
+            if path.name == refuse:
+                raise PermissionError(13, "read-only")
+            return write(path, *a, **k)
+        with mock.patch.object(cards.fsUtil, "atomicWrite", stubborn):
+            self.assertEqual(cards.archive(self.brain, NOW), 1)
+            self.assertEqual(cards.archive(self.brain, NOW), 0)
+        self.assertEqual((len(list(folder.glob("*.md"))), len(list(diary.glob("*aaaa0002*")))), (2, 1))
+        self.assertEqual(cards.archive(self.brain, NOW), 1)
+        threads = (self.brain / "memory" / "threads.md").read_text(encoding="utf-8")
+        self.assertEqual([threads.count(f"pay {n}") for n in (1, 2)], [1, 1])
+
+    def testAgentOfANameOfItsOwnMaking(self):
+        folder = self.brain / "lastSessions"
+        (folder / "session-2026-12-01-claude-abcd1234.md").write_text(card("2026-12-01", "t", session="abcd1234"), encoding="utf-8")
+        (folder / "session-2026-12-12-1000-claude-aaaa0009.md").write_text(card("2026-12-12", "last", session="aaaa0009"), encoding="utf-8")
+        cards.archive(self.brain, NOW)
+        self.assertTrue((self.brain / "diary" / "diary-2026-12-01-1000-claude-abcd1234.md").is_file())
+        with mock.patch.object(cardReminder, "BRAIN", self.brain):
+            self.assertTrue(cardReminder.cardWritten("abcd1234", 0))
 
     def testPreviewTouchesNothing(self):
         self.write(card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-12-01", "notesApp", "**Open:** o\n**Decision:** d"))

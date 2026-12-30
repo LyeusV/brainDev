@@ -21,6 +21,7 @@ from pathlib import Path
 from core.sections import BLOCKS, cutBlocks
 from tasks import repeats
 
+CARD_HEAD = re.compile(rb"##\s+\d{4}-\d{2}-\d{2}\s")
 DAYS = ("plans/", "diary/", "panels/done/")
 ITEM = re.compile(r"^(\s*[-*]\s+\[)([ xX])(\]\s*)(.*?)\s*$")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
@@ -329,9 +330,10 @@ def together(rel: str, base: bytes | None, ours: bytes, theirs: bytes) -> tuple[
     return ours, theirs
 
 
-def longer(one: bytes, two: bytes) -> bytes | None:
-    """The one that holds every line of the other (the same note, written on further), else None."""
-    a, b = ([x.strip() for x in side.splitlines() if x.strip()] for side in (one, two))
+def longer(one: bytes, two: bytes, card: bool = False) -> bytes | None:
+    """The one that holds every line of the other (the same note, written on further), else None. card: a session's; its heading
+    says when it was last written."""
+    a, b = ([x.strip() for x in side.splitlines() if x.strip() and not (card and CARD_HEAD.match(x))] for side in (one, two))
     return two if all(x in b for x in a) else one if all(x in a for x in b) else None
 
 

@@ -244,7 +244,7 @@ def cardWritten(sid8: str, start: float, agent: str = "claude", resumed: float |
             if c["info"]["session"] == sid8 and (cards.nameInfo(c["path"].name) or {}).get("agent", agent) in (agent, cards.UNKNOWN_NAME):
                 return True
         since = resumed or start
-        return any(f.stat().st_mtime >= since for f in cards.ofSession(BRAIN, agent, sid8, cards.MOVED))
+        return any(f.stat().st_mtime >= since for a in (agent, cards.UNKNOWN_NAME) for f in cards.ofSession(BRAIN, a, sid8, cards.MOVED))
     except OSError:
         return False
 

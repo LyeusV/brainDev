@@ -111,6 +111,21 @@ class TestCards(Two):
             self.assertEqual(read(brain, "memory/threads.md").count("### shop"), 1)
             self.assertEqual([p.name for p in (brain / "diary").glob("diary-2020-*")], [Path(self.TO).name])
 
+    def testBothMoveItOneHadGoneOn(self):
+        """The one that goes on where the other ended takes its place; two different texts both stay. Never one card out of two."""
+        for more, kept in (("- two\n- three\n", 1), ("- other\n", 2)):
+            with self.subTest(more):
+                self.tearDown()
+                self.setUp()
+                self.ready()
+                write(self.b, self.FROM, self.CARD.replace("10:00", "18:00").replace("- two\n", more))
+                self.assertEqual([cards.archive(self.a), cards.archive(self.b)], [1, 1])
+                self.meet(clean=False)
+                for brain in (self.a, self.b):
+                    texts = [read(brain, f"diary/{p.name}") for p in sorted((brain / "diary").glob("diary-2020-*"))]
+                    self.assertEqual((len(texts), {t.count("## ") for t in texts}, {t.count("- one") for t in texts}), (kept, {1}, {1}), texts)
+                    self.assertIn(more, "".join(texts))
+
     def testOneMovesItWhileItsSessionGoesOn(self):
         self.ready()
         self.assertEqual(cards.archive(self.a), 1)

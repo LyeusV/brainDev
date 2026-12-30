@@ -727,11 +727,11 @@ class TestReadPanels(Brain):
         d = sessions.data(self.store, {})
         self.assertEqual([(c["topic"], c["agent"]) for c in d["live"]], [("web work", "claude")])
         self.assertIn("panels", d["live"][0]["text"])
-        self.assertEqual([(e["time"], e["topic"], e["agent"]) for e in d["diary"]], [("10:00", "old · 11112222", "")])  # as until 0.49
+        self.assertEqual([(e["time"], e["topic"], e["agent"]) for e in d["diary"]], [("10:00", "old", "")])  # as until 0.49
         self.write("diary/diary-2026-12-14-1100-antigravity-3fc8010a.md", "## 2026-12-14 12:30 · moved · 3fc8010a\n- Done: y\n")
         self.write("diary/diary-2026-11-14-1100-claude-3fc8010b.md", "## 2026-11-14 12:30 · long ago · 3fc8010b\n- Done: y\n")
         self.assertEqual([(e["date"], e["time"], e["topic"], e["agent"], e["text"]) for e in sessions.data(self.store, {})["diary"]],
-                         [("2026-12-14", "12:30", "moved", "antigravity", "- Done: y"), ("2026-12-14", "10:00", "old · 11112222", "", "- Done: x")])
+                         [("2026-12-14", "12:30", "moved", "antigravity", "- Done: y"), ("2026-12-14", "10:00", "old", "", "- Done: x")])
 
     def testOverviewMemoryFilesUsage(self):
         d = overview.data(self.store, {})
@@ -1819,6 +1819,13 @@ class TestPlanTrees(Brain):
         self.assertEqual(self.store.read(f"plans/plan-{self.NEXT}.md").count("## Plan"), 1)
         self.write(f"diary/diary-{self.DAY}.md", "# x\r\n\r\n## Sessions\r\n### 09:00 one\r\n- a\r\n```\r\n### no session\r\n```\r\n### 10:00 two\r\n- b\r\n")
         self.assertEqual([d["topic"] for d in sessions.data(self.store, {})["diary"]], ["10:00 two", "09:00 one"])
+        self.write(f"diary/diary-{self.DAY}.md", "## Sessions\n### 2026-12-15 23:00 \u00b7 night \u00b7 work \u00b7 aaaa0009\n- a\n### 08:00 \u00b7 early\n- b\n")
+        self.assertEqual([(d["date"], d["time"], d["topic"], d["session"]) for d in sessions.data(self.store, {})["diary"]],
+                         [(self.DAY, "08:00", "early", ""), ("2026-12-15", "23:00", "night \u00b7 work", "aaaa0009")])
+        for folder, kind in (("lastSessions", "session"), ("diary", "diary")):  # moved, but the old file is held open: once
+            self.write(f"{folder}/{kind}-{self.DAY}-1000-claude-aaaa0001.md", f"## {self.DAY} 10:00 \u00b7 held \u00b7 aaaa0001\n- a\n")
+        found = sessions.data(self.store, {})
+        self.assertEqual([d["topic"] for d in found["live"] + found["diary"]].count("held"), 1)
         self.write("notes/example.md", "```\r\n[[notARealLink]]\r\n```\r\n")
         self.assertNotIn("notARealLink", str(graph.data(self.store, {})))
 

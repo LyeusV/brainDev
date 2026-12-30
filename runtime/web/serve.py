@@ -228,7 +228,8 @@ def main() -> int:
     stopped = threading.Event()
     newer = False
 
-    def again():  # what comes again today, into its plan
+    def again():  # what comes again today, into its plan; a new version
+        update.lookAhead()
         if not args.readOnly:
             try:
                 repeats.bring(brain)
@@ -236,7 +237,6 @@ def main() -> int:
                 hookSafe.record("web.repeats", e)
     try:
         again()
-        update.lookAhead()
         control.writeRunning(folder, port, gate.token, args.readOnly, brain)
         if args.server:
             if access.odd:  # never the value: it may be a secret
