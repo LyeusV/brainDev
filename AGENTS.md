@@ -23,7 +23,7 @@ Development project for **brain**, a simple, token-efficient second brain for AI
 - Known faults, security findings, idea lists and plans live in the brain (`projects/brainDev/`: `candidates.md`, `roadmap.md`), never in this repo. `docs/design.md` keeps decisions only (plus naming, data format, structure); keep it up to date when decisions change. The CHANGELOG and commit messages name a security fix only in general words.
 
 ## Testing
-- Whole suite: `python tools/test.py` (parallel, about 10 min on Windows; words choose files); Linux: the same in WSL on a copy; both run on GitHub at each push, Windows in parts at once (`.github/workflows/test.yml`), so a release waits about 5 min. Web: `cd web && npm run check && npm test`.
+- Whole suite: `python tools/test.py` (parallel, 5-6 min on Windows; words choose files); Linux: the same in WSL on a copy in its own disk (1.5 min: the quick look while working); a test that needs a new brain or two synced machines copies them (`tests/ready.py`); both run on GitHub at each push, Windows in parts at once (`.github/workflows/test.yml`), so a release waits about 3 min. Web: `cd web && npm run check && npm test`.
 - After a change in sync, merge, undo, the cards or `runtime/agent/`: `python tools/fuzz.py` too (random cases; it prints the seed that repeats one).
 - Real agent tests (`claude -p`, `codex exec`, `agy -p`) in test brains `<brainDev parent>\testBrainNight*` or `brain` (K15), never `%TEMP%` (`CLAUDE.md` is not loaded there). Leave no junk: log every trace; removal may wait until 1.0 (K15).
 - Before creating a test brain, list it under "Open test traces" in the session log (`projects/brainDev/sessionLog.md` in the brain, not in git; `brain sync` backs it up); remove the line once cleaned.

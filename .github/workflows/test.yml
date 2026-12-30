@@ -10,12 +10,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, python: "3.12", part: 1/6}
-          - {os: windows-latest, python: "3.12", part: 2/6}
-          - {os: windows-latest, python: "3.12", part: 3/6}
-          - {os: windows-latest, python: "3.12", part: 4/6}
-          - {os: windows-latest, python: "3.12", part: 5/6}
-          - {os: windows-latest, python: "3.12", part: 6/6}
+          - {os: windows-latest, python: "3.12", part: 1/8}
+          - {os: windows-latest, python: "3.12", part: 2/8}
+          - {os: windows-latest, python: "3.12", part: 3/8}
+          - {os: windows-latest, python: "3.12", part: 4/8}
+          - {os: windows-latest, python: "3.12", part: 5/8}
+          - {os: windows-latest, python: "3.12", part: 6/8}
+          - {os: windows-latest, python: "3.12", part: 7/8}
+          - {os: windows-latest, python: "3.12", part: 8/8}
           - {os: windows-latest, python: "3.12", part: random}
           - {os: ubuntu-latest, python: "3.12", part: 1/2}
           - {os: ubuntu-latest, python: "3.12", part: 2/2}
