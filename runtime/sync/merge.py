@@ -269,7 +269,8 @@ def apart(base: bytes | None, ours: bytes, theirs: bytes) -> tuple[list, dict[st
 
 
 def byKey(base: bytes | None, ours: bytes, theirs: bytes) -> bytes | None:
-    """settings.json: each key by itself (and in "features" each part): the side that changed it; both did: ours. None: one is no JSON object."""
+    """settings.json: each key by itself (and in "features" each part): the side that changed it; both did: ours, and of a list of words
+    (the pinned notes) what either side added or took out. None: one is no JSON object."""
     try:
         was, one, two = (json.loads(x.decode("utf-8-sig").strip() or "{}") for x in (base or b"", ours, theirs))
     except ValueError:
@@ -283,6 +284,9 @@ def byKey(base: bytes | None, ours: bytes, theirs: bytes) -> bytes | None:
             x, y, z = b.get(k), o.get(k), t.get(k)
             if deep and isinstance(y, dict | None) and isinstance(z, dict | None) and y != z:
                 v = mix(x if isinstance(x, dict) else {}, y or {}, z or {}, False) or None
+            elif x != y != z != x and all(i is None or isinstance(i, list) and all(isinstance(w, str) for w in i) for i in (x, y, z)):
+                x, y, z = x or [], y or [], z or []
+                v = [*(w for w in z if w not in x and w not in y), *(w for w in y if w in z or w not in x)] or None
             else:
                 v = z if y == x else y
             if v is not None:

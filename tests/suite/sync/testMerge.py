@@ -224,6 +224,13 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(mix(None, {"title": "x"}, {"features": {"panel": True}}), {"title": "x", "features": {"panel": True}})
         self.assertEqual(merge.combine("settings.json", b"{}", b'{"a": 1}', b"<<< no json")[1], b"<<< no json")
 
+    def testPinsOfTwoMachines(self):
+        """A note pinned here and one pinned there: both stay; one that was taken off on either side is off."""
+        for base, ours, theirs, out in ((["a", "b"], ["new", "a", "b"], ["other", "b"], ["other", "new", "b"]), (None, ["a"], ["b", "a"], ["b", "a"]), (["a"], None, ["b", "a"], ["b"]), (["a", "b"], ["b"], ["a"], None),
+                                        (["a", "b"], ["b", "a"], ["a", "b"], ["b", "a"])):
+            text, left = merge.combine("settings.json", *(json.dumps({"title": "x", **({"pinnedNotes": x} if x else {})}).encode() for x in (base, ours, theirs)))
+            self.assertEqual((json.loads(text).get("pinnedNotes"), left), (out, None))
+
 
 class TestByItem(unittest.TestCase):
     def check(self, base, ours, theirs, want):
