@@ -160,8 +160,8 @@ class TestChanges(unittest.TestCase):
 
     def testPrivateIsLeftOut(self):
         with unittest.mock.patch("core.paths.isBrain", lambda p: p == self.root):
-            found = self.turn(lambda: [self.put(n, b"x") for n in ("private/a.md", "trash/b.md", "notes/private/c.md")])
-        self.assertEqual([x["path"] for x in found], ["notes/private/c.md"])
+            found = self.turn(lambda: [self.put(n, b"x") for n in ("private/a.md", "trash/b.md", "projects/x/Private/c.md", "projects/x/trash/d.md")])
+        self.assertEqual([x["path"] for x in found], ["projects/x/trash/d.md"])
 
     def testLong(self):
         """A long one is cut, many go in parts, and no more than fit."""

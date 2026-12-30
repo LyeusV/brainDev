@@ -111,9 +111,9 @@ class Changes:
             self.drop()
 
     def hidden(self, path: str) -> bool:
-        """In the private folder or the trash of a brain below this folder."""
+        """In the trash of a brain, or in a private folder anywhere in one."""
         all_ = path.split("/")
-        return any(x.lower() in LEFT and paths.isBrain(self.top.joinpath(*all_[:n])) for n, x in enumerate(all_[:-1]))
+        return any(x.lower() in LEFT and any(paths.isBrain(self.top.joinpath(*all_[:k])) for k in (range(n + 1) if x.lower() == "private" else (n,))) for n, x in enumerate(all_[:-1]))
 
     def drop(self) -> None:
         if self.place.is_dir():
