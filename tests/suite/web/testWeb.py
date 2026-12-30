@@ -1117,7 +1117,7 @@ class TestServerMode(Brain):
             self.assertEqual(self.call("GET", "/api/files?path=notes", Cf_Access_Jwt_Assertion="good")[0], 200)
 
     def testReadOnlyWritesNothing(self):
-        from web.app import Web  # noqa: PLC0415
+        from web.app import UPLOAD, Web  # noqa: PLC0415
         from web.panels import PANELS  # noqa: PLC0415
         self.web = Web(self.store, "0", readOnly=True, access=FakeAccess(), port=7373)
         self.assertTrue(self.call("GET", "/api/status", Cf_Access_Jwt_Assertion="good")[1]["readOnly"])
@@ -1125,7 +1125,7 @@ class TestServerMode(Brain):
         for name, panel in PANELS.items():
             for action in set(panel.ACTIONS) - getattr(panel, "READS", set()):
                 with mock.patch.dict(panel.ACTIONS, {action: lambda store, body: self.fail("it ran")}):
-                    raw = {"Content-Type": "application/octet-stream"} if action in ("upload", "attach", "part") else {}
+                    raw = {"Content-Type": "application/octet-stream"} if UPLOAD.match(f"/api/{name}/{action}") else {}
                     status, body = self.call("POST", f"/api/{name}/{action}", {}, **ok, **raw)
                 self.assertEqual((status, body.get("error")), (403, "readOnly"), f"{name}/{action}")
 
