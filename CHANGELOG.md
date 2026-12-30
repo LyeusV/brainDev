@@ -4,7 +4,7 @@ What changed for users, newest first. `tools/release.py` publishes a version's p
 
 ## 0.50.0 (2026-12-31)
 
-Update with `brain update`, on every computer and on the server.
+Update with `brain update`.
 
 New:
 - **Capture: a text and its pictures become one card**, and a file may have up to 95 MB (20 MB before). It goes in pieces: a cut connection goes on where it stopped.
