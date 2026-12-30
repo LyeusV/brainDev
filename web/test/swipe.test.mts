@@ -31,5 +31,10 @@ test("the menu opened with its button: no swipe opens the sessions under it", ()
 });
 
 test("a wide screen has no drawers", () => {
-  assert.equal(go(true, drawer(false, false), drawer()), null);
+  assert.equal(go(true, drawer(false, false), drawer(false, false)), null);
+});
+
+test("a floating menu does not come from the side: the sessions still do", () => {
+  const menu = drawer(false, false), own = drawer();
+  assert.deepEqual([go(true, menu, own), go(true, menu, own), go(false, menu, own), go(false, menu, own), go(true, menu, null)], [own, null, own, null, null]);
 });

@@ -3,7 +3,7 @@
   import { api } from "../lib/api";
   import { panel } from "../lib/load.svelte";
   import { nav } from "../lib/nav.svelte";
-  import { effectiveTheme, settings, setColors, setTheme, setLang } from "../lib/settings.svelte";
+  import { effectiveTheme, settings, setColors, setFloats, setTheme, setLang } from "../lib/settings.svelte";
   import { show } from "../lib/toast.svelte";
   import { t, errorText, fmt, when } from "../lib/i18n";
   import { themes, type Theme } from "../lib/colors";
@@ -85,6 +85,12 @@
     <button class="btn small" class:ghost={settings.lang !== "tr"} onclick={() => setLang("tr")}>Türkçe</button>
     <button class="btn small" class:ghost={settings.lang !== "en"} onclick={() => setLang("en")}>English</button>
   </div>
+  <div class="row wrap phoneOnly">
+    <span class="lbl">{t("settings.floats")}</span>
+    <button class="btn small" class:ghost={!settings.floats} onclick={() => setFloats(true)}>{t("settings.offlineOn")}</button>
+    <button class="btn small" class:ghost={settings.floats} onclick={() => setFloats(false)}>{t("settings.offlineOff")}</button>
+  </div>
+  <p class="muted small phoneOnly">{t("settings.floatsHelp")}</p>
   {#if nav.status?.mode === "server" && offline.possible()}
     <div class="row wrap">
       <span class="lbl">{t("settings.offline")}</span>
@@ -108,6 +114,7 @@
   input { min-width: 12rem; }
   .row { gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .lbl { min-width: 5.5rem; }
+  @media (min-width: 861px) { .phoneOnly { display: none; } }
   .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }
   .colors button { display: grid; gap: 0.35rem; justify-items: stretch; text-align: left; background: none; border: 1px solid var(--c-divider); border-radius: var(--cornerL); padding: 0.45rem 0.55rem; cursor: pointer; font-size: 0.86rem; }
   .colors .on { border-color: var(--c-primary); box-shadow: 0 0 0 1px var(--c-primary); }

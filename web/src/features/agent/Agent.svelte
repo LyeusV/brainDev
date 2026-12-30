@@ -216,7 +216,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .follows { overflow-anchor: none; }
   .edge { position: relative; height: 0; }  /* right above the text box, however high that is */
   .toEnd { position: absolute; right: 0.4rem; bottom: 0.5rem; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: var(--corner); cursor: pointer; color: var(--c-textMuted);
-    border: 1px solid var(--c-divider); background: color-mix(in srgb, var(--c-bgAlt) 55%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: color 0.15s, background 0.15s; }
+    border: 1px solid var(--c-divider); background: color-mix(in srgb, var(--c-bgAlt) 55%, transparent); backdrop-filter: blur(8px); transition: color 0.15s, background 0.15s; }
   .toEnd:hover, .toEnd:active { color: var(--c-text); background: color-mix(in srgb, var(--c-bgAlt) 85%, transparent); }
   .held { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; margin: 0.4rem 0; }
   .shade { display: none; }

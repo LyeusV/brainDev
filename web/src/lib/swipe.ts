@@ -9,8 +9,8 @@ export function ownDrawer(d: Drawer): () => void { own = d; return () => { if (o
 
 /** The drawer a swipe moves: to the right the next closed one, to the left the one on top. */
 export function drawerFor(right: boolean, menu: Drawer, screen: Drawer | null = own): Drawer | null {
-  if (!menu.usable()) return null;
   const first = screen?.usable() ? screen : null;
+  if (!menu.usable()) return first && first.open() !== right ? first : null;  // the menu does not come from the side (a wide screen, the floating one)
   if (menu.open()) return right ? null : menu;
   if (right) return first && !first.open() ? first : menu;
   return first?.open() ? first : null;
