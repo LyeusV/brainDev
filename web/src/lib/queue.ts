@@ -11,12 +11,14 @@ import { forget, newId, rename } from "./drafts";
 import { brainId, get, ours, set } from "./browser";
 import { Box } from "./box";
 import { wanted } from "./offline";
+import { PIECE, piecesOf, sendPieces, type FileOf } from "./pieces";
 
 export type Kind = "capture" | "note" | "plan" | "task" | "file" | "act";
 export type Item = { id: string; kind: Kind; text: string; note: string;
   target: string;  // capture, file: inbox or private; note: its folder; plan: the day; a picture for a note (panel files): private or attachments
   at: string; refused?: string;
   tried?: boolean;  // it was sent once: it may have arrived
+  files?: FileOf[];  // capture: sent with it, one card for all; their bytes are in the browser's database, piece by piece
   sent?: string[];  // note: other texts that were sent under this id before (the quick note's popup)
   panel?: string; action?: string; body?: any;  // act; text is what the user reads of it
   form?: { name: string; was: string; mine: string };  // act: the fields of the form it came from, to write on in it
@@ -66,13 +68,43 @@ const inBox = <T>(job: () => Promise<T>): Promise<T> =>
 const putBig = (item: Item, file?: Blob): Promise<boolean> => inBox(async () => {
   try {
     await box.put([[item.id, file ? new Uint8Array(await file.arrayBuffer()) : JSON.stringify(item)]]);
-    const { id, kind, note, target, at, panel, action, text } = item;
-    if (put(file ? { ...item, big: true } : { id, kind, note, target, at, panel, action, text: text.slice(0, 200), big: true,
+    const { id, kind, note, target, at, panel, action, text, files } = item;
+    if (put(file ? { ...item, big: true } : { id, kind, note, target, at, panel, action, files, text: text.slice(0, 200), big: true,
       ...(item.body ? { body: Object.fromEntries(Object.entries(item.body).filter(([, v]) => JSON.stringify(v ?? null).length < 300)) } : {}) })) return true;
     await box.remove([id]);
   } catch { /* no room there either, or a private window */ }
   return false;
 });
+const pieceId = (f: FileOf, n: number) => `${f.id}/${n}`;
+const rowsOf = (x: Item): string[] => [...(x.big ? [x.id] : []), ...(x.files ?? []).flatMap((f) => Array.from({ length: piecesOf(f.size) }, (_, n) => pieceId(f, n)))];
+/** The files of a capture into the browser's database, then the capture into the line. */
+async function putFiles(item: Item, files: File[]): Promise<boolean> {
+  const kept = await inBox(async () => {
+    try {
+      for (const [n, f] of item.files!.entries()) for (let i = 0; i < piecesOf(f.size); i++)
+        if (!(await box.put([[pieceId(f, i), new Uint8Array(await files[n].slice(i * PIECE, (i + 1) * PIECE).arrayBuffer())]]))) return false;
+      return put(item);
+    } catch { return false; }  // no room, or a private window
+  });
+  if (kept || await putBig(item)) return true;
+  await box.remove(rowsOf(item)).catch(() => {});
+  return false;
+}
+async function piece(f: FileOf, n: number): Promise<Blob | null> {
+  const bytes = (await box.get([pieceId(f, n)])).get(pieceId(f, n));
+  return bytes ? new Blob([bytes]) : null;
+}
+/** The files of one that waits, to change it in the form; null: this device has lost one. */
+async function filesOf(x: Item): Promise<File[] | null> {
+  const out: File[] = [];
+  for (const f of x.files ?? []) {
+    const all = await Promise.all(Array.from({ length: piecesOf(f.size) }, (_, n) => piece(f, n)));
+    if (all.some((b) => !b)) return null;
+    out.push(new File(all as Blob[], f.name, { type: f.type }));
+  }
+  return out;
+}
+
 /** The item with its content; null: that is gone (the browser cleared it). */
 export async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array<ArrayBuffer> } | null> {
   if (!item.big) return { item };
@@ -84,9 +116,9 @@ export async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array
 }
 export function drop(id: string): void {
   try {
-    const items = pending(), big = items.find((x) => x.id === id)?.big;
+    const items = pending(), it = items.find((x) => x.id === id), rows = it ? rowsOf(it) : [];
     save(items.filter((x) => x.id !== id));
-    if (big) box.remove([id]).catch(() => {});
+    if (rows.length) box.remove(rows).catch(() => {});
   } catch { /* storage is off: nothing was kept */ }
 }
 
@@ -129,7 +161,7 @@ function arrived(item: Item, out: any, made?: Made): void {
   if (made && isNew) nameKept(from, made);  // first: the page may go away between the two writes
   if (made && from) for (const x of items) if (x.body?.path === from) x.body = { ...x.body, path: made.path, ...("hash" in x.body ? { hash: made.hash } : {}) };
   try { save(items); } catch { /* storage is off */ }
-  if (item.big) box.remove([item.id]).catch(() => {});
+  if (rowsOf(item).length) box.remove(rowsOf(item)).catch(() => {});
   if (made && from) rename("notes:" + from, "notes:" + made.path, isNew ? made.hash : null);  // a text on an older note: it stays the one it was written on, the page asks
   arrivals.forEach((run) => run(item, out, made));
 }
@@ -139,8 +171,29 @@ const ELSE = "changedElsewhere";  // a version no note has: the page asks
 /** As the server keeps a text. */
 const clean = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\p{Surrogate}/gu, "\uFFFD").trimEnd();
 type Sent = Result & { made?: Made; busy?: boolean };
-async function send(item: Item, file?: Uint8Array<ArrayBuffer>): Promise<Sent> {
+const parts = new Map<string, number>();
+/** How much of its files is there (0 to 1); undefined: they are not on their way. */
+export const partOf = (id: string): number | undefined => parts.get(id);
+/** A capture with its files: these first, what the server has of them already is not sent again; then the card. */
+async function sendTogether(item: Item, read: (f: FileOf, n: number) => Promise<Blob | null>): Promise<Sent> {
+  const { id, text, note, target } = item, files = item.files!, all = files.reduce((n, f) => n + f.size, 0);
+  try {
+    for (let tries = 0; ; tries++) {
+      let before = 0;
+      for (const f of files) {
+        const tell = (have: number) => { parts.set(id, (before + have) / all); changed(); };
+        tell(0);
+        if (!(await sendPieces(f, (n) => read(f, n), api.part, tell))) throw new ApiError("lostHere", "", 400);
+        before += f.size;
+      }
+      try { return { saved: (await api.act("capture", "add", { id, text, note, target, files: files.map(({ id, name, size }) => ({ id, name, size })) }, 180_000)).saved ?? "" }; }
+      catch (e) { if (tries || !(e instanceof ApiError) || e.code !== "partsMissing") throw e; }  // the server has cleared them meanwhile: once more
+    }
+  } finally { parts.delete(id); changed(); }
+}
+async function send(item: Item, file?: Uint8Array<ArrayBuffer>, files?: File[]): Promise<Sent> {
   const { id, text, note, target } = item;
+  if (item.files?.length) return sendTogether(item, files ? async (f, n) => files[item.files!.indexOf(f)].slice(n * PIECE, (n + 1) * PIECE) : piece);
   if (item.kind === "capture") return { saved: (await api.act("capture", "add", { id, text, note, target })).saved ?? "" };
   if (item.kind === "file" && item.panel === "files") return { out: await api.attach(new File([file!], text), target === "private", id) };
   if (item.kind === "file") return { saved: (await api.upload(new File([file!], text), { id, target, note })).saved };
@@ -160,12 +213,13 @@ async function send(item: Item, file?: Uint8Array<ArrayBuffer>): Promise<Sent> {
   return done(await api.act("notes", "create", { id: id + "-2", folder: target, text }));  // made before and changed since: both stay
 }
 
-// Lines of their own for what takes long (files and captures with a link; "Sync now"): they do not hold up the others. One
+// Lines of their own for what takes long (a picture or a capture with a link; captures with files, maybe for minutes; "Sync now"): they
+// do not hold up the others. One
 // sender at a time in each, over all tabs where the browser can (navigator.locks).
-type Lane = "slow" | "fast" | "sync";
-const LANES: Lane[] = ["fast", "slow", "sync"];
-const laneOf = (x: { kind: Kind; panel?: string }): Lane => (x.panel === "sync" ? "sync" : x.kind === "file" || x.kind === "capture" ? "slow" : "fast");
-const running: Record<Lane, Promise<unknown>> = { slow: Promise.resolve(), fast: Promise.resolve(), sync: Promise.resolve() };
+type Lane = "slow" | "fast" | "sync" | "files";
+const LANES: Lane[] = ["fast", "slow", "sync", "files"];
+const laneOf = (x: { kind: Kind; panel?: string; files?: FileOf[] }): Lane => (x.panel === "sync" ? "sync" : x.files?.length ? "files" : x.kind === "file" || x.kind === "capture" ? "slow" : "fast");
+const running: Record<Lane, Promise<unknown>> = { slow: Promise.resolve(), fast: Promise.resolve(), sync: Promise.resolve(), files: Promise.resolve() };
 function alone<T>(lane: Lane, job: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
   const next = running[lane].then(() => (locks ? locks.request(lane === "slow" ? OLD() : `${KEY()}.${lane}`, job) as Promise<T> : job()));
@@ -247,11 +301,12 @@ export function putBack(items: Item[]): void {
 
 /** With "use without a connection" off (offline.ts) only new texts wait here, as they always did: a change of what is there
  *  is done now or not at all (one whose file is held there does wait: a part of it may be done), and no file is written on this device. */
-const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask", "addRepeat"].includes(x.action!) : x.kind !== "file");
+const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "addTask", "addRepeat"].includes(x.action!) : x.kind !== "file" && !x.files?.length);
 
 /** Send one new item. saved, out: the server's answer; queued: it waits here; refused: it stays here, marked. Throws when
- *  it was not sent and this browser cannot keep it: the text is only with the caller. */
-export async function capture(item: New, file?: Blob): Promise<Result> {
+ *  it was not sent and this browser cannot keep it: the text is only with the caller. files: of item.files, in their order;
+ *  onKept: they are in the line now, the caller may let go of them. */
+export async function capture(item: New, file?: Blob, files?: File[], onKept: () => void = () => {}): Promise<Result> {
   const all: Item = { ...item, id: item.id ?? newId(), at: new Date().toISOString() };
   const before = pending().find((x) => x.id === all.id);
   if (before && before.text !== all.text) all.sent = [...new Set([...(before.sent ?? []), before.text, ...(all.sent ?? [])])];
@@ -267,10 +322,11 @@ export async function capture(item: New, file?: Blob): Promise<Result> {
   fresh.add(all.id);
   const slow = setTimeout(() => { if (fresh.delete(all.id)) changed(); }, 4000);
   try {
-    const here = (!file && put(all)) || (mayWait(all) && await putBig(all, file));
+    const here = files?.length ? mayWait(all) && await putFiles(all, files) : (!file && put(all)) || (mayWait(all) && await putBig(all, file));
+    if (here) onKept();
     if (here && held) { onHeld(); return { queued: true }; }
     const done = await alone(laneOf(all), async (): Promise<Result> => {
-      if (!here) return sendOnly(all, file);
+      if (!here) return sendOnly(all, file, files);
       const items = pending(), now = items.find((x) => x.id === all.id);
       if (!now) return { saved: "" };  // another tab sent it while it stood in line
       const before = items.slice(0, items.indexOf(now)).filter((x) => laneOf(x) === laneOf(now));
@@ -285,8 +341,8 @@ export async function capture(item: New, file?: Blob): Promise<Result> {
     if (fresh.delete(all.id)) changed();
   }
 }
-async function sendOnly(item: Item, file?: Blob): Promise<Result> {
-  const { made, ...out } = await send(item, file && new Uint8Array(await file.arrayBuffer()));
+async function sendOnly(item: Item, file?: Blob, files?: File[]): Promise<Result> {
+  const { made, ...out } = await send(item, file && new Uint8Array(await file.arrayBuffer()), files);
   arrivals.forEach((run) => run(item, out.out, made));
   return out;
 }
@@ -321,14 +377,16 @@ export async function flush(): Promise<number> {
 export function forgetText(x: Item): void { if (makes(x)) forget("notes:" + makes(x)); }
 
 /** Out of the line, to change or delete it, with all that stand on it: null when it was sent meanwhile (a send that is
- *  running ends first). */
-export async function take(id: string): Promise<Item | null> {
+ *  running ends first). withFiles: got: its files, for the form; one it has lost: it stays in the line. */
+export async function take(id: string, withFiles = false): Promise<Item & { got?: File[] } | null> {
   const found = pending().find((x) => x.id === id);
   if (!found) return null;
   return alone(laneOf(found), async () => {
     const now = pending().find((x) => x.id === id), item = now ? (await whole(now))?.item ?? now : null;
+    const got = now?.files && withFiles ? await filesOf(now) : undefined;
+    if (got === null) { change(id, { refused: "lostHere" }); return null; }
     if (now) for (const x of chain(id)) drop(x.id);
-    return item && now?.tried ? { ...item, tried: true } : item;
+    return item && { ...item, ...(now?.tried ? { tried: true } : {}), ...(got ? { got } : {}) };
   });
 }
 
@@ -342,7 +400,7 @@ export function again(id: string, body?: any): Promise<number> {
 /** Contents in the database that no item of the line names (the page went away between the two writes). */
 export async function sweepLine(): Promise<void> {
   await inBox(async () => {
-    const all = await box.ids(), known = new Set(pending().map((x) => x.id));
-    await box.remove(all.filter((id) => !known.has(id) && !fresh.has(id)));
+    const all = await box.ids(), known = new Set(pending().flatMap((x) => [x.id, ...(x.files ?? []).map((f) => f.id)])), of = (row: string) => row.split("/")[0];
+    await box.remove(all.filter((row) => !known.has(of(row)) && !fresh.has(of(row))));
   }).catch(() => { /* the next time */ });
 }

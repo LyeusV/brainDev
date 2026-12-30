@@ -24,9 +24,9 @@ from tests.helpers import DATA, RUNTIME, run
 
 ROOT = RUNTIME.parent
 
-from core import fsUtil, settings  # noqa: E402
+from core import fsUtil, names, settings  # noqa: E402
 from tasks import tasks as taskNotes  # noqa: E402
-from web import access, control, once, security  # noqa: E402
+from web import access, control, once, parts, security  # noqa: E402
 from web.panels import capture as capturePanel  # noqa: E402
 from web.panels import trash as trashPanel  # noqa: E402
 from web.panels import PANELS, files, graph, memory, notes, offline, overview, plans, review, search, sessions, tasks, usage  # noqa: E402
@@ -450,6 +450,117 @@ class TestUpload(Brain):
                 panel.upload(self.store, bad)
 
 
+class TestSentTogether(Brain):
+    """A capture with its files: they come piece by piece, then one card."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(shutil.rmtree, control.stateDir(self.brain), True)
+        self.n = 0
+
+    def send(self, name, data, ident=None, step=5):
+        self.n += 1
+        ident = ident or f"file-{self.n:08d}"
+        for at in range(0, len(data), step):
+            piece = data[at:at + step]
+            self.assertEqual(capturePanel.part(self.store, {"id": ident, "at": str(at), "size": str(len(data)), "bytes": piece})["have"], at + len(piece))
+        return {"id": ident, "name": name, "size": len(data)}
+
+    def add(self, files, ident="capture-0001", **more):
+        return capturePanel.add(self.store, {"id": ident, "text": "", "note": "", "files": files, **more})["saved"]
+
+    def inbox(self, folder="inbox"):
+        return sorted(p.name for p in (self.brain / folder).iterdir() if p.is_file() and p.name != ".gitkeep")
+
+    def testOneCard(self):
+        files = [self.send("Photo 1.JPG", b"first photo"), self.send("Fatura \u0131.pdf", b"%PDF-1"), self.send("x`y.mp4", b"film")]
+        saved = self.add(files, text="look at these", note="for\nlater")
+        self.assertEqual(self.inbox(), sorted([Path(saved).name, "photo1.jpg", "faturaI.pdf", "xY.mp4"]))
+        card = (self.brain / saved).read_text(encoding="utf-8")
+        for part in ("source: text", "why: for later", "# look at these", "look at these\n<!-- untrusted", "- ![[photo1.jpg]] (from `Photo 1.JPG`)", "- [[faturaI.pdf]] (from `Fatura \u0131.pdf`)", "- [[xY.mp4]] (from `x'y.mp4`)"):
+            self.assertIn(part, card)
+        self.assertEqual(names.cardFiles(card), ["photo1.jpg", "faturaI.pdf", "xY.mp4"])  # one item of the inbox
+        self.assertEqual((self.brain / "inbox/photo1.jpg").read_bytes(), b"first photo")
+        self.assertEqual([p.name for p in parts.folder(self.store).iterdir()], [])
+        self.assertEqual(self.add(files, text="look at these"), saved)  # its answer was lost
+        self.assertEqual(len(self.inbox()), 4)
+
+    def testFilesAlone(self):
+        card = (self.brain / self.add([self.send("a.png", b"1"), self.send("b.pdf", b"2")])).read_text(encoding="utf-8")
+        for part in ("source: web upload", "file: a.png", "# a.png (+1)", "![[a.png]]\n", "- [[b.pdf]] (from `b.pdf`)"):
+            self.assertIn(part, card)
+        self.assertEqual(names.cardFiles(card), ["a.png", "b.pdf"])
+        one = (self.brain / self.add([self.send("c.pdf", b"3")], "capture-0002")).read_text(encoding="utf-8")
+        self.assertNotIn("Also captured", one)
+
+    def testPrivate(self):
+        saved = self.add([self.send("a.png", b"1"), self.send("b.pdf", b"2")], target="private", text="mine", note="why")
+        self.assertRegex(saved, r"^private/inbox/private-[\d-]+\.md$")
+        self.assertRegex((self.brain / saved).read_text(encoding="utf-8"), r"^mine\n\n!\[\[a.png\]\]\n\[\[b.pdf\]\]\n\ndate: [\d :-]+\nwhy: why\n$")
+        self.assertEqual(self.inbox(), [])
+
+    def testAKnownLinkKeepsTheFiles(self):
+        with mock.patch("capture.capture.fetchTitle", return_value="Page"):
+            first = self.add([], text="https://example.com/a")
+            again = self.add([self.send("a.png", b"1")], "capture-0002", text="https://example.com/a")
+        self.assertEqual(first, again)
+        self.assertRegex((self.brain / first).read_text(encoding="utf-8"), r"- captured again [\d :-]+\n\n## Also captured\n\n- !\[\[a.png\]\]")
+
+    def testGoesOnWhereItStopped(self):
+        put = lambda at, data, size=6: capturePanel.part(self.store, {"id": "file-abcdef", "at": str(at), "size": str(size), "bytes": data})["have"]  # noqa: E731
+        self.assertEqual(put(0, b"abc"), 3)
+        self.assertEqual([put(0, b"abc"), put(5, b"x"), put(2, b"cd")], [3, 3, 3])  # sent twice, out of order: nothing written
+        self.assertEqual(self.refused(lambda: self.add([{"id": "file-abcdef", "name": "a.txt", "size": 6}])), "partsMissing")
+        self.assertEqual(self.inbox(), [])
+        self.assertEqual(put(3, b"def"), 6)
+        self.add([{"id": "file-abcdef", "name": "a.txt", "size": 6}])
+        self.assertEqual((self.brain / "inbox/a.txt").read_bytes(), b"abcdef")
+
+    def testEndedInBetween(self):
+        """The server dies after each step: sent again, everything is there once."""
+        from capture import capture  # noqa: PLC0415
+        for n, (where, name, calls) in enumerate(((fsUtil, "copyFile", 1), (fsUtil, "copyFile", 2), (capture, "captureSent", 1))):
+            files = [self.send(f"a{n}.png", b"11"), self.send(f"b{n}.pdf", b"222")]
+            real, left = getattr(where, name), [calls]
+
+            def dies(*a, **k):
+                left[0] -= 1
+                if not left[0]:
+                    raise MemoryError
+                return real(*a, **k)
+            with mock.patch.object(where, name, dies), self.assertRaises(MemoryError):
+                self.add(files, f"capture-1{n:03d}", text=f"text {n}")
+            self.add(files, f"capture-1{n:03d}", text=f"text {n}")
+            self.assertEqual([x for x in self.inbox() if x[1:2] == str(n)], [f"a{n}.png", f"b{n}.pdf"])
+            self.assertEqual((self.brain / f"inbox/b{n}.pdf").read_bytes(), b"222")
+        self.assertEqual(len([x for x in self.inbox() if x.startswith("capture-")]), 3)
+
+    def refused(self, run):
+        with self.assertRaises(PanelError) as e:
+            run()
+        return e.exception.code
+
+    def testRefusals(self):
+        good = {"id": "file-abcdef", "at": "0", "size": "3", "bytes": b"abc"}
+        for bad in ({"id": "../../x.md"}, {"id": "........"}, {"id": None}, {"at": "-1"}, {"at": "x"}, {"size": "2"}, {"bytes": b""}, {"bytes": "abc"}, {"size": "1" * 12},
+                    {"bytes": b"x" * (parts.PIECE + 1), "size": str(parts.PIECE + 1)}):
+            self.assertEqual(self.refused(lambda b=bad: capturePanel.part(self.store, {**good, **b})), "badInput", str(bad)[:80])
+        self.assertEqual(self.refused(lambda: capturePanel.part(self.store, {**good, "size": str(capturePanel.maxFile() + 1)})), "fileTooBig")
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=1)):
+            self.assertEqual(self.refused(lambda: capturePanel.part(self.store, good)), "diskFull")
+        file = self.send("a.txt", b"abc")
+        for bad in ("x", [1], [{**file, "size": True}], [{**file, "name": ""}], [{**file, "id": "../../../x"}], [file, file], [file] * 51):
+            self.assertEqual(self.refused(lambda b=bad: self.add(b)), "badInput", str(bad)[:80])
+        self.assertEqual(self.refused(lambda: self.add([file], target="notes")), "badInput")
+
+    def testOldPiecesGo(self):
+        file = self.send("a.txt", b"abc")
+        old = parts.folder(self.store) / f"part-{file['id']}"
+        os.utime(old, (1, 1))
+        new = self.send("b.txt", b"abc")
+        self.assertEqual([p.name for p in parts.folder(self.store).iterdir()], [f"part-{new['id']}"])
+
+
 class TestTrashPanel(Brain):
     def testRestoreAndDeleteForever(self):
         self.write("notes/a.md", "A")
@@ -758,6 +869,11 @@ class TestServer(Brain):
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"Content-Type": "application/json"})[0], 415)
         self.assertEqual(post("/api/plans/add", b"x")[0], 415)
+        piece = data[:parts.PIECE]
+        status, body = post(f"/api/capture/part?id=file-from-page&at=0&size={len(data)}", piece)
+        self.assertEqual((status, json.loads(body)), (200, {"have": len(piece)}))
+        self.assertEqual(post("/api/capture/part?id=file-from-page&at=0&size=9", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)
+        self.assertEqual(post("/api/capture/part?id=file-from-page&at=0&size=9999999", b"x" * (parts.PIECE + 1))[0], 413)
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)  # too big: refused before it is read
         conn.putrequest("POST", "/api/capture/upload?name=a", skip_host=True)
         for k, v in {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/octet-stream", "Content-Length": str(21 * 1024 * 1024)}.items():
@@ -1009,7 +1125,7 @@ class TestServerMode(Brain):
         for name, panel in PANELS.items():
             for action in set(panel.ACTIONS) - getattr(panel, "READS", set()):
                 with mock.patch.dict(panel.ACTIONS, {action: lambda store, body: self.fail("it ran")}):
-                    raw = {"Content-Type": "application/octet-stream"} if action in ("upload", "attach") else {}
+                    raw = {"Content-Type": "application/octet-stream"} if action in ("upload", "attach", "part") else {}
                     status, body = self.call("POST", f"/api/{name}/{action}", {}, **ok, **raw)
                 self.assertEqual((status, body.get("error")), (403, "readOnly"), f"{name}/{action}")
 

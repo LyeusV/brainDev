@@ -8,7 +8,7 @@
   import { panel } from "../lib/load.svelte";
   import Waiting from "../components/Waiting.svelte";
   import { t, errorText, fmt } from "../lib/i18n";
-  import { capture, drop, type Item } from "../lib/queue";
+  import { capture, drop, onQueue, partOf, type Item } from "../lib/queue";
   import { keep, adopt, forget, newId } from "../lib/drafts";
   import { show } from "../lib/toast.svelte";
   import { nav } from "../lib/nav.svelte";
@@ -22,9 +22,10 @@
   let busy = $state(false);
   let files = $state.raw<File[]>([]);
   const ids = new WeakMap<File, string>();  // sent again after a lost answer, a file is kept once
-  let sent = $state(0);  // files of this Save already there
-  const MAX_FILE = 20 * 1024 * 1024;  // the server's limit (web/app.py)
-  function takeBack(item: Item) {  // into the form again, to change or copy it
+  const HEAVY = 20 * 1024 * 1024;  // bytes: from here on it is said that git keeps it for ever
+  let most = $derived(p.data?.maxFile ?? 95 * 1024 * 1024);  // the server's limit: what sync takes along (sync.MAX_FILE)
+  function takeBack(item: Item & { got?: File[] }) {  // into the form again, to change or copy it
+    files = item.got ?? [];
     text = item.text; note = item.note; target = item.target.split("/")[0] === "private" ? "private" : "inbox";
   }
 
@@ -35,7 +36,7 @@
   }
   function put(list: Iterable<File>) {
     for (const f of list) {
-      if (f.size > MAX_FILE) show(t("capture.tooBig", { name: f.name }), "error");
+      if (f.size > most) show(t("capture.tooBig", { name: f.name }), "error");
       else if (!f.size) show(t("capture.emptyFile", { name: f.name }), "error");
       else files = [...files, f];
     }
@@ -69,40 +70,38 @@
   }
   const size = (n: number) => n < 1048576 ? `${fmt(Math.max(1, Math.round(n / 1024)))} KB` : `${fmt(Math.round(n / 104857.6) / 10)} MB`;
 
+  // All of it together: one card. Sent again after an error, the same content keeps its ids: the server makes it once, and has what
+  // arrived of the files.
+  let last = { key: "", id: "" };
   async function send(e: Event) {
     e.preventDefault();
     if (!(text.trim() || files.length) || busy) return;
+    const mine = { text: text.trim(), note: note.trim() }, own = files, goes = target;
+    for (const f of own) if (!ids.has(f)) ids.set(f, newId());
+    const key = JSON.stringify([mine, goes, own.map((f) => ids.get(f))]);
+    if (last.key !== key) last = { key, id: newId() };
+    const { id } = last, clear = () => { if (free) return; free = true; busy = false; text = note = ""; files = []; };
+    let free = false;  // the queue has it: the form is empty for the next one
     busy = true;
-    try {
-      sent = 0;
-      let last = "", waits = 0;
-      while (files.length) {  // one by one: what is already sent leaves the list, a failure keeps the rest
-        const f = files[0];
-        if (!ids.has(f)) ids.set(f, newId());
-        const id = ids.get(f)!, r = await capture({ id, kind: "file", text: f.name, note: text.trim() ? "" : note.trim(), target }, f);
-        if (r.refused) { drop(id); throw { code: r.refused }; }
-        files = files.slice(1);
-        if (r.queued) waits++; else { last = r.saved ?? ""; sent++; }
-      }
-      if (waits) show(t("capture.queued"));
-      else if (sent) { show(sent === 1 ? t("capture.saved", { path: last }) : t("capture.savedFiles", { n: sent }), "ok"); }
-    } catch (err) { show(errorText(err), "error"); return; } finally { busy = false; }
-    if (!text.trim()) { note = ""; return; }
-    const id = newId(), mine = { text: text.trim(), note: note.trim() };
-    const going = capture({ id, kind: "capture", ...mine, target });
-    text = ""; note = "";  // the queue has it; the form is free for the next one
+    const going = capture({ id, kind: "capture", ...mine, target: goes, ...(own.length ? { files: own.map((f) => ({ id: ids.get(f)!, name: f.name || "file", size: f.size, type: f.type })) } : {}) },
+      undefined, own.length ? own : undefined, clear);
+    if (!own.length) clear();
     try {
       const r = await going;
+      clear();
       if (r.queued) show(t("capture.queued"));
       else if (r.refused) {
-        if (!text.trim() && !note.trim()) { drop(id); ({ text, note } = mine); }  // else it stays in the list below, marked
+        if (!text.trim() && !note.trim() && !files.length) { drop(id); ({ text, note } = mine); files = own; }  // else it stays in the list below, marked
         show(errorText({ code: r.refused }), "error");
-      } else { show(t("capture.saved", { path: r.saved ?? "" }), "ok"); }
+      } else show(t("capture.saved", { path: r.saved ?? "" }), "ok");
+      last = { key: "", id: "" };
     } catch (err) {  // not kept here either: back into the form, before what was typed meanwhile
-      text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note;
+      if (free) { text = [mine.text, text].filter((x) => x.trim()).join("\n\n"); note = note || mine.note; files = [...own, ...files]; }
       show(errorText(err), "error");
-    }
+    } finally { if (!free) busy = false; }
   }
+  let part = $state<number | undefined>();
+  $effect(() => onQueue(() => { part = last.id ? partOf(last.id) : undefined; }));
 </script>
 
 <Head title={t("capture.title")} />
@@ -122,16 +121,17 @@
       {/each}
     </ul>
   {/if}
+  {#if files.some((f) => f.size > HEAVY)}<p class="muted small heavy">{t("capture.heavy")}</p>{/if}
   <input type="text" placeholder={t("capture.note")} bind:value={note} maxlength="500" />
   <div class="targets">
     <label class:on={target === "inbox"}><input type="radio" bind:group={target} value="inbox" /> {t("capture.toInbox")}</label>
     <label class:on={target === "private"}><input type="radio" bind:group={target} value="private" /> {t("capture.toPrivate")}</label>
   </div>
-  <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{busy && files.length ? t("capture.sending") : t("capture.send")}</button>
+  <div class="row"><button class="btn" type="submit" disabled={busy || !(text.trim() || files.length) || nav.status?.readOnly}>{!busy || !files.length ? t("capture.send") : part ? t("capture.sendingPart", { n: Math.floor(part * 100) }) : t("capture.sending")}</button>
     </div>
   {#if (text.trim() || files.length) && !busy && !nav.offline}{#each FEATURES.filter((f) => f.share && nav.status?.panels.includes(f.panel)) as f (f.panel)}{@const Share = f.share!}<Share {take} />{/each}{/if}
 </form>
-<Waiting kinds={["capture", "file"]} formFull={() => !!text.trim()} onEdit={takeBack} />
+<Waiting kinds={["capture", "file"]} formFull={() => !!text.trim() || !!files.length} onEdit={takeBack} />
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>
@@ -150,6 +150,7 @@
   .pickFile input { position: absolute; inset: 0; opacity: 0; width: 100%; padding: 0; cursor: pointer; }  /* a file can be dropped on it too */
   .pickFile:focus-within { outline: 2px solid var(--c-primary); outline-offset: 2px; }
   .chosen { list-style: none; margin: 0; padding: 0; }
+  .heavy { margin: 0; }
   .shot { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; border-radius: 8px; cursor: zoom-in; }
   .chosen li { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; border-bottom: 1px solid var(--c-divider); overflow-wrap: anywhere; }
   .targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0.6rem; }

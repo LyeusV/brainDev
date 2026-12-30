@@ -99,7 +99,11 @@ const DO: Record<string, (n: number, word: string, m: number) => Promise<any>> =
     try { note = await lib.view.view("notes", { path: e.path }); } catch { return "cannot open"; }
     return change("notes", "trash", { path: note.path, hash: note.hash }, note.path); },
   restore: async (n) => { const x: any = pick((await data("trash")).items, n); return x && change("trash", "restore", { id: x.id }, x.path); },
-  capture: async (n, w) => { const r = await lib.queue.capture({ kind: "capture", text: w, note: "", target: n < 0.3 ? "private" : "inbox" }); return r.queued ? "waits" : r.refused ?? "sent"; },
+  capture: async (n, w, m) => {  // half of them with files; a film says whose it is, now and then it goes in pieces
+    const files = m < 0.5 ? [] : [new File([`film of #${w.slice(1)}#`, m > 0.9 ? "x".repeat(2_500_000) : ""], "film.mp4"), new File([`list of #${w.slice(1)}#`], "a.txt")];
+    const about = files.map((f, i) => ({ id: `${w}-file-${i}`, name: f.name, size: f.size }));
+    const r = await lib.queue.capture({ kind: "capture", text: w, note: "", target: n < 0.3 ? "private" : "inbox", ...(files.length ? { files: about } : {}) }, undefined, files);
+    return r.queued ? "waits" : r.refused ?? "sent"; },
   picture: async (_, w) => { const text = await lib.pictures.sendPicture(new File([w], "a.png", { type: "image/png" }), false);
     pictures.set(text.slice(3, -6), w);
     const r = await lib.queue.capture({ kind: "note", text: `${text}\n`, note: "", target: "notes" }); return r.queued ? "waits" : r.refused ?? "sent"; },

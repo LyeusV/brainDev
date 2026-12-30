@@ -24,7 +24,7 @@ CONFLICT_COPY = re.compile(r"\.conflict-[A-Za-z0-9]+-\d{4}-\d{2}-\d{2}(?:-\d+)?(
 MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+){0,3}\.md$")  # says only when
 
 
-CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- \[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")
+CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- !?\[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")
 CARD_BYTES = 4096  # enough of an inbox card for its fields and files
 
 

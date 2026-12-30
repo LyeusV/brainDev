@@ -92,8 +92,8 @@ const en = {
   "capture.title": "Capture", "capture.placeholder": "A link, a thought, a task, anything...",
   "capture.note": "Why keep it? (optional)", "capture.toInbox": "inbox/ (for the agent)",
   "capture.toPrivate": "private/inbox/ (agents never read it)", "capture.send": "Save",
-  "capture.shared": "From the Share menu. Look at it, then save it.", "capture.shareLeft": "Not taken (empty, larger than 20 MB, or more than 20 files): {names}",
-  "capture.saved": "Saved: {path}", "capture.sending": "Sending...", "capture.removeFile": "Take {name} off the list", "capture.emptyFile": "{name} is empty.", "capture.tooBig": "{name} is over 20 MB.", "capture.fileHint": "PDF, photo, anything; 20 MB each", "capture.addFile": "Add file", "capture.savedFiles": "{n} files saved.", "capture.queued": "No connection: kept on this device, sent when online.",
+  "capture.shared": "From the Share menu. Look at it, then save it.", "capture.shareLeft": "Not taken (empty, larger than 95 MB, or more than 20 files): {names}",
+  "capture.saved": "Saved: {path}", "capture.sending": "Sending...", "capture.removeFile": "Take {name} off the list", "capture.emptyFile": "{name} is empty.", "capture.tooBig": "{name} is over 95 MB.", "capture.fileHint": "PDF, photo, video, anything; 95 MB each", "capture.heavy": "Over 20 MB: it stays in the brain's git history for good. Deleting it later does not give the room back.", "capture.sendingPart": "Sending... {n}%", "capture.addFile": "Add file", "capture.savedFiles": "{n} files saved.", "capture.queued": "No connection: kept on this device, sent when online.",
   "offline": "The server does not answer: no connection, or your login has ended (Reload asks for it). You can write here; it is sent later.", "offline.reload": "Reload",
   "offline.kept": "No answer from the server. You see what this device keeps, last updated {d}. Everything you change waits here and is sent when the server answers.",
   "settings.offline": "Use the brain without a connection on this device", "settings.offlineOn": "On", "settings.offlineOff": "Off",
@@ -176,7 +176,7 @@ const en = {
   "error.syncOff": "Sync is off.", "error.syncFailed": "Sync failed; see the last error.", "error.driveOff": "No Drive remote set.",
   "error.captureFailed": "Could not capture it.", "error.badInput": "Invalid input.", "error.other": "Error",
   "error.noOrigin": "Request refused (origin check); reload the page.", "error.notJson": "Request refused (not JSON).",
-  "error.bodyTooBig": "Too big to save (max ~1 MB).", "error.badBody": "Request refused (bad body).",
+  "error.fileTooBig": "The file is too big.", "error.partsMissing": "The files did not arrive whole. Try again.", "error.bodyTooBig": "Too big to save (max ~1 MB).", "error.badBody": "Request refused (bad body).",
 };
 
 const tr: Record<keyof typeof en, string> = {
@@ -270,8 +270,8 @@ const tr: Record<keyof typeof en, string> = {
   "capture.title": "Yakala", "capture.placeholder": "Bir link, bir düşünce, bir görev, ne olursa...",
   "capture.note": "Neden saklıyorsun? (isteğe bağlı)", "capture.toInbox": "inbox/ (ajan için)",
   "capture.toPrivate": "private/inbox/ (ajanlar okumaz)", "capture.send": "Kaydet",
-  "capture.shared": "Paylaş menüsünden geldi. Bak, sonra kaydet.", "capture.shareLeft": "Alınamadı (boş, 20 MB\'tan büyük ya da 20 dosyadan fazla): {names}",
-  "capture.saved": "Kaydedildi: {path}", "capture.sending": "Gönderiliyor...", "capture.removeFile": "{name} dosyasını listeden çıkar", "capture.emptyFile": "{name} boş.", "capture.tooBig": "{name} 20 MB'tan büyük.", "capture.fileHint": "PDF, fotoğraf, ne olursa; her biri en çok 20 MB", "capture.addFile": "Dosya ekle", "capture.savedFiles": "{n} dosya kaydedildi.", "capture.queued": "Bağlantı yok: bu cihazda tutuldu, bağlanınca gönderilecek.",
+  "capture.shared": "Paylaş menüsünden geldi. Bak, sonra kaydet.", "capture.shareLeft": "Alınamadı (boş, 95 MB\'tan büyük ya da 20 dosyadan fazla): {names}",
+  "capture.saved": "Kaydedildi: {path}", "capture.sending": "Gönderiliyor...", "capture.removeFile": "{name} dosyasını listeden çıkar", "capture.emptyFile": "{name} boş.", "capture.tooBig": "{name} 95 MB'tan büyük.", "capture.fileHint": "PDF, fotoğraf, video, ne olursa; her biri en çok 95 MB", "capture.heavy": "20 MB'tan büyük: beynin git geçmişinde kalıcı yer kaplar, sonradan silmek yeri geri vermez.", "capture.sendingPart": "Gönderiliyor... %{n}", "capture.addFile": "Dosya ekle", "capture.savedFiles": "{n} dosya kaydedildi.", "capture.queued": "Bağlantı yok: bu cihazda tutuldu, bağlanınca gönderilecek.",
   "offline": "Sunucu cevap vermiyor: bağlantı yok ya da girişin sona erdi (Yenile giriş ister). Buraya yazabilirsin; sonra gönderilir.", "offline.reload": "Yenile",
   "offline.kept": "Sunucu cevap vermiyor. Bu cihazda saklananları görüyorsun; son güncelleme {d}. Değiştirdiğin her şey burada bekler, sunucu cevap verince gönderilir.",
   "settings.offline": "Bu cihazda beyni internetsiz kullan", "settings.offlineOn": "Açık", "settings.offlineOff": "Kapalı",
@@ -354,7 +354,7 @@ const tr: Record<keyof typeof en, string> = {
   "error.syncOff": "Eşitleme kapalı.", "error.syncFailed": "Eşitleme başarısız; son hataya bak.", "error.driveOff": "Drive hedefi yok.",
   "error.captureFailed": "Kaydedilemedi.", "error.badInput": "Geçersiz giriş.", "error.other": "Hata",
   "error.noOrigin": "İstek reddedildi (kaynak kontrolü); sayfayı yenile.", "error.notJson": "İstek reddedildi (JSON değil).",
-  "error.bodyTooBig": "Kaydetmek için çok büyük (en fazla ~1 MB).", "error.badBody": "İstek reddedildi (gövde bozuk).",
+  "error.fileTooBig": "Dosya çok büyük.", "error.partsMissing": "Dosyalar tam ulaşmadı. Yeniden dene.", "error.bodyTooBig": "Kaydetmek için çok büyük (en fazla ~1 MB).", "error.badBody": "İstek reddedildi (gövde bozuk).",
 };
 
 export type Key = keyof typeof en;

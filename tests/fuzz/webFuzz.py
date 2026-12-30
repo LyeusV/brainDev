@@ -203,6 +203,13 @@ class Days:
             found = [(rel, line) for rel, t in live.items() for line in t.splitlines() if w in line]
             if len({line.lstrip("# ") for _, line in found}) > 1 or len({rel for rel, _ in found}) > 1 or sum(not line.startswith("#") for _, line in found) > 1:
                 return f"twice: {w} {found}"
+        for w in self.once:  # a capture came with all its files, each once
+            for rel, t in live.items():
+                if w in t and "film.mp4" in t.lower():
+                    for what in ("film", "list"):
+                        n = sum(x.startswith(f"{what} of #{w[1:]}#") for x in live.values())
+                        if n != 1:
+                            return f"{rel} has its {what} {n} times"
         diff = {rel for rel in here.keys() | there.keys() if here.get(rel) != there.get(rel)}
         if diff:
             return f"PC and server differ: {sorted(diff)[:5]}"

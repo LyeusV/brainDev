@@ -417,10 +417,10 @@ def fenced(text: str) -> str:
     return f"<!-- untrusted {tag} start -->\n{text.rstrip()}\n<!-- untrusted {tag} end -->\n"
 
 
-def addWhy(brain: Path, path: Path, why: str) -> None:
+def addWhy(brain: Path, path: Path, why: str, more: str = "") -> None:
     """Captured again: a dated line (with the new note, if any, one line) at the end of the card."""
     why, stamp = oneLine(why), datetime.now().strftime("%Y-%m-%d %H:%M")
-    line = f"\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n"
+    line = f"\n\n- captured again {stamp}" + (f": {why}" if why else "") + "\n" + (more and "\n" + more)
     fsUtil.rewrite(path, lambda text: text.rstrip("\n") + line, brain, before=lambda: journaled(brain, path))
 
 
@@ -475,7 +475,8 @@ def shortTitle(text: str, limit: int = TITLE_CHARS) -> str:
     return head.rstrip(" ,;:-") or text[:limit]  # a separator line (----) would leave nothing
 
 
-def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -> Path:
+def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "", more: str = "") -> Path:
+    more = more and "\n" + more
     value = textClean.clean(value).strip()
     if not value:
         raise SystemExit("error: nothing to capture (only invisible characters). Copy a link, text or file first.")
@@ -484,7 +485,7 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     head = value.splitlines()[0][:LINE_SCANNED]
     first = "Text with possible secret" if secretScan.scan(head) else shortTitle(first)
     if len(value) <= RAW_CHARS:
-        return fillText(brain, cardPath(inbox, first), card("text", first, why, appLine(app), body=fenced(value)))
+        return fillText(brain, cardPath(inbox, first), card("text", first, why, appLine(app), body=fenced(value) + more))
     fsUtil.check(inbox / ".raw", brain)  # no folder made through a link leading out of the brain
     path = cardPath(inbox, first)
     try:
@@ -492,7 +493,7 @@ def captureText(brain: Path, inbox: Path, value: str, why: str, app: str = "") -
     except BaseException:
         unclaim(path)  # the card claimed above
         raise
-    return fillText(brain, path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body))
+    return fillText(brain, path, card("text", first, why, [f"raw: inbox/.raw/{raw.name}", appLine(app)], body=body + more))
 
 
 def saveRaw(brain: Path, inbox: Path, card: Path, value: str) -> tuple[Path, str]:
@@ -528,8 +529,9 @@ def capture(brain: Path, value: str, why: str = "", yes: bool = False, title: st
 
 
 def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title: str = "",
-               app: str = "", files: bool = True) -> tuple[Path | None, str]:
-    """(card path, one-line result). title: a link's title as the browser showed it (no fetch then)."""
+               app: str = "", files: bool = True, more: str = "") -> tuple[Path | None, str]:
+    """(card path, one-line result). title: a link's title as the browser showed it (no fetch then). more: what a link's or a
+    text's card says below it."""
     inbox = brain / "inbox"
     inbox.mkdir(exist_ok=True)
     value = unquoted(value) if files else value.strip()
@@ -539,7 +541,7 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
 
     if kind == "link":
         with lock.held(brain, "captureLink", wait=LINK_WAIT):
-            if done := captureAgain(brain, value, why):
+            if done := captureAgain(brain, value, why, more):
                 return done
         local = isLocal(value)
         url = canonicalUrl(stripLogin(value))
@@ -547,9 +549,9 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
         title = shortTitle(textClean.clean(oneLine(title) or (None if local else fetchTitle(url))
                                            or urlsplit(url).netloc + urlsplit(url).path), LINK_TITLE)
         with lock.held(brain, "captureLink", wait=LINK_WAIT):
-            if done := captureAgain(brain, value, why):  # captured by another process while the title was fetched
+            if done := captureAgain(brain, value, why, more):  # captured by another process while the title was fetched
                 return done
-            path = fillText(brain, cardPath(inbox, title), card(url, title, why, appLine(app)))
+            path = fillText(brain, cardPath(inbox, title), card(url, title, why, appLine(app), body=more))
 
     elif kind == "file":
         src = Path(value)
@@ -561,12 +563,12 @@ def captureOne(brain: Path, value: str, why: str = "", yes: bool = False, title:
                         card(str(src), src.name, why, [f"file: {copy.name}", appLine(app)]))
 
     else:
-        path = captureText(brain, inbox, value, why, app)
+        path = captureText(brain, inbox, value, why, app, more)
 
     return path, f"captured {kind}: {path.relative_to(brain).as_posix()}"
 
 
-def captureAgain(brain: Path, value: str, why: str) -> tuple[Path, str] | None:
+def captureAgain(brain: Path, value: str, why: str, more: str = "") -> tuple[Path, str] | None:
     """The link is in the brain already: a dated line on its inbox card, or a new card that links the filed note.
     None when it is new, or when that note cannot be read or written (the capture must not be lost)."""
     existing = findCard(brain, value)
@@ -575,22 +577,26 @@ def captureAgain(brain: Path, value: str, why: str) -> tuple[Path, str] | None:
     inbox, rel = brain / "inbox", existing.relative_to(brain).as_posix()
     try:
         if existing.relative_to(brain).parts[0] == "inbox":
-            addWhy(brain, existing, why)
+            addWhy(brain, existing, why, more)
             return existing, f"already captured, added a dated line: {rel}"
         # filed already: a new inbox card, so the new note is seen when the inbox is processed
         source = sourceOf(fsUtil.readText(existing))
-        body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n"
+        body = f"Captured again; already filed as [[{existing.stem}]] (`{rel}`).\n" + (more and "\n" + more)
         path = fillText(brain, cardPath(inbox, existing.stem), card(source, existing.stem, why, body=body))
         return path, f"already filed as {rel}, new inbox card links it: {path.relative_to(brain).as_posix()}"
     except (OSError, UnicodeError, fsUtil.WriteRefused):
         return None
 
 
+def claimName(brain: Path, folder: Path, name: str) -> Path:
+    """claimFile() for a file sent from the web page, under a safe camelCase name."""
+    base = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
+    return claimFile(brain, folder, camelName(base.stem, "file"), safeSuffix(base.name))
+
+
 def saveBytes(brain: Path, folder: Path, name: str, data: bytes) -> Path:
     """A file sent from the web page into folder, under a safe camelCase name; never over another file."""
-    base = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
-    path = claimFile(brain, folder, camelName(base.stem, "file"), safeSuffix(base.name))
-    return fill(path, lambda p: fsUtil.atomicWrite(p, data, root=brain))
+    return fill(claimName(brain, folder, name), lambda p: fsUtil.atomicWrite(p, data, root=brain))
 
 
 def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
@@ -601,6 +607,20 @@ def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
     title = oneLine(textClean.clean(name)) or copy.name
     return fillText(brain, cardPath(inbox, copy.stem), card("web upload", title, why, f"file: {copy.name}",
                                                                 f"![[{copy.name}]]\n" if copy.suffix.lower() in PICTURES else ""))
+
+
+def captureSent(brain: Path, value: str, why: str, copies: list[tuple[Path, str]]) -> Path:
+    """What the page sent together, as one card. copies: its files, in inbox/ already, with the names they had. The text (or link)
+    makes the card, else the first file."""
+    names_ = [(copy, oneLine(textClean.clean(name)).replace("`", "'") or copy.name) for copy, name in copies]
+    line = lambda c, name: f"- {'!' * (c.suffix.lower() in PICTURES)}[[{c.name}]] (from `{name}`)"  # noqa: E731  (names.CARD_FILE)
+    listed = lambda some: "## Also captured\n\n" + "\n".join(line(*x) for x in some) + "\n" if some else ""  # noqa: E731
+    if textClean.clean(value).strip():
+        return captureOne(brain, value.strip(), why, files=False, more=listed(names_))[0]
+    first, name = names_[0]
+    body = [f"![[{first.name}]]\n"] * (first.suffix.lower() in PICTURES) + [listed(names_[1:])]
+    title = name + (f" (+{len(names_) - 1})" if names_[1:] else "")
+    return fillText(brain, cardPath(brain / "inbox", first.stem), card("web upload", title, why, f"file: {first.name}", "\n".join(filter(None, body))))
 
 
 def saveImage(brain: Path, inbox: Path, image: dict, app: str) -> Path:

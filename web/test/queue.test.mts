@@ -5,6 +5,7 @@ import { disks, local as store, state } from "./fakeBrowser.mts";
 
 // A small server: answers as told, does a create or capture once per id, checks the hash of a save.
 type Call = { path: string; body: any };
+let there = new Map<string, string>(), cut = [0, 0], part = 0;  // the pieces the server has; from and up to which of them are cut off
 let wrong = "", busy = "";  // the text the server fails on; the one whose file is held
 let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>, notes: Map<string, string>;
 (globalThis as any).fetch = async (path: string, init: any) => {
@@ -16,6 +17,12 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
     return new Response(JSON.stringify(data), { status });
   };
   if (path === "/api/status") return answer(200, { csrf: "new" });
+  if (path.startsWith("/api/capture/part")) {  // as runtime/web/parts.py
+    if (part++ >= cut[0] && part <= cut[1]) throw new TypeError("cut off");
+    const q = new URL(path, "http://x").searchParams, id = q.get("id")!, here = there.get(id) ?? "";
+    if (Number(q.get("at")) === here.length) there.set(id, here + (await (init.body as Blob).text()));
+    return answer(200, { have: there.get(id)!.length });
+  }
   if (busy && body?.text === busy) return answer(503, { error: "busy" });
   if (wrong && body?.text === wrong) return answer(500, { error: "serverError" });
   if (path === "/api/panel/edit") return answer(200, { panels: [] });
@@ -27,6 +34,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
   if (path === "/api/plans/add" || path === "/api/tasks/addTask") { made.set(body.id, body.text ?? body.title); return answer(200, { days: [...made.values()] }); }
   if (typeof mode === "number") return answer(mode, { error: mode === 400 ? "tooLong" : mode === 403 ? "badCsrf" : "serverError" });
   if (path === "/api/capture/add") {
+    if (!made.has(body.id) && body.files?.some((f: any) => there.get(f.id)?.length !== f.size)) return answer(409, { error: "partsMissing" });
     if (!made.has(body.id)) made.set(body.id, `inbox/${made.size}.md`);
     return answer(200, { saved: made.get(body.id) });
   }
@@ -55,7 +63,7 @@ const { onScreen } = drafts;
 const item = (text: string) => ({ kind: "capture" as const, text, note: "", target: "inbox" });
 
 const without = (on: boolean) => (on ? browser.set(browser.ours("offlineRead"), "1") : browser.remove(browser.ours("offlineRead")));  // Settings: use without a connection
-beforeEach(() => { store.clear(); disks.clear(); state.full = state.noRoom = false; wrong = ""; calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
+beforeEach(() => { store.clear(); disks.clear(); state.full = state.noRoom = false; wrong = ""; cut = [0, 0]; part = 0; there = new Map(); calls = []; mode = "ok"; made = new Map(); notes = new Map(); });
 
 test("offline captures wait and go once when the server is there", async () => {
   mode = "down";
@@ -589,4 +597,90 @@ test("changes of a panel that depend on each other keep their order: the same se
   busy = "";
   await flush();
   assert.deepEqual(pending(), []);
+});
+
+const { PIECE, pause } = await import("../src/lib/pieces.ts");
+pause.ms = 1;
+const film = "0123456789".repeat(PIECE / 4);  // two and a half pieces
+const together = (id = "eeeeeeee-1") => [{ kind: "capture" as const, text: "look", note: "", target: "inbox", id,
+  files: [{ id: "film-0001", name: "a.mp4", size: film.length }, { id: "note-0001", name: "b.txt", size: 3 }] }, undefined, [new File([film], "a.mp4"), new File(["abc"], "b.txt")]] as const;
+const rows = () => [...disks].find(([n]) => n.startsWith("brainLine@"))?.[1].stores.get("rows")!.size ?? 0;
+const settled = () => new Promise((r) => setTimeout(r, 50));
+
+test("a capture with files waits whole and goes as one, from where it was cut off", async () => {
+  without(true);
+  mode = "down";
+  let kept = 0;
+  assert.deepEqual(await capture(...together(), () => { kept++; }), { queued: true });
+  assert.deepEqual([kept, pending().length, rows()], [1, 1, 4]);
+  await sweepLine();
+  assert.equal(rows(), 4);
+  mode = "ok"; cut = [1, 9]; part = 0;
+  await flush();
+  assert.deepEqual([pending().length, there.get("film-0001")!.length, made.size], [1, PIECE, 0]);
+  calls = []; cut = [0, 0];
+  await flush();
+  assert.deepEqual([pending().length, made.size, there.get("film-0001") === film, there.get("note-0001")], [0, 1, true, "abc"]);
+  assert.deepEqual(calls.map((c) => new URL(c.path, "http://x").searchParams.get("at") ?? c.path), ["0", String(PIECE), String(2 * PIECE), "0", "/api/capture/add"]);
+  assert.deepEqual(calls.at(-1)!.body.files, together()[0].files);
+  await settled();
+  assert.equal(rows(), 0);
+});
+
+test("cut off for a moment in the middle: it goes on by itself", async () => {
+  cut = [1, 3];
+  assert.equal((await capture(...together())).saved, "inbox/0.md");
+  assert.equal(there.get("film-0001") === film, true);
+});
+
+test("a capture with files whose answer was lost is there once", async () => {
+  without(true);
+  mode = "lost";
+  await capture(...together());
+  mode = "ok";
+  await flush();
+  assert.deepEqual([pending().length, made.size], [0, 1]);
+});
+
+test("the server has cleared the pieces: they are sent once more", async () => {
+  without(true);
+  const add = globalThis.fetch;
+  let cleared = 0;
+  (globalThis as any).fetch = (path: string, init: any) => { if (path === "/api/capture/add" && !cleared++) there.clear(); return add(path, init); };
+  try { assert.equal((await capture(...together())).saved, "inbox/0.md"); } finally { globalThis.fetch = add; }
+  assert.equal(there.get("film-0001") === film, true);
+});
+
+test("files that may not wait here: the form keeps them, and Save goes on where it stopped", async () => {
+  without(false);
+  cut = [1, 9];
+  let kept = 0;
+  await assert.rejects(capture(...together(), () => { kept++; }));
+  assert.deepEqual([kept, pending().length, there.get("film-0001")!.length], [0, 0, PIECE]);
+  cut = [0, 0];
+  assert.equal((await capture(...together())).saved, "inbox/0.md");
+  assert.equal(there.get("film-0001") === film, true);
+});
+
+test("a capture with files taken back brings them along; with one lost it stays and says so", async () => {
+  without(true);
+  mode = "down";
+  await capture(...together());
+  const back = await take("eeeeeeee-1", true);
+  assert.deepEqual([back!.text, back!.got!.map((f) => f.name), await back!.got![0].text() === film, pending().length], ["look", ["a.mp4", "b.txt"], true, 0]);
+  await settled();
+  assert.equal(rows(), 0);
+  await capture(...together("eeeeeeee-2"));
+  [...disks].find(([n]) => n.startsWith("brainLine@"))![1].stores.get("rows")!.clear();
+  assert.equal(await take("eeeeeeee-2", true), null);
+  assert.equal(pending()[0].refused, "lostHere");
+});
+
+test("no room for the files: nothing of them stays behind", async () => {
+  without(true);
+  state.noRoom = true;
+  assert.equal((await capture(...together())).saved, "inbox/0.md");  // sent straight away
+  state.noRoom = false;
+  await settled();
+  assert.deepEqual([pending().length, rows()], [0, 0]);
 });

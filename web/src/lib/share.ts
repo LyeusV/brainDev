@@ -1,7 +1,7 @@
 // The phone's Share menu (manifest: share_target). The phone posts to /share; the service worker (sw.ts) keeps what came on this device and
 // opens the page, which shows it in a form. Files stay kept until the form lets them go: a second share loads the page anew. Nothing is sent
 // before the user presses the button there, and the page says where it came from: any other site could post to /share too.
-const BOX = "brainShare", LIST = "/share/list", LIFE = 600_000, MAX = 20 * 1024 * 1024, MOST = 20;
+const BOX = "brainShare", LIST = "/share/list", LIFE = 600_000, MAX = 95 * 1024 * 1024, MOST = 20;
 /** left: names of files that were not taken. fresh: it came just now, not before the page was loaded anew. */
 export type Shared = { text: string; files: File[]; left?: string[]; fresh?: boolean };
 type Row = { id: string; name: string; type: string; ms: number };

@@ -1,18 +1,21 @@
 """Capture from the page (phone): a link or text into inbox/ for the agent (capture.py, the same cards as the
-hotkey), a file (upload), or a private note into private/inbox/ (never read by agents unless the user asks)."""
+hotkey), with the files sent along (they come first, piece by piece: web/parts.py), or a private note into private/inbox/
+(never read by agents unless the user asks). upload: a file in one request, as pages up to 0.49 sent it; one may still wait on a phone."""
 
+import json
 import posixpath
 import re
 import threading
 
-from web import once
+from core import fsUtil
+from web import once, parts
 from web.panels.base import PanelError, firstLine, head
 from web.panels.notes import fresh
 
 NAME = "capture"
 LOCK = "capture"
 MAX_TEXT = 100_000
-SLOW = {"add"}  # may fetch a page's title: other requests do not wait for it (web/app.py)
+SLOW = {"add", "part"}  # may fetch a page's title: other requests do not wait for it (web/app.py)
 ADDING = threading.Lock()  # one capture at a time: the same one sent twice waits for the first
 SHOW = 20  # newest notes listed
 MAX_SMALL = 1024 * 1024  # bytes: a list on a phone must not load whole photos; the card shows them
@@ -42,7 +45,16 @@ def newest(store, folder: str) -> list[dict]:
 
 
 def data(store, query: dict) -> dict:
-    return {"inbox": newest(store, "inbox"), "privateInbox": newest(store, "private/inbox")}
+    return {"inbox": newest(store, "inbox"), "privateInbox": newest(store, "private/inbox"), "maxFile": maxFile()}
+
+
+def maxFile() -> int:
+    from sync import sync  # noqa: PLC0415
+    return sync.MAX_FILE  # a bigger one would never leave this computer
+
+
+def part(store, body: dict) -> dict:
+    return parts.put(store, body, maxFile())
 
 
 def add(store, body: dict) -> dict:
@@ -50,8 +62,11 @@ def add(store, body: dict) -> dict:
     with ADDING:
         made = once.before(store, body.get("id"))
         if made is None:
-            made = save(store, body)
+            files = parts.ready(store, body.get("files") or [])
+            made = together(store, body, files) if files else save(store, body)
             once.done(store, body.get("id"), made)
+            if files:
+                parts.drop(store, [body["id"], *(f["id"] for f in files)])
     return {"saved": made, **data(store, {})}
 
 
@@ -72,6 +87,41 @@ def save(store, body: dict) -> str:
     value, note = textClean.clean(value), textClean.clean(note)  # half an emoji must not fail the write
     text = f"date: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note.strip()}\n" if note.strip() else "")
     return fresh(store, "private/inbox", f"{value.strip()}\n\n{text}")
+
+
+def together(store, body: dict, files: list[dict]) -> str:
+    """The files into the folder of the card, then the card that names them. Ended in between (power, an update), the same capture is
+    sent again: what is there already stays (plan: the names given before)."""
+    value, note, target, plan = body.get("text") or "", body.get("note") or "", body.get("target", "inbox"), parts.place(store, body.get("id"))
+    if not isinstance(value, str) or not isinstance(note, str) or target not in ("inbox", "private"):
+        raise PanelError(400, "badInput")
+    if len(value) > MAX_TEXT or len(note) > 500:
+        raise PanelError(400, "tooLong")
+    from capture import capture  # noqa: PLC0415
+    try:
+        given = json.loads(plan.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        given = {}
+    there = lambda f: (p := store.brain / given.get(f["id"], ".")).is_file() and p.stat().st_size == f["size"]  # noqa: E731
+    if any(not there(f) and parts.have(store, f["id"]) != f["size"] for f in files):
+        raise PanelError(409, "partsMissing")
+    folder = store.brain / ("inbox" if target == "inbox" else "private/inbox")
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        if there(f):
+            continue
+        if not (path := store.brain / given.get(f["id"], ".")).is_file():
+            path = capture.claimName(store.brain, folder, f["name"])
+            given[f["id"]] = store.rel(path)
+            fsUtil.atomicWrite(plan, json.dumps(given))
+        fsUtil.copyFile(parts.place(store, f["id"]), path, root=store.brain)
+    copies, note = [(store.brain / given[f["id"]], f["name"]) for f in files], " ".join(note.split())
+    if target == "inbox":
+        return store.rel(capture.captureSent(store.brain, value, note, copies))
+    from safety import textClean  # noqa: PLC0415
+    shown = "\n".join(f"{'!' * (c.suffix.lower() in capture.PICTURES)}[[{c.name}]]" for c, _ in copies)
+    text = "\n\n".join(filter(None, [textClean.clean(value).strip(), shown, f"date: {store.now():%Y-%m-%d %H:%M}"]))
+    return fresh(store, "private/inbox", text + "\n" + (f"why: {textClean.clean(note)}\n" if note else ""))
 
 
 def upload(store, body: dict) -> dict:
@@ -100,4 +150,4 @@ def upload(store, body: dict) -> dict:
     return {"saved": store.rel(copy), **data(store, {})}
 
 
-ACTIONS = {"add": add, "upload": upload}
+ACTIONS = {"add": add, "part": part, "upload": upload}

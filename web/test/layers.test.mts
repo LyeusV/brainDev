@@ -34,7 +34,7 @@ test("closed and opened again at once: the step stays, the next close does not l
   // As in Chrome: Back goes to the step it was asked from, also when another one was added meanwhile.
   const plain = history.back;
   (history as any).back = () => { const to = steps.length - 1; setTimeout(() => { steps.length = Math.min(steps.length, to); if (!backPressed()) changes++; }, 2); };
-  const wait = () => new Promise((r) => setTimeout(r, 15));
+  const wait = () => new Promise((r) => setTimeout(r, 80));
   let close = openLayer(() => {});
   close(); close = openLayer(() => {});  // the keyboard corrects the first word
   await wait();

@@ -71,6 +71,9 @@ export const api = {
   /** A picture for a note, under the name this page gave it (file.name). id: sent again, it is kept once. */
   attach: (file: File, isPrivate: boolean, id: string) =>
     call<{ name: string }>("POST", "/api/files/attach?" + new URLSearchParams({ name: file.name, as: file.name, id, private: isPrivate ? "1" : "" }), file, fileMs(file)),
+  /** A piece of a file that is on its way (lib/pieces.ts); have: how much of it the server has now. */
+  part: (id: string, at: number, size: number, data: Blob) =>
+    call<{ have: number }>("POST", "/api/capture/part?" + new URLSearchParams({ id, at: String(at), size: String(size) }), data, fileMs(data)),
   /** A file as it is, to a part of its own (features/). */
   send: <T = any>(path: string, file: File) => call<T>("POST", path, file, fileMs(file)),
   upload: <T = any>(file: File, query: Record<string, string>) =>
