@@ -112,6 +112,18 @@
     if (modes.find((x) => x.id === want)?.danger && !confirm(t("agent.skipSure", { name: m?.name ?? "" }))) { e.currentTarget.value = mode; return; }
     own.mode = want;
   }
+  // One that arrives after the user went to another session waits in the box of the one it was given to; that box may be open again by then.
+  let gone = false;
+  onMount(() => {
+    const later = (e: Event) => { const x = (e as CustomEvent).detail; if (x.to === FILES) files.push(x.file); };
+    window.addEventListener("agentFile", later);
+    return () => { gone = true; window.removeEventListener("agentFile", later); };
+  });
+  function arrived(file: { name: string; sha: string; size: number }) {
+    if (!gone) { files.push(file); return; }
+    set(FILES, JSON.stringify([...kept(), file]));
+    window.dispatchEvent(new CustomEvent("agentFile", { detail: { to: FILES, file } }));
+  }
   /** The ones that did not arrive. */
   async function add(list: Iterable<File>): Promise<File[]> {
     const left: File[] = [];
@@ -122,7 +134,7 @@
         // Its hash is made here and signed with the message: the computer takes only this file.
         const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join("");
         await sendFile(f, sha);
-        files.push({ name: f.name || "file", sha, size: f.size });
+        arrived({ name: f.name || "file", sha, size: f.size });
       } catch (e) { show(errorText(e), "error"); left.push(f); }
       up--;
     }
