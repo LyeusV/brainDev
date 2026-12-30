@@ -110,3 +110,10 @@ test("phone: the tab opens what was open last, a new session when there is none"
   assert.deepEqual([opensWith(null, true, there), opensWith("new", true, there), opensWith("a", true, there), opensWith("gone", true, there)], ["new", "new", "a", "new"]);
   assert.equal(opensWith("gone", false, there), "gone");  // the server has not answered yet
 });
+test("steps that came later than what was said around them: right behind it, also where that itself was found later", () => {
+  const items = grown([], [{ n: 1, at: 1, t: "user", text: "a" }, { n: 2, at: 1, t: "end", how: "done" }, { n: 3, at: 9, t: "user", text: "b" }, { n: 4, at: 5, t: "user", text: "there", there: true, place: 2 }, { n: 5, at: 5, t: "text", id: "there1", add: "yes", place: 2 },
+    { n: 6, at: 5, t: "tool", id: "t1", title: "ls", behind: 4 }, { n: 7, at: 5, t: "toolEnd", id: "t1", ok: true, out: "x", behind: 4 }, { n: 8, at: 5, t: "tool", id: "t2", title: "pwd", behind: 4 }, { n: 9, at: 5, t: "tool", id: "t3", title: "rm", behind: 5 },
+    { n: 10, at: 5, t: "text", id: "there2", add: "late", place: 2 }] as any);
+  assert.deepEqual(items.map((x) => x.text ?? x.title ?? x.k), ["a", "end", "there", "ls", "pwd", "yes", "rm", "late", "b"]);
+  assert.equal(items[3].ok, true);
+});

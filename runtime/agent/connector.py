@@ -422,18 +422,19 @@ class Connector:
             raise orders.Refused("badInput")
         seen = self.follow.sign({"id": "", "agent": agent, "cwd": cwd, "native": native})  # before it is read
         self.follow.files.pop("", None)
-        whole = d.history(cwd, native, 1 << 30)
-        said = whole[-60:]
+        whole = d.told(cwd, native)
+        talk = [n for n, x in enumerate(whole) if x[0] in ("user", "text")]
+        said = journal.newest(whole[talk[-60:][0]:]) if talk else []
         if not said:
             raise orders.Refused("noSession")
         with self.lock:
             if order["session"] in self.book.meta:
                 return
-            title = next((t for k, t in said if k == "user"), "")
+            title = next((x[1] for x in said if x[0] == "user"), "")
             m = self.book.make(order["session"], agent=agent, cwd=cwd, title=short(title), native=native, model="", effort="", mode="", asked=TRIES)
-            mark = {"seen": seen, "mark": seen[0] if hasattr(d, "since") else len(whole), "tail": len(whole[-1][1]) if whole[-1][0] == "text" else 0} if seen else {}
-            for n, (kind, text) in enumerate(said):
-                self.book.add(m["id"], kind, **({"text": text, "old": True} if kind == "user" else {"id": f"old{n}", "add": text}))
+            mark = {"seen": seen, "mark": seen[0] if hasattr(d, "since") else len(talk), "tail": len(journal.cut(last[1])) if (last := whole[talk[-1]])[0] == "text" else 0, "steps": len(whole) - len(talk)} if seen else {}
+            for n, (kind, what, ident) in enumerate(said):
+                self.book.add(m["id"], kind, **journal.entry(kind, what, f"old{ident or n}"))
             self.book.set(m["id"], upTo=m["last"], **mark)
         self.learn(m["id"])
 

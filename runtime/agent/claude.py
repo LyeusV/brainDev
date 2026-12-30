@@ -402,6 +402,23 @@ def words(d) -> tuple[str, str] | None:
     return ("user" if d["type"] == "user" else "text"), text
 
 
+def parts(d) -> list[tuple]:
+    """What one line of a transcript says, in its order: [(user, text or think, words, ""), (tool, {name, title, input}, id), (toolEnd, {ok, out}, id)]."""
+    text = words(d)
+    out = [(*text, "")] if text else []
+    c = (d.get("message") or {}).get("content") if isinstance(d, dict) and not (d.get("isSidechain") or d.get("isMeta")) else None
+    for x in c if isinstance(c, list) else []:
+        if not isinstance(x, dict):
+            continue
+        if d.get("type") == "assistant" and x.get("type") == "thinking" and str(x.get("thinking") or "").strip():
+            out.insert(0, ("think", x["thinking"], ""))
+        elif d.get("type") == "assistant" and x.get("type") == "tool_use" and x.get("id"):
+            out.append(("tool", {"name": str(x.get("name") or ""), "title": titleOf(x.get("name"), x.get("input")), "input": x.get("input")}, str(x["id"])))
+        elif d.get("type") == "user" and x.get("type") == "tool_result" and x.get("tool_use_id"):
+            out.append(("toolEnd", {"ok": not x.get("is_error"), "out": plain(x.get("content"))}, str(x["tool_use_id"])))
+    return out
+
+
 HEAD, TAIL = 200_000, 400_000  # bytes that are read of a transcript: they grow to 50 MB; its name, model and effort are written again and again
 
 
@@ -485,13 +502,16 @@ def resume(native: str) -> list[str]:
     return [find("claude") or "", "--resume", native]
 
 
-def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
-    """What was said in it: [("user" or "text", text)], the last ones."""
+def told(cwd: str, native: str) -> list[tuple]:
+    """All that was said and done in it, as parts() gives it."""
+    out = []
     try:
-        lines = (folder(cwd) / f"{native}.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+        with open(folder(cwd) / f"{native}.jsonl", "rb") as f:
+            for line in f:
+                out += parts(load(line))
     except OSError:
         return []
-    return [(k, journal.cut(t)) for k, t in filter(None, map(said, lines))][-limit:]
+    return out
 
 
 def record(cwd: str, native: str) -> list[Path]:
@@ -500,7 +520,7 @@ def record(cwd: str, native: str) -> list[Path]:
 
 
 def since(cwd: str, native: str, start: int | None, after: int) -> tuple[list[tuple], int]:
-    """([(kind, text, id, at)], where to read on): what other programs than ours wrote from that byte on; start None: what is newer than after."""
+    """([(kind, what, id, at)], where to read on): what other programs than ours wrote from that byte on; start None: what is newer than after."""
     out, f = [], record(cwd, native)[0]
     size = f.stat().st_size
     if start is not None and start > size:  # written anew
@@ -517,8 +537,8 @@ def since(cwd: str, native: str, start: int | None, after: int) -> tuple[list[tu
             if b'"entrypoint":"sdk-cli"' in line or b'"entrypoint"' not in line:
                 continue
             d = load(line)
-            if isinstance(d, dict) and d.get("entrypoint") not in (None, "sdk-cli") and (s := words(d)) and (start is not None or stamp(d.get("timestamp")) > after):
-                out.append((s[0], journal.cut(s[1]), f"there{at}", stamp(d.get("timestamp"))))
+            if isinstance(d, dict) and d.get("entrypoint") not in (None, "sdk-cli") and (start is not None or stamp(d.get("timestamp")) > after):
+                out += [(kind, what, f"there{'' if kind == 'text' else kind[0]}{ident or at}", stamp(d.get("timestamp"))) for kind, what, ident in parts(d)]
     return out, pos
 
 

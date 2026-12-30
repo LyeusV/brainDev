@@ -744,7 +744,7 @@ class TestWork(Base):
             f.parent.mkdir(parents=True)
             f.write_text("".join(json.dumps(x) + "\n" for x in (
                 {"type": "user", "message": {"content": "<command-name>/clear</command-name>"}}, {"type": "user", "message": {"content": "Fix the lamp"}},
-                {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}, {"type": "tool_use"}]}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}},
                 {"type": "assistant", "isSidechain": True, "message": {"content": [{"type": "text", "text": "inner"}]}})), encoding="utf-8")
             self.run_()
             look = self.give("look", agent="claude", cwd=str(self.brain))
@@ -753,7 +753,7 @@ class TestWork(Base):
             s = str(uuid.uuid4())
             self.give("open", session=s, agent="claude", cwd=str(self.brain), native=native)
             self.until(lambda: self.state(s))
-            self.assertEqual([e.get("text") or e.get("add") for e in self.until(lambda: self.seen(s)[1:] and self.seen(s))], ["Fix the lamp", "Done."])
+            self.assertEqual([e.get("text") or e.get("add") for e in self.until(lambda: self.seen(s)[2:] and self.seen(s))], ["Fix the lamp", "Done.", None])
             with mock.patch.object(claude, "openElsewhere", return_value=True):  # still open there: asked first
                 self.say("say on", s)
                 a = self.until(lambda: [e for e in self.seen(s) if e["t"] == "ask"])[0]
@@ -848,8 +848,73 @@ class TestOutsideThePage(Base):
                 look.look()
             new = [(e.get("text") or e.get("add"), e.get("place"), e["at"]) for e in b.read(s, old[-1]["n"])]
             self.assertEqual(new, [("in between", end, 2000), ("yes", end, 2001), ("at the end", None, 4000)])
-            self.assertEqual((m["at"], m["filled"]), (4000, True))
+            self.assertEqual((m["at"], m["filled"]), (4000, 2))
             self.c.ending.set()
+
+    def testStepsOfClaude(self):
+        """What it did in the terminal comes too: as it happens, and into the parts that came without it before (0.49)."""
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / "claudeHome")}), mock.patch.object(follow, "EVERY", 1e9):
+            self.run_()
+            s = self.say("say one")
+            self.ended(s)
+            self.end()
+            self.c.ending.clear()
+            b, m = self.c.book, self.c.book.meta[s]
+            f = claude.record(str(self.brain), m["native"])[0]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            at = int(time.time()) + 10
+
+            def write(kind, content, program="cli", **more):
+                nonlocal at
+                at += 1
+                with open(f, "a", encoding="utf-8") as out:
+                    out.write(json.dumps({"type": kind, "entrypoint": program, "timestamp": datetime.fromtimestamp(at, timezone.utc).isoformat(), "message": {"content": content}, **more}, separators=(",", ":")) + "\n")
+                return at
+
+            def step(ident, command, ok=True):
+                write("assistant", [{"type": "thinking", "thinking": f"about {command}"}, {"type": "tool_use", "id": ident, "name": "Bash", "input": {"command": command}}])
+                write("user", [{"type": "tool_result", "tool_use_id": ident, "content": [{"type": "text", "text": "out " + command}], "is_error": not ok}])
+            asked = write("user", "do it")
+            step("a", "ls")
+            size = f.stat().st_size
+            said = write("assistant", [{"type": "text", "text": "Half."}])
+            step("b", "rm", ok=False)
+            write("assistant", [{"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "inner"}}], isSidechain=True)
+            n = b.add(s, "user", text="do it", old=True, there=True, at=asked)  # as 0.49 left it
+            b.add(s, "text", id=f"there{size}", add="Half.", at=said)
+            b.set(s, mark=f.stat().st_size, seen=self.c.follow.sign(m), filled=True)
+            for _ in range(2):
+                self.c.follow.look()
+            new = [(e["t"], e.get("title") or e.get("add") or (e.get("ok"), e.get("out")), e.get("behind")) for e in b.read(s, n + 1)]
+            self.assertEqual(new, [("think", "about ls", n), ("tool", "ls", n), ("toolEnd", (True, "out ls"), n), ("think", "about rm", n + 1), ("tool", "rm", n + 1), ("toolEnd", (False, "out rm"), n + 1)])
+            step("c", "pwd")
+            write("assistant", [{"type": "tool_use", "id": "d", "name": "Bash", "input": {"command": "own"}}], program="sdk-cli")
+            for _ in range(2):
+                self.c.follow.look()
+            self.assertEqual([(e["t"], e.get("behind")) for e in b.read(s, n + 7)], [("think", None), ("tool", None), ("toolEnd", None)])
+            self.c.ending.set()
+
+    def testStepsOfTheOthers(self):
+        """Counted, not told apart by an id: those of a turn of the page do not come again."""
+        did = lambda ident: [("tool", {"name": "shell", "title": ident, "input": ""}, ident), ("toolEnd", {"ok": True, "out": ""}, ident)]  # noqa: E731
+        page = [{"n": 5, "t": "user", "text": "say two", "at": 1}]
+        whole = [("user", "say one", ""), *did("a"), ("text", "one", ""), ("user", "there", ""), *did("b"), ("text", "yes", ""), *did("c")]
+        talk = [(k, w) for k, w, _ in whole if k in ("user", "text")]
+        shown = lambda new: [x[1]["title"] if x[0] == "tool" else x[1] for x in new if x[0] != "toolEnd"]  # noqa: E731
+        new, now = follow.beyond(talk, [], 2, 0)
+        self.assertEqual((shown(follow.withSteps(new, whole, 2, True)[0]), now["mark"]), (["there", "b", "yes", "c"], 4))
+        self.assertEqual(shown(follow.withSteps([], whole, 4, True)[0]), ["c"])  # it still works there: nothing is said after it yet
+        self.assertEqual(shown(follow.withSteps([], whole, 6, True)[0]), [])
+        self.assertEqual(shown(follow.withSteps([], whole, None, True)[0]), [])  # from a version that did not count
+        whole += [("user", "say two", ""), *did("d"), ("text", "two", ""), *did("e"), ("user", "more", ""), *did("f")]
+        new, _ = follow.beyond([(k, w) for k, w, _ in whole if k in ("user", "text")], page, 4, 0)
+        self.assertEqual(shown(follow.withSteps(new, whole, 6, False)[0]), ["more", "f"])
+
+    def testNotTooMuchAtOnce(self):
+        many = [("user", "u", "", 0), *(("tool", {"name": "x", "title": "", "input": "y" * 5000}, str(n), 0) for n in range(3000)), ("text", "t", "", 0)]
+        out = journal.newest(many)
+        self.assertEqual((out[0][0], out[-1][0], out[-2][2]), ("user", "text", "2999"))
+        self.assertTrue(300 < len(out) < 410)
 
     def testTheOthers(self):
         talk, f = [], Path(self.tmp.name) / "talk"
@@ -860,7 +925,7 @@ class TestOutsideThePage(Base):
         for agent, d in (("codex", codex), ("agy", agy)):
             talk.clear()
             f.unlink(missing_ok=True)
-            with self.subTest(agent), mock.patch.object(d, "record", lambda *_: [f]), mock.patch.object(d, "history", lambda c, n, limit=60: talk[-limit:]):
+            with self.subTest(agent), mock.patch.object(d, "record", lambda *_: [f]), mock.patch.object(d, "told", lambda c, n: [(*x, "") for x in talk]):
                 self.run_()
                 s = self.say("say one", agent=agent)
                 self.ended(s)
@@ -889,11 +954,11 @@ class TestOutsideThePage(Base):
             talk.extend(more)
             f.write_text(str(talk), encoding="utf-8")
 
-        def history(cwd, native, limit=60):
+        def told(cwd, native):
             if fail:
                 raise TimeoutError("no answer")
-            return talk[-limit:]
-        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "history", history):
+            return [(*x, "") for x in talk]
+        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "told", told):
             self.run_()
             s = self.say("say one", agent="codex")
             self.ended(s)
@@ -914,7 +979,7 @@ class TestOutsideThePage(Base):
 
     def testAMessageDoesNotWaitForEver(self):
         f = Path(self.tmp.name) / "talk"
-        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "history", side_effect=lambda *_: time.sleep(2) or []), mock.patch.object(follow, "PATIENCE", 0.5):
+        with mock.patch.object(codex, "record", lambda *_: [f]), mock.patch.object(codex, "told", side_effect=lambda *_: time.sleep(2) or []), mock.patch.object(follow, "PATIENCE", 0.5):
             self.run_()
             s = self.say("say one", agent="codex")
             self.ended(s)

@@ -202,8 +202,9 @@ def resume(native: str) -> list[str]:
     return [find("agy") or "", "--conversation", native]
 
 
-def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
-    out: list = []
+def told(cwd: str, native: str) -> list[tuple]:
+    """All that was said and done in it: [(user or text, words, ""), (tool, {name, title, input}, id), (toolEnd, {ok, out}, id)]."""
+    out, tools = [], set()
 
     def heard(_method: str, p: dict) -> None:
         u = p.get("update") or {}
@@ -211,16 +212,22 @@ def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
         if kind:
             text = (u.get("content") or {}).get("text", "")
             if out and out[-1][0] == kind == "text":  # a message of the user comes whole, an answer in pieces
-                out[-1] = (kind, out[-1][1] + text)
+                out[-1] = (kind, out[-1][1] + text, "")
             else:
-                out.append((kind, text))
+                out.append((kind, text, ""))
+        elif u.get("sessionUpdate") in ("tool_call", "tool_call_update") and (ident := str(u.get("toolCallId") or "")):
+            if ident not in tools:
+                tools.add(ident)
+                out.append(("tool", {"name": u.get("name") or u.get("kind") or "tool", "title": u.get("title", ""), "input": u.get("rawInput")}, ident))
+            if u.get("status") in ("completed", "failed"):
+                out.append(("toolEnd", {"ok": u["status"] == "completed", "out": said(u)}, ident))
 
     def run(rpc: Rpc) -> None:
         rpc.heard = heard
         rpc.call("initialize", CLIENT, 40)
         rpc.call("session/load", {"sessionId": native, "cwd": cwd, "mcpServers": []}, 120)
     look(cwd, [find("agy"), "acp"], True, run)
-    return [(k, journal.cut(t)) for k, t in out if t][-limit:]
+    return [x for x in out if x[1]]
 
 
 def record(cwd: str, native: str) -> list[Path]:

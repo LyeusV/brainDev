@@ -4,7 +4,7 @@ export type Choice = { id: string; name?: string; kind: "allow" | "always" | "de
 export type Question = { id: string; question: string; header: string; multi: boolean; options: { label: string; description: string }[] };
 export type Item = { key: string; k: "user" | "text" | "think" | "tool" | "ask" | "note" | "quiet" | "changed" | "file" | "end"; at: number; id?: string; text?: string; files?: string[]; by?: string; mode?: string;
   name?: string; title?: string; input?: string; ok?: boolean; out?: string; what?: string; options?: Choice[]; questions?: Question[]; tool?: string;
-  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean; there?: boolean; place?: number };
+  order?: string; with?: { name: string; sha: string }[]; now?: boolean; answered?: { by: string; say: string }; how?: string; error?: string; seconds?: number; changed?: Changed[]; all?: number; sha?: string; size?: number; auto?: boolean; there?: boolean; place?: number; behind?: number };
 /** A file that is different after a turn (runtime/agent/changes.py); plus null: no text. */
 export type Changed = { path: string; was?: string; how: "new" | "gone" | ""; plus: number | null; minus: number | null; diff: string; cut?: boolean };
 
@@ -13,7 +13,14 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
   const out = [...items];
   const find = (k: string, id: string) => { for (let n = out.length - 1; n >= 0; n--) if (out[n].k === k && out[n].id === id) return n; return -1; };
   const change = (n: number, now: Partial<Item>) => { if (n >= 0) out[n] = { ...out[n], ...now }; };
-  const put = (x: Item) => {  // place: found later than it was said, it belongs after the entry with that number
+  const put = (x: Item) => {  // place: found later than it was said, it belongs after the entry with that number; behind: right after that very one
+    let to = x.behind === undefined ? -1 : out.findIndex((y) => y.key === String(x.behind));
+    if (to >= 0) {
+      x.place = out[to].place ?? Number(out[to].key);
+      while (out[to + 1]?.behind === x.behind) to++;
+      out.splice(to + 1, 0, x);
+      return;
+    }
     const at = x.place === undefined ? -1 : out.findIndex((y) => (y.place ?? Number(y.key)) > x.place!);
     if (at < 0) out.push(x); else out.splice(at, 0, x);
   };
@@ -22,7 +29,7 @@ export function grown(items: Item[], entries: Entry[]): Item[] {
     if (t === "text" || t === "think") {
       const there = find(t, e.id);
       if (there >= 0) change(there, { text: out[there].text + (add ?? "") });
-      else put({ key, k: t, at, id: e.id, text: add ?? "", ...(e.place === undefined ? {} : { place: e.place }) });
+      else put({ key, k: t, at, id: e.id, text: add ?? "", ...(e.place === undefined ? {} : { place: e.place }), ...(e.behind === undefined ? {} : { behind: e.behind }) });
     } else if (t === "toolEnd") change(find("tool", e.id), { ok: !!e.ok, out: e.out ?? "" });
     else if (t === "answered") change(find("ask", e.id), { answered: { by: e.by ?? "", say: e.say ?? "" } });
     else if (t === "back") { const was = out.findIndex((x) => x.k === "user" && x.order === e.order); if (was >= 0) out.splice(was, 1); }  // it waits again

@@ -10,7 +10,7 @@
 
 An entry: {"n": 7, "at": 1790000000, "t": ...}
   user {text, files, with: [{name, sha}], by, now?: given while it worked, there?: written outside the page (follow.py)}; place?: it belongs after this number, not at the end, back {order}: it did not get that one, it waits again; text {id, add}: a piece of an answer, the pieces of one id belong together; think {id, add};
-  tool {id, name, title, input}, toolEnd {id, ok, out}; ask {id, what, ...}, answered {id, by, say}; note {text}; file {id, name, sha, size, error?}: for the user (give.py); changed {id, files: [{path, was?, how, plus, minus, diff, cut?}], all?}: in its folder while it worked (changes.py); quiet {seconds}: no sign of it for so long; end {how, error}"""
+  tool {id, name, title, input}, toolEnd {id, ok, out}, both and think also behind?: it belongs right after the entry with this number (follow.py); ask {id, what, ...}, answered {id, by, say}; note {text}; file {id, name, sha, size, error?}: for the user (give.py); changed {id, files: [{path, was?, how, plus, minus, diff, cut?}], all?}: in its folder while it worked (changes.py); quiet {seconds}: no sign of it for so long; end {how, error}"""
 
 import errno
 import hashlib
@@ -54,6 +54,33 @@ def save(path: Path, data) -> None:
 def cut(text, limit: int = LONG) -> str:
     text = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
     return text if len(text) <= limit else f"{text[:limit * 3 // 4]}\n... ({len(text) - limit} more characters) ...\n{text[-limit // 4:]}"
+
+
+TOLD = (2000, 2_000_000)  # entries and characters of what was said and done elsewhere that are taken at once
+
+
+def entry(kind: str, what, ident: str) -> dict:
+    """One of what an agent told of its session (told, since) as an entry."""
+    if kind == "user":
+        return {"text": cut(what), "old": True}
+    if kind == "tool":
+        return {"id": ident, "name": what["name"], "title": cut(what["title"] or "", 300), "input": cut("" if what["input"] is None else what["input"])}
+    return {"id": ident, "ok": what["ok"], "out": cut(what["out"])} if kind == "toolEnd" else {"id": ident, "add": cut(what)}
+
+
+def newest(told: list) -> list:
+    """[(kind, what, ...)] without the oldest steps when it is too much at once; what was said stays before what was done."""
+    count, size = TOLD[0] - sum(x[0] in ("user", "text") for x in told), TOLD[1]
+    out = []
+    for x in reversed(told):
+        if x[0] not in ("user", "text"):
+            e = entry(*x[:3])
+            count, size = count - 1, size - sum(len(v) for v in e.values() if isinstance(v, str))
+            if count < 0 or size < 0:
+                count = -1
+                continue
+        out.append(x)
+    return out[::-1][-TOLD[0]:]
 
 
 def short(text: str, limit: int = 80) -> str:

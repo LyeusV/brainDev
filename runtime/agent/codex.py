@@ -236,18 +236,23 @@ def resume(native: str) -> list[str]:
     return [find("codex") or "", "resume", native]
 
 
-def history(cwd: str, native: str, limit: int = 60) -> list[tuple[str, str]]:
+def told(cwd: str, native: str) -> list[tuple]:
+    """All that was said and done in it: [(user or text, words, ""), (tool, {name, title, input}, id), (toolEnd, {ok, out}, id)]."""
     def run(rpc: Rpc) -> list:
         hello(rpc)
         out = []
         for turn in (rpc.call("thread/read", {"threadId": native, "includeTurns": True}, 60).get("thread") or {}).get("turns", []):
             for i in turn.get("items", []):
-                if i.get("type") == "userMessage":
-                    out.append(("user", "\n".join(c.get("text", "") for c in i.get("content", []))))
-                elif i.get("type") == "agentMessage":
-                    out.append(("text", i.get("text", "")))
+                kind = i.get("type")
+                if kind == "userMessage" and (text := "\n".join(c.get("text", "") for c in i.get("content", []))):
+                    out.append(("user", text, ""))
+                elif kind == "agentMessage" and i.get("text"):
+                    out.append(("text", i["text"], ""))
+                elif kind in SHOWN and i.get("id"):
+                    name, title, data = SHOWN[kind](i)
+                    out += [("tool", {"name": name, "title": title, "input": data}, str(i["id"])), ("toolEnd", {"ok": i.get("status", "completed") == "completed", "out": result(i)}, str(i["id"]))]
         return out
-    return [(k, journal.cut(t)) for k, t in look(cwd, [find("codex"), "app-server"], False, run) if t][-limit:]
+    return look(cwd, [find("codex"), "app-server"], False, run)
 
 
 def record(cwd: str, native: str) -> list[Path]:

@@ -3,20 +3,20 @@
 Whether there is something: the agent's own file of the session changed. Claude's says of each line which program wrote it; it is read on from
 where the last look ended. Codex and Antigravity are asked for the whole talk; what the page knows is found in it by the user's messages.
 In the session: seen (its file at the last look), mark (Claude: bytes, the others: messages read so far), upTo (our number then), tail (how
-much of the last text), filled (what was said there before the page looked is in too). What is older than something the page has says after which
-number it belongs (place): the journal only grows, the page puts it there."""
+much of the last text), steps (how many of the agent's steps were there, not Claude), filled (what was said there before the page looked is in too; 2: with
+the steps). What is older than something the page has says after which number it belongs (place), a step that came later than what was said around it
+right after which one (behind): the journal only grows, the page puts it there."""
 
 import threading
 import time
 
 from agent import folders
-from agent.journal import cut
+from agent.journal import cut, entry, newest
 from core import hookSafe
 
 EVERY = 3  # seconds
 QUIET = 6  # seconds a file does not change before a program is started to read it
 PATIENCE = 15  # seconds a message of the page waits for this at most
-MOST = 2000  # entries at once
 
 
 class Follow:
@@ -42,7 +42,7 @@ class Follow:
         return out if any(out) else None
 
     def known(self, m: dict, s: list) -> bool:
-        return s == m.get("seen") and bool(m.get("filled") or not hasattr(self.driver(m["agent"]), "since"))
+        return s == m.get("seen") and bool(m.get("filled") == 2 or not hasattr(self.driver(m["agent"]), "since"))
 
     # ---- when ----
     def tick(self) -> None:
@@ -105,15 +105,16 @@ class Follow:
             try:
                 if hasattr(d, "since"):
                     page = self.c.book.read(m["id"])
-                    if m.get("filled"):
+                    if m.get("filled") == 2:
                         new, now["mark"] = d.since(m["cwd"], m["native"], m.get("mark"), m["at"])
                     else:
                         new, now["mark"] = d.since(m["cwd"], m["native"], None, page[0]["at"] - 1 if page else 0)
-                        there = {e.get("id") or (e.get("text"), e["at"]) for e in page if e.get("there") or str(e.get("id")).startswith("there")}
-                        new, now["filled"] = [x for x in new if (x[2] if x[0] == "text" else (x[1], x[3])) not in there], True
+                        now["filled"] = 2
                     new = placed(new, page)
                 elif m.get("mark") is not None or s[1] // 10**9 > m["at"] + 60:
-                    new, now = beyond(d.history(m["cwd"], m["native"], 1 << 30), self.c.book.read(m["id"], m.get("upTo", 0)), m.get("mark"), m.get("tail", 0))
+                    whole, page = d.told(m["cwd"], m["native"]), self.c.book.read(m["id"], m.get("upTo", 0))
+                    new, now = beyond([(x[0], cut(x[1])) for x in whole if x[0] in ("user", "text")], page, m.get("mark"), m.get("tail", 0))
+                    new, now["steps"] = withSteps(new, whole, m.get("steps"), not own(page))
             except Exception as e:  # noqa: BLE001  at its next change again, from the same place
                 hookSafe.record("agent.follow", e)
                 new, now = [], {"upTo": m.get("upTo", 0)}  # what the page said since then is still to be found in the talk
@@ -123,22 +124,55 @@ class Follow:
                 if new and m.get("routine") and not m.get("talked"):
                     now["talked"] = True
                 was = m["at"]
-                for kind, text, ident, at, *place in new[-MOST:]:
-                    when = {**({"at": at} if at else {}), **({"place": place[0]} if place else {})}
-                    self.c.book.add(m["id"], kind, **({"text": text, "old": True, "there": True} if kind == "user" else {"id": ident, "add": text}), **when)
+                for kind, what, ident, at, *where in newest(new):
+                    self.c.book.add(m["id"], kind, **entry(kind, what, ident), **({"there": True} if kind == "user" else {}), **({"at": at} if at else {}), **(where[0] if where else {}))
                 if new and all(x[3] for x in new):  # the list goes by when something was said, not by when it was found
                     now["at"] = max(was, *(x[3] for x in new))
                 self.c.book.set(m["id"], **{"seen": s, "upTo": m["last"], **now})
 
 
 def placed(new: list, page: list) -> list:
-    """Each that is older than something of the page with the number it comes after."""
-    own = [(e["at"], e["n"]) for e in page if not e.get("there") and not str(e.get("id")).startswith("there")]
-    out = []
+    """What the page does not have. What is older than something of the page itself says after which number it comes (place); a step between
+    two texts that are here already says which one it follows (behind)."""
+    ours, there = [], {}
+    for e in page:
+        if e.get("there") or str(e.get("id")).startswith("there"):
+            there.setdefault((e["t"], e.get("id") or (e.get("text"), e["at"])), e["n"])
+        else:
+            ours.append((e["at"], e["n"]))
+    out, last = [], None
     for x in new:
-        n = next((n for at, n in reversed(own) if at <= x[3]), 0)
-        out.append((*x, n) if own and x[3] and n < own[-1][1] else x)
+        said, here = x[0] in ("user", "text"), there.get((x[0], (cut(x[1]), x[3]) if x[0] == "user" else x[2]))
+        if said:
+            last = here
+        if here:
+            continue
+        n = next((n for at, n in reversed(ours) if at <= x[3]), 0)
+        out.append((*x, {"behind": last}) if last and not said else (*x, {"place": n}) if ours and x[3] and n < ours[-1][1] else x)
     return out
+
+
+def own(page: list) -> list:
+    """The messages of the page itself that its agent got."""
+    back = {e.get("order") for e in page if e["t"] == "back"}
+    return [e for e in page if e["t"] == "user" and not e.get("old") and e.get("order") not in back]
+
+
+def withSteps(new: list, whole: list, had: int | None, alone: bool) -> tuple[list, int]:
+    """(what is new of the talk with the steps in between, how many steps there are now). had: how many there were at the last look; alone: the
+    page said nothing since then, so each new step was done outside of it."""
+    first = int(new[0][2][5:]) if new else None
+    talk, wanted, out, count, n = dict((int(x[2][5:]), x) for x in new), 0 if alone and had is not None else None if first is None else first + 1, [], 0, 0
+    for kind, what, ident in whole:
+        if kind in ("user", "text"):
+            if n in talk:
+                out.append(talk[n])
+            n += 1
+        else:
+            count += 1
+            if wanted is not None and n >= wanted and count > (had or 0):
+                out.append((kind, what, f"there{kind[0]}{ident}", 0))
+    return out, count
 
 
 def same(text: str, e: dict) -> bool:
@@ -149,8 +183,7 @@ def same(text: str, e: dict) -> bool:
 
 def beyond(talk: list, page: list, mark: int | None, tail: int) -> tuple[list, dict]:
     """([(kind, text, id, at)], what the session keeps): what the page does not know of a whole talk [(kind, text)]."""
-    back = {e.get("order") for e in page if e["t"] == "back"}
-    mine = [e for e in page if e["t"] == "user" and not e.get("old") and e.get("order") not in back]
+    mine = own(page)
     pos, found, grown = min(mark or 0, len(talk)), False, []
     if mark is None:  # from before there was a mark: the last one the page knows
         users = [e for e in page if e["t"] == "user"]
