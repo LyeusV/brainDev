@@ -1,17 +1,21 @@
-// A picture pasted into a note is sent first, then its text (![[name]]) goes where it was pasted. The editor may be
+// A picture, video or sound put into a note is sent first, then its text (![[name]]) goes where it was pasted. The editor may be
 // closed by then, or another note open: the text still goes into the note it was pasted into.
 import { api } from "./api";
 import { capture, drop } from "./queue";
 import { keep, kept, newId } from "./drafts";
+import { kindOf } from "./kept";
 import { settled, type Panel, type Version } from "./saver";
+
+export const MOST = 20 * 1024 * 1024;  // bytes of one (runtime/web/app.py MAX_UPLOAD)
 
 /** The text that shows it in the note. Its name is made here: without a connection the picture waits in the line (queue.ts)
  *  and the note already names it. Throws when it is refused, or can be neither sent nor kept. */
 export async function sendPicture(file: File, isPrivate: boolean): Promise<string> {
   const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
-  const end = /\.(\w{3,4})$/.exec(file.name)?.[1].toLowerCase() ?? (file.type.split("/")[1]?.replace("jpeg", "jpg") || "png");
-  const id = `image-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}-${newId().replace(/[^0-9a-z]/g, "").slice(-6)}`;
-  const name = `${id}.${end}`, r = await capture({ id, kind: "file", panel: "files", text: name, note: "", target: isPrivate ? "private" : "attachments" }, file);
+  const { kind, end } = kindOf(file) ?? { kind: "image", end: ".png" };
+  if (file.size > MOST) throw { code: "over20" };
+  const id = `${kind}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}-${newId().replace(/[^0-9a-z]/g, "").slice(-6)}`;
+  const name = id + end, r = await capture({ id, kind: "file", panel: "files", text: name, note: "", target: isPrivate ? "private" : "attachments" }, file);
   if (r.refused) { drop(id); throw { code: r.refused }; }
   return `![[${r.out?.name ?? name}]]`;
 }

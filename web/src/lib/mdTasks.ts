@@ -2,14 +2,19 @@
 import { marked } from "marked";
 
 const CODE = /(^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n[\s\S]*?^[ \t>]*(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`)/m;  // one capture group: split keeps it
-const PICTURE = /!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp|bmp|avif))\\?(?:\|([^\]]*))?\]\]/gi;  // ![[picture.png]], ![[picture.png|300]]: as in Obsidian
+const PICTURE = /!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp|bmp|avif|mp4|m4v|mov|webm|3gp|mp3|m4a|aac|wav|ogg|opus|flac))\\?(?:\|([^\]]*))?\]\]/gi;  // ![[picture.png]], ![[picture.png|300]], ![[film.mp4]]: as in Obsidian
 const WIKI = /(!?)\[\[([^\]|#]+?)(?:#([^\]|]*?))?\\?(?:\|([^\]]+))?\]\]/g;
-const SHOWN = /\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i;  // files the browser opens as they are (web/panels/files.py SHOWN)
+const VIDEO = /\.(mp4|m4v|mov|webm|3gp)$/i, AUDIO = /\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i;
+const SHOWN = /\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i;  // files the browser opens as they are (web/panels/files.py SHOWN, MEDIA)
+
+/** What a file is drawn as; "" for any other than a picture, video or sound. */
+export const mediaOf = (name: string): "image" | "video" | "audio" | "" =>
+  (VIDEO.test(name) ? "video" : AUDIO.test(name) ? "audio" : SHOWN.test(name) && !/\.pdf$/i.test(name) ? "image" : "");
 
 /** The address of a file that opens as it is ("" for any other): name as in [[name]], from: the note it stands in.
  *  part: what stood behind the # (page=3 of a PDF). */
 export function fileUrl(name: string, from: string, part = ""): string {
-  if (!SHOWN.test(name)) return "";
+  if (!SHOWN.test(name) && !mediaOf(name)) return "";
   return "/api/files/raw?" + new URLSearchParams({ name, from }) + (/^page=\d+$/.test(part) ? "#" + part : "");
 }
 
@@ -57,7 +62,11 @@ export function taskLines(text: string, front = true): number[] {
 }
 
 /** Only a box marked draws for a `- [ ]` line counts; one written as HTML in a note is no task. */
-marked.use({ renderer: { checkbox: ({ checked }) => `<input type="checkbox" data-task="1"${checked ? " checked" : ""}> ` } });
+marked.use({ renderer: { checkbox: ({ checked }) => `<input type="checkbox" data-task="1"${checked ? " checked" : ""}> `,
+  image: ({ href, text }) => {  // a video or sound as a picture is written: its player (markdown.ts gives it the address)
+    const kind = mediaOf(href.replace(/[?#].*$/, ""));
+    return kind === "video" || kind === "audio" ? `<${kind} src="${escapeHtml(href)}" title="${escapeHtml(text.replace(/\\\|/g, "|"))}"></${kind}>` : false;
+  } } });
 
 export function flipTask(line: string): string {
   return line.replace(TASK, (_, a, x, b) => a + (x === " " ? "x" : " ") + b);
@@ -85,9 +94,9 @@ export function pageOf(text: string, title: string): { props: [string, string][]
   return { props, body: heading ? p.rest : p.blank + p.first + p.rest, heading };
 }
 
-/** The text of a captured file's card with its picture: cards made before 0.31.0 name it only in the frontmatter (file:). */
+/** The text of a captured file's card with its picture, video or sound: cards made before 0.31.0 name it only in the frontmatter (file:). */
 export function withPicture(body: string, file: string): string {
-  return /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(file) && !body.includes(`![[${file}`) ? `${body.trimEnd()}\n\n![[${file}]]\n` : body;
+  return mediaOf(file) && !body.includes(`![[${file}`) ? `${body.trimEnd()}\n\n![[${file}]]\n` : body;
 }
 
 /** Markdown closes up empty lines; here every empty line after the first between two blocks is drawn, as written. */

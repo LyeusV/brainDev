@@ -13,6 +13,7 @@
   import { errorText } from "../lib/i18n";
   import { OUTSIDE } from "../lib/outside";
   import { sendPicture } from "../lib/pictures";
+  import { kindOf } from "../lib/kept";
   import { show } from "../lib/toast.svelte";
 
   let { value, onChange, onSave, focus = false, placeholder = "", autofocusEnd = true, compact = false, onSubmit = null, picturesPrivate = false, onLate, past }: {
@@ -125,19 +126,26 @@
     dock = keyboard ? Math.max(0, window.innerHeight - (vv.offsetTop + vv.height)) : null;
   }
 
-  // A picture pasted or dropped: it is sent first, then its text goes where the cursor was (typing goes on meanwhile).
+  // A picture, video or sound pasted, dropped or chosen: it is sent first, then its text goes where the cursor was (typing goes on meanwhile).
+  let picker: HTMLInputElement | undefined = $state();
+  let sending = $state(0);  // how many are on their way
   let places: { at: number }[] = [];
   let last = "";  // the text when this editor closed
   function pictures(v: EditorView, data: DataTransfer | null, at: number): boolean {
-    const all = [...(data?.files ?? [])], files = all.filter((f) => f.type.startsWith("image/"));
-    if (!files.length || data?.getData("text/plain")) return false;  // copied cells and text also carry a picture
+    const all = [...(data?.files ?? [])];
+    return !data?.getData("text/plain") && putFiles(v, all, at);  // copied cells and text also carry a picture
+  }
+  function putFiles(v: EditorView, all: File[], at: number): boolean {
+    const files = all.filter(kindOf);
     if (files.length < all.length) show(t("error.notImage"), "error");
+    if (!files.length) return all.length > 0;
     const place = { at }, toPrivate = picturesPrivate, late = onLate;
     places.push(place);
     (async () => {
       for (const file of files) {
         let insert: string;
-        try { insert = await sendPicture(file, toPrivate) + "\n"; } catch (e) { show(errorText(e), "error"); continue; }
+        sending++;
+        try { insert = await sendPicture(file, toPrivate) + "\n"; } catch (e) { show(errorText(e), "error"); continue; } finally { sending--; }
         const from = place.at, after = places.filter((x, i) => x.at > from || (x.at === from && i > places.indexOf(place)));
         if (view === v) {  // the cursor that still stands there goes behind the picture: its caption is typed next
           const cursor = v.state.selection.main, here = cursor.empty && cursor.head === from;
@@ -153,7 +161,7 @@
   }
 
   function barKeys(e: KeyboardEvent) {
-    const n = BUTTONS.length + STEPS.length;
+    const n = BUTTONS.length + STEPS.length + 1;
     const next = e.key === "ArrowRight" ? active + 1 : e.key === "ArrowLeft" ? active - 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
     if (next === null) { if (e.key === "Escape") { e.preventDefault(); view?.focus(); } return; }
     e.preventDefault();
@@ -237,10 +245,15 @@
         onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => { active = i; if (view) s.run(view); }}>
         <svg viewBox="0 0 24 26" width="18" height="18" aria-hidden="true"><path d={s.d} stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     {/each}
+    <button type="button" class="step" class:busy={sending > 0} title={t(sending ? "md.sending" : "md.media")} aria-label={t("md.media")} aria-busy={sending > 0} tabindex={active === STEPS.length ? 0 : -1}
+      onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => { active = STEPS.length; picker?.click(); }}>
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l4.5-4.5 4 4L15 13l5 4M15.5 9.5h.01" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <input class="picker" type="file" multiple accept="image/*,video/*,audio/*" tabindex="-1" aria-hidden="true" bind:this={picker}
+      onchange={(e) => { const all = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; if (view) { putFiles(view, all, view.state.selection.main.to); view.focus(); } }} />
     {#each GROUPS as group}
       <span class="sep" aria-hidden="true"></span>
       {#each group as b}
-        {@const i = STEPS.length + BUTTONS.indexOf(b)}
+        {@const i = STEPS.length + 1 + BUTTONS.indexOf(b)}
         <button type="button" class={b.id} title={title(b)} aria-label={title(b)} tabindex={i === active ? 0 : -1}
           onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()}
           onclick={() => { active = i; run(b.id); }}>{b.label}</button>
@@ -267,6 +280,10 @@
   .toolRow button:active { background: var(--c-primarySoft); color: var(--c-primary); }
   .toolRow button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
   .toolRow .step { display: inline-flex; align-items: center; justify-content: center; } .toolRow .step[aria-disabled="true"] { opacity: 0.35; }
+  .picker { display: none; }
+  .toolRow .busy { color: var(--c-primary); animation: sending 1.2s ease-in-out infinite alternate; }
+  @keyframes sending { to { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .toolRow .busy { animation: none; } }
   .toolRow .bold { font-weight: 800; }
   .toolRow .italic { font-style: italic; }
   .toolRow .strike { text-decoration: line-through; }

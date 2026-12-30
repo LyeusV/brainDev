@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { marked } from "marked";
-import { taskLines, flipTask, prepare, pageOf, keepGaps, fileUrl, withPicture } from "../src/lib/mdTasks.ts";
+import { taskLines, flipTask, prepare, pageOf, keepGaps, fileUrl, mediaOf, withPicture } from "../src/lib/mdTasks.ts";
+import { kindOf, partOf } from "../src/lib/kept.ts";
 
 test("three tasks in a row", () => {
   assert.deepEqual(taskLines("# t\n\n- [ ] a\n- [ ] b\n- [ ] c\n"), [2, 3, 4]);
@@ -90,9 +91,29 @@ test("a picture is drawn as a picture, with its width; other embeds stay links; 
   assert.ok(html.includes('src="a.png"') && html.includes('alt="a.png|300"') && html.includes("<strong>next</strong>"));
 });
 
+test("a video or sound is written as a picture and gets its player; a link to one opens it", () => {
+  assert.equal(prepare("![[my film.MP4|300]]"), "![my film.MP4\\|300](my%20film.MP4)");
+  assert.equal(marked.parseInline(prepare("![[my film.MP4|300]] ![say](a/b.ogg)")), '<video src="my%20film.MP4" title="my film.MP4|300"></video> <audio src="a/b.ogg" title="say"></audio>');
+  assert.equal(marked.parseInline('![x" onerror="y](a.mp3)'), '<audio src="a.mp3" title="x&quot; onerror=&quot;y"></audio>');
+  assert.equal(fileUrl("a.mp4", "n.md"), "/api/files/raw?name=a.mp4&from=n.md");
+  assert.deepEqual(["a.mp4", "b.OPUS", "c.jpg", "d.pdf", "e.svg", "mp4"].map(mediaOf), ["video", "audio", "image", "", "", ""]);
+});
+
+test("what a phone or a computer gives as a file is known by its name, else by its type", () => {
+  const kind = (name: string, type = "") => { const k = kindOf({ name, type }); return k && k.kind + k.end; };
+  assert.deepEqual([kind("IMG_1.JPEG"), kind("VID.MOV", "video/quicktime"), kind("voice", "audio/x-m4a"), kind("rec.weba", "audio/webm"), kind("blob", "image/png"), kind("x.pdf", "application/pdf"), kind("x.svg", "image/svg+xml"), kind("x.docx")],
+    ["image.jpeg", "video.mov", "audio.m4a", null, "image.png", null, null, null]);
+});
+
+test("the part of a file a player asks for", () => {
+  assert.deepEqual([partOf("bytes=0-", 10), partOf("bytes=2-4", 10), partOf("bytes=5-99", 10), partOf("bytes=10-", 10), partOf("bytes=5-2", 10), partOf(null, 10), partOf("bytes=0-1,3-4", 10)],
+    [[0, 9], [2, 4], [5, 9], null, null, null, null]);
+});
+
 test("an older card shows the picture its frontmatter names, once", () => {
   assert.equal(withPicture("# t\n", "a.jpg"), "# t\n\n![[a.jpg]]\n");
   assert.equal(withPicture("# t\n![[a.jpg]]\n", "a.jpg"), "# t\n![[a.jpg]]\n");
   assert.equal(withPicture("# t\n![[a.jpg|300]]\n", "a.jpg"), "# t\n![[a.jpg|300]]\n");
+  assert.equal(withPicture("# t\n", "a.mp4"), "# t\n\n![[a.mp4]]\n");
   for (const file of ["", "a.pdf", "a.svg"]) assert.equal(withPicture("# t\n", file), "# t\n");
 });

@@ -31,6 +31,7 @@ from web.store import Store  # noqa: E402
 CODE_CHECK = 15  # seconds between two looks at .brain/version.txt (server mode)
 CLOCK = 20  # seconds between two looks at the time
 MAX_DROP = 200 * 1024 * 1024
+SENT = 1024 * 1024  # bytes of a file read at once
 TIMEOUT = 60  # seconds a connection may stay silent (keep-alive, slow clients)
 
 
@@ -76,14 +77,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response_only(r.status)
         for k, v in r.headers.items():
             self.send_header(k, v)
-        self.send_header("Content-Length", str(len(r.body)))
+        self.send_header("Content-Length", str(r.size if r.file else len(r.body)))
         unread = method != "POST" and (self.headers.get("content-length", "0") != "0" or self.headers.get("transfer-encoding"))
         if unread or method == "POST" and r.status >= 400:
             self.close_connection = True  # an unread body must not be taken for the next request
             self.send_header("Connection", "close")
         self.end_headers()
-        if method != "HEAD":
+        if method == "HEAD":
+            return
+        if not r.file:
             self.wfile.write(r.body)
+        elif not self.stream(r.file, r.start, r.size):
+            self.close_connection = True  # less than was promised: the browser sees that it was cut off
+
+    def stream(self, path: Path, at: int, left: int) -> bool:
+        """The file is open only while a piece is read: a player that waits must not keep it from being moved or synced. False: it
+        is another one now, or gone."""
+        first = None
+        while left > 0:
+            try:
+                with open(path, "rb") as f:
+                    st = os.fstat(f.fileno())
+                    f.seek(at)
+                    data = f.read(min(left, SENT))
+            except OSError:
+                return False
+            first = first or (st.st_size, st.st_mtime_ns)
+            if not data or first != (st.st_size, st.st_mtime_ns):
+                return False
+            self.wfile.write(data)
+            at, left = at + len(data), left - len(data)
+        return True
 
     def do_GET(self):  # noqa: N802 (http.server's names)
         self.answer("GET")

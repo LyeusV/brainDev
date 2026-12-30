@@ -44,7 +44,7 @@ RAW = "files/raw"  # the only GET under /api/ whose answer is a file, not JSON
 BAD_NAME = (errno.EINVAL, errno.ENAMETOOLONG, errno.ENOTDIR, errno.EEXIST)  # a folder that is a file, a name too long
 MAX_LINK = 8_000_000  # what a computer of the user sends at once
 MAX_UPLOAD = 20 * 1024 * 1024  # a file in one request; bigger ones come in pieces (web/parts.py)
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; "
        "connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'")  # inline styles: the editor (CodeMirror) injects its theme
 HEADERS = tuple((k, CSP if k == "Content-Security-Policy" else v) for k, v in security.HEADERS)
@@ -75,6 +75,9 @@ class Response:
     status: int
     body: bytes = b""
     headers: dict = field(default_factory=dict)
+    file: Path | None = None  # the body is this file, from start on, size bytes: read while it is sent (serve.py)
+    start: int = 0
+    size: int = 0
 
 
 @dataclass
@@ -85,6 +88,18 @@ class Request:
     target: str
     headers: object
     read: object = None
+
+
+def span(asked: str, size: int) -> tuple[int, int] | None:
+    """The first and the last byte a Range header asks for ("bytes=0-", "bytes=5-9", "bytes=-5"); None: the whole file; ValueError:
+    there is no such part."""
+    m = re.fullmatch(r"bytes=(\d{0,15})-(\d{0,15})", asked.strip())
+    if not m or m[0] == "bytes=-" or (m[1] and m[2] and int(m[2]) < int(m[1])):
+        return None
+    first, last = (int(m[1]), int(m[2] or size - 1)) if m[1] else (max(0, size - int(m[2])), size - 1)
+    if first >= size or m[2] and not m[1] and not int(m[2]):
+        raise ValueError(asked)
+    return first, min(last, size - 1)
 
 
 def noNumber(word: str):
@@ -131,6 +146,19 @@ class Web:
         r = Response(status, body, {"Content-Type": contentType, **dict(HEADERS)})
         r.headers["Cache-Control"] = cache
         r.headers.update(headers or {})
+        return r
+
+    def sendFile(self, h, path: Path, contentType: str, headers: dict) -> Response:
+        """A file, or the part of it a player asks for."""
+        size, asked = path.stat().st_size, h.get("Range") if h.get("If-Range") is None else None
+        headers = {**headers, "Accept-Ranges": "bytes"}
+        try:
+            part = span(asked, size) if asked else None
+        except ValueError:
+            return self.send(416, b"", contentType, {**headers, "Content-Range": f"bytes */{size}"})
+        first, last = part or (0, size - 1)
+        r = self.send(206 if part else 200, b"", contentType, {**headers, **({"Content-Range": f"bytes {first}-{last}/{size}"} if part else {})})
+        r.file, r.start, r.size = path, first, last - first + 1
         return r
 
     def framed(self, body: bytes, contentType: str, headers: dict) -> Response:
@@ -273,7 +301,7 @@ class Web:
                                    "idleMinutes": 0 if server else security.IDLE_SECONDS // 60,
                                    "panels": list(self.panels()), "off": [n for n in features.NAMES if features.there(n) and n not in self.panels()], "csrf": csrf})
         if name == RAW:
-            out = self.route(lambda: self.send(200, *files.raw(self.store, query)))
+            out = self.route(lambda: self.sendFile(h, *files.raw(self.store, query)))
             if out.status == 404 and (h.get("Sec-Fetch-Mode") or "").strip().lower() == "navigate":  # a link in a note: gone, or too big
                 where = urllib.parse.quote(files.place(self.store, query))  # the page says which
                 return self.send(303, b"", "text/plain; charset=utf-8", {"Location": f"/#files/{where}"})

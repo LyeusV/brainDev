@@ -1,7 +1,7 @@
 <script lang="ts">
   // Files: the whole brain as a file browser. PC: folder tree on the left, the open folder or file on the right.
   // Phone: one column, a path bar to go up. A text file opens; Markdown shows rendered and edits in the editor,
-  // other text files edit as plain text. A picture shows here, a PDF opens in a new tab (the browser's own viewer). Saves check the version (never over a newer file).
+  // other text files edit as plain text. A picture shows here, a video or sound plays, a PDF opens in a new tab (the browser's own viewer). Saves check the version (never over a newer file).
   import { untrack } from "svelte";
   import { api } from "../lib/api";
   import { t, errorText, when, fmt } from "../lib/i18n";
@@ -282,6 +282,8 @@
         <button class="btn ghost small" onclick={useTheirs}>{t("drafts.useTheirs")}</button></div>{/if}
       {#if file.shown === "image"}
         <a class="picture" href={raw(file)} target="_blank" rel="noopener" title={t("files.newTab")}><img src={raw(file)} alt={file.name} /></a>
+      {:else if file.shown === "video" || file.shown === "audio"}
+        <div class="md">{@html render(`![[${file.path}]]`)}</div>
       {:else if file.shown === "pdf"}
         <div class="card"><a class="btn" href={raw(file)} target="_blank" rel="noopener">{t("files.openPdf")}</a></div>
       {:else if file.text === null}

@@ -23,7 +23,7 @@ MAX_KEPT = 20 * 1024 * 1024  # bytes: a bigger picture or PDF is not put on a ph
 def kept(path, size: int) -> bool:
     """The page can show what is in it."""
     suffix = path.suffix.lower()
-    return size <= (MAX_READ if suffix == ".md" else files.MAX_TEXT) if suffix in files.TEXT else size <= MAX_KEPT and bool(files.shown(path, size))
+    return size <= (MAX_READ if suffix == ".md" else files.MAX_TEXT) if suffix in files.TEXT else size <= MAX_KEPT and suffix in files.SHOWN  # no video or sound: a phone would fill up
 
 
 def entries(store) -> list[list]:

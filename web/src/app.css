@@ -112,6 +112,9 @@ input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 .md .short { white-space: nowrap; }
 .md img { max-width: 100%; height: auto; border-radius: 8px; vertical-align: top; cursor: zoom-in; }
 .md a img { cursor: pointer; }
+.md video { display: block; max-width: 100%; max-height: min(75dvh, 40rem); border-radius: 8px; background: #000; }
+.md audio { display: block; width: min(100%, 28rem); }
+.md video[hidden], .md audio[hidden] { display: none; }
 .md hr { border: none; border-top: 1px solid var(--c-divider); margin: 1.2rem 0; }
 .md input[type="checkbox"] { accent-color: var(--c-primary); }
 .md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.3rem; }

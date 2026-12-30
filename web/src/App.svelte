@@ -8,7 +8,7 @@
   import { backPressed } from "./lib/layers";
   import { landed } from "./lib/steps";
   import { keyboard, watchKeyboard } from "./lib/keyboard.svelte";
-  import { clicked } from "./lib/picture.svelte";
+  import { clicked, unplayed } from "./lib/picture.svelte";
   import Picture from "./components/Picture.svelte";
   import { toast, show, act } from "./lib/toast.svelte";
   import { ApiError } from "./lib/api";
@@ -187,6 +187,7 @@
       if (now !== day) { day = now; window.dispatchEvent(new Event(SHOWN)); }  // the plan page goes on to the new day
       sendWaiting();
     }, 30000);
+    document.addEventListener("error", unplayed, true);  // it does not bubble
     document.addEventListener("visibilitychange", onShow);
     const onHash = () => { fromHash(); moreOpen = false; };
     const onPop = () => { if (!backPressed() && !landed()) onHash(); };

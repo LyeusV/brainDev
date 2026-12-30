@@ -1,6 +1,6 @@
 """Files: a browser of the whole brain (what the web may show: web/store.py). A folder lists its folders and files;
-a text file (TEXT) is shown and can be saved with a version check, like a note; a picture or PDF (SHOWN) opens as it
-is (raw); other files are only listed. With ?broken: the broken links of the whole brain (the doctor's check; it reads
+a text file (TEXT) is shown and can be saved with a version check, like a note; a picture or PDF (SHOWN), a video or sound
+(MEDIA) opens as it is (raw); other files are only listed. With ?broken: the broken links of the whole brain (the doctor's check; it reads
 every note, so the page asks for it apart). Move to trash = brain trash (K17).
 """
 
@@ -23,8 +23,11 @@ TEXT = {".md", ".txt", ".json", ".csv", ".yml", ".yaml", ".log", ".ini", ".toml"
 MAX_TEXT = 1_000_000  # bytes of a text file shown or saved
 SHOWN = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
          ".bmp": "image/bmp", ".avif": "image/avif", ".pdf": "application/pdf"}  # never svg or html: they can run scripts
-MAX_SHOWN = 50 * 1024 * 1024
-NAMED = re.compile(r"^image-\d{4}-\d\d-\d\d-\d{6}-[0-9a-z]{4,8}\.[a-z]{3,4}$")  # a name the page may give (lib/pictures.ts)
+MEDIA = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".3gp": "video/3gpp",
+         ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".ogg": "audio/ogg",
+         ".opus": "audio/ogg", ".flac": "audio/flac"}  # the same lists: web/src/lib/kept.ts, mdTasks.ts; capture/capture.py
+MAX_SHOWN = 50 * 1024 * 1024  # a picture or PDF is loaded whole; a video or sound as it plays
+NAMED = re.compile(r"^(?:image|video|audio)-\d{4}-\d\d-\d\d-\d{6}-[0-9a-z]{4,8}\.[0-9a-z]{3,4}$")  # a name the page may give (lib/pictures.ts)
 
 
 def brokenLinks(store) -> list[str]:
@@ -35,7 +38,9 @@ def brokenLinks(store) -> list[str]:
 
 
 def shown(path, size: int) -> str:
-    """"image", "pdf" or "" (cannot be shown)."""
+    """"image", "pdf", "video", "audio" or "" (cannot be shown)."""
+    if kind := MEDIA.get(path.suffix.lower()):
+        return kind.partition("/")[0]
     kind = SHOWN.get(path.suffix.lower(), "") if size <= MAX_SHOWN else ""
     return "pdf" if kind.endswith("/pdf") else "image" if kind else ""
 
@@ -60,14 +65,15 @@ def embedded(store, name: str, note: str):
 
 
 def attach(store, body: dict) -> dict:
-    """A picture pasted into a note (the request's raw body): into attachments/, for a private note private/attachments/
+    """A picture, video or sound put into a note (the request's raw body): into attachments/, for a private note private/attachments/
     (agents never read it there). Answer: its name for ![[name]]. as: the name the page gave it already (pasted without a
     connection: the note's text names it)."""
     data, name, wanted = body.get("bytes"), body.get("name"), body.get("as") or ""
     if not isinstance(data, bytes) or not data or not isinstance(name, str) or len(name) > 255 or not isinstance(wanted, str):
         raise PanelError(400, "badInput")
     suffix = posixpath.splitext(name)[1].lower()
-    if not SHOWN.get(suffix, "").startswith("image/"):
+    kind = (SHOWN.get(suffix) or MEDIA.get(suffix, "")).partition("/")[0]
+    if kind not in ("image", "video", "audio"):
         raise PanelError(400, "notImage")
     if made := once.before(store, body.get("id")):  # sent again, its answer was lost
         return {"name": posixpath.basename(made), "path": made}
@@ -75,7 +81,7 @@ def attach(store, body: dict) -> dict:
     folder = store.brain / ("private/attachments" if body.get("private") == "1" else "attachments")
     with lock.held(store.brain, LOCK):
         folder.mkdir(parents=True, exist_ok=True)
-        stem, n, there = f"image-{store.now():%Y-%m-%d-%H%M%S}", 1, names.used(store.brain)
+        stem, n, there = f"{kind}-{store.now():%Y-%m-%d-%H%M%S}", 1, names.used(store.brain)
         if NAMED.match(wanted) and wanted.endswith(suffix):
             stem = wanted[:-len(suffix)]
         while (free := stem + (f"-{n}" if n > 1 else "")) + suffix in there:  # ![[name]] must mean one file
@@ -87,15 +93,16 @@ def attach(store, body: dict) -> dict:
     return {"name": path.name, "path": store.rel(path)}
 
 
-def raw(store, query: dict) -> tuple[bytes, str, dict]:
-    """A picture or PDF: its bytes, content type and headers (the name it is saved with)."""
+def raw(store, query: dict) -> tuple:
+    """A picture, PDF, video or sound: its path, content type and headers (the name it is saved with)."""
     try:
         path = embedded(store, query["name"], query.get("from", "")) if query.get("name") else store.anyPath(query.get("path", ""))
     except NotAllowed:
         raise PanelError(403, "notAllowed")
     if path is None or not path.is_file() or not shown(path, path.stat().st_size):
         raise PanelError(404, "notFound")
-    return (path.read_bytes(), SHOWN[path.suffix.lower()],
+    suffix = path.suffix.lower()
+    return (path, SHOWN.get(suffix) or MEDIA[suffix],
             {"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name, safe='')}"})
 
 

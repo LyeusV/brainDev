@@ -5,7 +5,7 @@
 // Nothing else under /api/ goes through here. Built into one file by vite.config.ts.
 import { Box } from "./lib/box";
 import { keepShared } from "./lib/share";
-import { embedded, fileAt, rowOf, SHOWN, suffix, type Copy } from "./lib/kept";
+import { embedded, fileAt, MEDIA, partOf, rowOf, SHOWN, suffix, type Copy } from "./lib/kept";
 
 declare const VERSION: string, FILES: string[];  // put in by vite.config.ts
 const sw = self as any;
@@ -47,17 +47,20 @@ async function page(request: Request): Promise<Response> {
 
 const there = async (name: string): Promise<boolean> => (await indexedDB.databases?.())?.some((d) => d.name === name) ?? true;  // do not make one by looking
 
-/** gone: the server says it has none: only one that waits to be sent is meant. */
-async function picture(url: URL, gone: boolean): Promise<Response | null> {
-  const name = url.searchParams.get("name"), answer = (row: Uint8Array<ArrayBuffer> | undefined, path: string) => (row
-    ? new Response(row, { headers: { "Content-Type": SHOWN[suffix(path)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "Cross-Origin-Resource-Policy": "same-origin", "X-Brain-Kept": "1" } }) : null);
+/** gone: the server says it has none: only one that waits to be sent is meant. range: the part a player asks for. */
+async function picture(url: URL, gone: boolean, range: string | null): Promise<Response | null> {
+  const name = url.searchParams.get("name"), type = (path: string) => SHOWN[suffix(path)] ?? MEDIA[suffix(path)];
+  const answer = (all: Uint8Array<ArrayBuffer> | undefined, path: string) => {
+    const p = all && partOf(range, all.length);
+    return all ? new Response(p ? all.subarray(p[0], p[1] + 1) : all, { status: p ? 206 : 200, headers: { ...(p ? { "Content-Range": `bytes ${p[0]}-${p[1]}/${all.length}` } : {}), "Accept-Ranges": "bytes", "Content-Type": type(path) ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "Cross-Origin-Resource-Policy": "same-origin", "X-Brain-Kept": "1" } }) : null;
+  };
   if (!gone && await there("brainOffline")) {
     const box = new Box("brainOffline", () => ""), text = await box.text("list"), list: Copy | null = text ? JSON.parse(text) : null;
     const f = list && (name ? embedded(list, name, url.searchParams.get("from") ?? "") : fileAt(list, url.searchParams.get("path") ?? ""));
     const found = f && SHOWN[suffix(f[0])] ? answer((await box.get([rowOf(f)])).get(rowOf(f)), f[0]) : null;
     if (found) return found;
   }
-  const id = name && SHOWN[suffix(name)] ? name.slice(0, name.lastIndexOf(".")) : "";
+  const id = name && type(name) ? name.slice(0, name.lastIndexOf(".")) : "";
   if (id) for (const db of (await indexedDB.databases?.()) ?? []) {  // the line of each brain (queue.ts); the name is this page's own
     const row = db.name?.startsWith("brainLine@") ? (await new Box(db.name, () => "").get([id])).get(id) : undefined;
     if (row) return answer(row, name!);
@@ -70,7 +73,7 @@ async function raw(request: Request, url: URL): Promise<Response> {
   net.catch(() => {});
   const r = await Promise.race([net, late()]).catch(() => undefined);
   if (r && r.type !== "opaqueredirect" && r.status < 500 && r.status !== 404) return r;
-  return (await picture(url, r?.status === 404).catch(() => null)) ?? r ?? net;
+  return (await picture(url, r?.status === 404, request.headers.get("Range")).catch(() => null)) ?? r ?? net;
 }
 
 async function shared(request: Request): Promise<Response> {

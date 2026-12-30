@@ -8,7 +8,24 @@ const TEXT = [".md", ".txt", ".json", ".csv", ".yml", ".yaml", ".log", ".ini", "
 const MAX_TEXT = 1_000_000;
 export const SHOWN: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
   ".bmp": "image/bmp", ".avif": "image/avif", ".pdf": "application/pdf" };
+export const MEDIA: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".3gp": "video/3gpp",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac" };
 
+const ENDS = Object.entries({ ...SHOWN, ...MEDIA });
+
+/** The kind of file and its ending, by its name, else by what the device says it is; null: a note cannot show it. */
+export function kindOf(file: { name: string; type: string }): { kind: string; end: string } | null {
+  const end = /\.\w{2,4}$/.exec(file.name)?.[0].toLowerCase(), type = file.type.split(";")[0].replace("audio/x-m4a", "audio/mp4").replace("audio/mp3", "audio/mpeg");
+  const found = ENDS.find(([e]) => e === end) ?? ENDS.find(([, x]) => x === type);
+  const kind = found?.[1].split("/")[0] ?? "";
+  return found && kind !== "application" ? { kind, end: found[0] } : null;
+}
+
+/** The first and the last byte of a Range header; null: the whole file. */
+export function partOf(range: string | null, size: number): [number, number] | null {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
+  return m && +m[1] < size && (!m[2] || +m[2] >= +m[1]) ? [+m[1], Math.min(m[2] ? +m[2] : size - 1, size - 1)] : null;
+}
 export const suffix = (path: string): string => /\.[^./]*$/.exec(path)?.[0].toLowerCase() ?? "";
 export const isText = (path: string): boolean => TEXT.includes(suffix(path));
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);

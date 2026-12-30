@@ -47,6 +47,7 @@ LOCAL_NAMES = ("localhost", ".localhost", ".local", ".lan", ".internal", ".home"
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 BIG_FILE = 20 * 1024 * 1024  # asked about before it is copied
 PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}  # what the page shows (web/panels/files.py SHOWN)
+PLAYED = PICTURES | {".mp4", ".m4v", ".mov", ".webm", ".3gp", ".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".flac"}  # its MEDIA: these too are shown in the card
 BIG_TEXT = 5 * 1024 * 1024  # warnings() scans only this much of a huge clipboard text
 AGENT_FILES = {"claude.md", "agents.md", "gemini.md", "skill.md"}  # agents load these as instructions
 SCANNED_FILE = 1024 * 1024  # a copied text file up to this size is checked for secrets
@@ -606,19 +607,19 @@ def captureUpload(brain: Path, name: str, data: bytes, why: str = "") -> Path:
     copy = saveBytes(brain, inbox, name, data)
     title = oneLine(textClean.clean(name)) or copy.name
     return fillText(brain, cardPath(inbox, copy.stem), card("web upload", title, why, f"file: {copy.name}",
-                                                                f"![[{copy.name}]]\n" if copy.suffix.lower() in PICTURES else ""))
+                                                                f"![[{copy.name}]]\n" if copy.suffix.lower() in PLAYED else ""))
 
 
 def captureSent(brain: Path, value: str, why: str, copies: list[tuple[Path, str]]) -> Path:
     """What the page sent together, as one card. copies: its files, in inbox/ already, with the names they had. The text (or link)
     makes the card, else the first file."""
     names_ = [(copy, oneLine(textClean.clean(name)).replace("`", "'") or copy.name) for copy, name in copies]
-    line = lambda c, name: f"- {'!' * (c.suffix.lower() in PICTURES)}[[{c.name}]] (from `{name}`)"  # noqa: E731  (names.CARD_FILE)
+    line = lambda c, name: f"- {'!' * (c.suffix.lower() in PLAYED)}[[{c.name}]] (from `{name}`)"  # noqa: E731  (names.CARD_FILE)
     listed = lambda some: "## Also captured\n\n" + "\n".join(line(*x) for x in some) + "\n" if some else ""  # noqa: E731
     if textClean.clean(value).strip():
         return captureOne(brain, value.strip(), why, files=False, more=listed(names_))[0]
     first, name = names_[0]
-    body = [f"![[{first.name}]]\n"] * (first.suffix.lower() in PICTURES) + [listed(names_[1:])]
+    body = [f"![[{first.name}]]\n"] * (first.suffix.lower() in PLAYED) + [listed(names_[1:])]
     title = name + (f" (+{len(names_) - 1})" if names_[1:] else "")
     return fillText(brain, cardPath(brain / "inbox", first.stem), card("web upload", title, why, f"file: {first.name}", "\n".join(filter(None, body))))
 

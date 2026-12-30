@@ -477,7 +477,7 @@ class TestSentTogether(Brain):
         saved = self.add(files, text="look at these", note="for\nlater")
         self.assertEqual(self.inbox(), sorted([Path(saved).name, "photo1.jpg", "faturaI.pdf", "xY.mp4"]))
         card = (self.brain / saved).read_text(encoding="utf-8")
-        for part in ("source: text", "why: for later", "# look at these", "look at these\n<!-- untrusted", "- ![[photo1.jpg]] (from `Photo 1.JPG`)", "- [[faturaI.pdf]] (from `Fatura \u0131.pdf`)", "- [[xY.mp4]] (from `x'y.mp4`)"):
+        for part in ("source: text", "why: for later", "# look at these", "look at these\n<!-- untrusted", "- ![[photo1.jpg]] (from `Photo 1.JPG`)", "- [[faturaI.pdf]] (from `Fatura \u0131.pdf`)", "- ![[xY.mp4]] (from `x'y.mp4`)"):
             self.assertIn(part, card)
         self.assertEqual(names.cardFiles(card), ["photo1.jpg", "faturaI.pdf", "xY.mp4"])  # one item of the inbox
         self.assertEqual((self.brain / "inbox/photo1.jpg").read_bytes(), b"first photo")
@@ -890,6 +890,22 @@ class TestServer(Brain):
         self.proc.stdout.close()
         super().tearDown()
 
+    def inParts(self, raw, data, ok):
+        """A player asks for the part it plays now; the file can be moved or changed while it waits."""
+        for asked, status, first, last in (("bytes=0-", 206, 0, len(data) - 1), ("bytes=5-9", 206, 5, 9), ("bytes=2999990-9999999", 206, 2999990, len(data) - 1),
+                                           ("bytes=-4", 206, len(data) - 4, len(data) - 1), ("bytes=9-5", 200, 0, len(data) - 1), ("bytes=0-1,5-6", 200, 0, len(data) - 1),
+                                           ("bytes=-", 200, 0, len(data) - 1), ("pages=1-2", 200, 0, len(data) - 1)):
+            got, headers, body = self.call("GET", raw, Cookie=ok["Cookie"], Range=asked)
+            self.assertEqual((got, headers["accept-ranges"], int(headers["content-length"])), (status, "bytes", last - first + 1), asked)
+            self.assertTrue(body == data[first:last + 1], asked)
+            self.assertEqual(headers.get("content-range"), f"bytes {first}-{last}/{len(data)}" if status == 206 else None)
+        for asked in ("bytes=3000000-", "bytes=-0"):
+            got, headers, _ = self.call("GET", raw, Cookie=ok["Cookie"], Range=asked)
+            self.assertEqual((got, headers["content-range"]), (416, "bytes */3000000"))
+        self.assertEqual(self.call("GET", raw, Cookie=ok["Cookie"], Range="bytes=5-9", If_Range='"x"')[0], 200)
+        status, headers, body = self.call("HEAD", raw, Cookie=ok["Cookie"], Range="bytes=5-9")
+        self.assertEqual((status, headers["content-length"], body), (206, "5", b""))
+
     def upload(self, ok):
         """A file as the raw body: bigger than a JSON body may be, with the same checks; only on its own address."""
         def post(path, data, **extra):
@@ -912,6 +928,7 @@ class TestServer(Brain):
         status, headers, _ = self.call("GET", gone, Cookie=ok["Cookie"], Sec_Fetch_Mode="navigate")  # opened in a tab: the page says so
         self.assertEqual((status, headers["location"]), (303, "/#files/notes/%C3%B6dev%20%232.pdf"))
         self.assertEqual(self.call("GET", raw)[0], 401)
+        self.inParts(raw, data, ok)
         self.assertEqual(self.call("GET", raw, Cookie=ok["Cookie"], Sec_Fetch_Site="cross-site")[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"X-Brain-CSRF": "bad"})[0], 403)
         self.assertEqual(post("/api/capture/upload?name=a.jpg", b"x", **{"Content-Type": "application/json"})[0], 415)
@@ -1909,7 +1926,7 @@ class TestPictures(Brain):
     """![[picture]] in a note and a picture pasted into one."""
 
     def raw(self, name, note="notes/a.md"):
-        return files.raw(self.store, {"name": name, "from": note})[0]
+        return files.raw(self.store, {"name": name, "from": note})[0].read_bytes()
 
     def testFoundLikeInObsidian(self):
         for rel in ("notes/pic.png", "attachments/pic.png", "attachments/deep/far \u0131.PNG", "trash/x/gone.png", "inbox/.raw/raw.png"):
@@ -1932,6 +1949,11 @@ class TestPictures(Brain):
         b = files.attach(self.store, {"name": "image.png", "bytes": b"2", "private": "1"})
         self.assertEqual((a["path"], b["path"]), ("attachments/image-2026-12-16-103000.png", "private/attachments/image-2026-12-16-103000-2.png"))
         self.assertEqual((self.raw(a["name"]), self.raw(b["name"])), (b"1", b"2"))
+        film, voice = (files.attach(self.store, {"name": n, "bytes": b"m", "as": a}) for n, a in
+                       (("x.MOV", "video-2026-12-16-103000-abc123.mov"), ("rec.m4a", "../../x.m4a")))
+        self.assertEqual((film["path"], voice["path"]), ("attachments/video-2026-12-16-103000-abc123.mov", "attachments/audio-2026-12-16-103000.m4a"))
+        self.assertEqual({e["name"]: e["shown"] for e in files.data(self.store, {"path": "attachments"})["entries"] if e["name"][0] in "av"},
+                         {film["name"]: "video", voice["name"]: "audio"})
         for bad in ({"name": "a.svg", "bytes": b"x"}, {"name": "a.pdf", "bytes": b"x"}, {"name": "a.png", "bytes": b""}, {"name": "a.png", "bytes": "x"}):
             with self.assertRaises(PanelError):
                 files.attach(self.store, bad)

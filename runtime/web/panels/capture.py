@@ -125,7 +125,7 @@ def together(store, body: dict, files: list[dict]) -> str:
     if target == "inbox":
         return store.rel(capture.captureSent(store.brain, value, note, copies))
     from safety import textClean  # noqa: PLC0415
-    shown = "\n".join(f"{'!' * (c.suffix.lower() in capture.PICTURES)}[[{c.name}]]" for c, _ in copies)
+    shown = "\n".join(f"{'!' * (c.suffix.lower() in capture.PLAYED)}[[{c.name}]]" for c, _ in copies)
     text = "\n\n".join(filter(None, [textClean.clean(value).strip(), shown, f"date: {store.now():%Y-%m-%d %H:%M}"]))
     return fresh(store, "private/inbox", text + "\n" + (f"why: {textClean.clean(note)}\n" if note else ""))
 
@@ -160,7 +160,7 @@ def upload(store, body: dict) -> dict:
     folder = store.brain / "private" / "inbox"
     folder.mkdir(parents=True, exist_ok=True)
     copy = capture.saveBytes(store.brain, folder, name, raw)
-    shown = f"![[{copy.name}]]" if copy.suffix.lower() in capture.PICTURES else copy.name
+    shown = f"![[{copy.name}]]" if copy.suffix.lower() in capture.PLAYED else copy.name
     text = f"{shown}\n\ndate: {store.now():%Y-%m-%d %H:%M}\n" + (f"why: {note}\n" if note else "")
     fresh(store, "private/inbox", text)
     once.done(store, body.get("id"), store.rel(copy))

@@ -32,10 +32,10 @@ export function render(text: string, from = "", front = true): string {
   const html = marked.parser(keepGaps(marked.lexer(prepare(text, front))));
   // no style sheets and no popovers: they reach out of the note (inline styles stay inside it: .md in app.css)
   return DOMPurify.sanitize(html, { ADD_ATTR: ["data-wiki", "target", "rel"], FORBID_TAGS: ["style", "map", "area"],
-    FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus", "usemap", "srcset", "poster", "background"] });
+    FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "autofocus", "usemap", "srcset", "poster", "background", "autoplay", "loop"] });
 }
 
-/** A picture's address in a note is a file of the brain; one on the web stays as written (the page loads nothing from there). */
+/** The address of a picture, video or sound in a note is a file of the brain; one on the web stays as written (the page loads nothing from there). */
 function picture(img: Element): void {
   const src = img.getAttribute("src") ?? "";
   if (src && !/^[a-z][a-z0-9+.-]*:/i.test(src)) {
@@ -43,9 +43,10 @@ function picture(img: Element): void {
     try { name = decodeURIComponent(src); } catch { /* a plain % in the name */ }
     img.setAttribute("src", "/api/files/raw?" + new URLSearchParams({ name, from: source }));
   }
-  const alt = (img.getAttribute("alt") ?? "").match(/^(.*)\|(\d{1,4})(?:x\d{1,4})?$/);  // |300: its width
-  if (alt) { img.setAttribute("alt", alt[1]); img.setAttribute("width", alt[2]); }
-  img.setAttribute("loading", "lazy");
+  const named = img.tagName === "IMG" ? "alt" : "title", alt = (img.getAttribute(named) ?? "").match(/^(.*)\|(\d{1,4})(?:x\d{1,4})?$/);  // |300: its width
+  if (alt) { img.setAttribute(named, alt[1]); img.setAttribute("width", alt[2]); }
+  if (img.tagName === "IMG") img.setAttribute("loading", "lazy");
+  else for (const [k, v] of [["controls", ""], ["playsinline", ""], ["preload", "metadata"]]) img.setAttribute(k, v);
 }
 
 /** A link that would leave the page for an address the server does not have: [[other]] and [text](other.md) open the note
@@ -75,7 +76,7 @@ export async function wikiTarget(notes: { path: string }[], name: string, from: 
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (/url|image|\\/i.test(node.getAttribute("style") ?? "")) node.removeAttribute("style");  // it would ask an address of this page by itself
-  if (node.tagName === "IMG") picture(node);
+  if (/^(IMG|VIDEO|AUDIO|SOURCE)$/.test(node.tagName)) picture(node);
   if (node.tagName === "INPUT" && !node.hasAttribute("data-task")) node.setAttribute("disabled", "");  // task boxes: Notes flips the line on click
   if (node.tagName === "A") link(node);
   if (/^T[DH]$/.test(node.tagName) && (node.textContent ?? "").trim().length <= 18) node.classList.add("short");  // never two lines (app.css)
