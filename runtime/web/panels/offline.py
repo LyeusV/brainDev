@@ -17,12 +17,13 @@ NAME = "offline"
 VERSION = "2"
 MAX_ANSWER = 3_000_000  # characters of texts in one answer; the device asks again for the rest
 MAX_ASKED = 5000
+MAX_KEPT = 20 * 1024 * 1024  # bytes: a bigger picture or PDF is not put on a phone
 
 
 def kept(path, size: int) -> bool:
     """The page can show what is in it."""
     suffix = path.suffix.lower()
-    return size <= (MAX_READ if suffix == ".md" else files.MAX_TEXT) if suffix in files.TEXT else bool(files.shown(path, size))
+    return size <= (MAX_READ if suffix == ".md" else files.MAX_TEXT) if suffix in files.TEXT else size <= MAX_KEPT and bool(files.shown(path, size))
 
 
 def entries(store) -> list[list]:

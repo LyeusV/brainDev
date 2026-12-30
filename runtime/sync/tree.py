@@ -141,7 +141,7 @@ def stage(brain: Path, maxFile: int) -> Look:
 def put(brain: Path, paths: list[str]) -> None:
     """These files (or their absence) into the index. Files that went first: one may have become a folder."""
     if paths:
-        git.run(brain, "update-index", "-z", "--add", "--remove", "--replace", "--stdin", data=git.lines(paths))
+        git.run(brain, "update-index", "-z", "--add", "--remove", "--replace", "--stdin", data=git.lines(paths), timeout=600)
 
 
 def keepBytes(brain: Path, machine: str) -> list[str]:

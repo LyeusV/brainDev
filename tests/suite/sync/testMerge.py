@@ -497,6 +497,24 @@ class TestSettingsAndWarnings(Two):
             self.assertTrue((self.b / "attachments/my video #1.bin").is_file())
             self.assertEqual([w for w in sync.warnings(self.a) if w["kind"] == "big"], [])
 
+    def testAFilmComesAndGoes(self):
+        """A big file from the phone: there and back whole, never read into memory as one, also when it is gone without the trash."""
+        film = os.urandom(1_000_000) * int(os.environ.get("BRAIN_FILM_MB", 11))
+        (self.a / "inbox").mkdir(exist_ok=True)
+        (self.a / "inbox/film.mp4").write_bytes(film)
+        read_ = []
+        real = sync.tree.blobs
+        with mock.patch.object(sync.tree, "blobs", side_effect=lambda brain, shas: read_.extend(shas := list(shas)) or real(brain, shas)):
+            self.assertEqual(sync.tick(self.a), "pushed")
+            sync.tick(self.b)
+            self.assertEqual((self.b / "inbox/film.mp4").read_bytes(), film)
+            sha = git(self.a, "rev-parse", "HEAD:inbox/film.mp4").strip()
+            (self.b / "inbox/film.mp4").unlink()
+            write(self.b, "notes/n.md", "n\n")
+            self.assertEqual(sync.tick(self.b), "pushed")
+        self.assertNotIn(sha, read_)
+        self.assertEqual([p.read_bytes() == film for p in (self.b / "trash").rglob("film.mp4")], [True])
+
     def testFileThatGrowsTooBigStaysHere(self):
         """It is in the repo already: the ignore list does not hold it back."""
         with mock.patch.object(sync, "MAX_FILE", 1000):

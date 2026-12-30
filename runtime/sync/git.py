@@ -11,6 +11,7 @@ from core import fsUtil
 LOCAL_TIMEOUT = 120
 NET_TIMEOUT = 1800  # a big file on a slow line takes long; a dead line is noticed by SLOW after 20 s
 SLOW = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
+SLOW_PUSH = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=90")  # after a big file the other side is silent while it checks it
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
 ADVICE = ("hint:", "To ", "Warning: Permanently added", "Please make sure you have the correct access rights", "and the repository exists.")
 UNREAD = "fatal: Could not read from remote repository."
@@ -21,6 +22,8 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree (sha
 FIXED = ("-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.longpaths=true",
          "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.fsync=committed", "-c", "core.fsyncMethod=batch",
          "-c", "core.excludesFile=/dev/null", "-c", "core.attributesFile=/dev/null",
+         # a video is neither read into memory whole nor compared with other files (a small server has not much)
+         "-c", "core.bigFileThreshold=10m",
          # a folder with Git LFS rules in the brain (a downloaded project): the files themselves, not pointers to nowhere
          "-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false")
 
@@ -106,7 +109,7 @@ def name(args) -> str:
 
 def net(brain: Path, *args: str, timeout: float = NET_TIMEOUT, **kw) -> subprocess.CompletedProcess:
     """A command that talks to the remote: gives up on a dead line, not on a slow one."""
-    return run(brain, *SLOW, *args, timeout=timeout, extra={} if ownSsh(str(brain)) else {"GIT_SSH_COMMAND": SSH}, **kw)
+    return run(brain, *(SLOW_PUSH if args[0] == "push" else SLOW), *args, timeout=timeout, extra={} if ownSsh(str(brain)) else {"GIT_SSH_COMMAND": SSH}, **kw)
 
 
 @functools.lru_cache

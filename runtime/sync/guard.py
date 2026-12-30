@@ -21,6 +21,7 @@ from sync import git, tree
 
 FEW = 10
 EMPTIED = "emptied.json"     # in .git/brain/
+TEXTS = (".md", ".txt", ".csv", ".json", ".yml", ".yaml", ".log", ".ini", ".toml")
 BLANK = b"\0 \r\n\t"
 MARK = "trash emptied: "     # a line of a commit message
 FREE = ("trash", "lastSessions")  # emptied by the user; archived into diary/ by brain (memory/cards.py)
@@ -62,8 +63,10 @@ def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = f
     moved, left = Counter(madeName(p) for p in new), Counter(madeName(p) for p in gone)
     gone = [p for p in gone if not (madeName(p) and left[madeName(p)] <= moved[madeName(p)])]
     new = [p for p in new if p.lower().endswith(".md")]
+    films = [p for p in gone if not p.lower().endswith(TEXTS)]  # no lines to find again, and maybe 95 MB each
+    gone = [p for p in gone if p not in films]
     if not gone or not new:
-        return gone
+        return films + gone
     notes = [p for p in before if p.lower().endswith(".md") and not p.startswith("trash/")]
     texts = tree.blobs(brain, [before[p][1] for p in {*gone, *notes}] + [after[p][1] for p in new])
     there = [ownLines(texts[after[p][1]]) for p in new]
@@ -72,7 +75,7 @@ def lost(brain: Path, before: tree.Tree, after: tree.Tree, trashed: set[str] = f
     def kept(p: str) -> bool:
         onlyHere = {line for line in ownLines(texts[before[p][1]]) if count[line] < 2}
         return bool(onlyHere) and any(2 * len(onlyHere & lines) >= len(onlyHere) for lines in there)
-    return [p for p in gone if not kept(p)]
+    return films + [p for p in gone if not kept(p)]
 
 
 # ---------- emptied from the trash ----------
