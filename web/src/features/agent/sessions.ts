@@ -1,16 +1,30 @@
-// The list of sessions: what is on top, the days, what is new. No Svelte here: test/agent.test.mts runs it.
+// The list of sessions: the projects, what is on top, what is new. No Svelte here: test/agent.test.mts runs it.
 export type Row = { id: string; title: string; agent: string; cwd: string; state: string; at: number; made: number };
-/** What works or waits for the user first, then by day, the newest on top. day: "" for the first group. */
-export function grouped<T extends Row>(all: T[], day: (at: number) => string): { day: string; rows: T[] }[] {
-  const busy = (s: T) => s.state === "asks" || s.state === "running", out: { day: string; rows: T[] }[] = [];
-  const now = all.filter(busy).sort((a, b) => Number(b.state === "asks") - Number(a.state === "asks") || b.at - a.at);
-  if (now.length) out.push({ day: "", rows: now });
-  for (const s of all.filter((x) => !busy(x)).sort((a, b) => b.at - a.at)) {
-    const d = day(s.at);
-    if (out.at(-1)?.day !== d) out.push({ day: d, rows: [] });
-    out.at(-1)!.rows.push(s);
+export const busy = (s: { state: string }): boolean => s.state === "asks" || s.state === "running";
+export type Group<T> = { key: string; name: string; rows: T[] };
+/** By project: the folder a session works in. The one used last on top, in it the newest session. The same folder name on two computers is
+ *  one project; two folders of one name on the same computer are told apart by the folder above. machine: where a session runs. */
+export function byProject<T extends Row>(all: T[], machine: (s: T) => string): Group<T>[] {
+  const parts = (s: T) => s.cwd.replace(/\\/g, "/").split("/").filter(Boolean), low = (x: string[]) => x.join("/").toLowerCase();
+  const paths = new Map<string, Set<string>>();  // the ends of the folders on one computer, and the folders that have them
+  for (const s of all) {
+    const p = parts(s);
+    for (let n = 1; n <= p.length; n++) {
+      const end = machine(s) + "\n" + low(p.slice(-n));
+      paths.set(end, (paths.get(end) ?? new Set()).add(low(p)));
+    }
   }
-  return out;
+  const twice = new Set([...paths].filter(([, whole]) => whole.size > 1).map(([end]) => end.split("\n")[1]));
+  const out = new Map<string, Group<T>>();
+  for (const s of [...all].sort((a, b) => b.at - a.at)) {
+    const p = parts(s);
+    let n = 1;
+    while (n < p.length && twice.has(low(p.slice(-n)))) n++;
+    const key = low(p.slice(-n)), group = out.get(key) ?? { key, name: p.slice(-n).join("/") || s.cwd, rows: [] };
+    group.rows.push(s);
+    out.set(key, group);
+  }
+  return [...out.values()];
 }
 /** What it works with: what it said itself, or what was chosen for it. */
 export function works(s: { model: string; effort: string; real?: string; realEffort?: string }, agent?: { models?: { id: string; name: string }[] }): string {

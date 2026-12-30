@@ -58,11 +58,15 @@ test("a command to approve hides nothing", () => {
   assert.equal(plainly("git commit -m 'ğüş 👍'\n\nls -la\n    x"), "git commit -m 'ğüş 👍'\n\nls -la\n    x");
 });
 
-const { found, grouped, isNew, opensWith } = await import("../src/features/agent/sessions.ts");
-test("the list of sessions: what works or asks first, then by day", () => {
-  const row = (id: string, state: string, at: number) => ({ id, state, at, made: 0, title: id, agent: "claude", cwd: "" });
+const { busy, byProject, found, isNew, opensWith } = await import("../src/features/agent/sessions.ts");
+test("the list of sessions: by project, the one used last and the newest session on top", () => {
+  const row = (id: string, state: string, at: number, cwd = "") => ({ id, state, at, made: 0, title: id, agent: "claude", cwd });
+  const groups = (rows: any[]) => byProject(rows, (s: any) => s.on ?? "pc").map((g: any) => [g.name, g.rows.map((x: any) => x.id).join("")]);
+  assert.deepEqual(groups([row("a", "idle", 5, "C:\\code\\shop"), row("b", "idle", 9, "C:/brain/"), row("c", "asks", 7, "c:/Code/Shop"), { ...row("d", "idle", 8, "/home/u/shop"), on: "laptop" }, row("e", "idle", 1)]),
+    [["brain", "b"], ["shop", "dca"], ["", "e"]]);
+  assert.deepEqual(groups([row("a", "idle", 5, "C:/x/web"), row("b", "idle", 4, "C:/y/web"), row("c", "idle", 3, "C:/y"), { ...row("d", "idle", 2, "/srv/y/web"), on: "laptop" }]), [["x/web", "a"], ["y/web", "bd"], ["y", "c"]]);
   const all = [row("a", "idle", 5), row("b", "running", 9), row("c", "idle", 12), row("d", "asks", 1), row("e", "failed", 11)];
-  assert.deepEqual(grouped(all, (at) => (at > 10 ? "today" : "old")).map((g) => [g.day, g.rows.map((x) => x.id)]), [["", ["d", "b"]], ["today", ["c", "e"]], ["old", ["a"]]]);
+  assert.deepEqual(all.filter(busy).map((x) => x.id), ["b", "d"]);
   assert.deepEqual(all.map((x) => isNew(x, { a: 5, c: 11 }, 10)), [false, false, true, false, true]);
   assert.deepEqual([found("dün GOAL", "Dünkü goal durumu"), found("goal x", "goal")], [true, false]);
 });
