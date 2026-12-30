@@ -1,4 +1,5 @@
 # Every push: the Python suite on Windows and Linux, the web page's checks on Linux.
+# Windows starts programs (git, python) many times slower than Linux: there the suite runs in parts, each on a computer of its own.
 name: test
 on: [push, pull_request]
 permissions:
@@ -9,11 +10,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, python: "3.12"}
-          - {os: ubuntu-latest, python: "3.12"}
-          - {os: ubuntu-latest, python: "3.10"}  # the oldest version the README names
+          - {os: windows-latest, python: "3.12", part: 1/6}
+          - {os: windows-latest, python: "3.12", part: 2/6}
+          - {os: windows-latest, python: "3.12", part: 3/6}
+          - {os: windows-latest, python: "3.12", part: 4/6}
+          - {os: windows-latest, python: "3.12", part: 5/6}
+          - {os: windows-latest, python: "3.12", part: 6/6}
+          - {os: windows-latest, python: "3.12", part: random}
+          - {os: ubuntu-latest, python: "3.12", part: all}
+          - {os: ubuntu-latest, python: "3.10", part: all}  # the oldest version the README names
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
     steps:
@@ -23,8 +30,13 @@ jobs:
         with: {python-version: "${{ matrix.python }}"}
       - uses: actions/setup-node@v7  # the random test of the web page runs its code
         with: {node-version: "22"}
-      - run: python tools/test.py -j 4
-      - run: python tools/fuzz.py --quick -j 4
+      - if: runner.os == 'Windows'  # the disk C: with the usual folder is very slow there: the tests took twice as long
+        shell: bash
+        run: printf 'TEMP=%s\nTMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - if: matrix.part != 'random'
+        run: python tools/test.py -j 4 --part ${{ matrix.part == 'all' && '1/1' || matrix.part }}
+      - if: matrix.part == 'random' || matrix.part == 'all'
+        run: python tools/fuzz.py --quick -j 4
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

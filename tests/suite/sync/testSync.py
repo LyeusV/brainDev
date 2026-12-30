@@ -55,7 +55,8 @@ class SyncCase(unittest.TestCase):
         subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(self.remote), str(self.b)], check=True)
         self.setMachine(self.b, "server")
         sync.turnOn(self.b)
-        self.detach = mock.patch.object(hooks, "background", side_effect=lambda brain, what: hooks.runBackground(brain, what))
+        # "code" (a new version came) starts within a turn: a process of its own waits for that turn's end, here it would wait for itself
+        self.detach = mock.patch.object(hooks, "background", side_effect=lambda brain, what: None if what == "code" else hooks.runBackground(brain, what))
         self.detach.start()
 
     def tearDown(self):
