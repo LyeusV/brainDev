@@ -23,6 +23,7 @@ from pathlib import Path
 
 from agent import journal
 from agent.job import PLAIN
+from safety import textClean
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 AGENTS = ("claude", "codex", "agy")
@@ -48,7 +49,8 @@ def clean(given) -> dict:
     lists = {k: given.get(k) or [] for k in ("days", "may", "commands")}
     if not all(isinstance(v, str) for v in out.values()) or not all(isinstance(v, list) for v in lists.values()):
         raise ValueError("routine")
-    out.update(name=" ".join(out["name"].split()), text=out["text"].strip(), writes=given.get("writes") is True)
+    # nothing in it that the user does not see when approving it
+    out.update(name=" ".join(textClean.clean(out["name"]).split()), text=textClean.clean(out["text"]).strip(), writes=given.get("writes") is True)
     days = sorted(set(lists["days"])) if all(type(d) is int and 0 <= d < 7 for d in lists["days"]) else None
     if not KEY.fullmatch(out["key"]) or not 0 < len(out["name"]) <= 80 or not 0 < len(out["text"]) <= LONG or not TIME.fullmatch(out["time"]) \
             or out["agent"] not in AGENTS or any(v and (not PLAIN.fullmatch(v) or v[0] == "-") for v in (out["model"], out["effort"])) or len(out["folder"]) > 500 \

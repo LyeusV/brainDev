@@ -29,6 +29,7 @@ class TestTimes(A.unittest.TestCase):
 
     def testWhatIsNotARoutine(self):
         self.assertEqual(routines.clean({**R, "days": [4, 0, 0], "more": 1}), {**R, "days": [0, 4]})
+        self.assertEqual(routines.clean({**R, "text": "read\u200b my\u202e mail\U000e0041", "name": "a\u2066b"}), {**R, "text": "read my mail", "name": "ab"})  # nothing hidden from who approves it
         for bad in ({"key": "../x"}, {"key": ""}, {"name": " "}, {"text": ""}, {"time": "9:00"}, {"time": "24:00"}, {"agent": "sh"}, {"model": "--x"}, {"days": [7]}, {"days": [True]}, {"days": ["mon"]},
                     {"commands": ["gh; rm x"]}, {"commands": ["gh *"]}, {"commands": ["-x"]}, {"may": ["a,b"]}, {"may": "web"}, {"may": ["/x"]}, {"text": "x" * 8001}):
             with self.subTest(bad), self.assertRaises(ValueError):
@@ -317,6 +318,16 @@ class TestReset(Base):
         self.say("say b", s)  # the user goes on: nothing waits any more
         self.assertIn("b", self.text(self.ended(s, 2)))
         self.assertEqual(self.state(s)["queue"], [])
+
+    def testTriedAgainBefore(self):
+        """The user says "try again" while it waits for its time: it begins, and what waited does not come a second time."""
+        self.switch()
+        s = self.say(f"say a;limit {int(A.time.time()) + 5000}")
+        self.waits(s)
+        self.give("again", session=s, turn=self.seen(s)[0]["order"])
+        found = self.ended(s, 2)
+        self.assertEqual([e.get("auto") for e in found if e["t"] == "user"], [None, None])
+        self.assertEqual(len(self.waits(s)), 1)
 
     def testSwitchedOffMeanwhile(self):
         self.switch()

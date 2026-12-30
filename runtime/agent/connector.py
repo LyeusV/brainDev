@@ -294,9 +294,10 @@ class Connector:
         with self.lock:
             m = self.session(order)
             job, q = self.jobs.get(m["id"]), m.get("given")
-            if not isinstance(q, dict) or order.get("turn") != q["id"] or not job and any(not q.get("held") for q in m.get("queue", [])):
+            if not isinstance(q, dict) or order.get("turn") != q["id"] or not job and any(not q.get("held") and not q.get("auto") for q in m.get("queue", [])):
                 raise orders.Refused("tooLate")
-            self.book.set(m["id"], queue=[{**q, "id": order["id"], "by": name, "device": order["device"]}, *m.get("queue", [])])
+            rest = [q for q in m.get("queue", []) if not q.get("auto")]  # what was to go on by itself later: the user is quicker
+            self.book.set(m["id"], queue=[{**q, "id": order["id"], "by": name, "device": order["device"]}, *rest])
             if job:
                 job.stop()
 
