@@ -11,13 +11,14 @@ import time
 import unicodedata
 from pathlib import Path
 
-from agent import connector, journal
+from agent import connector, journal, service
 from agent.job import PLAIN, Failed
 from core import fsUtil, hookSafe
 
 ALL = 5000
 LIFE = 40  # seconds an agent may take for its list
 STOPS = 30  # seconds the connector may take to stop the work
+GONE = 10  # seconds without a connector (an update starts it anew) before it is no use to wait any longer
 WORKS = "it works on a message from the web page now"
 
 
@@ -297,7 +298,7 @@ def freed(brain: Path, x: dict, ask=input) -> bool:
     try:
         while (say := ask("> ").strip().lower()) not in ("w", "s"):  # Ctrl+C leaves it
             pass
-        ident, end = working(brain, x), time.monotonic() + STOPS
+        ident, end, alone = working(brain, x), time.monotonic() + STOPS, None
         if say == "w":
             print("waiting", flush=True)
         elif ident:
@@ -306,6 +307,10 @@ def freed(brain: Path, x: dict, ask=input) -> bool:
             if say == "s" and time.monotonic() > end:
                 (folder(brain) / ident).unlink(missing_ok=True)
                 print("error: its work could not be stopped; is the connector running? brain agent status", file=sys.stderr)
+                return False
+            alone = alone or time.monotonic() if not service.running(brain) else None
+            if say == "w" and alone and time.monotonic() - alone > GONE:
+                print("error: the connector that watched over its work is not running, so nobody says when it is done: brain agent status", file=sys.stderr)
                 return False
             time.sleep(0.3)
     except (KeyboardInterrupt, EOFError):

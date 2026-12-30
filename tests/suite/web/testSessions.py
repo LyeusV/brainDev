@@ -100,6 +100,9 @@ class TestSessions(unittest.TestCase):
                 self.assertFalse(sessions.freed(self.brain, x, lambda _: "s"))
             self.assertFalse(asked.exists())
             self.assertIn("could not be stopped", err.getvalue())
+            with mock.patch.object(sessions, "GONE", 0.1):  # waited for, but nobody is there who would say that it is done
+                self.assertFalse(sessions.freed(self.brain, x, lambda _: "w"))
+                self.assertIn("connector", err.getvalue())
             for say in "sw":
                 b.set(ident, state="running")
                 got = []
