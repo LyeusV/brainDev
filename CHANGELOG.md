@@ -7,6 +7,7 @@ What changed for users, newest first. `tools/release.py` publishes a version's p
 Fixed:
 - **Deleting the whole text in a chat threw you out to the list of sessions** (phone): it happened after the keyboard had corrected the first word by itself.
 - `brain feature` ended with an error on a computer that has sync but no Drive backup.
+- The reminder to look for secrets missed some commands when the brain lies in a folder of one letter (`C:/a/...`).
 
 ## 0.49.4 (2026-12-30)
 

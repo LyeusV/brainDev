@@ -456,7 +456,7 @@ def writesIntoBrain(command: str, cwd, brain: Path) -> bool:
         return True
     if not CODE_WRITE.search(command) or (results and None not in results):
         return False  # no write call, or every write target is known and outside the brain (or in private/)
-    folded = re.sub(r"(?<![\w.])/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
+    folded = re.sub(r"(?<![\w.])(?<!(?<![a-z])[a-z]:)/([a-z])/", r"\1:/", command.replace("\\", "/").lower())
     root = re.escape(normPath(brain.as_posix()).rstrip("/"))
     mentions = ["private" not in posixpath.normpath("/" + m.group(1).lower().strip("/")).split("/")[1:-1]
                 for m in re.finditer(root + r"(?![^/\s\"'`;|&<>)])((?:/[^\s\"'`;|&<>)]{0,400})?)", folded)]

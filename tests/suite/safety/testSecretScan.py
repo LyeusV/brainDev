@@ -127,11 +127,16 @@ class TestSecretScan(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows short names")
     def testShortNameOfTheBrain(self):
         import ctypes
-        folder = Path(self.tmp.name) / "a long folder name"
-        folder.mkdir()
         buf = ctypes.create_unicode_buffer(500)
-        ctypes.windll.kernel32.GetShortPathNameW(str(folder), buf, 500)
-        if "~" not in buf.value:
+        for place in (self.tmp.name, Path.home()):  # GitHub: only the disk C: makes short names, the temp folder is on D:
+            tmp = tempfile.TemporaryDirectory(dir=place)
+            self.addCleanup(tmp.cleanup)
+            folder = Path(tmp.name) / "a long folder name"
+            folder.mkdir()
+            ctypes.windll.kernel32.GetShortPathNameW(str(folder), buf, 500)
+            if "~" in buf.value:
+                break
+        else:
             self.skipTest("this drive makes no short names")
         for at in (buf.value, buf.value.replace("\\", "/"), "/" + buf.value.replace("\\", "/").replace(":", "", 1)):
             self.assertTrue(secretScan.writesIntoBrain(f"echo x >> '{at}/k.md'", "C:/", folder.resolve()), at)
@@ -175,6 +180,12 @@ class TestSecretScan(unittest.TestCase):
         self.assertFalse(shell(f"echo {FAKE_GH} > {brain}/private/k.md", cwd=other))
         self.assertFalse(shell(f"python - <<'EOF'\nopen(p, 'w').write('{FAKE_GH}')  # {brain}/private/k.md\nEOF",
                                 cwd=other))
+
+    def testABrainInAFolderOfOneLetter(self):
+        """C:/a/... is no Git Bash path."""
+        for brain in ("C:/a/b/brain", "C:/a/temp/brain", "C:/temp/brain"):
+            for path in (brain, brain.replace("/", "\\"), "/c" + brain[2:]):
+                self.assertTrue(secretScan.writesIntoBrain(f"python -c \"open(r'{path}/knowledge/k.md','w').write('x')\"", "C:/other", Path(brain)), path)
 
     def testMoreWaysToWriteAndChangedFolder(self):
         s, brain = "'password: Hunter2024!'", self.brain.resolve()
