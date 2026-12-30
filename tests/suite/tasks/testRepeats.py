@@ -142,7 +142,8 @@ class TestPage(Base):
         self.assertEqual([(r["key"], r["remind"], r["checked"]) for r in out["repeats"]], [("rabc", 1, "2026-12-29")])
         self.assertEqual(len(self.add()["repeats"]), 1)  # sent again
         out = self.add(key="rold", day="2026-12-15", every="monthly")
-        self.assertIsNone(self.plan("2026-12-15"))
+        out = self.add(key="rold", day="2026-12-15", every="monthly")  # a past first day the user chose: it is there, once; nothing in between
+        self.assertEqual((len(self.plan("2026-12-15")), self.plan("2026-12-22")), (1, None))
         for bad in ({"key": "a b"}, {"key": None}, {"every": "daily"}, {"day": "2026-02-30"}, {"text": " "}, {"remind": -1}, {"remind": True}, {"remind": "7"}):
             with self.assertRaises(PanelError, msg=bad):
                 self.add(**{"key": "rnew", **bad})

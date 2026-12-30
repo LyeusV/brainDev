@@ -135,7 +135,7 @@ def repeatOf(body: dict, was: repeats.Repeat | None = None) -> repeats.Repeat:
 
 
 def addRepeat(store, body: dict) -> dict:
-    """Comes again from body.day on; what is before today is past, a first day today is in the plan at once."""
+    """Comes again from body.day on; its first day is in the plan at once, also a past one (the user chose it), what is between that and today is past."""
     new = repeatOf(body)
     new.checked = f"{store.today() - timedelta(days=1):%Y-%m-%d}"
 
@@ -144,6 +144,11 @@ def addRepeat(store, body: dict) -> dict:
             raise PanelError(409, "tooMany")
         return repeats.add(old, new)
     store.update(repeats.REL, change, LOCK, repeats.START)
+    if new.day <= new.checked:
+        rel = names.dayRel("plans", new.day)
+        path = store.brain / rel
+        if not path.is_file() or not any(b.text == new.text for b in planItems.items(fsUtil.readText(path))):
+            put(store, rel, [f"- [ ] {new.text}"])
     return bring(store)
 
 
