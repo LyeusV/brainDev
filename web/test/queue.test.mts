@@ -49,7 +49,7 @@ let calls: Call[], mode: "ok" | "down" | "lost" | number, made: Map<string, any>
   return answer(200, { path: body.path, text: body.text, hash: "h:" + body.text });
 };
 
-const { capture, chain, flush, hold, sweepLine, isWaiting, landedAt, onArrived, pending, putBack, again, take, waitingPath } = await import("../src/lib/queue.ts");
+const { capture, chain, drop, flush, hold, sweepLine, isWaiting, landedAt, onArrived, pending, putBack, again, take, waitingPath } = await import("../src/lib/queue.ts");
 const drafts = await import("../src/lib/drafts.ts");
 const browser = await import("../src/lib/browser.ts");
 let brains = 0;
@@ -604,7 +604,8 @@ pause.ms = 1;
 const film = "0123456789".repeat(PIECE / 4);  // two and a half pieces
 const together = (id = "eeeeeeee-1") => [{ kind: "capture" as const, text: "look", note: "", target: "inbox", id,
   files: [{ id: "film-0001", name: "a.mp4", size: film.length }, { id: "note-0001", name: "b.txt", size: 3 }] }, undefined, [new File([film], "a.mp4"), new File(["abc"], "b.txt")]] as const;
-const rows = () => [...disks].find(([n]) => n.startsWith("brainLine@"))?.[1].stores.get("rows")!.size ?? 0;
+const filesDisk = () => [...disks].find(([n]) => n.startsWith("brainFiles@"))?.[1].stores.get("rows")!;
+const rows = () => filesDisk()?.size ?? 0;
 const settled = () => new Promise((r) => setTimeout(r, 50));
 
 test("a capture with files waits whole and goes as one, from where it was cut off", async () => {
@@ -621,7 +622,7 @@ test("a capture with files waits whole and goes as one, from where it was cut of
   calls = []; cut = [0, 0];
   await flush();
   assert.deepEqual([pending().length, made.size, there.get("film-0001") === film, there.get("note-0001")], [0, 1, true, "abc"]);
-  assert.deepEqual(calls.map((c) => new URL(c.path, "http://x").searchParams.get("at") ?? c.path), ["0", String(PIECE), String(2 * PIECE), "0", "/api/capture/add"]);
+  assert.deepEqual(calls.map((c) => new URL(c.path, "http://x").searchParams.get("at") ?? c.path), ["/api/capture/add", "0", String(PIECE), String(2 * PIECE), "0", "/api/capture/add"]);
   assert.deepEqual(calls.at(-1)!.body.files, together()[0].files);
   await settled();
   assert.equal(rows(), 0);
@@ -640,6 +641,22 @@ test("a capture with files whose answer was lost is there once", async () => {
   mode = "ok";
   await flush();
   assert.deepEqual([pending().length, made.size], [0, 1]);
+  mode = "lost";  // the same without a line: Save again
+  without(false);
+  await assert.rejects(capture(...together("eeeeeeee-5")));
+  mode = "ok"; calls = [];
+  await capture(...together("eeeeeeee-5"));
+  assert.deepEqual([made.size, calls.at(-1)!.path], [2, "/api/capture/add"]);
+});
+
+test("a page of 0.49 that is still open sees no capture with files, and clears none of its pieces", async () => {
+  without(true);
+  mode = "down";
+  await capture(...together());
+  await capture(item("text alone"));
+  assert.deepEqual(JSON.parse(store.get(browser.ours("line"))!).map((x: any) => x.text), ["text alone"]);
+  assert.equal([...disks].some(([n]) => n.startsWith("brainLine@") && n.includes("/")), false);
+  assert.deepEqual(pending().map((x) => x.text).sort(), ["look", "text alone"]);
 });
 
 test("the server has cleared the pieces: they are sent once more", async () => {
@@ -667,13 +684,33 @@ test("a capture with files taken back brings them along; with one lost it stays 
   mode = "down";
   await capture(...together());
   const back = await take("eeeeeeee-1", true);
-  assert.deepEqual([back!.text, back!.got!.map((f) => f.name), await back!.got![0].text() === film, pending().length], ["look", ["a.mp4", "b.txt"], true, 0]);
+  assert.deepEqual([back!.text, back!.got!.map((f) => f.name), await back!.got![0].text() === film, pending().length], ["look", ["a.mp4", "b.txt"], true, 1]);
+  assert.equal(pending()[0].refused, "editing");  // the page may go away while the form has it
+  await flush();
+  assert.equal(made.size, 0);
+  const now = together("eeeeeeee-3");  // changed: a new one, with the same files
+  await capture({ ...now[0], text: "look here" }, undefined, now[2]);
+  drop("eeeeeeee-1");
+  await settled();
+  assert.deepEqual([pending().map((x) => x.text), rows()], [["look here"], 4]);
+  drop("eeeeeeee-3");
   await settled();
   assert.equal(rows(), 0);
   await capture(...together("eeeeeeee-2"));
-  [...disks].find(([n]) => n.startsWith("brainLine@"))![1].stores.get("rows")!.clear();
+  filesDisk()!.clear();
   assert.equal(await take("eeeeeeee-2", true), null);
   assert.equal(pending()[0].refused, "lostHere");
+});
+
+test("no room for one piece: they do not wait here half, the form keeps them", async () => {
+  without(true);
+  mode = "down";
+  let left = 1, kept = 0;
+  state.beforeWrite = () => { state.noRoom = left-- <= 0; };
+  try { await assert.rejects(capture(...together(), () => { kept++; })); }
+  finally { state.beforeWrite = null; state.noRoom = false; }
+  await settled();
+  assert.deepEqual([kept, pending().length, rows()], [0, 0, 0]);
 });
 
 test("no room for the files: nothing of them stays behind", async () => {

@@ -21,10 +21,11 @@ def folder(store):
     return control.stateDir(store.brain) / "parts"
 
 
-def place(store, ident):
+def place(store, ident, kind: str = "part"):
+    """kind: "plan" is the server's own note on a capture under way; no request writes one."""
     if not isinstance(ident, str) or not once.ID.match(ident) or ident.strip(".") != ident:
         raise PanelError(400, "badInput")
-    return folder(store) / f"part-{ident}"
+    return folder(store) / f"{kind}-{ident}"
 
 
 def have(store, ident) -> int:
@@ -58,8 +59,8 @@ def put(store, body: dict, limit: int) -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not at:
             sweep(store)
-            if shutil.disk_usage(path.parent).free < FREE + 2 * size:  # here and in the brain
-                raise PanelError(409, "diskFull")
+        if shutil.disk_usage(path.parent).free < FREE + 2 * size - at:  # here and in the brain; others may be on their way too
+            raise PanelError(409, "diskFull")
         try:
             with open(path, "ab") as f:
                 f.write(data)
@@ -86,10 +87,11 @@ def ready(store, files) -> list[dict]:
 
 def drop(store, idents) -> None:
     for ident in idents:
-        try:
-            place(store, ident).unlink(missing_ok=True)
-        except OSError:  # held by another program: sweep() has it
-            pass
+        for kind in ("part", "plan"):
+            try:
+                place(store, ident, kind).unlink(missing_ok=True)
+            except OSError:  # held by another program: sweep() has it
+                pass
 
 
 def sweep(store) -> None:

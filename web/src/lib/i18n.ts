@@ -176,7 +176,7 @@ const en = {
   "error.syncOff": "Sync is off.", "error.syncFailed": "Sync failed; see the last error.", "error.driveOff": "No Drive remote set.",
   "error.captureFailed": "Could not capture it.", "error.badInput": "Invalid input.", "error.other": "Error",
   "error.noOrigin": "Request refused (origin check); reload the page.", "error.notJson": "Request refused (not JSON).",
-  "error.fileTooBig": "The file is too big.", "error.partsMissing": "The files did not arrive whole. Try again.", "error.bodyTooBig": "Too big to save (max ~1 MB).", "error.badBody": "Request refused (bad body).",
+  "error.editing": "It was open to change and was not saved.", "error.fileTooBig": "The file is too big.", "error.partsMissing": "The files did not arrive whole. Try again.", "error.bodyTooBig": "Too big to save (max ~1 MB).", "error.badBody": "Request refused (bad body).",
 };
 
 const tr: Record<keyof typeof en, string> = {
@@ -354,7 +354,7 @@ const tr: Record<keyof typeof en, string> = {
   "error.syncOff": "Eşitleme kapalı.", "error.syncFailed": "Eşitleme başarısız; son hataya bak.", "error.driveOff": "Drive hedefi yok.",
   "error.captureFailed": "Kaydedilemedi.", "error.badInput": "Geçersiz giriş.", "error.other": "Hata",
   "error.noOrigin": "İstek reddedildi (kaynak kontrolü); sayfayı yenile.", "error.notJson": "İstek reddedildi (JSON değil).",
-  "error.fileTooBig": "Dosya çok büyük.", "error.partsMissing": "Dosyalar tam ulaşmadı. Yeniden dene.", "error.bodyTooBig": "Kaydetmek için çok büyük (en fazla ~1 MB).", "error.badBody": "İstek reddedildi (gövde bozuk).",
+  "error.editing": "Değiştirmek için açılmıştı, kaydedilmedi.", "error.fileTooBig": "Dosya çok büyük.", "error.partsMissing": "Dosyalar tam ulaşmadı. Yeniden dene.", "error.bodyTooBig": "Kaydetmek için çok büyük (en fazla ~1 MB).", "error.badBody": "İstek reddedildi (gövde bozuk).",
 };
 
 export type Key = keyof typeof en;

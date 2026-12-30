@@ -2,10 +2,12 @@
 hotkey), with the files sent along (they come first, piece by piece: web/parts.py), or a private note into private/inbox/
 (never read by agents unless the user asks). upload: a file in one request, as pages up to 0.49 sent it; one may still wait on a phone."""
 
+import filecmp
 import json
 import posixpath
 import re
 import threading
+from pathlib import PurePath
 
 from core import fsUtil
 from web import once, parts
@@ -65,8 +67,8 @@ def add(store, body: dict) -> dict:
             files = parts.ready(store, body.get("files") or [])
             made = together(store, body, files) if files else save(store, body)
             once.done(store, body.get("id"), made)
-            if files:
-                parts.drop(store, [body["id"], *(f["id"] for f in files)])
+        if body.get("files"):  # also of one that was there already
+            parts.drop(store, [body.get("id"), *(f["id"] for f in parts.ready(store, body["files"]))])
     return {"saved": made, **data(store, {})}
 
 
@@ -91,37 +93,52 @@ def save(store, body: dict) -> str:
 
 def together(store, body: dict, files: list[dict]) -> str:
     """The files into the folder of the card, then the card that names them. Ended in between (power, an update), the same capture is
-    sent again: what is there already stays (plan: the names given before)."""
-    value, note, target, plan = body.get("text") or "", body.get("note") or "", body.get("target", "inbox"), parts.place(store, body.get("id"))
+    sent again: plan says the names given before and which notes were there, so what was done already is found."""
+    value, note, target, plan = body.get("text") or "", body.get("note") or "", body.get("target", "inbox"), parts.place(store, body.get("id"), "plan")
     if not isinstance(value, str) or not isinstance(note, str) or target not in ("inbox", "private"):
         raise PanelError(400, "badInput")
     if len(value) > MAX_TEXT or len(note) > 500:
         raise PanelError(400, "tooLong")
-    from capture import capture  # noqa: PLC0415
-    try:
-        given = json.loads(plan.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        given = {}
-    there = lambda f: (p := store.brain / given.get(f["id"], ".")).is_file() and p.stat().st_size == f["size"]  # noqa: E731
-    if any(not there(f) and parts.have(store, f["id"]) != f["size"] for f in files):
+    if any(parts.have(store, f["id"]) != f["size"] for f in files):
         raise PanelError(409, "partsMissing")
+    from capture import capture  # noqa: PLC0415
     folder = store.brain / ("inbox" if target == "inbox" else "private/inbox")
     folder.mkdir(parents=True, exist_ok=True)
+    try:
+        old = json.loads(plan.read_text(encoding="utf-8"))
+        given, notes = old["given"], set(old["notes"])
+    except (OSError, ValueError, KeyError, TypeError):
+        old, given, notes = None, {}, {p.name for p in folder.glob("*.md")}
+    copies = []
     for f in files:
-        if there(f):
-            continue
-        if not (path := store.brain / given.get(f["id"], ".")).is_file():
-            path = capture.claimName(store.brain, folder, f["name"])
-            given[f["id"]] = store.rel(path)
-            fsUtil.atomicWrite(plan, json.dumps(given))
-        fsUtil.copyFile(parts.place(store, f["id"]), path, root=store.brain)
-    copies, note = [(store.brain / given[f["id"]], f["name"]) for f in files], " ".join(note.split())
+        part, path = parts.place(store, f["id"]), folder / PurePath(given.get(f["id"]) or ".").name
+        if path == folder or not path.is_file() or (size := path.stat().st_size) and not (size == f["size"] and filecmp.cmp(part, path, shallow=False)):
+            path = capture.claimName(store.brain, folder, f["name"])  # new, or the name is another file's by now
+            given[f["id"]] = path.name
+            fsUtil.atomicWrite(plan, json.dumps({"given": given, "notes": sorted(notes)}))
+        if not path.stat().st_size:
+            fsUtil.copyFile(part, path, root=store.brain)
+        copies.append((path, f["name"]))
+    if old and (made := madeBefore(store, folder, value, notes, copies)):
+        return made
+    note = " ".join(note.split())
     if target == "inbox":
         return store.rel(capture.captureSent(store.brain, value, note, copies))
     from safety import textClean  # noqa: PLC0415
     shown = "\n".join(f"{'!' * (c.suffix.lower() in capture.PICTURES)}[[{c.name}]]" for c, _ in copies)
     text = "\n\n".join(filter(None, [textClean.clean(value).strip(), shown, f"date: {store.now():%Y-%m-%d %H:%M}"]))
     return fresh(store, "private/inbox", text + "\n" + (f"why: {textClean.clean(note)}\n" if note else ""))
+
+
+def madeBefore(store, folder, value: str, notes: set[str], copies: list) -> str:
+    """The card that was written right before the server ended: a new note there, or the known link's, that names all the files."""
+    from capture import capture  # noqa: PLC0415
+    known = capture.findCard(store.brain, value.strip()) if folder.name == "inbox" and capture.kindOf(value.strip(), False) == "link" else None
+    for path in [*(p for p in sorted(folder.glob("*.md")) if p.name not in notes and p not in [c for c, _ in copies]), *([known] if known else [])]:
+        text = fsUtil.readNote(path)
+        if all(f"[[{c.name}]]" in text or f"file: {c.name}\n" in text for c, _ in copies):
+            return store.rel(path)
+    return ""
 
 
 def upload(store, body: dict) -> dict:

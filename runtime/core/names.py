@@ -25,7 +25,7 @@ MADE_NAME = re.compile(r"^(?:note|private|task|capture)-\d{4}-\d{2}-\d{2}(?:-\d+
 
 
 CARD_FILE = re.compile(r"(?m)^(?:file:[ \t]*(\S.*?)|- !?\[\[([^\]\n]+)\]\] \(from `.*)[ \t]*\r?$")
-CARD_BYTES = 4096  # enough of an inbox card for its fields and files
+CARD_BYTES = 16384  # enough of an inbox card for its fields, its text and the files named below it
 
 
 COPY_CUT = 120  # characters a conflict copy keeps of a very long name

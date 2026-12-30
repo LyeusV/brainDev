@@ -28,13 +28,16 @@ export type New = Omit<Item, "id" | "at" | "refused" | "tried" | "big"> & { id?:
 export type Result = { saved?: string; out?: any; queued?: boolean; busy?: boolean; refused?: string; dropped?: Item[] };  // dropped: it took back what was never sent
 const KEY = () => ours("line"), OLD = () => ours("captureQueue");  // OLD: up to 0.31; a page of that version, still open, may write there
 const box = new Box(() => `brainLine@${brainId()}`, () => ours(""));
+// Captures with files have a line and a database of their own: a page of 0.49, still open, would send them without the files.
+const FILES = () => ours("lineFiles"), fileBox = new Box(() => `brainFiles@${brainId()}`, () => ours(""));
+const boxOf = (x: { files?: FileOf[] }): Box => (x.files?.length ? fileBox : box);
 
 let watchers: (() => void)[] = [];
 export function onQueue(run: () => void): () => void {
   watchers.push(run);
   return () => { watchers = watchers.filter((w) => w !== run); };
 }
-if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => { if (e.key === KEY()) changed(); });  // another tab
+if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => { if (e.key === KEY() || e.key === FILES()) changed(); });  // another tab
 function changed(): void { watchers.forEach((w) => w()); }
 
 function read(key: string): Item[] {
@@ -52,9 +55,13 @@ export function pending(): Item[] {
     try { localStorage.setItem(KEY(), JSON.stringify([...old.filter((x) => !known.has(x.id)), ...now])); }
     catch { localStorage.setItem(OLD(), was); return [...old, ...now]; }
   }
-  return read(KEY());
+  return [...read(KEY()), ...read(FILES())];
 }
-function save(items: Item[]): void { localStorage.setItem(KEY(), JSON.stringify(items)); changed(); }
+function save(items: Item[]): void {
+  for (const [key, its] of [[FILES(), items.filter((x) => x.files?.length)], [KEY(), items.filter((x) => !x.files?.length)]] as const)
+    if (its.length || key === KEY()) localStorage.setItem(key, JSON.stringify(its)); else localStorage.removeItem(key);
+  changed();
+}
 
 /** Keeps its place in the line; false: this browser cannot keep it. */
 function put(item: Item): boolean {
@@ -67,31 +74,39 @@ const inBox = <T>(job: () => Promise<T>): Promise<T> =>
 /** Into the browser's database when it is a file, or the line has no room for its text. */
 const putBig = (item: Item, file?: Blob): Promise<boolean> => inBox(async () => {
   try {
-    await box.put([[item.id, file ? new Uint8Array(await file.arrayBuffer()) : JSON.stringify(item)]]);
+    await boxOf(item).put([[item.id, file ? new Uint8Array(await file.arrayBuffer()) : JSON.stringify(item)]]);
     const { id, kind, note, target, at, panel, action, text, files } = item;
     if (put(file ? { ...item, big: true } : { id, kind, note, target, at, panel, action, files, text: text.slice(0, 200), big: true,
       ...(item.body ? { body: Object.fromEntries(Object.entries(item.body).filter(([, v]) => JSON.stringify(v ?? null).length < 300)) } : {}) })) return true;
-    await box.remove([id]);
+    await boxOf(item).remove([id]);
   } catch { /* no room there either, or a private window */ }
   return false;
 });
 const pieceId = (f: FileOf, n: number) => `${f.id}/${n}`;
 const rowsOf = (x: Item): string[] => [...(x.big ? [x.id] : []), ...(x.files ?? []).flatMap((f) => Array.from({ length: piecesOf(f.size) }, (_, n) => pieceId(f, n)))];
+/** What it had in the database goes, unless another one names it too (a capture that was changed: the same files, a new id). */
+function clearRows(x: Item): void {
+  const others = new Set(pending().filter((y) => y.id !== x.id).flatMap((y) => (y.files ?? []).map((f) => f.id)));
+  const rows = rowsOf({ ...x, files: x.files?.filter((f) => !others.has(f.id)) });
+  if (rows.length) boxOf(x).remove(rows).catch(() => {});
+}
 /** The files of a capture into the browser's database, then the capture into the line. */
 async function putFiles(item: Item, files: File[]): Promise<boolean> {
+  let whole = false;
   const kept = await inBox(async () => {
     try {
       for (const [n, f] of item.files!.entries()) for (let i = 0; i < piecesOf(f.size); i++)
-        if (!(await box.put([[pieceId(f, i), new Uint8Array(await files[n].slice(i * PIECE, (i + 1) * PIECE).arrayBuffer())]]))) return false;
+        if (!(await fileBox.put([[pieceId(f, i), new Uint8Array(await files[n].slice(i * PIECE, (i + 1) * PIECE).arrayBuffer())]]))) return false;
+      whole = true;
       return put(item);
     } catch { return false; }  // no room, or a private window
   });
-  if (kept || await putBig(item)) return true;
-  await box.remove(rowsOf(item)).catch(() => {});
+  if (kept || whole && await putBig(item)) return true;
+  clearRows(item);
   return false;
 }
 async function piece(f: FileOf, n: number): Promise<Blob | null> {
-  const bytes = (await box.get([pieceId(f, n)])).get(pieceId(f, n));
+  const bytes = (await fileBox.get([pieceId(f, n)])).get(pieceId(f, n));
   return bytes ? new Blob([bytes]) : null;
 }
 /** The files of one that waits, to change it in the form; null: this device has lost one. */
@@ -108,7 +123,7 @@ async function filesOf(x: Item): Promise<File[] | null> {
 /** The item with its content; null: that is gone (the browser cleared it). */
 export async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array<ArrayBuffer> } | null> {
   if (!item.big) return { item };
-  const bytes = (await box.get([item.id])).get(item.id);
+  const bytes = (await boxOf(item).get([item.id])).get(item.id);
   if (!bytes) return null;
   if (item.kind === "file") return { item, file: bytes };
   const kept = JSON.parse(new TextDecoder().decode(bytes)) as Item;
@@ -116,9 +131,9 @@ export async function whole(item: Item): Promise<{ item: Item; file?: Uint8Array
 }
 export function drop(id: string): void {
   try {
-    const items = pending(), it = items.find((x) => x.id === id), rows = it ? rowsOf(it) : [];
+    const items = pending(), it = items.find((x) => x.id === id);
     save(items.filter((x) => x.id !== id));
-    if (rows.length) box.remove(rows).catch(() => {});
+    if (it) clearRows(it);
   } catch { /* storage is off: nothing was kept */ }
 }
 
@@ -161,7 +176,7 @@ function arrived(item: Item, out: any, made?: Made): void {
   if (made && isNew) nameKept(from, made);  // first: the page may go away between the two writes
   if (made && from) for (const x of items) if (x.body?.path === from) x.body = { ...x.body, path: made.path, ...("hash" in x.body ? { hash: made.hash } : {}) };
   try { save(items); } catch { /* storage is off */ }
-  if (rowsOf(item).length) box.remove(rowsOf(item)).catch(() => {});
+  clearRows(item);
   if (made && from) rename("notes:" + from, "notes:" + made.path, isNew ? made.hash : null);  // a text on an older note: it stays the one it was written on, the page asks
   arrivals.forEach((run) => run(item, out, made));
 }
@@ -171,13 +186,18 @@ const ELSE = "changedElsewhere";  // a version no note has: the page asks
 /** As the server keeps a text. */
 const clean = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\p{Surrogate}/gu, "\uFFFD").trimEnd();
 type Sent = Result & { made?: Made; busy?: boolean };
-const parts = new Map<string, number>();
+const parts = new Map<string, number>(), asked = new Set<string>();  // asked: their card was asked for, the answer may be lost
 /** How much of its files is there (0 to 1); undefined: they are not on their way. */
 export const partOf = (id: string): number | undefined => parts.get(id);
 /** A capture with its files: these first, what the server has of them already is not sent again; then the card. */
 async function sendTogether(item: Item, read: (f: FileOf, n: number) => Promise<Blob | null>): Promise<Sent> {
   const { id, text, note, target } = item, files = item.files!, all = files.reduce((n, f) => n + f.size, 0);
+  const card = async (): Promise<Sent> => {
+    asked.add(id);
+    return { saved: (await api.act("capture", "add", { id, text, note, target, files: files.map(({ id, name, size }) => ({ id, name, size })) }, 180_000)).saved ?? "" };
+  };
   try {
+    if (item.tried || asked.has(id)) try { return await card(); } catch (e) { if (!(e instanceof ApiError) || e.code !== "partsMissing") throw e; }  // it may be there: not 95 MB for nothing
     for (let tries = 0; ; tries++) {
       let before = 0;
       for (const f of files) {
@@ -186,7 +206,7 @@ async function sendTogether(item: Item, read: (f: FileOf, n: number) => Promise<
         if (!(await sendPieces(f, (n) => read(f, n), api.part, tell))) throw new ApiError("lostHere", "", 400);
         before += f.size;
       }
-      try { return { saved: (await api.act("capture", "add", { id, text, note, target, files: files.map(({ id, name, size }) => ({ id, name, size })) }, 180_000)).saved ?? "" }; }
+      try { return await card(); }
       catch (e) { if (tries || !(e instanceof ApiError) || e.code !== "partsMissing") throw e; }  // the server has cleared them meanwhile: once more
     }
   } finally { parts.delete(id); changed(); }
@@ -309,6 +329,7 @@ const mayWait = (x: Item): boolean => wanted() || (x.kind === "act" ? ["add", "a
 export async function capture(item: New, file?: Blob, files?: File[], onKept: () => void = () => {}): Promise<Result> {
   const all: Item = { ...item, id: item.id ?? newId(), at: new Date().toISOString() };
   const before = pending().find((x) => x.id === all.id);
+  if (before?.files && before.tried) all.tried = true;
   if (before && before.text !== all.text) all.sent = [...new Set([...(before.sent ?? []), before.text, ...(all.sent ?? [])])];
   if (neverSent(all, pending())) {
     const dropped = await alone(laneOf(all), async () => {  // not while it is on its way
@@ -377,7 +398,8 @@ export async function flush(): Promise<number> {
 export function forgetText(x: Item): void { if (makes(x)) forget("notes:" + makes(x)); }
 
 /** Out of the line, to change or delete it, with all that stand on it: null when it was sent meanwhile (a send that is
- *  running ends first). withFiles: got: its files, for the form; one it has lost: it stays in the line. */
+ *  running ends first). withFiles: got: its files, for the form; it stays here, marked, until the form has sent it (the page may go
+ *  away with them), also when it has lost one. */
 export async function take(id: string, withFiles = false): Promise<Item & { got?: File[] } | null> {
   const found = pending().find((x) => x.id === id);
   if (!found) return null;
@@ -385,8 +407,9 @@ export async function take(id: string, withFiles = false): Promise<Item & { got?
     const now = pending().find((x) => x.id === id), item = now ? (await whole(now))?.item ?? now : null;
     const got = now?.files && withFiles ? await filesOf(now) : undefined;
     if (got === null) { change(id, { refused: "lostHere" }); return null; }
+    if (got) { change(id, { refused: "editing" }); return { ...item!, ...(now!.tried ? { tried: true } : {}), got }; }
     if (now) for (const x of chain(id)) drop(x.id);
-    return item && { ...item, ...(now?.tried ? { tried: true } : {}), ...(got ? { got } : {}) };
+    return item && now?.tried ? { ...item, tried: true } : item;
   });
 }
 
@@ -400,7 +423,7 @@ export function again(id: string, body?: any): Promise<number> {
 /** Contents in the database that no item of the line names (the page went away between the two writes). */
 export async function sweepLine(): Promise<void> {
   await inBox(async () => {
-    const all = await box.ids(), known = new Set(pending().flatMap((x) => [x.id, ...(x.files ?? []).map((f) => f.id)])), of = (row: string) => row.split("/")[0];
-    await box.remove(all.filter((row) => !known.has(of(row)) && !fresh.has(of(row))));
+    const known = new Set([...fresh, ...pending().flatMap((x) => [x.id, ...(x.files ?? []).map((f) => f.id)])]);
+    for (const b of [box, fileBox]) await b.remove((await b.ids()).filter((row) => !known.has(row.split("/")[0])));
   }).catch(() => { /* the next time */ });
 }

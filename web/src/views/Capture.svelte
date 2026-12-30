@@ -26,7 +26,10 @@
   let most = $derived(p.data?.maxFile ?? 95 * 1024 * 1024);  // the server's limit: what sync takes along (sync.MAX_FILE)
   function takeBack(item: Item & { got?: File[] }) {  // into the form again, to change or copy it
     files = item.got ?? [];
+    files.forEach((f, n) => ids.set(f, item.files![n].id));
+    from = item.files ? item.id : "";
     text = item.text; note = item.note; target = item.target.split("/")[0] === "private" ? "private" : "inbox";
+    if (from) last = { key: keyOf({ text: item.text, note: item.note }), id: from };  // saved as it was: the same capture (it may have arrived)
   }
 
   function choose(e: Event) {
@@ -73,14 +76,24 @@
   // All of it together: one card. Sent again after an error, the same content keeps its ids: the server makes it once, and has what
   // arrived of the files.
   let last = { key: "", id: "" };
+  let from = $state("");  // the one in the list below that is in the form now; it goes when the form has been sent
+  const keyOf = (mine: { text: string; note: string }) => JSON.stringify([mine, target, files.map((f) => ids.get(f))]);
+  $effect(() => { if (from && !text.trim() && !note.trim() && !files.length) from = ""; });
+  /** What was sent leaves the form, what was typed or chosen meanwhile stays. */
+  const rest = (now: string, sent: string) => now.trimStart().startsWith(sent) ? now.trimStart().slice(sent.length).trimStart() : now;
   async function send(e: Event) {
     e.preventDefault();
     if (!(text.trim() || files.length) || busy) return;
     const mine = { text: text.trim(), note: note.trim() }, own = files, goes = target;
     for (const f of own) if (!ids.has(f)) ids.set(f, newId());
-    const key = JSON.stringify([mine, goes, own.map((f) => ids.get(f))]);
+    const key = keyOf(mine), old = from;
     if (last.key !== key) last = { key, id: newId() };
-    const { id } = last, clear = () => { if (free) return; free = true; busy = false; text = note = ""; files = []; };
+    const { id } = last, clear = () => {
+      if (free) return;
+      free = true; busy = false; from = "";
+      text = rest(text, mine.text); note = rest(note, mine.note); files = files.filter((f) => !own.includes(f));
+      if (old && old !== id) drop(old);
+    };
     let free = false;  // the queue has it: the form is empty for the next one
     busy = true;
     const going = capture({ id, kind: "capture", ...mine, target: goes, ...(own.length ? { files: own.map((f) => ({ id: ids.get(f)!, name: f.name || "file", size: f.size, type: f.type })) } : {}) },
@@ -131,7 +144,7 @@
     </div>
   {#if (text.trim() || files.length) && !busy && !nav.offline}{#each FEATURES.filter((f) => f.share && nav.status?.panels.includes(f.panel)) as f (f.panel)}{@const Share = f.share!}<Share {take} />{/each}{/if}
 </form>
-<Waiting kinds={["capture", "file"]} formFull={() => !!text.trim() || !!files.length} onEdit={takeBack} />
+<Waiting kinds={["capture", "file"]} formFull={() => !!text.trim() || !!files.length} onEdit={takeBack} hide={from} />
 {#if p.data}
   <div class="two">
     <section class="card"><h2>{t("capture.recentInbox")}</h2>

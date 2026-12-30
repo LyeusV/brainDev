@@ -6,15 +6,15 @@
   import { t, errorText, when } from "../lib/i18n";
   import { show } from "../lib/toast.svelte";
 
-  let { kinds = [], panels = [], formFull = () => false, onEdit = null, onForm = null, onOpen = null }: { kinds?: Item["kind"][]; panels?: string[];
-    formFull?: () => boolean; onEdit?: ((item: Item & { got?: File[] }) => void) | null; onForm?: ((item: Item) => void) | null; onOpen?: ((path: string) => void) | null } = $props();
+  let { kinds = [], panels = [], formFull = () => false, onEdit = null, onForm = null, onOpen = null, hide = "" }: { kinds?: Item["kind"][]; panels?: string[];
+    formFull?: () => boolean; onEdit?: ((item: Item & { got?: File[] }) => void) | null; onForm?: ((item: Item) => void) | null; onOpen?: ((path: string) => void) | null; hide?: string } = $props();
   const mine = () => waiting().filter((x) => (x.kind === "act" ? panels.includes(x.panel!) : x.panel ? panels.includes(x.panel) : kinds.includes(x.kind)));
-  let items = $state.raw<Item[]>(mine());
+  let all = $state.raw<Item[]>(mine()), items = $derived(all.filter((x) => x.id !== hide));
   let parts = $state.raw<Record<string, number>>({});  // how much of its files is there
   let busy = $state("");
   let open = $state(false);
   let bad = $derived(items.some((x) => x.refused));
-  $effect(() => onQueue(() => { items = mine(); parts = Object.fromEntries(items.flatMap((x) => { const n = partOf(x.id); return n === undefined ? [] : [[x.id, n]]; })); }));
+  $effect(() => onQueue(() => { all = mine(); parts = Object.fromEntries(all.flatMap((x) => { const n = partOf(x.id); return n === undefined ? [] : [[x.id, n]]; })); }));
 
   async function out(item: Item, question: string, then: (item: Item) => void, withFiles = false) {
     if (question && !confirm(question)) return;

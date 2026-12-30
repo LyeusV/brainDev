@@ -516,6 +516,49 @@ class TestSentTogether(Brain):
         self.add([{"id": "file-abcdef", "name": "a.txt", "size": 6}])
         self.assertEqual((self.brain / "inbox/a.txt").read_bytes(), b"abcdef")
 
+    def testEndedAfterTheCard(self):
+        """The card is written, its answer not kept yet: sent again, that card is the answer."""
+        for n, more in enumerate(({"text": "with text"}, {}, {"target": "private"}, {"text": "https://example.com/a"}, {"text": "https://example.com/a"})):
+            files = [self.send(f"c{n}.png", b"11"), self.send(f"d{n}.pdf", b"222")]
+            before = {p.name for d in ("inbox", "private/inbox") for p in (self.brain / d).glob("*.md")}
+            with mock.patch("capture.capture.fetchTitle", return_value="Page"):
+                with mock.patch.object(once, "done", side_effect=MemoryError), self.assertRaises(MemoryError):
+                    self.add(files, f"capture-2{n:03d}", **more)
+                saved = self.add(files, f"capture-2{n:03d}", **more)
+            new = {p.name for d in ("inbox", "private/inbox") for p in (self.brain / d).glob("*.md")} - before
+            self.assertEqual(new, {Path(saved).name} - before, more)
+            self.assertEqual((self.brain / saved).read_text(encoding="utf-8").count(f"[[d{n}.pdf]]"), 1, more)
+
+    def testNameOfAnotherFileByNow(self):
+        """The first try gave the name and ended; meanwhile another file has it: it stays, whatever its size."""
+        file = self.send("photo.jpg", b"mine")
+        with mock.patch.object(fsUtil, "copyFile", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            self.add([file])
+        for other in (b"else", b"another one"):
+            (self.brain / "inbox/photo.jpg").write_bytes(other)
+            saved = self.add([file], "capture-0001")
+            self.assertEqual((self.brain / "inbox/photo.jpg").read_bytes(), other)
+            card = (self.brain / saved).read_text(encoding="utf-8")
+            self.assertEqual((self.brain / "inbox" / names.cardFiles(card)[0]).read_bytes(), b"mine")
+
+    def testAPieceIsNoPlan(self):
+        """What a request sends is never read as the server's own note on a capture, and that names files of its folder only."""
+        self.write("memory/rules.md", "mine")
+        plan = json.dumps({"given": {"file-attack1": "../memory/rules.md"}, "notes": []}).encode()
+        self.send("x", plan, ident="capture-0001", step=1000)
+        file = self.send("a.txt", b"evil", ident="file-attack1")
+        self.add([file])
+        self.assertEqual(((self.brain / "memory/rules.md").read_text(encoding="utf-8"), (self.brain / "inbox/a.txt").read_bytes()), ("mine", b"evil"))
+        file = self.send("b.txt", b"evil", ident="file-attack1")
+        fsUtil.atomicWrite(parts.place(self.store, "capture-0002", "plan"), plan)
+        self.add([file], "capture-0002")
+        self.assertEqual((self.brain / "memory/rules.md").read_text(encoding="utf-8"), "mine")
+
+    def testSentAgainLeavesNothing(self):
+        for _ in range(2):
+            self.add([self.send("a.txt", b"abc", ident="file-again1")])
+            self.assertEqual(list(parts.folder(self.store).iterdir()), [])
+
     def testEndedInBetween(self):
         """The server dies after each step: sent again, everything is there once."""
         from capture import capture  # noqa: PLC0415
