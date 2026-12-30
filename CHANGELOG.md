@@ -2,6 +2,35 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.50.0 (2026-12-31)
+
+Update with `brain update`, on every computer and on the server.
+
+New:
+- **Capture: a text and its pictures become one card**, and a file may have up to 95 MB (20 MB before). It goes in pieces: a cut connection goes on where it stopped.
+- **Videos and sounds in notes** show and play like pictures, up to 20 MB each when added in the editor, which has a button for them now. Captured ones play in their card.
+- **Agents: the sessions stand by project**, and each project can be closed. On a wide screen the list is at the right edge and as wide as you pull it; the buttons of both menus keep their place. On a phone the tab opens with the session that was open last.
+- **A session you continued in a terminal shows its steps too** (commands, changes, thinking), not only what was said. Claude Code and Antigravity are tried; Codex is written but not tried yet.
+- **A new version is told in time**: looked for every few hours, said in each new session and on the page until it is installed.
+- Enlarged pictures have a frame and a cross to close them.
+- A trial for the phone, off at first (Settings > This device > "Floating menu"): one floating bar with the whole menu.
+
+Changed:
+- **A session card moves to the diary as a file of its own** (`diary-<date>-<time>-<agent>-<session>.md`), no longer into the day's note; old entries stay where they are. The Sessions page names the agent there too.
+- Corners have the same few sizes everywhere; "to the top" and "to the end" are rounded squares.
+- The two notification settings say which one is for this device and which for the whole brain.
+- A message from the page starts its sync at once, so the agent waits less before it answers.
+- Something that comes again and was added with a day in the past is written on that day too.
+
+Fixed:
+- A file still on its way when you opened another session was lost; it waits in the box of its own session now.
+- Notes pinned on two computers at the same time: one pin was lost.
+- "Try again" while a message waited for the limit came too late.
+- The Agents and Graph screens scrolled although there was nothing below.
+- `brain sessions` waited forever for a session when the connector was not running; stopping a session from a terminal could fail.
+- An item that comes again and was deleted from today's plan was still told in a notification.
+- Safer: only an approved device takes a waiting message back; routines hold no characters you cannot see; changed files in private folders are left out wherever they lie.
+
 ## 0.49.5 (2026-12-30)
 
 Update with `brain update`.
