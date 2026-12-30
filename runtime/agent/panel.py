@@ -127,12 +127,17 @@ def order(st, body: dict) -> dict:
 
 
 def drop(st, body: dict) -> dict:
-    """Takes an order back that the computer has not got, or away one it refused."""
-    h = hub.of(st.brain)
+    """{id, device, sig}: takes an order back that the computer has not got, or away one it refused. Signed like an order: by a device that is
+    approved there, or by the one that gave it."""
+    h, known, device, sig = hub.of(st.brain), store.read(st.brain), body.get("device"), body.get("sig")
+    d = known["devices"].get(device) if isinstance(device, str) else None
     with hub.CHANGED:
         for ident, m in h.machines.items():
             for o in m["orders"]:
                 if o["id"] == body.get("id"):
+                    if not d or not isinstance(sig, str) or device != o["device"] and device not in known["machines"].get(ident, {}).get("approved", []) \
+                            or not p256.verify(d["pub"], f"brain-drop|{o['id']}".encode(), sig):
+                        raise PanelError(403, "notApproved")
                     if o.get("given") and "refused" not in o and h.online(ident):  # given to one that is off now: it may never have got it
                         raise PanelError(409, "tooLate")
                     m["orders"].remove(o)

@@ -149,6 +149,8 @@ export function limitsOf(machine: string, agent: string, cwd: string): Promise<L
   limits.set(key, { at: Date.now(), found });
   return found;
 }
+/** The server drops an order that its computer has not got; signed, so that nobody else can take it back. */
+async function drop(id: string): Promise<void> { await api.act("agent", "drop", { id, device: live.device || ((await me())?.id ?? ""), sig: await sign("brain-drop|" + id) }); }
 let sending: Promise<void> | null = null;
 /** One after the other, in their order. */
 export function sendAll(): Promise<void> { return (sending ??= alone(go).finally(() => { sending = null; })); }
@@ -159,7 +161,7 @@ const SOON = new Set(["stop", "answer", "look", "again", "now", "goOn", "open", 
 async function go(): Promise<void> {
   for (let x; (x = read().find((o) => o.gone || !o.refused && !o.sent));) {
     if (x.gone) {
-      try { await api.act("agent", "drop", { id: x.id }); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
+      try { await drop(x.id); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
       forgetOut(x.id);
       continue;
     }
@@ -200,10 +202,10 @@ export async function takeBack(session: string, w: { id: string; where: string }
       const x = stored(w.id);
       if (!x?.tried || x.refused) return forgetOut(w.id);
       keep({ ...x, gone: true });  // on its way or there already: the server drops it, also when it arrives after this
-      try { await api.act("agent", "drop", { id: x.id }); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
+      try { await drop(x.id); } catch (e) { if (later(e)) return; show(errorText(e), "error"); }
       return forgetOut(x.id);
     }
-    if (w.where === "server") { await api.act("agent", "drop", { id: w.id }); return forgetOut(w.id); }
+    if (w.where === "server") { await drop(w.id); return forgetOut(w.id); }
     const at = known(session);
     if (at) await order(at.machine.id, "unsend", { session, order: w.id });
   } catch (e) { show(errorText(e), "error"); }

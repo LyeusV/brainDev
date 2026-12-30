@@ -35,6 +35,7 @@ const later = (run: () => void) => setImmediate(run);
           tx.objectStore = (n: string) => { const store = () => disk.stores.get(n)!; return {
             get: (k: string) => step(() => store().get(k)), getAllKeys: () => step(() => [...store().keys()]),
             put: (v: any, k: string) => { if (n === "rows") { state.beforeWrite?.(); if (state.noRoom) tx.failed = true; } return write(() => store().set(k, v)); },
+            add: (v: any, k: string) => write(() => { if (!store().has(k)) store().set(k, v); }),
             delete: (k: string) => write(() => store().delete(k)), clear: () => write(() => store().clear()) }; };
           end();
           return tx;

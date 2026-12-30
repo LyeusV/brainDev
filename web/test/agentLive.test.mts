@@ -15,7 +15,7 @@ test("taken back while the connection was gone: the server hears it when it is t
   const asked: string[] = [];
   let down = true;
   (api as any).panel = async (_: string, q: any) => { if (down) throw new ApiError("network"); if (q.wait) await new Promise((r) => setTimeout(r, 20)); return { rev: "1", last: 0, machines: [] }; };
-  (api as any).act = async (_: string, what: string, body: any) => { if (down) throw new ApiError("network"); asked.push(`${what} ${body.id ?? ""}`); return { ok: true }; };
+  (api as any).act = async (_: string, what: string, body: any) => { if (down) throw new ApiError("network"); asked.push(`${what} ${body.id ?? ""}${what === "drop" ? ` ${body.device} ${body.sig?.length > 80}` : ""}`); return { ok: true }; };
   local.set(ours("agentOut.one"), JSON.stringify({ id: "one", machine: "m", kind: "send", session: "s", text: "x", at: Date.now(), body: {}, tried: true }));
   const { live, takeBack, follow, leave } = await import("../src/features/agent/live.svelte.ts");
   live.device = "d";
@@ -25,7 +25,7 @@ test("taken back while the connection was gone: the server hears it when it is t
   follow("");
   await new Promise((r) => setTimeout(r, 200));
   leave();
-  assert.deepEqual(asked.filter((x) => !x.startsWith("away")), ["drop one"]);
+  assert.deepEqual(asked.filter((x) => !x.startsWith("away")), ["drop one d true"]);
   assert.equal(local.has(ours("agentOut.one")), false);
 });
 

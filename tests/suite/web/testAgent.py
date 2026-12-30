@@ -87,6 +87,9 @@ class Base(D.Base):
         self.assertEqual(status, 200, out)
         return json.loads(body["order"])["id"]
 
+    def back(self, ident, key=None, device=None):
+        return {"id": ident, "device": device or self.device, "sig": p256.b64(p256.sign(key or self.key, f"brain-drop|{ident}".encode()))}
+
     def sent(self, session, text, **more):
         body = self.order("send", session=session, text=text, **more)
         self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 200)
@@ -1060,7 +1063,7 @@ class TestWhoMay(Base):
                           ({"model": "a b"}, "badInput"), ({"files": [{"name": "x", "sha": "../../x", "size": 1}]}, "badInput")):
             ident = self.give("send", **{"session": str(uuid.uuid4()), "text": "say x", "new": new, **more})
             self.until(lambda: any(o["id"] == ident and o["refused"] == why for o in self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]))
-            self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": ident})[0], 200)
+            self.assertEqual(self.ask("POST", "/api/agent/drop", self.back(ident))[0], 200)
         self.assertEqual((self.c.book.meta, self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]), ({}, []))
 
     def testOnlyAnApprovedDeviceSendsFiles(self):
@@ -1436,7 +1439,7 @@ class TestCuts(Base):
             first = self.give("answer", session=s, ask=ask, option="allow")
             self.assertEqual(self.ask("POST", "/api/agent/order", self.order("answer", session=s, ask=ask, option="deny"))[0], 409)
             with mock.patch.object(hub.Hub, "online", return_value=False):
-                self.ask("POST", "/api/agent/drop", {"id": first})
+                self.ask("POST", "/api/agent/drop", self.back(first))
             self.give("answer", session=s, ask=ask, option="deny")
         self.assertIn("was rejected", self.text(self.ended(s)))
 
@@ -1445,13 +1448,13 @@ class TestCuts(Base):
         s = str(uuid.uuid4())
         body = self.order("send", session=s, text="say x", new={"agent": "claude", "cwd": str(self.brain)})
         ident = json.loads(body["order"])["id"]
-        self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": ident})[0], 200)
+        self.assertEqual(self.ask("POST", "/api/agent/drop", self.back(ident))[0], 200)
         self.assertEqual(self.ask("POST", "/api/agent/order", body)[0], 200)  # it arrives after that
         done = self.say("say y")
         self.ended(done)
         self.assertIsNone(self.state(s))
         self.until(lambda: hub.of(self.brain).past)
-        self.assertEqual(self.ask("POST", "/api/agent/drop", {"id": hub.of(self.brain).past[0]})[1], {"error": "tooLate"})
+        self.assertEqual(self.ask("POST", "/api/agent/drop", self.back(hub.of(self.brain).past[0]))[1], {"error": "tooLate"})
 
     def testAnotherComputerHasTheSession(self):
         self.run_()
@@ -1473,7 +1476,10 @@ class TestCuts(Base):
         s, never = self.say("say later"), self.say("say never")
         waits = {o["session"]: o for o in self.ask("GET", "/api/agent")[1]["machines"][0]["orders"]}
         self.assertEqual((waits[s]["text"], waits[s]["given"]), ("say later", False))
-        self.ask("POST", "/api/agent/drop", {"id": waits[never]["id"]})
+        key, other = self.hello()  # a login alone, or somebody else's signature, takes nothing back
+        for body in ({"id": waits[never]["id"]}, self.back(waits[never]["id"], key, other), self.back(waits[never]["id"], key), {**self.back(waits[s]["id"]), "id": waits[never]["id"]}):
+            self.assertEqual(self.ask("POST", "/api/agent/drop", body), (403, {"error": "notApproved"}))
+        self.assertEqual(self.ask("POST", "/api/agent/drop", self.back(waits[never]["id"]))[0], 200)
         self.run_()
         self.ended(s)
         self.assertIsNone(self.state(never))
