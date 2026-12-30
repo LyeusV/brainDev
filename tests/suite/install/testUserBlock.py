@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from tests import ready
 from tests.helpers import run
 
 from install import manifest, userBlock  # noqa: E402
@@ -38,8 +39,7 @@ class TestDeployUserBlock(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        r = run("init", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stderr)
+        ready.brain(self.brain)
         self.agents = self.brain / "AGENTS.md"
 
     def tearDown(self):

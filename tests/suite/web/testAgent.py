@@ -1078,31 +1078,39 @@ class TestCuts(Base):
         return got
 
     def testNothingLostNothingTwice(self):
-        for seed in range(3):
-            with self.subTest(seed), self.chaos(seed), mock.patch.object(connector, "FULL_AGAIN", 1), mock.patch.object(connector, "PART", 2000), mock.patch("agent.link.WAIT", 0.3):
-                self.run_()
-                words = [" ".join(f"{seed}w{turn}n{n}" for n in range(60)) for turn in range(4)]
-                s = self.say("say " + words[0])
-                for w in words[1:]:
-                    body = self.order("send", session=s, text="say " + w)
-                    for _ in range(3):  # the phone sends it again: it does not know that it arrived
-                        self.ask("POST", "/api/agent/order", body)
-                stop = threading.Event()
+        self.nothingLost(0)
 
-                def restarts():
-                    while not stop.wait(0.7):
-                        with hub.CHANGED:
-                            hub._hubs.clear()  # the server starts again, with what is on its disk
-                t = threading.Thread(target=restarts); t.start()
-                try:
-                    got = self.phone(s, random.Random(seed))
-                finally:
-                    stop.set(); t.join()
-                self.assertEqual([e["text"] for e in got if e["t"] == "user"], ["say " + w for w in words])
-                self.assertEqual(self.text(got).split(), " ".join(words).split())
-                self.assertEqual(len((self.fake / f"{s}.txt").read_text("utf-8").splitlines()), 4)
-                self.assertEqual(self.text(self.c.book.read(s)).split(), " ".join(words).split())
-                self.end()
+    def testNothingLostNothingTwiceSecond(self):
+        self.nothingLost(1)
+
+    def testNothingLostNothingTwiceThird(self):
+        self.nothingLost(2)
+
+    def nothingLost(self, seed):
+        with self.chaos(seed), mock.patch.object(connector, "FULL_AGAIN", 1), mock.patch.object(connector, "PART", 2000), mock.patch("agent.link.WAIT", 0.3):
+            self.run_()
+            words = [" ".join(f"{seed}w{turn}n{n}" for n in range(60)) for turn in range(4)]
+            s = self.say("say " + words[0])
+            for w in words[1:]:
+                body = self.order("send", session=s, text="say " + w)
+                for _ in range(3):  # the phone sends it again: it does not know that it arrived
+                    self.ask("POST", "/api/agent/order", body)
+            stop = threading.Event()
+
+            def restarts():
+                while not stop.wait(0.7):
+                    with hub.CHANGED:
+                        hub._hubs.clear()  # the server starts again, with what is on its disk
+            t = threading.Thread(target=restarts); t.start()
+            try:
+                got = self.phone(s, random.Random(seed))
+            finally:
+                stop.set(); t.join()
+            self.assertEqual([e["text"] for e in got if e["t"] == "user"], ["say " + w for w in words])
+            self.assertEqual(self.text(got).split(), " ".join(words).split())
+            self.assertEqual(len((self.fake / f"{s}.txt").read_text("utf-8").splitlines()), 4)
+            self.assertEqual(self.text(self.c.book.read(s)).split(), " ".join(words).split())
+            self.end()
 
     def testTheServerLostEverything(self):
         with mock.patch("agent.link.WAIT", 0.3):
@@ -1168,36 +1176,44 @@ class TestCuts(Base):
             self.assertEqual([e["n"] for e in c.book.read(s)][-1], found[-1]["n"])
 
     def testAFileThatIsHeld(self):
+        self.held("json")
+
+    def testAFullDisk(self):
+        self.held("jsonl")
+
+    def testTheDoneFileIsHeld(self):
+        self.held("done.json")
+
+    def held(self, what):
         """Another program holds a file for a while, or the disk is full: nothing is stuck, nothing is done twice, all of it is written later."""
         real = {"save": journal.save, "open": open}
-        for what in ("json", "jsonl", "done.json"):
-            with self.subTest(what), mock.patch("agent.link.WAIT", 0.3):
-                self.run_()
-                held = threading.Event()
-                held.set()
+        with mock.patch("agent.link.WAIT", 0.3):
+            self.run_()
+            held = threading.Event()
+            held.set()
 
-                def save(path, data):
-                    if held.is_set() and path.suffix == ".json" and (path.name == what or path.parent.name == "sessions" and what == "json"):
-                        raise PermissionError(13, "held")
-                    real["save"](path, data)
+            def save(path, data):
+                if held.is_set() and path.suffix == ".json" and (path.name == what or path.parent.name == "sessions" and what == "json"):
+                    raise PermissionError(13, "held")
+                real["save"](path, data)
 
-                def write(path, mode="r", *a, **k):
-                    if held.is_set() and what == "jsonl" and "a" in mode:
-                        raise OSError(28, "disk full")
-                    return real["open"](path, mode, *a, **k)
-                with mock.patch.object(journal, "save", save), mock.patch.object(journal, "open", write, create=True):
-                    s = self.say("say one two three")
-                    self.until(lambda: self.c.book.meta.get(s) and self.c.book.meta[s]["state"] == "idle" and self.c.book.meta[s]["last"] > 2)
-                    time.sleep(0.3)
-                    self.assertEqual([o["id"] for o in hub.of(self.brain).machines[self.machine]["orders"]] != [], True)  # the server keeps it so long
-                    held.clear()
-                    self.say("say four", s)
-                    found = self.ended(s, 2)
-                self.assertEqual([e["t"] for e in found if e["t"] in ("user", "end")], ["user", "end"] * 2)
-                self.assertEqual(self.text(found).split(), ["one", "two", "three", "four"])
-                self.until(lambda: not hub.of(self.brain).machines[self.machine]["orders"])
-                self.end()
-                self.assertEqual(journal.Journal(self.brain).read(s), self.c.book.read(s))
+            def write(path, mode="r", *a, **k):
+                if held.is_set() and what == "jsonl" and "a" in mode:
+                    raise OSError(28, "disk full")
+                return real["open"](path, mode, *a, **k)
+            with mock.patch.object(journal, "save", save), mock.patch.object(journal, "open", write, create=True):
+                s = self.say("say one two three")
+                self.until(lambda: self.c.book.meta.get(s) and self.c.book.meta[s]["state"] == "idle" and self.c.book.meta[s]["last"] > 2)
+                time.sleep(0.3)
+                self.assertEqual([o["id"] for o in hub.of(self.brain).machines[self.machine]["orders"]] != [], True)  # the server keeps it so long
+                held.clear()
+                self.say("say four", s)
+                found = self.ended(s, 2)
+            self.assertEqual([e["t"] for e in found if e["t"] in ("user", "end")], ["user", "end"] * 2)
+            self.assertEqual(self.text(found).split(), ["one", "two", "three", "four"])
+            self.until(lambda: not hub.of(self.brain).machines[self.machine]["orders"])
+            self.end()
+            self.assertEqual(journal.Journal(self.brain).read(s), self.c.book.read(s))
 
     def testHalfAnEmojiInAnOldSession(self):
         self.run_()

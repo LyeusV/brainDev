@@ -8,6 +8,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from tests import ready
 from tests import helpers  # noqa: F401
 
 from memory import cardReminder, cards  # noqa: E402
@@ -419,8 +420,7 @@ class TestArchiveBeforeStart(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        r = helpers.run("init", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stderr)
+        ready.brain(self.brain)
 
     def tearDown(self):
         self.tmp.cleanup()

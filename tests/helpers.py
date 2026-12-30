@@ -27,3 +27,21 @@ def run(*args, data=None, input=None, cwd=None):
     env = {**os.environ, "LOCALAPPDATA": data or DATA.name}
     return subprocess.run([sys.executable, str(BRAIN), *args], capture_output=True, text=True,
                           encoding="utf-8", env=env, input=input, cwd=cwd)
+
+
+def _sharedConsole():
+    """brain starts git and its other programs with CREATE_NO_WINDOW, so that no window shows. Windows then makes a hidden console for each,
+    which takes as long as git itself. A test that has a console lets them use that one: nothing shows either."""
+    import ctypes
+    no = subprocess.CREATE_NO_WINDOW
+    if not ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_uint * 1)(), 1):
+        return
+    real = subprocess.Popen.__init__
+
+    def init(self, *args, creationflags=0, **kw):
+        real(self, *args, creationflags=creationflags & ~no if creationflags == no else creationflags, **kw)
+    subprocess.Popen.__init__ = init
+
+
+if os.name == "nt" and not os.environ.get("BRAIN_TESTS_OWN_CONSOLE"):
+    _sharedConsole()

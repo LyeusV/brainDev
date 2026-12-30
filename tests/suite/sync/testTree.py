@@ -12,7 +12,7 @@ from unittest import mock
 
 from tests import helpers
 from tests.suite.sync.testMerge import Two
-from tests.suite.sync.testSync import git, read, write
+from tests.suite.sync.testSync import git, read, setMachine, write
 
 from sync import guard, sync, tree
 
@@ -724,9 +724,17 @@ class TestLossBrake(Two):
                 self.assertEqual([(x / logo).read_bytes() for x in (self.a, self.b)], [self.LOGO] * 2)
 
     def testPicturesBrokenByAnOlderVersionAreMended(self):
+        self.olderVersion("text eol=lf")
+
+    def testPicturesBrokenByAnOlderVersionAreMendedCrlf(self):
+        self.olderVersion("text eol=crlf")
+
+    def testPicturesBrokenByAnOlderVersionAreMendedOnlyEol(self):
+        self.olderVersion("eol=crlf")
+
+    def olderVersion(self, rule):
         rules = [m / ".git" / tree.ATTRIBUTES for m in (self.a, self.b)]
-        cases = [(rule, first) for rule in ("text eol=lf", "text eol=crlf", "eol=crlf") for first in (self.a, self.b)]
-        for n, (rule, first) in enumerate(cases):  # first: the machine updated first
+        for n, first in enumerate((self.a, self.b)):  # the machine updated first
             with self.subTest(rule=rule, first=first.name):
                 for f in rules:
                     f.write_bytes(b"# mine")
@@ -757,9 +765,19 @@ class TestLossBrake(Two):
 
     @unittest.skipUnless(os.name == "nt", "Windows only: a file nobody else may read")
     def testAPictureHeldOpenIsMendedLater(self):
+        self.heldOpen("text eol=lf", (0, self.a), (0, self.b))
+
+    @unittest.skipUnless(os.name == "nt", "Windows only: a file nobody else may read")
+    def testAPictureHeldOpenIsMendedLaterCrlf(self):
+        self.heldOpen("text eol=crlf", (0, self.a), (0, self.b), (1, self.b))
+
+    @unittest.skipUnless(os.name == "nt", "Windows only: a file nobody else may read")
+    def testAPictureHeldOpenIsMendedLaterOnlyEol(self):
+        self.heldOpen("eol=crlf", (0, self.a), (0, self.b))
+
+    def heldOpen(self, rule, *cases):
         """Whoever holds it, and on whichever machine: the other pictures travel whole meanwhile, and this one after it."""
-        cases = [(rule, 0, here) for rule in ("text eol=lf", "text eol=crlf", "eol=crlf") for here in (self.a, self.b)] + [("text eol=crlf", 1, self.b)]
-        for n, (rule, share, here) in enumerate(cases):
+        for n, (share, here) in enumerate(cases):
             with self.subTest(rule=rule, share=share, here=here.name):
                 self.asBefore()
                 logo, open_ = f"resources/{n}/logo.png", f"resources/{n}/open.png"
@@ -804,7 +822,7 @@ class TestLossBrake(Two):
                 new = Path(self.tmp.name) / f"new{n}"
                 git(self.tmp.name, "-c", "core.autocrlf=false", "clone", "-q", str(self.remote), str(new))
                 self.assertNotEqual((new / logo).read_bytes(), self.LOGO)
-                self.setMachine(new, "pc")
+                setMachine(new, "pc")
                 sync.turnOn(new)
                 sync.syncNow(new)
                 sync.syncNow(self.a)

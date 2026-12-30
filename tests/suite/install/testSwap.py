@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import DATA, run
 
 from core import fsUtil, paths  # noqa: E402
@@ -183,7 +184,13 @@ class TestEveryStep(unittest.TestCase):
                 after(ended)
         self.fail("no end")
 
-    def testUpdateKilledOrLockedAtEveryStep(self):
+    def testUpdateKilledAtEveryStep(self):
+        self.updateAtEveryStep(killed=True)
+
+    def testUpdateLockedAtEveryStep(self):
+        self.updateAtEveryStep(killed=False)
+
+    def updateAtEveryStep(self, killed):
         fresh = self.make("2.0.0")
         updated = self.make("1.0.0", "2.0.0")
         self.assertEqual(differ(updated, fresh), [])
@@ -201,8 +208,7 @@ class TestEveryStep(unittest.TestCase):
             self.assertIsNone(update.unfinished(self.brain))
             for b in update.backups(self.brain):  # no backup holds a mix
                 self.assertEqual(differ(tree(b), before), [])
-        for killed in (True, False):
-            self.everyStep(again, lambda: self.deploy("2.0.0"), after, killed)
+        self.everyStep(again, lambda: self.deploy("2.0.0"), after, killed)
 
     def testBlockedAfterAKillIsStillAMix(self):
         """The try that repairs it is stopped by an open file: brain still knows that its files are of two versions."""
@@ -225,7 +231,13 @@ class TestEveryStep(unittest.TestCase):
             for b in update.backups(self.brain):
                 self.assertEqual(differ(tree(b), before), [])
 
-    def testRollbackOfEverythingKilledOrLockedAtEveryStep(self):  # B5
+    def testRollbackOfEverythingKilledAtEveryStep(self):  # B5
+        self.rollbackAtEveryStep(killed=True)
+
+    def testRollbackOfEverythingLockedAtEveryStep(self):
+        self.rollbackAtEveryStep(killed=False)
+
+    def rollbackAtEveryStep(self, killed):
         old = self.make("1.0.0")
         self.make("1.0.0", "2.0.0")
         (self.brain / "notes" / "later.md").write_text("later")
@@ -260,8 +272,7 @@ class TestEveryStep(unittest.TestCase):
                 self.assertIn("nothing was rolled back", str(ended.code))
                 left = [f for f in (self.brain / paths.ROLLING).rglob("*") if f.is_file()]
                 self.assertLessEqual(len(left), 3)  # only what is locked itself (a folder: what is in it); doctor --fix removes it
-        for killed in (True, False):
-            self.everyStep(again, lambda: rollback.rollback(self.brain, None, False, whole=True), after, killed)
+        self.everyStep(again, lambda: rollback.rollback(self.brain, None, False, whole=True), after, killed)
         again()
         rollback.rollback(self.brain, None, False, whole=True)
         self.assertEqual(differ(tree(self.brain), old), [])
@@ -294,7 +305,7 @@ class TestOpenFile(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.brain, self.data = self.root / "brain", str(self.root / "data")
-        self.cli("init", str(self.brain))
+        ready.brain(self.brain)
 
     def cli(self, *args):
         return run(*args, data=self.data)

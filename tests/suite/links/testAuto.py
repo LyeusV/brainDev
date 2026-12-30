@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import run
 
 from core import sections  # noqa: E402
@@ -41,7 +42,7 @@ class TestAuto(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         for topic, folder in (("pg", "knowledge"), ("garden", "areas/garden"), ("guitar", "resources")):
             for i in range(4):
                 write(self.brain, f"{folder}/{topic}{i}.md", body(topic, i))

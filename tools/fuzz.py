@@ -38,12 +38,15 @@ def main() -> int:
     a = p.parse_args()
     found = 0
     with ProcessPoolExecutor(a.j) as pool:
-        for kind in [a.kind] if a.kind else COUNTS:
-            seeds, start = range(a.first, a.first + (a.count or COUNTS[kind][a.quick])), time.monotonic()
-            bad = [(s, text) for s, text in zip(seeds, pool.map(case, [kind] * len(seeds), seeds, chunksize=1 if len(seeds) < 100 else 10)) if text]
+        kinds = [a.kind] if a.kind else sorted(COUNTS, key=lambda k: COUNTS[k][a.quick])  # few long cases first; all at once, so nobody waits at a kind's end
+        seeds = {kind: range(a.first, a.first + (a.count or COUNTS[kind][a.quick])) for kind in kinds}
+        start = time.monotonic()
+        runs = {kind: pool.map(case, [kind] * len(s), s, chunksize=1 if len(s) < 100 else 10) for kind, s in seeds.items()}
+        for kind in kinds:
+            bad = [(s, text) for s, text in zip(seeds[kind], runs[kind]) if text]
             for seed, text in bad[:3]:
                 print(f"--- {kind} {seed} (again: python tools/fuzz.py {kind} {seed} 1)\n{text}\n")
-            print(f"{kind}: {len(bad)} of {len(seeds)} cases went wrong, {time.monotonic() - start:.0f} s", flush=True)
+            print(f"{kind}: {len(bad)} of {len(seeds[kind])} cases went wrong, all done after {time.monotonic() - start:.0f} s", flush=True)
             found += len(bad)
     return 1 if found else 0
 

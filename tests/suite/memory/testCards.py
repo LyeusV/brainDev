@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from contextlib import redirect_stdout
 from unittest import mock
+from tests import ready
 from tests.helpers import run
 
 from context import build as context  # noqa: E402
@@ -464,7 +465,7 @@ class TestArchive(unittest.TestCase):
 
     def testCli(self):
         brain = Path(self.tmp.name) / "b"
-        self.assertEqual(run("init", str(brain)).returncode, 0)
+        ready.brain(brain)
         for i, c in enumerate((card("2026-12-13", "x"), card("2026-12-12", "y"), card("2026-11-01", "far"))):
             (brain / "lastSessions" / f"session-{c[3:13]}-1000-claude-0000000{i}.md").write_text(c, encoding="utf-8")
         before = {p: p.read_bytes() for p in brain.rglob("*") if p.is_file()}
@@ -520,7 +521,7 @@ class TestSessionId(unittest.TestCase):
     def testHookPrintsSession(self):
         with tempfile.TemporaryDirectory() as t:
             brain, data = Path(t) / "brain", str(Path(t) / "data")
-            self.assertEqual(run("init", str(brain), data=data).returncode, 0)
+            ready.brain(brain)
             env = {**os.environ, "LOCALAPPDATA": data}
             env.pop("BRAIN_SKIP", None)
             r = subprocess.run([sys.executable, "-I", str(brain / ".brain" / "hooks" / "sessionStart.py")], cwd=brain,

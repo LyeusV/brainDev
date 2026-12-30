@@ -19,6 +19,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import DATA, RUNTIME, run
 
 ROOT = RUNTIME.parent
@@ -47,8 +48,7 @@ class Brain(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        r = run("init", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stderr)
+        ready.brain(self.brain)
         self.store = Store(self.brain, clock=lambda: NOW)
 
     def tearDown(self):

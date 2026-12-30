@@ -12,6 +12,7 @@ import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import BRAIN, ROOT, run
 
 
@@ -30,7 +31,7 @@ class TestUpdate(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.brain = self.root / "brain"
         self.data = str(self.root / "data")
-        run("init", str(self.brain), data=self.data)
+        ready.brain(self.brain)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -522,7 +523,7 @@ class TestTrialSafety(unittest.TestCase):
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             brain, data = Path(tmp) / "brain", str(Path(tmp) / "data")
-            run("init", str(brain), data=data)
+            ready.brain(brain)
             subprocess.run(["git", "init", "-q", str(brain)], check=True)
             (brain / "AGENTS.md").write_text("old")
             script = ("import sys; from pathlib import Path; from sync import service; from install import deploy\n"

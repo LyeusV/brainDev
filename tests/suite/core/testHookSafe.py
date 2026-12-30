@@ -12,6 +12,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import ROOT, run
 
 import host  # noqa: E402
@@ -30,7 +31,7 @@ class TestHookProcess(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.brain = Path(cls.tmp.name) / "brain"
         cls.data = Path(cls.tmp.name) / "data"
-        run("init", str(cls.brain), data=str(cls.data))
+        ready.brain(cls.brain)
 
     @classmethod
     def tearDownClass(cls):

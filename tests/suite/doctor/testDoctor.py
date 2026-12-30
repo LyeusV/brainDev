@@ -9,6 +9,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import run
 
 
@@ -22,7 +23,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.brain = self.root / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         linkTool.LINKS_FILE = self.root / "links.json"
 
     def tearDown(self):

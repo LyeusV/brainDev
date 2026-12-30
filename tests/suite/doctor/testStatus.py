@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import run
 
 from core import names  # noqa: E402
@@ -17,7 +18,7 @@ class TestStatus(unittest.TestCase):
     def testLines(self):
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp) / "brain"
-            run("init", str(brain))
+            ready.brain(brain)
             today, before = date.today(), date.today() - timedelta(days=1)
             (brain / names.dayRel("plans", f"{today}")).write_text("## Plan\n- [ ] a\n- [x] b\n", encoding="utf-8")
             (brain / names.dayRel("plans", f"{before}")).write_text("## Plan\n- [ ] old\n", encoding="utf-8")

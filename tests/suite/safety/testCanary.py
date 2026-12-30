@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests import ready
 from tests.helpers import ROOT, run
 
 MARK = "zzCanaryQ7x9Kd2"
@@ -18,7 +19,7 @@ class TestCanary(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.brain = Path(cls.tmp.name) / "brain"
         cls.data = Path(cls.tmp.name) / "data"
-        run("init", str(cls.brain), data=str(cls.data))
+        ready.brain(cls.brain)
         (cls.brain / "private").mkdir(exist_ok=True)
         (cls.brain / "private" / "secretNote.md").write_text(f"# {MARK}\n- {MARK}\n", encoding="utf-8")
         stamp = cls.brain / "trash" / "2026-12-01_1000" / "notes"

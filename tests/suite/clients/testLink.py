@@ -10,6 +10,7 @@ import unittest
 import unittest.mock
 from datetime import date, datetime
 from pathlib import Path
+from tests import ready
 from tests.helpers import ROOT, run
 
 from clients import agents as agentsModule, hookFile, link  # noqa: E402
@@ -115,7 +116,7 @@ class TestLink(unittest.TestCase):
 
     def testUnlinkCliArchive(self):
         brain = Path(self.tmp.name) / "b"
-        self.assertEqual(run("init", str(brain)).returncode, 0)
+        ready.brain(brain)
         (brain / "projects" / "myApp").mkdir()
         (brain / "projects" / "myApp" / "myApp.md").write_text("# myApp\n")
         self.assertEqual(run("link", str(self.project), "--brain", str(brain)).returncode, 0)
@@ -129,7 +130,7 @@ class TestLink(unittest.TestCase):
     def testUnlinkByTheProjectsName(self):
         """What the instructions tell the agent: `brain unlink <name> --archive`, from any folder."""
         brain = Path(self.tmp.name) / "b"
-        self.assertEqual(run("init", str(brain)).returncode, 0)
+        ready.brain(brain)
         other = Path(self.tmp.name) / "other" / "myApp"
         other.mkdir(parents=True)
         (self.project / "myApp").mkdir()  # the package folder of the same name is not what is linked

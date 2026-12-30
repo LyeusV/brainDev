@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import RUNTIME, run
 
 from clients import link as linkTool  # noqa: E402
@@ -20,7 +21,7 @@ class TestShipAndStaleHooks(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.brain = self.root / "brain"
         self.data = str(self.root / "data")
-        run("init", str(self.brain), data=self.data)
+        ready.brain(self.brain)
 
     def tearDown(self):
         self.tmp.cleanup()

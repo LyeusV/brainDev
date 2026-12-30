@@ -10,6 +10,7 @@ import time
 import os
 import unittest
 from pathlib import Path
+from tests import ready
 from tests.helpers import run
 
 
@@ -41,7 +42,7 @@ class TestSecretScan(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         doctor.LINKS_FILE = Path(self.tmp.name) / "links.json"
 
     def tearDown(self):
@@ -230,7 +231,7 @@ class TestSecretScan(unittest.TestCase):
                              (f'echo "run brain capture {FAKE_GH}"', brain)]:
             self.assertFalse(secretScan.writesIntoBrain(command, str(cwd), self.brain.resolve()), command)
 
-    def testScanIsLinear(self):  # review 6 bug 11: quadratic regexes stalled the hook on long runs
+    def linear(self, nth):  # review 6 bug 11: quadratic regexes stalled the hook on long runs
         import base64
         import time
         cases = ["-" * 400_000, "." * 400_000, "a." * 200_000, "token=" * 70_000, "eyJ-" * 100_000, "sk-" * 130_000,
@@ -239,7 +240,7 @@ class TestSecretScan(unittest.TestCase):
                  "curl -u " * 40_000, "mysql -p" * 40_000, "api_key" * 50_000, "a_pass" * 60_000, "sig=?" * 70_000,
                  "| password " * 40_000, "**password" * 40_000, "|-" * 200_000, "password (" * 40_000, "password|\n|-|\n|x|\n" * 20_000,
                  "data:image/png;base64," + base64.urlsafe_b64encode(bytes(range(256)) * 1200).decode()]
-        for text in cases:
+        for text in cases[nth::3]:
             best = 9.0
             for _ in range(3):  # CPU time, best of 3: a busy machine must not fail it, a quadratic regex still does
                 start = time.process_time()
@@ -248,6 +249,17 @@ class TestSecretScan(unittest.TestCase):
                 if best < 5:
                     break
             self.assertLess(best, 5, text[:12])
+
+    def testScanIsLinear(self):
+        self.linear(0)
+
+    def testScanIsLinearSecondThird(self):
+        self.linear(1)
+
+    def testScanIsLinearLastThird(self):
+        self.linear(2)
+
+    def testATokenInALongText(self):
         self.assertEqual(secretScan.scan("x" * 5000 + f" {FAKE_GH} " + "y" * 5000), ["GitHub token"])
         cut = secretScan.CHUNK - 10  # a token across the first piece's end is still found whole in the next one
         self.assertEqual(secretScan.scan(" " * cut + FAKE_GH + " " * secretScan.CHUNK), ["GitHub token"])

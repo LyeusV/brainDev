@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import RUNTIME, run
 
 from context import build as context, recall  # noqa: E402
@@ -26,7 +27,7 @@ class TestRecall(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.brain = root / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         write(self.brain, "projects/shop/shop.md", "# Shop\n\nPgBouncer transaction mode chosen for Postgres pooling.\n")
         write(self.brain, "knowledge/kafka.md", "# Kafka\n\nKafka consumer groups and partition rebalancing.\n")
         write(self.brain, "private/pg.md", "# Pg\n\nPgBouncer transaction pooling Postgres secret plan.\n")

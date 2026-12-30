@@ -191,13 +191,33 @@ class Days:
 
 
 class TestFuzz(unittest.TestCase):
-    def testRandomDays(self):
-        for seed in SEEDS:
+    """The seeds in six tests, so that they can run at once."""
+
+    def days(self, nth):
+        for seed in SEEDS[nth::6]:
             with self.subTest(seed=seed), tempfile.TemporaryDirectory() as tmp:
                 days = Days(Path(tmp), seed)
                 for _ in range(STEPS):
                     days.step()
                 self.assertEqual(days.problems(), [], "\n".join(map(str, days.log)))
+
+    def testRandomDaysA(self):
+        self.days(0)
+
+    def testRandomDaysB(self):
+        self.days(1)
+
+    def testRandomDaysC(self):
+        self.days(2)
+
+    def testRandomDaysD(self):
+        self.days(3)
+
+    def testRandomDaysE(self):
+        self.days(4)
+
+    def testRandomDaysF(self):
+        self.days(5)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
+from tests import ready
 from tests.helpers import run
 
 from context import build  # noqa: E402
@@ -21,7 +22,7 @@ class TestTasks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         (self.brain / "projects" / "shop").mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):

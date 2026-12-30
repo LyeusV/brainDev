@@ -9,6 +9,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import run
 
 from search import index  # noqa: E402
@@ -26,7 +27,7 @@ class TestIndex(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         write(self.brain, "projects/shop/shop.md", "---\ntags: [web]\n---\n# Shop\n\nPgBouncer transaction mode was "
               "decided for PostgreSQL connection pooling (ADR-0042).\n")
         write(self.brain, "knowledge/poolingNotes.md", "# Pooling\n\nConnections to databases are pooled.\n")

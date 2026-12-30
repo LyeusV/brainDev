@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests import ready
 from tests.helpers import BRAIN, run
 
 
@@ -15,7 +16,7 @@ class TestCp1252(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.brain = Path(cls.tmp.name) / "brain"
         cls.data = Path(cls.tmp.name) / "data"
-        run("init", str(cls.brain), data=str(cls.data))
+        ready.brain(cls.brain)
         m = cls.brain / "memory"
         (m / "profile.md").write_text("# Profile\n- Türkçe: ğüşiöçİ ı Ğ\n- name: Lye\n- dev\n- likes order\n", encoding="utf-8")
         (cls.brain / "lastSessions" / "session-2026-12-12-1000-claude-abcd1234.md").write_text(

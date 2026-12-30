@@ -8,6 +8,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import run
 
 
@@ -19,7 +20,7 @@ class TestTrash(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         self.note = self.brain / "resources" / "topic" / "a.md"
         self.note.parent.mkdir()
         self.note.write_text(encoding="utf-8", data="a")

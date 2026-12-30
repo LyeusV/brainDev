@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import run
 from core import settings
 from context import build
@@ -14,8 +15,7 @@ class TestSettings(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.brain = Path(self.tmp.name) / "brain"
-        r = run("init", str(self.brain))
-        self.assertEqual(r.returncode, 0, r.stderr)
+        ready.brain(self.brain)
 
     def tearDown(self):
         self.tmp.cleanup()

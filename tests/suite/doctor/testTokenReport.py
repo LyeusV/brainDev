@@ -7,6 +7,7 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import run
 
 from doctor import tokenReport  # noqa: E402
@@ -23,7 +24,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.brain = self.root / "brain"
-        run("init", str(self.brain))
+        ready.brain(self.brain)
         self.links = self.root / "links.json"
         self.claude = self.root / "claudeConfig"
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.claude)})

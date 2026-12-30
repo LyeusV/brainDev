@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from tests import ready
 from tests.helpers import run
 
 from core import hookSafe  # noqa: E402
@@ -164,7 +165,7 @@ class TestHookProcess(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.brain = Path(cls.tmp.name) / "brain"
         cls.data = Path(cls.tmp.name) / "data"
-        run("init", str(cls.brain), data=str(cls.data))
+        ready.brain(cls.brain)
 
     @classmethod
     def tearDownClass(cls):

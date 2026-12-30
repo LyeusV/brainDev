@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import ROOT, run
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -49,7 +50,7 @@ class TestUpdateCheck(unittest.TestCase):
 
     def testBrainFromBeforeTheFirstReleaseIsRefused(self):
         target = self.root / "brain"
-        self.assertEqual(run("init", str(target), data=str(self.root / "data")).returncode, 0)
+        ready.brain(target)
         meta = manifest.path(target)
         data = json.loads(meta.read_text(encoding="utf-8"))
         data["format"] = manifest.FORMAT - 1

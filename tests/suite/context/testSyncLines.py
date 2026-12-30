@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import run
 
 from context import build  # noqa: E402
@@ -13,7 +14,7 @@ class TestSyncLines(unittest.TestCase):
     def testNeverCut(self):
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp) / "brain"
-            run("init", str(brain))
+            ready.brain(brain)
             (brain / "memory" / "rules.md").write_text("".join("- " + "\u015f" * 90 + f" {n}\n" for n in range(60)), encoding="utf-8")
             line = "brain sync: the last 3 turns failed"
             for agent in ("claude", "codex", "antigravity"):

@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
-from tests import helpers  # noqa: F401
+from tests import helpers, ready  # noqa: F401
 
 from clients import agents  # noqa: E402
 from sync import drive, git as git_, hooks, oldRebase, service, sync  # noqa: E402
@@ -37,24 +37,36 @@ def read(brain: Path, rel: str) -> str:
     return (brain / rel).read_bytes().decode("utf-8")
 
 
+def twoMachines(root: Path) -> None:
+    """pc (the first machine, with a few notes) and server (its clone), sync on in both, over remote.git."""
+    remote, a, b = root / "remote.git", root / "pc", root / "server"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    write(a, "AGENTS.md", "# brain\n")
+    write(a, "memory/profile.md", "# Profile\nname: test\n")
+    write(a, "diary/diary-2026-12-16.md", "# 2026-12-16\n")
+    write(a, ".claude/settings.json", "{}\n")  # machine-local: never synced
+    setMachine(a, "pc")
+    sync.init(a, str(remote))
+    subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(remote), str(b)], check=True)
+    setMachine(b, "server")
+    sync.turnOn(b)
+
+
+def setMachine(brain: Path, name: str) -> None:
+    cfg = sync.config(brain)
+    cfg["machine"] = name
+    sync.saveConfig(brain, cfg)
+
+
 class SyncCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.remote = root / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
-        self.a = root / "pc"
-        self.a.mkdir()
-        write(self.a, "AGENTS.md", "# brain\n")
-        write(self.a, "memory/profile.md", "# Profile\nname: test\n")
-        write(self.a, "diary/diary-2026-12-16.md", "# 2026-12-16\n")
-        write(self.a, ".claude/settings.json", "{}\n")  # machine-local: never synced
-        self.setMachine(self.a, "pc")
-        sync.init(self.a, str(self.remote))
-        self.b = root / "server"
-        subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "-q", str(self.remote), str(self.b)], check=True)
-        self.setMachine(self.b, "server")
-        sync.turnOn(self.b)
+        self.remote, self.a, self.b = root / "remote.git", root / "pc", root / "server"
+        made = ready.copy(ready.first("twoMachines", twoMachines), root)
+        for brain in (self.a, self.b):  # switched on just now, not when the copied one was made
+            state = sync.state(brain)
+            sync.updateState(brain, **{k: v + time.time() - made["at"] for k, v in state.items() if isinstance(v, float)})
         # "code" (a new version came) starts within a turn: a process of its own waits for that turn's end, here it would wait for itself
         self.detach = mock.patch.object(hooks, "background", side_effect=lambda brain, what: None if what == "code" else hooks.runBackground(brain, what))
         self.detach.start()
@@ -62,11 +74,6 @@ class SyncCase(unittest.TestCase):
     def tearDown(self):
         self.detach.stop()
         self.tmp.cleanup()
-
-    def setMachine(self, brain: Path, name: str) -> None:
-        cfg = sync.config(brain)
-        cfg["machine"] = name
-        sync.saveConfig(brain, cfg)
 
     def remoteLog(self) -> list[str]:
         return git(self.remote, "log", "--format=%an %s", "main").splitlines()
@@ -1268,7 +1275,7 @@ class TestRealHooks(unittest.TestCase):
             root = Path(tmp)
             remote, a, b = root / "remote.git", root / "pc", root / "server"
             subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
-            self.assertEqual(helpers.run("init", str(a)).returncode, 0)
+            ready.brain(a)
             out = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "init", str(remote)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
@@ -1320,7 +1327,7 @@ class TestRealService(unittest.TestCase):
             root = Path(tmp)
             remote, a = root / "remote.git", root / "pc"
             subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
-            self.assertEqual(helpers.run("init", str(a)).returncode, 0)
+            ready.brain(a)
             out = subprocess.run([sys.executable, str(a / ".brain/brain.py"), "sync", "init", str(remote)],
                                  capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)

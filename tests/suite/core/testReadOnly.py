@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from tests import ready
 from tests.helpers import ROOT, run
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -29,7 +30,7 @@ class TestReadOnlyCommands(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.brain = Path(cls.tmp.name) / "brain"
         cls.data = Path(cls.tmp.name) / "data"
-        run("init", str(cls.brain), data=str(cls.data))
+        ready.brain(cls.brain)
         card = "## 2026-11-01 10:00 · old topic · abcd1234\n- did x\n**Open:** call bank\n\n"
         (cls.brain / "lastSessions" / "session-2026-11-01-1000-claude-abcd1234.md").write_text(card, encoding="utf-8")  # due
         (cls.brain / "trash" / "2026-12-01_1000").mkdir(parents=True)

@@ -8,6 +8,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+from tests import ready
 from tests.helpers import run
 
 from core.sections import BLOCKS, appendTo, blockStart, closed, fences, section, withoutCode  # noqa: E402
@@ -70,7 +71,7 @@ class TestArchiveThenLinks(unittest.TestCase):
     def testCardAndDecisionSurviveTheNextPass(self):
         with tempfile.TemporaryDirectory() as t:
             brain = Path(t) / "brain"
-            run("init", str(brain))
+            ready.brain(brain)
             day = brain / "diary" / "diary-2026-12-04.md"
             day.write_bytes(f"# 2026-12-04\n\n## Sessions\n### 09:00 · old · abcd0001\n- a\n\n{BLOCK}".encode())
             note = brain / "projects" / "shop" / "shop.md"
