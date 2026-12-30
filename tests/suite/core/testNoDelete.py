@@ -43,6 +43,7 @@ ALLOW = {
     "install/pathSetup.py": (3, "its own ~/.local/bin/brain symlink (brain path off, Linux/macOS), its own brain.exe (Windows; also by a "
                                 "helper once it has ended)"),
     "web/control.py": (3, "its own running.json, launch files and empty state folders in %LOCALAPPDATA%"),
+    "web/parts.py": (3, "the pieces of a file that is on its way, in %LOCALAPPDATA%: in its place now, wrong ones, or two weeks old"),
     "web/once.py": (1, "its own list of answered requests in the old form, once it is written in the new one (%LOCALAPPDATA%)"),
     "core/features.py": (2, "its own two small files in %LOCALAPPDATA% that say which parts are on, once none is"),
     "devices/connect.py": (1, "brain connect off: its own file with the service token in %LOCALAPPDATA%"),

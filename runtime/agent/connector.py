@@ -282,6 +282,8 @@ class Connector:
     def aside(self) -> None:
         """`brain sessions` wants to open a session in a terminal: its work is stopped as from the page."""
         for f in (self.dir / journal.ASIDE).glob("*"):
+            if f.name.startswith(fsUtil.TEMP_PREFIX):  # it is just being written
+                continue
             if f.name in self.jobs:
                 self.do_stop({"session": f.name}, "")
             f.unlink(missing_ok=True)

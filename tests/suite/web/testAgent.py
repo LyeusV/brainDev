@@ -20,7 +20,7 @@ from unittest import mock
 
 from tests.helpers import DATA, ROOT, RUNTIME
 from tests.suite.web import testDevices as D
-from core import features, settings  # noqa: E402
+from core import features, fsUtil, settings  # noqa: E402
 from devices import codes, connect, p256, store  # noqa: E402
 from devices import panel as devicesPanel  # noqa: E402
 from agent import agy, claude, codex, connector, feature, folders, follow, give, hub, job, journal, orders, panel, rpc, service, sessions  # noqa: E402
@@ -221,6 +221,14 @@ class TestWork(Base):
         self.assertEqual(list((self.c.dir / journal.ASIDE).iterdir()), [])
         self.give("stop", session=b)
         self.ended(b)
+
+    def testAsideLeavesWhatIsBeingWritten(self):
+        self.run_()
+        half = self.c.dir / journal.ASIDE / f"{fsUtil.TEMP_PREFIX}x.tmp"
+        half.parent.mkdir(parents=True, exist_ok=True)
+        half.write_bytes(b"")
+        self.c.aside()  # and what the running one does by itself meanwhile
+        self.assertTrue(half.exists())
 
     def testStopAndGoOn(self):
         self.run_()
