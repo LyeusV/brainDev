@@ -23,6 +23,6 @@
 <style>
   .limits { grid-column: 1 / -1; display: grid; gap: 0.25rem; }
   .limits > div { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; }
-  .name { min-width: 3.2rem; } .bar { flex: 0 1 3rem; height: 0.35rem; border-radius: 1rem; background: var(--c-divider); overflow: hidden; }
+  .name { min-width: 3.2rem; } .bar { flex: 0 1 3rem; height: 0.35rem; border-radius: var(--cornerRound); background: var(--c-divider); overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--c-primary); } .bar i.much { background: var(--c-warning); }
 </style>

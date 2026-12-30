@@ -30,9 +30,9 @@
 </div>
 
 <style>
-  .given { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; width: fit-content; max-width: 100%; margin: 0.6rem 0; border: 1px solid var(--c-divider); border-radius: 12px; background: var(--c-bgAlt); padding: 0.5rem 0.7rem; }
+  .given { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; width: fit-content; max-width: 100%; margin: 0.6rem 0; border: 1px solid var(--c-divider); border-radius: var(--cornerL); background: var(--c-bgAlt); padding: 0.5rem 0.7rem; }
   svg { color: var(--c-textMuted); flex-shrink: 0; }
-  img { max-width: 100%; max-height: 14rem; border-radius: 8px; cursor: zoom-in; }
+  img { max-width: 100%; max-height: 14rem; border-radius: var(--cornerS); cursor: zoom-in; }
   .what { display: flex; flex-direction: column; flex: 1 1 8rem; min-width: 0; } .what b { font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
   .over b { color: var(--c-textMuted); }
   .do { display: flex; gap: 0.4rem; margin-left: auto; }

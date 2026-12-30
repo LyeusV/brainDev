@@ -105,7 +105,7 @@
   label > span:first-child, .field > span { font-size: 0.85rem; color: var(--c-textMuted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0.8rem; }
   .picks { display: flex; flex-wrap: wrap; gap: 0.35rem; } .pick { padding: 0.4rem 0.75rem; }
-  input[type="time"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--c-border); background: var(--c-bg); color: var(--c-text); color-scheme: dark light; }
+  input[type="time"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: var(--corner); border: 1px solid var(--c-border); background: var(--c-bg); color: var(--c-text); color-scheme: dark light; }
   textarea { line-height: 1.5; } .code { font-family: var(--font-mono, monospace); font-size: 0.88rem; }
   .check { display: flex; align-items: center; gap: 0.6rem; min-height: 2.2rem; overflow-wrap: anywhere; } .check input { flex: 0 0 auto; }
   details { margin-left: 1.9rem; } summary { cursor: pointer; padding: 0.2rem 0; color: var(--c-textMuted); }

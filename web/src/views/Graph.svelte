@@ -226,7 +226,7 @@
   .graph { display: flex; flex-direction: column; height: calc(100dvh - var(--top, 81px) - 1.5rem); }
   .stage {
     position: relative; flex: 1; min-height: 220px; border: 1px solid var(--c-border);
-    border-radius: 14px; background: var(--c-bgAlt); overflow: hidden; touch-action: none;
+    border-radius: var(--cornerXL); background: var(--c-bgAlt); overflow: hidden; touch-action: none;
   }
   .center { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
   .count { margin: 0.4rem 0 0; }

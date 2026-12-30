@@ -16,7 +16,7 @@
 
 <style>
   .line { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
-  .thumb { flex-shrink: 0; width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--c-border); cursor: zoom-in; }
+  .thumb { flex-shrink: 0; width: 44px; height: 44px; object-fit: cover; border-radius: var(--cornerS); border: 1px solid var(--c-border); cursor: zoom-in; }
   .noteLink { display: inline-grid; min-width: 0; max-width: 100%; }
   .name { font-weight: 600; color: var(--c-text); overflow-wrap: anywhere; }
   .folder { margin-left: 0.5rem; }

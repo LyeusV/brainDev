@@ -311,20 +311,20 @@
   }
   .top.hidden { transform: translateY(-100%); }
   .off { opacity: 0.5; } .side .state { margin-left: auto; font-weight: 400; }
-  .up { position: fixed; right: 1.1rem; bottom: calc(var(--bottomH, 0px) + 1rem); z-index: 16; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  .up { position: fixed; right: 1.1rem; bottom: calc(var(--bottomH, 0px) + 1rem); z-index: 16; width: 46px; height: 46px; display: grid; place-items: center; border-radius: var(--cornerL); cursor: pointer;
     background: var(--c-bgAlt); color: var(--c-text); border: 1px solid var(--c-border); box-shadow: 0 4px 16px var(--c-shadow); }
   .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--c-text); font-size: 1.02rem; }
   .brand b { font-weight: 600; }
   .name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signature { font-size: 0.74rem; color: var(--c-textMuted); letter-spacing: 0.02em; white-space: nowrap; padding: 0.35rem 0.2rem; }
   .signature:hover { color: var(--c-primaryText); }
-  .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: 8px; background: var(--c-surfaceStrong); position: relative; }
+  .logo { flex-shrink: 0; width: 26px; height: 26px; border-radius: var(--cornerS); background: var(--c-surfaceStrong); position: relative; }
   .logo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2.5px solid var(--c-accent); }
   .meta { margin-left: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menuBtn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 42px; }
   .side { padding: 1rem 0.7rem; border-right: 1px solid var(--c-divider); position: sticky; top: var(--headH, 57px); height: calc(100vh - var(--headH, 57px)); overflow-y: auto; }
   .side a {
-    display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: 10px; color: var(--c-textMuted);
+    display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.75rem; border-radius: var(--corner); color: var(--c-textMuted);
     font-weight: 500; margin-bottom: 2px; transition: background 0.15s, color 0.15s;
   }
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
@@ -339,7 +339,7 @@
   .scrim { display: none; }
   .toast {
     position: fixed; left: 50%; bottom: 1.4rem; transform: translateX(-50%); z-index: 70; width: max-content; max-width: min(92vw, 560px);
-    background: var(--c-surfaceStrong); color: var(--c-textOnStrong); padding: 0.7rem 1.1rem; border-radius: 12px;
+    background: var(--c-surfaceStrong); color: var(--c-textOnStrong); padding: 0.7rem 1.1rem; border-radius: var(--cornerL);
     box-shadow: 0 8px 28px var(--c-shadow); font-size: 0.92rem;
   }
   .toast.error { border-left: 4px solid var(--c-danger); }

@@ -45,7 +45,7 @@
     ".cm-line::selection, .cm-line ::selection": { color: "#fff !important" },
     ".cm-cursor": { borderLeftColor: "var(--c-primary)", borderLeftWidth: "2px" },
     ".cm-tooltip": { backgroundColor: "var(--c-bgAlt) !important", color: "var(--c-text) !important", border: "1px solid var(--c-border)",
-      borderRadius: "10px", boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)", overflow: "hidden" },
+      borderRadius: "var(--corner)", boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)", overflow: "hidden" },
     ".cm-tooltip-autocomplete > ul": { fontFamily: "inherit", maxHeight: "16rem" },
     ".cm-tooltip-autocomplete > ul > li": { padding: "0.45rem 0.8rem !important", color: "var(--c-text)" },
     ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--c-primarySoft) !important", color: "var(--c-primary) !important" },
@@ -268,12 +268,12 @@
   .slot { position: sticky; top: calc(var(--headH, 57px) + var(--barH, 0px) + 0.2rem); z-index: 3; margin-bottom: 0.5rem; }
   .slot.away { height: 0; margin: 0; }  /* the bar is at the keyboard: no empty strip where it was */
   .toolRow { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem; overflow-x: auto; overscroll-behavior-x: contain;
-    scrollbar-width: none; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: 12px;
+    scrollbar-width: none; min-height: var(--barH); box-sizing: border-box; padding: 0.3rem; border-radius: var(--cornerL);
     background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
   .toolRow.docked { position: fixed; left: 0; right: 0; border-radius: 0; border-width: 1px 0 0; z-index: 50;
     box-shadow: 0 4rem 0 var(--c-bgAlt);  /* some phones leave a strip between the page and the keyboard: the bar fills it */
     padding-left: max(0.3rem, env(safe-area-inset-left)); padding-right: max(0.3rem, env(safe-area-inset-right)); }
-  .toolRow button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 0.55rem; border: 1px solid transparent; border-radius: 8px;
+  .toolRow button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 0.55rem; border: 1px solid transparent; border-radius: var(--cornerS);
     background: transparent; color: var(--c-text); font: 600 0.9rem ui-monospace, Consolas, monospace; cursor: pointer;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
   .toolRow button:hover { background: var(--c-bg); border-color: var(--c-border); }

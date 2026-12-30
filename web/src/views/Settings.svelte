@@ -109,7 +109,7 @@
   .row { gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
   .lbl { min-width: 5.5rem; }
   .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }
-  .colors button { display: grid; gap: 0.35rem; justify-items: stretch; text-align: left; background: none; border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.45rem 0.55rem; cursor: pointer; font-size: 0.86rem; }
+  .colors button { display: grid; gap: 0.35rem; justify-items: stretch; text-align: left; background: none; border: 1px solid var(--c-divider); border-radius: var(--cornerL); padding: 0.45rem 0.55rem; cursor: pointer; font-size: 0.86rem; }
   .colors .on { border-color: var(--c-primary); box-shadow: 0 0 0 1px var(--c-primary); }
-  .show { display: flex; gap: 0.3rem; padding: 0.5rem; border: 1px solid; border-radius: 8px; } .show i { flex: 1; height: 0.8rem; border-radius: 4px; }
+  .show { display: flex; gap: 0.3rem; padding: 0.5rem; border: 1px solid; border-radius: var(--cornerS); } .show i { flex: 1; height: 0.8rem; border-radius: 4px; }
 </style>

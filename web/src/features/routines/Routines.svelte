@@ -123,8 +123,8 @@
   .what:hover strong { color: var(--c-primary); }
   .off .what strong { color: var(--c-textMuted); }
   .link { background: none; border: none; color: var(--c-primaryText); cursor: pointer; padding: 0.1rem 0; font: inherit; text-decoration: underline; }
-  .warn { color: var(--c-text); background: color-mix(in srgb, var(--c-warning) 16%, transparent); border-radius: 8px; padding: 0.35rem 0.6rem; }
-  .switch { flex: 0 0 auto; width: 2.9rem; height: 1.7rem; border-radius: 999px; border: 1px solid var(--c-border); background: var(--c-bg); padding: 0; position: relative; cursor: pointer; transition: background 0.15s; }
+  .warn { color: var(--c-text); background: color-mix(in srgb, var(--c-warning) 16%, transparent); border-radius: var(--cornerS); padding: 0.35rem 0.6rem; }
+  .switch { flex: 0 0 auto; width: 2.9rem; height: 1.7rem; border-radius: var(--cornerRound); border: 1px solid var(--c-border); background: var(--c-bg); padding: 0; position: relative; cursor: pointer; transition: background 0.15s; }
   .switch i { position: absolute; top: 3px; left: 3px; width: calc(1.7rem - 8px); height: calc(1.7rem - 8px); border-radius: 50%; background: var(--c-textMuted); transition: transform 0.15s; }
   .switch[aria-checked="true"] { background: var(--c-primary); border-color: var(--c-primary); }
   .switch[aria-checked="true"] i { transform: translateX(1.2rem); background: var(--c-onPrimary); }

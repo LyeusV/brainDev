@@ -207,15 +207,15 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .flow.gone { display: none; }
   .count { display: inline-flex; align-items: center; gap: 0.3rem; } .count.active { color: var(--c-primaryText); border-color: currentColor; }
   .big { font-size: 1.25rem; text-align: center; margin: 12vh 0 1.5rem; }
-  .hint { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.6rem 0.9rem; margin: 0.5rem 0; background: var(--c-bgAlt); }
+  .hint { border: 1px solid var(--c-divider); border-radius: var(--cornerL); padding: 0.6rem 0.9rem; margin: 0.5rem 0; background: var(--c-bgAlt); }
   .hint pre { overflow-x: auto; }
   .waits { opacity: 0.75; }
   .mine { margin: 0.8rem 0 0.8rem auto; max-width: 85%; width: fit-content; }
-  .mine .text { background: var(--c-primarySoft); border-radius: 14px; padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mine .text { background: var(--c-primarySoft); border-radius: var(--cornerXL); padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .link { background: none; border: none; color: var(--c-primaryText); cursor: pointer; padding: 0.2rem 0.3rem; text-decoration: underline; }
   .follows { overflow-anchor: none; }
   .edge { position: relative; height: 0; }  /* right above the text box, however high that is */
-  .toEnd { position: absolute; right: 0.4rem; bottom: 0.5rem; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; color: var(--c-textMuted);
+  .toEnd { position: absolute; right: 0.4rem; bottom: 0.5rem; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: var(--corner); cursor: pointer; color: var(--c-textMuted);
     border: 1px solid var(--c-divider); background: color-mix(in srgb, var(--c-bgAlt) 55%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: color 0.15s, background 0.15s; }
   .toEnd:hover, .toEnd:active { color: var(--c-text); background: color-mix(in srgb, var(--c-bgAlt) 85%, transparent); }
   .held { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; margin: 0.4rem 0; }

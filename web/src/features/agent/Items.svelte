@@ -59,7 +59,7 @@
 <style>
   .mine { margin: 0.8rem 0 0.8rem auto; max-width: 85%; width: fit-content; }
   .mine :global(.files) { justify-content: flex-end; margin-bottom: 0.3rem; }
-  .mine .text { background: var(--c-primarySoft); border-radius: 14px; padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mine .text { background: var(--c-primarySoft); border-radius: var(--cornerXL); padding: 0.55rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mine .small { text-align: right; font-size: 0.75rem; overflow-wrap: anywhere; }
   .md { margin: 0.6rem 0; }
   .tool { margin: 0.3rem 0; } .tool summary { color: var(--c-text); overflow-wrap: anywhere; }

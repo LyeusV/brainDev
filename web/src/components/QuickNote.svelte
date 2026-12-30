@@ -149,13 +149,13 @@
 <style>
   .backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(8, 6, 20, 0.45); display: grid; grid-template-columns: minmax(0, 1fr); place-items: start center;
     padding: clamp(0.5rem, 8vh, 6rem) 1rem 1rem; overflow-y: auto; }
-  .sheet { width: min(680px, 100%); background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: 16px;
+  .sheet { width: min(680px, 100%); background: var(--c-bgAlt); border: 1px solid var(--c-border); border-radius: var(--cornerXL);
     box-shadow: 0 24px 60px var(--c-shadow); padding: 0.8rem 1rem 0.6rem; display: flex; flex-direction: column; gap: 0.4rem;
     max-height: calc(100dvh - 2rem); min-height: min(22rem, calc(100dvh - 2rem)); }
   .topRow, .hint { flex-shrink: 0; }
   .sheet, .body, .topRow { min-width: 0; }  /* the editor's toolbar scrolls inside; it never widens the popup */
   .topRow { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-  .place select { width: auto; max-width: 14rem; padding: 0.3rem 0.6rem; border-radius: 999px; font-size: 0.85rem; background: var(--c-bg); }
+  .place select { width: auto; max-width: 14rem; padding: 0.3rem 0.6rem; border-radius: var(--cornerRound); font-size: 0.85rem; background: var(--c-bg); }
   .state.warn { color: var(--c-danger); }
   .body { flex: 1; min-height: 10rem; overflow: auto; display: flex; flex-direction: column; }
   .hint { margin: 0; }

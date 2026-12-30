@@ -164,11 +164,11 @@
   .pickFile:focus-within { outline: 2px solid var(--c-primary); outline-offset: 2px; }
   .chosen { list-style: none; margin: 0; padding: 0; }
   .heavy { margin: 0; }
-  .shot { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; border-radius: 8px; cursor: zoom-in; }
+  .shot { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; border-radius: var(--cornerS); cursor: zoom-in; }
   .chosen li { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; border-bottom: 1px solid var(--c-divider); overflow-wrap: anywhere; }
   .targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0.6rem; }
   .targets label { display: flex; gap: 0.5rem; align-items: center; padding: 0.65rem 0.8rem; border: 1px solid var(--c-border);
-    border-radius: 10px; cursor: pointer; font-size: 0.92rem; }
+    border-radius: var(--corner); cursor: pointer; font-size: 0.92rem; }
   .targets label.on { border-color: var(--c-primary); background: var(--c-primarySoft); }
   .targets input { accent-color: var(--c-primary); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 1rem; }

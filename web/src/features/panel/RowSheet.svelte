@@ -61,7 +61,7 @@
   form { display: flex; flex-direction: column; gap: 1rem; }
   label, .field { display: grid; gap: 0.3rem; }
   label > span, .field > span { font-size: 0.85rem; color: var(--c-textMuted); }
-  input[type="date"], input[type="time"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--c-border); background: var(--c-bg); }
+  input[type="date"], input[type="time"] { width: 100%; padding: 0.6rem 0.8rem; border-radius: var(--corner); border: 1px solid var(--c-border); background: var(--c-bg); }
   .two { align-items: flex-end; }
   .danger { align-self: flex-start; margin-top: 0.5rem; }
   .pick { padding: 0.4rem 0.8rem; }

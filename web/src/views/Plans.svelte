@@ -330,7 +330,7 @@
   .plansPage { max-width: 52rem; margin: 0 auto; }
   .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.8rem; align-content: start; }
 
-  .quick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 0.6rem; border-radius: 18px; background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
+  .quick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 0.6rem; border-radius: var(--cornerXL); background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
   .quick:focus-within { border-color: var(--c-primary); }
   .line { display: flex; gap: 0.5rem; align-items: center; }
   .what { flex: 1; min-width: 0; border: none !important; box-shadow: none !important; background: transparent !important; font-size: 1.05rem; }
@@ -342,7 +342,7 @@
   .head .iconBtn.on { color: var(--c-primary); background: var(--c-primarySoft); }
   .week { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.2rem; }
   .wd { position: relative; display: grid; justify-items: center; align-content: center; gap: 0.1rem; min-width: 0; min-height: 3.7rem; padding: 0.35rem 0; border: none;
-    border-radius: 12px; background: none; color: var(--c-text); font: inherit; cursor: pointer; }
+    border-radius: var(--cornerL); background: none; color: var(--c-text); font: inherit; cursor: pointer; }
   .wd:hover { background: var(--c-primarySoft); }
   .wdName { font-size: min(0.72rem, 3vw); color: var(--c-textMuted); max-width: 100%; overflow: hidden; }
   .wdNum { font-weight: 600; font-size: min(1.02rem, 4.4vw); line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -365,7 +365,7 @@
   .count { margin-left: auto; font-variant-numeric: tabular-nums; }
   .progress { height: 4px; border-radius: 4px; background: var(--c-primarySoft); overflow: hidden; margin: 0.4rem 0 0.3rem; }
   .progress span { display: block; height: 100%; border-radius: 4px; background: var(--c-primary); transition: width 0.25s; }
-  .late { padding: 0.8rem 1rem 0.3rem; border-radius: 18px; background: color-mix(in srgb, var(--c-warning) 12%, var(--c-bg)); }
+  .late { padding: 0.8rem 1rem 0.3rem; border-radius: var(--cornerXL); background: color-mix(in srgb, var(--c-warning) 12%, var(--c-bg)); }
   .rows { list-style: none; margin: 0; padding: 0; }
   .row { display: flex; align-items: flex-start; gap: 0.75rem; border-bottom: 1px solid var(--c-divider); }
   .row:last-child { border-bottom: none; }

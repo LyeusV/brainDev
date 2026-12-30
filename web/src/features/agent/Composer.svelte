@@ -212,14 +212,14 @@
 </div>
 
 <style>
-  .composer { position: relative; border: 1px solid var(--c-border); border-radius: 18px; padding: 0.35rem 0.4rem; background: var(--c-bgAlt); }
+  .composer { position: relative; border: 1px solid var(--c-border); border-radius: var(--cornerXL); padding: 0.35rem 0.4rem; background: var(--c-bgAlt); }
   .composer:focus-within { border-color: var(--c-primary); }
   .composer.danger { border-color: var(--c-danger); }
   p { margin: 0.1rem 0.4rem 0.3rem; }
   textarea { display: block; width: 100%; min-height: 0; border: none; background: none; resize: none; padding: 7px 0.6rem; line-height: 1.45; overflow-y: auto; }
   textarea:focus { box-shadow: none; }
   .near { display: flex; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; padding: 0.15rem 0.3rem 0.25rem; }
-  .chip { flex-shrink: 0; max-width: 80vw; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { flex-shrink: 0; max-width: 80vw; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: var(--cornerRound); padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chip:hover { border-color: var(--c-primary); }
   .with { padding: 0.2rem 0.3rem; }
   .line { display: flex; align-items: center; gap: 0.35rem; }
@@ -227,21 +227,21 @@
   .send { background: var(--c-primary); color: var(--c-onPrimary); } .send:hover { background: var(--c-primaryHover); }
   .stop { background: var(--c-primarySoft); color: var(--c-primaryText); }
   .round:disabled { opacity: 0.45; cursor: default; }
-  .set { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: none; border-radius: 999px; padding: 0.3rem 0.6rem; font-size: 0.82rem; color: var(--c-textMuted); cursor: pointer; }
+  .set { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: none; border-radius: var(--cornerRound); padding: 0.3rem 0.6rem; font-size: 0.82rem; color: var(--c-textMuted); cursor: pointer; }
   .set:hover { background: var(--c-primarySoft); color: var(--c-text); }
   @media (pointer: coarse) { .round { width: 44px; height: 44px; } .set { min-height: 44px; } }
   label { display: grid; gap: 0.15rem; min-width: 0; font-size: 0.75rem; color: var(--c-textMuted); }
   label select { padding: 0.35rem 0.5rem; font-size: 0.86rem; color: var(--c-text); text-overflow: ellipsis; }
   .danger .mode select { border-color: var(--c-danger); color: var(--c-danger); }
-  .sheet { position: absolute; z-index: 41; left: 0; bottom: calc(100% + 0.4rem); width: min(24rem, 100%); max-height: 60vh; overflow-y: auto; display: grid; gap: 0.6rem; padding: 0.9rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 16px; box-shadow: 0 8px 28px var(--c-shadow); }
+  .sheet { position: absolute; z-index: 41; left: 0; bottom: calc(100% + 0.4rem); width: min(24rem, 100%); max-height: 60vh; overflow-y: auto; display: grid; gap: 0.6rem; padding: 0.9rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: var(--cornerXL); box-shadow: 0 8px 28px var(--c-shadow); }
   .about { margin: 0; grid-column: 1 / -1; overflow-wrap: anywhere; }
   .scrim { position: fixed; inset: 0; z-index: 40; background: none; border: none; }
-  .commands { position: absolute; z-index: 41; left: 0; right: 0; bottom: calc(100% + 0.4rem); max-height: min(17rem, 40vh); overflow-y: auto; list-style: none; margin: 0; padding: 0.3rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: 0 8px 28px var(--c-shadow); }
-  .commands button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 9px; padding: 0.45rem 0.6rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .commands { position: absolute; z-index: 41; left: 0; right: 0; bottom: calc(100% + 0.4rem); max-height: min(17rem, 40vh); overflow-y: auto; list-style: none; margin: 0; padding: 0.3rem; background: var(--c-bg); border: 1px solid var(--c-border); border-radius: var(--cornerXL); box-shadow: 0 8px 28px var(--c-shadow); }
+  .commands button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--cornerS); padding: 0.45rem 0.6rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .commands .on, .commands button:hover { background: var(--c-primarySoft); }
   @media (max-width: 860px), (max-height: 560px) {
     .scrim { background: rgba(0, 0, 0, 0.3); }
-    .sheet { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 92vh; border-radius: 18px 18px 0 0; padding: 1.1rem 1rem 1.3rem; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
+    .sheet { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 92vh; border-radius: var(--cornerXL) var(--cornerXL) 0 0; padding: 1.1rem 1rem 1.3rem; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
     .sheet select { min-height: 44px; }
   }
 </style>

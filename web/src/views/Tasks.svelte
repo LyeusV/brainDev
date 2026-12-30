@@ -155,14 +155,14 @@
   .head { display: flex; align-items: baseline; gap: 0.7rem; }
   .head .iconBtn { align-self: center; }
   .help { margin: 0.1rem 0 1rem; max-width: 46rem; }
-  .quick { display: flex; gap: 0.5rem; align-items: center; max-width: 52rem; margin-bottom: 1.4rem; padding: 0.5rem 0.6rem; border-radius: 18px;
+  .quick { display: flex; gap: 0.5rem; align-items: center; max-width: 52rem; margin-bottom: 1.4rem; padding: 0.5rem 0.6rem; border-radius: var(--cornerXL);
     background: var(--c-bgAlt); border: 1px solid var(--c-divider); }
   .quick:focus-within { border-color: var(--c-primary); }
   .what { flex: 1; min-width: 0; border: none !important; box-shadow: none !important; background: transparent !important; font-size: 1.05rem; }
   .addBtn { flex: 0 0 auto; width: 2.6rem; height: 2.6rem; padding: 0; justify-content: center; border-radius: 50%; }
   .addBtn:disabled { background: var(--c-primarySoft); color: var(--c-primary); opacity: 1; }
   .board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.8rem; align-items: start; }
-  .col { --tone: var(--c-accent); min-width: 0; min-height: 12rem; padding: 0.8rem 0.7rem; border-radius: 16px; border: 1px solid var(--c-divider); }
+  .col { --tone: var(--c-accent); min-width: 0; min-height: 12rem; padding: 0.8rem 0.7rem; border-radius: var(--cornerXL); border: 1px solid var(--c-divider); }
   .col[data-status="active"] { --tone: var(--c-primary); }
   .col[data-status="waiting"] { --tone: var(--c-warning); }
   .col[data-status="breadOnly"] { --tone: var(--c-danger); }
@@ -171,7 +171,7 @@
   .col h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.95rem; }
   .about { margin: 0.1rem 0 0.6rem; font-size: 0.78rem; }
   .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--tone); }
-  .task { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0 0.7rem; margin-top: 0.45rem; border-radius: 14px; background: var(--c-bgAlt);
+  .task { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0 0.7rem; margin-top: 0.45rem; border-radius: var(--cornerXL); background: var(--c-bgAlt);
     border: 1px solid var(--c-divider); }
   .task > .tick { margin-top: 0.72rem; }
   .task[draggable="true"] { cursor: grab; }

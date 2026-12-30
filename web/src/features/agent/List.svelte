@@ -81,14 +81,14 @@
   input { flex: 1; min-width: 0; padding: 0.4rem 0.7rem; }
   .list > li { border: none; padding: 0; }
   h2 { margin: 0.5rem 0 0; }
-  .project { display: flex; align-items: center; gap: 0.35rem; width: 100%; min-height: 34px; padding: 0.25rem 0.6rem 0.25rem 0.3rem; border: none; border-radius: 8px; background: none; cursor: pointer;
+  .project { display: flex; align-items: center; gap: 0.35rem; width: 100%; min-height: 34px; padding: 0.25rem 0.6rem 0.25rem 0.3rem; border: none; border-radius: var(--cornerS); background: none; cursor: pointer;
     font-size: 0.8rem; font-weight: 600; text-align: left; }
   .project:disabled { cursor: default; } .project:not(:disabled):hover { background: var(--c-primarySoft); }
   .project svg { flex: 0 0 auto; color: var(--c-textMuted); transition: transform 0.15s; } .project svg.closed { transform: rotate(-90deg); }
   .project .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .project .dot { margin: 0; flex: 0 0 auto; } .many { font-weight: 400; font-size: 0.75rem; }
   @media (prefers-reduced-motion: reduce) { .project svg { transition: none; } }
-  .one { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 10px; padding: 0.5rem 0.6rem; cursor: pointer; }
+  .one { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--corner); padding: 0.5rem 0.6rem; cursor: pointer; }
   .one:hover, .one.on { background: var(--c-primarySoft); }
   .one .what { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .one .small { display: block; font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

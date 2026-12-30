@@ -1,4 +1,6 @@
 /* Layout and type. Colors come only from CSS variables set by src/lib/colors.ts (--c-*). */
+/* Corners: small things, buttons and fields, boxes in the page, cards and popups, pills. What is a circle says 50%. */
+:root { --cornerS: 8px; --corner: 10px; --cornerL: 12px; --cornerXL: 16px; --cornerRound: 999px; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overscroll-behavior-x: none; }  /* a swipe in the page is not the browser's Back */
 body {
@@ -16,7 +18,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 ::selection { background: #6E57E0; color: #fff; }  /* the same in every theme, as on lyeusv.com */
 
 .btn {
-  display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid transparent; border-radius: 10px;
+  display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid transparent; border-radius: var(--corner);
   padding: 0.45rem 0.95rem; background: var(--c-primary); color: var(--c-onPrimary); cursor: pointer;
   font-weight: 500; transition: background 0.15s, transform 0.05s; white-space: nowrap;
 }
@@ -26,20 +28,20 @@ a.btn:not(.ghost):hover { color: var(--c-onPrimary); }  /* not the colour of a l
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn.ghost { background: transparent; color: var(--c-text); border-color: var(--c-border); }
 .btn.ghost:hover { background: var(--c-primarySoft); }
-.btn.small { padding: 0.25rem 0.65rem; font-size: 0.85rem; border-radius: 8px; }
+.btn.small { padding: 0.25rem 0.65rem; font-size: 0.85rem; border-radius: var(--cornerS); }
 .btn.danger { background: transparent; color: var(--c-danger); border-color: var(--c-danger); }
-.iconBtn { background: none; border: none; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 8px; color: var(--c-textMuted); }
+.iconBtn { background: none; border: none; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: var(--cornerS); color: var(--c-textMuted); }
 .iconBtn:hover { background: var(--c-primarySoft); color: var(--c-text); }
 
 input[type="text"], input[type="search"], textarea, select {
-  width: 100%; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--c-border);
+  width: 100%; padding: 0.6rem 0.8rem; border-radius: var(--corner); border: 1px solid var(--c-border);
   background: var(--c-bg); outline: none; transition: border-color 0.15s, box-shadow 0.15s;
 }
 input:focus, textarea:focus, select:focus { border-color: var(--c-primary); box-shadow: 0 0 0 3px var(--c-primarySoft); }
 textarea { resize: vertical; min-height: 7rem; }
 
 .card {
-  background: var(--c-bgAlt); border: 1px solid var(--c-divider); border-radius: 16px; padding: 1rem 1.1rem;
+  background: var(--c-bgAlt); border: 1px solid var(--c-divider); border-radius: var(--cornerXL); padding: 1rem 1.1rem;
   margin-bottom: 1rem; box-shadow: 0 1px 2px var(--c-shadow);
 }
 .card.strong { background: var(--c-surfaceStrong); color: var(--c-textOnStrong); border-color: transparent; }
@@ -59,7 +61,7 @@ textarea { resize: vertical; min-height: 7rem; }
 .list > li { padding: 0.55rem 0; border-bottom: 1px solid var(--c-divider); }
 .list > li:last-child { border-bottom: none; }
 .tag {
-  display: inline-block; font-size: 0.74rem; padding: 0.08rem 0.55rem; border-radius: 999px; white-space: nowrap;
+  display: inline-block; font-size: 0.74rem; padding: 0.08rem 0.55rem; border-radius: var(--cornerRound); white-space: nowrap;
   background: var(--c-primarySoft); color: var(--c-primaryText); font-weight: 500;
 }
 .tag.warn { background: color-mix(in srgb, var(--c-warning) 22%, transparent); color: var(--c-text); }
@@ -68,8 +70,8 @@ textarea { resize: vertical; min-height: 7rem; }
 .path { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--c-textMuted); word-break: break-all; }
 .done { text-decoration: line-through; color: var(--c-textMuted); }
 pre.note { white-space: pre-wrap; word-break: break-word; background: var(--c-bg); border: 1px solid var(--c-divider);
-  border-radius: 10px; padding: 0.8rem; max-height: 26rem; overflow: auto; margin: 0.5rem 0 0; }
-.bar { height: 6px; border-radius: 6px; background: var(--c-primarySoft); overflow: hidden; margin-top: 0.5rem; }
+  border-radius: var(--corner); padding: 0.8rem; max-height: 26rem; overflow: auto; margin: 0.5rem 0 0; }
+.bar { height: 6px; border-radius: var(--cornerS); background: var(--c-primarySoft); overflow: hidden; margin-top: 0.5rem; }
 .bar > span { display: block; height: 100%; background: var(--c-primary); }
 .bar.over > span { background: var(--c-warning); }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -88,7 +90,7 @@ input[type="checkbox"].tick:checked::after { content: ""; width: 0.32rem; height
   border-width: 0 2px 2px 0; transform: rotate(45deg); }
 input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 /* a small on/off choice: folders in Notes, the view switch in Tasks */
-.pick { border: 1px solid var(--c-divider); background: none; color: var(--c-textMuted); border-radius: 999px; padding: 0.25rem 0.8rem; font: inherit;
+.pick { border: 1px solid var(--c-divider); background: none; color: var(--c-textMuted); border-radius: var(--cornerRound); padding: 0.25rem 0.8rem; font: inherit;
   font-size: 0.85rem; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 0.35rem; }
 .pick:hover { border-color: var(--c-primary); color: var(--c-text); }
 .pick.on { background: var(--c-primarySoft); border-color: transparent; color: var(--c-primaryText); font-weight: 600; }
@@ -102,17 +104,17 @@ input[type="checkbox"].tick:disabled { opacity: 0.5; cursor: default; }
 .md .gap { margin: 0; }  /* an empty line of the note */
 .md ul, .md ol { padding-left: 1.4rem; }
 .md li { margin: 0.15rem 0; }
-.md code { background: var(--c-primarySoft); padding: 0.1rem 0.35rem; border-radius: 5px; }
-.md pre { background: var(--c-bgAlt); border: 1px solid var(--c-divider); padding: 0.8rem; border-radius: 10px; overflow: auto; }
+.md code { background: var(--c-primarySoft); padding: 0.1rem 0.35rem; border-radius: var(--cornerS); }
+.md pre { background: var(--c-bgAlt); border: 1px solid var(--c-divider); padding: 0.8rem; border-radius: var(--corner); overflow: auto; }
 .md pre code { background: none; padding: 0; }
 .md blockquote { margin: 0.6rem 0; padding: 0.2rem 0.9rem; border-left: 3px solid var(--c-accent); color: var(--c-textMuted); }
 .md table { display: block; overflow-x: auto; max-width: 100%; margin: 0.6rem 0; }  /* too wide: it scrolls by itself; no word is cut */
 .md th, .md td { overflow-wrap: normal; word-break: normal; vertical-align: top; }
 .md td:not(.short), .md th:not(.short) { min-width: 8rem; }
 .md .short { white-space: nowrap; }
-.md img { max-width: 100%; height: auto; border-radius: 8px; vertical-align: top; cursor: zoom-in; }
+.md img { max-width: 100%; height: auto; border-radius: var(--cornerS); vertical-align: top; cursor: zoom-in; }
 .md a img { cursor: pointer; }
-.md video { display: block; max-width: 100%; max-height: min(75dvh, 40rem); border-radius: 8px; background: #000; }
+.md video { display: block; max-width: 100%; max-height: min(75dvh, 40rem); border-radius: var(--cornerS); background: #000; }
 .md audio { display: block; width: min(100%, 28rem); }
 .md video[hidden], .md audio[hidden] { display: none; }
 .md hr { border: none; border-top: 1px solid var(--c-divider); margin: 1.2rem 0; }

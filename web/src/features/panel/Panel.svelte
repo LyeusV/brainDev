@@ -254,14 +254,14 @@
   .make { display: grid; gap: 1rem; }
   .make p { margin: 0; }
   .types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.6rem; }
-  .type { display: grid; gap: 0.2rem; text-align: left; align-content: start; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--c-divider); background: none; cursor: pointer; }
+  .type { display: grid; gap: 0.2rem; text-align: left; align-content: start; padding: 0.7rem 0.8rem; border-radius: var(--cornerL); border: 1px solid var(--c-divider); background: none; cursor: pointer; }
   .type.on { border-color: var(--c-primary); background: var(--c-primarySoft); }
   .dayNav { margin: 0.4rem 0 0.2rem; }
   .dayNav .iconBtn { font-size: 1.5rem; line-height: 1; min-width: 2.6rem; min-height: 2.6rem; }
   .dayNav .iconBtn:disabled { opacity: 0.35; }
   .which { flex: 1; background: none; border: none; cursor: pointer; padding: 0.4rem; }
   .flow { list-style: none; margin: 0.6rem 0 0; padding: 0; }
-  .flow li { display: flex; gap: 0.7rem; align-items: flex-start; border-bottom: 1px solid var(--c-divider); padding: 0 0.4rem; border-radius: 8px; }
+  .flow li { display: flex; gap: 0.7rem; align-items: flex-start; border-bottom: 1px solid var(--c-divider); padding: 0 0.4rem; border-radius: var(--cornerS); }
   .flow li:last-child { border-bottom: none; }
   .flow li > .tick { margin-top: 0.72rem; }
   .isNow { background: var(--c-primarySoft); }
@@ -273,12 +273,12 @@
   .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .more { display: block; font-size: 0.84rem; color: var(--c-textMuted); }
   .at { flex: 0 0 auto; align-self: center; background: none; border: none; padding: 0.35rem 0.1rem; font-size: 0.8rem; color: var(--c-textMuted); font-variant-numeric: tabular-nums; cursor: pointer; }
-  input.at { border: 1px solid var(--c-border); border-radius: 8px; width: auto; padding: 0.2rem 0.4rem; }
+  input.at { border: 1px solid var(--c-border); border-radius: var(--cornerS); width: auto; padding: 0.2rem 0.4rem; }
   .flow li { flex-wrap: wrap; } .flow li > .at { flex: 1 0 calc(100% - 2.1rem); margin: -0.45rem 0 0.35rem 2.1rem; padding: 0; text-align: left; } .flow li > input.at { flex: 0 0 auto; padding: 0.2rem 0.4rem; } .box .at { display: block; min-width: 2.9rem; max-width: 5.5rem; overflow-wrap: normal; text-align: left; line-height: 1.25; padding: 0.2rem 0 0; }
   .link { background: none; border: none; padding: 0; color: var(--c-primaryText); text-decoration: underline; cursor: pointer; }
   .add { background: none; border: none; cursor: pointer; color: var(--c-primaryText); padding: 0.7rem 0.4rem; font-weight: 500; }
   .week { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.8rem; margin-top: 0.8rem; }
-  .dayCol { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.6rem 0.6rem 0.3rem; min-width: 0; }
+  .dayCol { border: 1px solid var(--c-divider); border-radius: var(--cornerL); padding: 0.6rem 0.6rem 0.3rem; min-width: 0; }
   .dayCol.today { border-color: var(--c-primary); }
   .dayCol.bare { opacity: 0.65; }
   .dayCol h3 { margin: 0; }
@@ -290,7 +290,7 @@
   .cell { background: none; border: none; padding: 0; text-align: left; cursor: pointer; }
   .cell:disabled { color: inherit; }
   .ask { display: grid; gap: 0.3rem; margin: 0.6rem 0; }
-  .ask.row { display: flex; padding: 0.7rem 0.9rem; border-radius: 12px; background: var(--c-primarySoft); }
+  .ask.row { display: flex; padding: 0.7rem 0.9rem; border-radius: var(--cornerL); background: var(--c-primarySoft); }
   .foot { margin-top: 0.8rem; }
   .foot .row { gap: 0.7rem; margin-top: 0.6rem; }
   .foot select { width: auto; padding: 0.3rem 0.6rem; }

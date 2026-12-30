@@ -237,17 +237,17 @@
   .grid2 { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.9rem; }
   .dateRow { display: flex; gap: 0.3rem; align-items: center; }
   /* the date shows as YYYY-MM-DD; the browser's own picker lies invisibly over it */
-  .dateShown { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; padding: 0.55rem 0.8rem; border-radius: 10px;
+  .dateShown { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; padding: 0.55rem 0.8rem; border-radius: var(--corner);
     border: 1px solid var(--c-border); font-variant-numeric: tabular-nums; cursor: pointer; }
   .dateShown:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px var(--c-primarySoft); }
   .dateShown input { position: absolute; inset: 0; opacity: 0; width: 100%; padding: 0; cursor: pointer; color-scheme: dark light; }
   .dateShown input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
   .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; }
-  .chip { border: 1px solid var(--c-border); background: none; color: var(--c-textMuted); border-radius: 999px; padding: 0.15rem 0.7rem;
+  .chip { border: 1px solid var(--c-border); background: none; color: var(--c-textMuted); border-radius: var(--cornerRound); padding: 0.15rem 0.7rem;
     font: inherit; font-size: 0.8rem; cursor: pointer; }
   .chip.on { border-color: var(--c-primary); color: var(--c-primary); background: var(--c-primarySoft); }
   .proof .lbl { white-space: pre-line; color: var(--c-text); }
-  .hint { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--c-primarySoft); color: var(--c-text); }
+  .hint { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0; padding: 0.6rem 0.8rem; border-radius: var(--corner); background: var(--c-primarySoft); color: var(--c-text); }
   .foot { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; padding-top: 0.4rem; border-top: 1px solid var(--c-divider); }
   .keys { margin: 0; }
   @media (max-width: 640px) {

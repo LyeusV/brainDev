@@ -81,7 +81,7 @@
   header .pick { margin-left: auto; }
   .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.15rem; }
   .name { text-align: center; font-size: min(0.75rem, 3vw); color: var(--c-textMuted); padding: 0.2rem 0; overflow: hidden; }
-  .cell { display: grid; justify-items: center; align-content: center; gap: 0.2rem; min-width: 0; min-height: 3rem; padding: 0.3rem 0; border: none; border-radius: 12px;
+  .cell { display: grid; justify-items: center; align-content: center; gap: 0.2rem; min-width: 0; min-height: 3rem; padding: 0.3rem 0; border: none; border-radius: var(--cornerL);
     background: none; color: var(--c-text); font: inherit; cursor: pointer; }
   .cell:hover { background: var(--c-primarySoft); }
   .cell.out .num { color: var(--c-textMuted); font-weight: 400; }

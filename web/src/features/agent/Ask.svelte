@@ -76,7 +76,7 @@
 </div>
 
 <style>
-  .ask { border: 1px solid var(--c-divider); border-radius: 12px; padding: 0.7rem 0.9rem; margin: 0.7rem 0; background: var(--c-bgAlt); }
+  .ask { border: 1px solid var(--c-divider); border-radius: var(--cornerL); padding: 0.7rem 0.9rem; margin: 0.7rem 0; background: var(--c-bgAlt); }
   .ask.open { border-color: var(--c-warning); }
   p { margin: 0.35rem 0; overflow-wrap: anywhere; }
   .title { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.35rem 0; max-height: 40vh; overflow-y: auto; }
