@@ -1,5 +1,5 @@
 # Every push: the Python suite on Windows and Linux, the web page's checks on Linux.
-# Windows starts programs (git, python) many times slower than Linux: there the suite runs in parts, each on a computer of its own.
+# The suite runs in parts, each on a computer of its own; Windows starts programs (git, python) many times slower than Linux: more parts.
 name: test
 on: [push, pull_request]
 permissions:
@@ -17,8 +17,12 @@ jobs:
           - {os: windows-latest, python: "3.12", part: 5/6}
           - {os: windows-latest, python: "3.12", part: 6/6}
           - {os: windows-latest, python: "3.12", part: random}
-          - {os: ubuntu-latest, python: "3.12", part: all}
-          - {os: ubuntu-latest, python: "3.10", part: all}  # the oldest version the README names
+          - {os: ubuntu-latest, python: "3.12", part: 1/2}
+          - {os: ubuntu-latest, python: "3.12", part: 2/2}
+          - {os: ubuntu-latest, python: "3.12", part: random}
+          - {os: ubuntu-latest, python: "3.10", part: 1/2}  # the oldest version the README names
+          - {os: ubuntu-latest, python: "3.10", part: 2/2}
+          - {os: ubuntu-latest, python: "3.10", part: random}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -34,8 +38,8 @@ jobs:
         shell: bash
         run: printf 'TEMP=%s\nTMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - if: matrix.part != 'random'
-        run: python tools/test.py -j 4 --part ${{ matrix.part == 'all' && '1/1' || matrix.part }}
-      - if: matrix.part == 'random' || matrix.part == 'all'
+        run: python tools/test.py -j 4 --part ${{ matrix.part }}
+      - if: matrix.part == 'random'
         run: python tools/fuzz.py --quick -j 4
   web:
     runs-on: ubuntu-latest

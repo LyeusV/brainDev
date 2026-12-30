@@ -20,12 +20,13 @@ class TestRunner(unittest.TestCase):
 
     def testGitHubRunsThemAll(self):
         text = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
-        parts = re.findall(r"part: (\d+)/(\d+)", text)
-        for os in ("windows", "ubuntu"):
-            self.assertIn(os, text)
-        self.assertTrue(parts)
-        self.assertEqual(sorted(int(n) for n, _ in parts), list(range(1, int(parts[0][1]) + 1)))
-        self.assertEqual({of for _, of in parts}, {parts[0][1]})
+        jobs = re.findall(r'- \{os: ([a-z]+)-\S+, python: "([\d.]+)", part: (\S+)\}', text)
+        places = {(os, python) for os, python, _ in jobs}
+        self.assertEqual(places, {("windows", "3.12"), ("ubuntu", "3.12"), ("ubuntu", "3.10")})
+        for place in places:
+            parts = [p for *at, p in jobs if tuple(at) == place]
+            of = int(parts[0].split("/")[1])
+            self.assertEqual(sorted(parts), sorted([*(f"{n}/{of}" for n in range(1, of + 1)), "random"]), place)
 
 
 if __name__ == "__main__":
