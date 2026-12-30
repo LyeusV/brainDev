@@ -8,6 +8,7 @@
   import { backPressed } from "./lib/layers";
   import { landed } from "./lib/steps";
   import { keyboard, watchKeyboard } from "./lib/keyboard.svelte";
+  import { aside } from "./lib/aside.svelte";
   import { clicked, unplayed } from "./lib/picture.svelte";
   import Picture from "./components/Picture.svelte";
   import { toast, show, act } from "./lib/toast.svelte";
@@ -67,6 +68,7 @@
   // The menu on the left: on a wide screen it can be closed, this device remembers it.
   let side = $state(recall("side") !== "0");
   const wide = window.matchMedia("(min-width: 861px)");
+  let wideNow = $state(wide.matches);
   function menu() {
     if (!wide.matches) { moreOpen = !moreOpen; return; }
     side = !side;
@@ -188,6 +190,7 @@
       if (now !== day) { day = now; window.dispatchEvent(new Event(SHOWN)); }  // the plan page goes on to the new day
       sendWaiting();
     }, 30000);
+    wide.addEventListener("change", () => { wideNow = wide.matches; });
     document.addEventListener("error", unplayed, true);  // it does not bubble
     document.addEventListener("visibilitychange", onShow);
     const onHash = () => { fromHash(); moreOpen = false; };
@@ -231,7 +234,7 @@
 <Picture />
 <div class="shell" class:noSide={!side}>
   <header class="top" class:hidden={head.hidden} bind:offsetHeight={headH}>
-    <button class="iconBtn menuBtn" aria-label={t("menu")} onclick={menu}>
+    <button class="iconBtn menuBtn" aria-label={t("menu")} title={t("menu")} aria-expanded={wideNow ? side : moreOpen} onclick={menu}>
       <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
     </button>
     <a class="brand" href="#overview" onclick={(e) => { e.preventDefault(); go("overview"); }}>
@@ -246,6 +249,8 @@
     {#if nav.status?.mode === "local"}
       <button class="btn ghost small" onclick={stop}>{t("stop")}</button>
     {/if}
+    {#if aside.now}<button class="iconBtn menuBtn" aria-expanded={aside.now.open} aria-label={aside.now.name} title={aside.now.name} onclick={aside.now.turn}>
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 5h16v14H4zM14.5 5v14" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>{/if}
   </header>
 
   <nav class="side" class:open={moreOpen} class:pulled={pulled !== null} bind:this={sideEl} style={pulled === null ? "" : `transform: translateX(${(pulled - 1) * 100}%)`}>
@@ -325,10 +330,11 @@
   .side a:hover { background: var(--c-primarySoft); color: var(--c-text); }
   .side a.active { background: var(--c-primarySoft); color: var(--c-primaryText); }
   .idle { padding: 0.8rem 0.75rem; }
-  .newer { color: var(--c-primary); }
+  .newer { color: var(--c-primaryText); }
   .content { min-width: 0; }
   main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
-  main.fills { max-width: none; padding-bottom: 1rem; }  /* the agents: the chat stands in the middle of what is left; as much below it as its height leaves free (Agent.svelte) */
+  main.fills { max-width: none; padding: 0; }  /* the agents: the chat in the middle of what is left, the list of sessions along the right edge (Agent.svelte) */
+  main.fills > .offline { margin: 0.8rem 1rem 0; }
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {
@@ -355,6 +361,7 @@
     .side.pulled { transition: none; box-shadow: 4px 0 24px var(--c-shadow); }
     .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 32; background: rgba(0, 0, 0, 0.3); border: none; }
     main { padding: 1rem 0.9rem calc(var(--bottomH, 0px) + 1rem); }  /* the menu at the bottom lies over nothing */
+    main.fills > .offline { margin: 0 0 1rem; }
     main.fills { padding: 0.15rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
     .bottom {
       display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;

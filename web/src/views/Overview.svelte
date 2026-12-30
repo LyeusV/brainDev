@@ -80,7 +80,7 @@
 <style>
   .tile { text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color 0.15s, transform 0.1s; }
   .tile:hover { border-color: var(--c-primary); transform: translateY(-1px); }
-  .newer { color: var(--c-primary); margin-top: 0.2rem; }
+  .newer { color: var(--c-primaryText); margin-top: 0.2rem; }
   .health { font-size: 1.2rem; margin-bottom: 0.4rem; color: var(--c-warning); }
   .health.fine { color: var(--c-primary); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1rem; }

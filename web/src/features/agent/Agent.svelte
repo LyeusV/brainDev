@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The agents of the user's computers: sessions on the left (on a phone behind a button), the open one in the middle, the text box below.
+  // The agents of the user's computers: the open session with the text box below, the list of sessions at the right edge (on a phone a drawer from the left).
   import { watchTop } from "../../lib/top";
   import { onMount, untrack } from "svelte";
   import { errorText, when } from "../../lib/i18n";
@@ -15,6 +15,7 @@
   import { opensWith } from "./sessions";
   import { get, ours, set } from "../../lib/browser";
   import { ownDrawer } from "../../lib/swipe";
+  import { aside, fitting, LEAST, MOST, Width, WIDTH } from "../../lib/aside.svelte";
   import Past from "./Past.svelte";
   import Pictures from "./Pictures.svelte";
   import { Place } from "./place.svelte";
@@ -26,7 +27,20 @@
   let phone = $state(narrow.matches), id = $derived(nav.arg === "new" ? "" : nav.arg), byItself = $state("");
   let beside = $state(recall("agentList") !== "0"), drawer: HTMLElement | undefined = $state(), pulled = $state<number | null>(null);
   const fresh = () => go("agent", phone ? "new" : "");
-  function lists() { if (phone) list = true; else { beside = !beside; remember("agentList", beside ? "1" : "0"); } }
+  $effect(() => {
+    aside.now = phone ? null : { name: t("agent.sessions"), open: beside, turn: () => { beside = !beside; remember("agentList", beside ? "1" : "0"); } };
+    return () => { aside.now = null; };
+  });
+  // Its width: the edge is pulled or moved with the arrows, a double click gives the first one back.
+  const wide = new Width("agentListWidth");
+  let inner = $state(innerWidth), pulls = $state(false), listW = $derived(fitting(wide.at, inner));
+  function grab(e: PointerEvent) { if (e.button) return; e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); pulls = true; }
+  function drag(e: PointerEvent) { if (pulls) wide.put(drawer!.getBoundingClientRect().right - e.clientX); }
+  function drop() { if (pulls) { pulls = false; wide.keep(); } }
+  function edgeKeys(e: KeyboardEvent) {
+    const to = e.key === "ArrowLeft" ? listW + 20 : e.key === "ArrowRight" ? listW - 20 : e.key === "Home" ? LEAST : e.key === "End" ? MOST : e.key === "Enter" ? WIDTH : 0;
+    if (to) { e.preventDefault(); wide.put(to); wide.keep(); }
+  }
   const pull = { open: () => list, usable: () => phone, pull: (part: number | null) => { pulled = part; }, done: (now: boolean) => { list = now; }, width: () => drawer?.offsetWidth ?? 300 };
   let one = $derived(id ? known(id) : undefined);
   let orders = $derived(live.machines.flatMap((m) => m.orders.map((o) => ({ ...o, machine: m.id }))));
@@ -114,16 +128,19 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape") { if (list) list = false; else filesOpen = false; } }} />
+<svelte:window bind:innerWidth={inner} onkeydown={(e) => { if (e.key === "Escape") { if (list) list = false; else filesOpen = false; } }} />
 
-<div class="agent" class:noList={!beside} bind:this={root} style={top ? `--top: ${top}px` : ""}>
+<div class="agent" class:noList={!beside} class:pulls bind:this={root} style="--listW: {listW}px{top ? `; --top: ${top}px` : ""}">
   <aside bind:this={drawer} class:open={list} class:pulled={pulled !== null} style={pulled === null ? "" : `transform: translateX(${(pulled - 1) * 100}%)`}><List current={id} {begun} {pick} {nameOf} /></aside>
+  {#if !phone && beside}<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="edgeOf" role="separator" aria-orientation="vertical" tabindex="0" aria-label={t("agent.listWidth")} title={t("agent.listWidthHow")} aria-valuenow={listW} aria-valuemin={LEAST} aria-valuemax={MOST}
+      onpointerdown={grab} onpointermove={drag} onpointerup={drop} onpointercancel={drop} ondblclick={() => { wide.put(WIDTH); wide.keep(); }} onkeydown={edgeKeys}></div>{/if}
   {#if list || pulled !== null}<button class="shade" aria-label={t("close")} onclick={() => (list = false)}></button>{/if}
 
   <section class="chat">
     <header>
-      <button class="iconBtn lists" aria-label={t("agent.sessions")} onclick={lists}>
-        <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4zM9.5 5v14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></button>
+      {#if phone}<button class="iconBtn lists" aria-label={t("agent.sessions")} onclick={() => (list = true)}>
+        <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4zM9.5 5v14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></button>{/if}
       {#if one}<span class="dot" class:up={one.machine.online} role="img" title={`${one.machine.name}: ${t(one.machine.online ? "agent.on" : "agent.off")}`} aria-label={t(one.machine.online ? "agent.on" : "agent.off")}></span>{/if}
       <div class="grow">{#if naming !== null}<input class="name" maxlength="80" bind:value={naming} aria-label={t("agent.rename")} use:focused onblur={rename} onkeydown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); else if (e.key === "Escape") { e.stopPropagation(); naming = null; } }} />
         {:else if one}<h1><button title={t("agent.rename")} onclick={() => (naming = one?.session.title ?? "")}>{going("name") && renamed || one.session.title || t("agent.new")}</button></h1>
@@ -171,9 +188,13 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
 </div>
 
 <style>
-  .agent { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.2rem; height: calc(var(--viewH, 100dvh) - var(--top, 81px) - 1rem); min-height: 320px; }
-  aside { overflow-y: auto; border-right: 1px solid var(--c-divider); padding-right: 0.8rem; }
-  .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; width: 100%; max-width: 62rem; margin-inline: auto; }
+  .agent { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--listW); height: calc(var(--viewH, 100dvh) - var(--top, 57px)); min-height: 320px; }
+  aside { grid-area: 1 / 2; overflow-y: auto; border-left: 1px solid var(--c-divider); padding: 1rem 0.7rem; }
+  .edgeOf { position: absolute; z-index: 2; top: 0; bottom: 0; right: calc(var(--listW) - 5px); width: 9px; cursor: col-resize; touch-action: none; }
+  .edgeOf::after { content: ""; position: absolute; inset: 0 4px 0 3px; transition: background 0.15s; } .edgeOf:hover::after, .edgeOf:focus-visible::after, .pulls .edgeOf::after { background: var(--c-primary); }
+  .edgeOf:focus-visible { outline: none; } .pulls { cursor: col-resize; user-select: none; }
+  .chat { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; width: 100%; max-width: calc(62rem + 2 * var(--gap)); margin-inline: auto;
+    --gap: clamp(1rem, 3vw, 2.4rem); padding: 0.9rem var(--gap) 1rem; }
   header { display: flex; align-items: center; gap: 0.5rem; min-height: 40px; padding-bottom: 0.15rem; border-bottom: 1px solid var(--c-divider); }
   header h1 button { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: left; }
   .name { width: 100%; padding: 0.25rem 0.5rem; font-weight: 600; }
@@ -200,10 +221,11 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   .held { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; margin: 0.4rem 0; }
   .shade { display: none; }
   @media (max-width: 860px) {
+    .chat { padding: 0; }
     .agent { grid-template-columns: minmax(0, 1fr); height: calc(var(--viewH, 100dvh) - var(--top, 67px) - var(--bottomH, 0px) - 0.4rem); }
     .noList aside { display: block; }
     aside.pulled { transition: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
-    aside { position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
+    aside { border: none; border-right: 1px solid var(--c-divider); position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
     aside.open { transform: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
     .shade { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 29; background: rgba(0, 0, 0, 0.3); border: none; }
     .mine { max-width: 92%; }
