@@ -94,6 +94,27 @@ class TestBasics(SyncCase):
         with self.assertRaises(sync.SyncError):
             sync.init(other, str(self.remote))
 
+    def testAskedAheadIsNotAskedAgain(self):
+        """A message of the page: the pull begins before the agent is started, its session start takes what came then."""
+        write(self.a, "projects/x/x.md", "# x\n")
+        sync.syncNow(self.a)
+        with mock.patch.object(sync, "fetch", side_effect=sync.fetch) as fetch:
+            hooks.ahead(self.b)
+            self.assertEqual((fetch.call_count, read(self.b, "projects/x/x.md")), (1, "# x\n"))
+            write(self.b, "notes/mine.md", "of the agent\n")
+            hooks.start(self.b)
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(git(self.b, "status", "--porcelain"), "")  # what is here is committed all the same
+            for began in (time.time() - hooks.FRESH - 1, time.time() + 3600):  # too long ago; a clock that was set back
+                sync.updateState(self.b, ahead=began)
+                hooks.start(self.b)
+            self.assertEqual(fetch.call_count, 3)
+            fetch.side_effect = git_.GitError("offline")
+            sync.updateState(self.b, ahead=0, lastError=None)
+            hooks.ahead(self.b)
+            self.assertIsNone(sync.state(self.b).get("lastError"))
+            self.assertIn("could not pull", hooks.start(self.b)[0])
+
     def testStartPullsBeforeWriteAndSays(self):
         write(self.a, "projects/x/README.md", "# x\n")
         sync.syncNow(self.a)

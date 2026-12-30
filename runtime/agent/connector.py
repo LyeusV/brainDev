@@ -28,6 +28,7 @@ from agent.follow import Follow
 from agent.job import PLAIN, Failed, Job, find
 from core import features, fsUtil, hookSafe, lock, paths
 from devices import codes, connect
+from sync import hooks as syncHooks
 
 DRIVERS = {"claude": "claude", "codex": "codex", "agy": "agy"}  # agent: its command; runtime/agent/<agent>.py
 TRIES = 2  # so often a name is asked for
@@ -525,6 +526,7 @@ class Connector:
 
     def work(self, job: Job, m: dict, q: dict) -> None:
         how, error, seen, later = "done", "", None, None
+        syncHooks.ahead(self.brain)  # the agent's session start asks the remote: that takes longest, so it begins now
         try:
             end = time.monotonic() + journal.HELD  # first the disk knows that the agent gets this message: after a crash it does not get it again
             while not self.book.written(m["id"]) and time.monotonic() < end and not job.stopped.wait(0.1):

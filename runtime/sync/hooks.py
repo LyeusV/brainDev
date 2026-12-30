@@ -2,6 +2,7 @@
 
   start(brain)   SessionStart: pull before the agent writes; makes sure the background service runs;
                  returns short notice lines for the context (pulled changes, conflict copies, sync warnings)
+  ahead(brain)   an agent is about to be started (a message of the page): the pull begins now, start() finds it done
   turnEnd(brain) Stop: commit this answer's changes locally (the service or the session end pushes them)
   end(brain)     session end event (Claude, Codex): push now in the background
 Every step does nothing when sync is off or in manual mode, and never raises (errors go to state.json).
@@ -9,6 +10,7 @@ Network steps run in a detached process (host.detach), so a hook never waits on 
 """
 
 import os
+import time
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from sync import guard, sync
 from sync.git import GitError
 
 START_TIMEOUT = 8    # seconds for the fetch at session start
+FRESH = 10           # seconds: what ahead() was told by the remote counts so long; asking takes over a second
 
 
 def active(brain: Path) -> bool:
@@ -51,13 +54,22 @@ def warningLines(brain: Path, serviceCheck: bool = True) -> list[str]:
     return lines
 
 
+def ahead(brain: Path) -> None:
+    if active(brain):
+        try:
+            background(brain, "pull")
+        except OSError:  # start() does it
+            pass
+
+
 def start(brain: Path) -> list[str]:
     if not active(brain):
         return [] if os.environ.get("BRAIN_NO_SYNC") else [w["text"] for w in sync.warnings(brain, others=[]) if w["kind"] == "config"]
     lines = []
     try:
         with sync.held(brain, 10):
-            new, copies = sync.pull(brain, START_TIMEOUT)
+            told = 0 <= time.time() - float(sync.state(brain).get("ahead") or 0) <= FRESH
+            new, copies = sync.pull(brain, START_TIMEOUT, ask=not told)
             sync.updateState(brain, lastError=None)
         if new:
             lines.append(f"brain sync: took {new} newer change set(s) from the remote before this session.")
@@ -140,9 +152,15 @@ def newCode(brain: Path) -> None:
 
 
 def runBackground(brain: Path, what: str) -> None:
-    """The detached part (brain sync bg <what>): push (one turn) or end (links pass, then one turn)."""
+    """The detached part (brain sync bg <what>): push (one turn), end (links pass, then one turn) or pull (ahead)."""
     cfg = sync.config(brain)
     try:
+        if what == "pull":
+            with sync.held(brain, 0):
+                began = time.time()
+                sync.pull(brain, START_TIMEOUT)
+                sync.updateState(brain, ahead=began)
+            return
         if what == "end":
             try:
                 from links import auto  # noqa: PLC0415
@@ -152,4 +170,5 @@ def runBackground(brain: Path, what: str) -> None:
         with sync.held(brain, 30):
             sync.turnLocked(brain, cfg)
     except (lock.Busy, GitError, sync.SyncError, OSError) as e:
-        sync.recordError(brain, e)
+        if what != "pull":  # the session start asks again and says it
+            sync.recordError(brain, e)

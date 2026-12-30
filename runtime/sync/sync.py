@@ -689,11 +689,12 @@ def syncNow(brain: Path, deleted: str = "") -> dict:
     return {"pulled": new, "pushed": pushed, "conflicts": copies}
 
 
-def pull(brain: Path, timeout: float) -> tuple[int, list[str]]:
+def pull(brain: Path, timeout: float, ask: bool = True) -> tuple[int, list[str]]:
     cfg = config(brain)
     recoverLeftovers(brain)
     commitLocal(brain, cfg)
-    fetch(brain, cfg, timeout)
+    if ask:
+        fetch(brain, cfg, timeout)
     return takeRemote(brain, cfg)
 
 
