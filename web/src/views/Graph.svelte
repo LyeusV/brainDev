@@ -9,6 +9,7 @@
   import { go, backCloses } from "../lib/nav.svelte";
   import { graphColors } from "../lib/colors";
   import { settings, effectiveTheme, remember, recall } from "../lib/settings.svelte";
+  import { watchTop } from "../lib/top";
 
   type Node = { id: string; name: string; folder: string; private: boolean; links: number; ghost?: boolean;
     x?: number; y?: number; degree?: number };
@@ -24,7 +25,8 @@
   const o = $state<Options>(load());
   $effect(() => { const { search, ...keep } = o; remember("graph", JSON.stringify(keep)); });
 
-  let box: HTMLDivElement | undefined = $state();
+  let root: HTMLDivElement | undefined = $state(), box: HTMLDivElement | undefined = $state(), top = $state(0);
+  $effect(() => { if (root) return watchTop(root, (y) => { top = y; }); });
   let width = $state(0), height = $state(0);
   let showSettings = $state(false);
   backCloses(() => showSettings && window.innerWidth <= 760, () => { showSettings = false; });
@@ -166,6 +168,7 @@
   function reset() { Object.assign(o, DEFAULTS); }
 </script>
 
+<div class="graph" bind:this={root} style={top ? `--top: ${top}px` : ""}>
 <Head title={t("panel.graph")} onRefresh={() => { fitted = false; if (box && !graph) start(box); p.reload(); }}>
   <button class="btn ghost small" onclick={fit}>{t("graph.fit")}</button>
   <button class="btn ghost small" class:on={showSettings} onclick={() => (showSettings = !showSettings)} aria-label={t("graph.settings")}>
@@ -216,10 +219,13 @@
     </aside>
   {/if}
 {/if}
+</div>
 
 <style>
+  /* down to the space below main (App.svelte), so the page itself never scrolls */
+  .graph { display: flex; flex-direction: column; height: calc(100dvh - var(--top, 81px) - 1.5rem); }
   .stage {
-    position: relative; height: calc(100dvh - 175px); min-height: 340px; border: 1px solid var(--c-border);
+    position: relative; flex: 1; min-height: 220px; border: 1px solid var(--c-border);
     border-radius: 14px; background: var(--c-bgAlt); overflow: hidden; touch-action: none;
   }
   .center { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
@@ -240,8 +246,8 @@
   .legend { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.25rem; font-size: 0.82rem; }
   .legend li { display: flex; align-items: center; gap: 0.5rem; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  @media (max-width: 860px) { .graph { height: calc(100dvh - var(--top, 67px) - var(--bottomH, 58px) - 1rem); } }
   @media (max-width: 760px) {
-    .stage { height: calc(100dvh - 180px - var(--bottomH, 58px)); }
     .settings { top: auto; bottom: calc(4.6rem + env(safe-area-inset-bottom)); left: 0.8rem; right: 0.8rem; width: auto; max-height: 55dvh; }
   }
 </style>

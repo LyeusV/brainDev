@@ -324,7 +324,7 @@
   .idle { padding: 0.8rem 0.75rem; }
   .content { min-width: 0; }
   main { overflow-wrap: anywhere; padding: 1.5rem clamp(1rem, 3vw, 2.4rem); min-width: 0; max-width: 1240px; width: 100%; }
-  main.fills { max-width: none; }  /* the agents: the chat stands in the middle of what is left */
+  main.fills { max-width: none; padding-bottom: 1rem; }  /* the agents: the chat stands in the middle of what is left; as much below it as its height leaves free (Agent.svelte) */
   .bottom { display: none; }
   .scrim { display: none; }
   .toast {

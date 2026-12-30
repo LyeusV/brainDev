@@ -1,5 +1,6 @@
 <script lang="ts">
   // The agents of the user's computers: sessions on the left (on a phone behind a button), the open one in the middle, the text box below.
+  import { watchTop } from "../../lib/top";
   import { onMount, untrack } from "svelte";
   import { errorText, when } from "../../lib/i18n";
   import { recall, remember } from "../../lib/settings.svelte";
@@ -60,10 +61,7 @@
     return () => clearTimeout(timer);
   });
   $effect(() => {  // lines above (no connection) take room: the text box stays on the screen
-    if (!root?.parentElement) return;
-    const seen = new ResizeObserver(() => { top = Math.round(root!.getBoundingClientRect().top + window.scrollY); });
-    seen.observe(root.parentElement);
-    return () => seen.disconnect();
+    if (root) return watchTop(root, (y) => { top = y; });
   });
   const going = (kind: string, message = "") => [...(one?.machine.orders ?? []), ...live.out].some((o) => o.kind === kind && o.session === id && (!message || o.order === message));
   let turn = $derived([...open.items].reverse().find((x) => x.k === "user" && !x.now)?.order ?? "");
