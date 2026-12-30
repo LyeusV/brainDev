@@ -201,6 +201,14 @@ class TestNotices(Base):
         f.write_text(f.read_text("utf-8").replace("[ ] Rubbish", "[x] Rubbish"), encoding="utf-8")
         self.assertEqual([x[1] for x in self.look(date(2027, 1, 5))[0]], ["That day"])
 
+    def testDealtWithInThePlan(self):
+        """A notice on the day itself, for one that comes again: ticked or deleted in the plan of that day, it says nothing more."""
+        line, plan = "- weekly, 2027-01-05: Rubbish ^rb2\n  - remind: 0 days before\n", self.brain / "plans/plan-2027-01-05.md"
+        for checked, items, told in (("2026-12-29", "", 1), ("2027-01-05", "- [ ] Rubbish\n", 1), ("2027-01-05", "- [x] Rubbish\n", 0), ("2027-01-05", "", 0)):
+            plan.write_text(f"# x\n\n## Plan\n{items}", encoding="utf-8")
+            self.note(f"{line}  - checked: {checked}\n")
+            self.assertEqual(len(notices.due(self.brain, date(2027, 1, 5))), told, (checked, items))
+
     def testThePageKnowsWhetherItIsPossible(self):
         self.assertFalse(plans.data(self.store, {})["remind"])
         settings.put(self.brain, "features", {"notify": True})

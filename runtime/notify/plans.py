@@ -19,7 +19,7 @@ def items(text: str) -> list[planItems.Branch]:
 
 def due(brain: Path, today: date) -> list[tuple[str, str]]:
     """[(day, text)] to be told today."""
-    out, done = [], set()
+    out, left = [], set()
     for path in (Path(brain) / "plans").glob("plan-*.md"):
         when = repeats.real(names.dayOf(path.name, "plans") or "")
         if not when or not 0 <= (when - today).days <= AHEAD:
@@ -28,10 +28,11 @@ def due(brain: Path, today: date) -> list[tuple[str, str]]:
             found = items(fsUtil.decode(fsUtil.currentBytes(path) or b"").replace("\r\n", "\n"))
         except OSError:
             continue
-        done |= {b.text for b, _ in found if b.done and when == today}
+        left |= {b.text for b, _ in found if not b.done and when == today}
         out += [(f"{when}", b.text) for b, n in found if not b.done and n is not None and when - timedelta(days=n) == today]
     for r in repeats.read(brain):
-        if r.remind is not None and repeats.days(r, at := today + timedelta(days=r.remind), at) and not (r.remind == 0 and r.text in done):
+        if r.remind is not None and repeats.days(r, at := today + timedelta(days=r.remind), at) \
+                and (r.remind or r.checked < f"{today}" or r.text in left):  # it is in the plan of today by now: ticked or deleted there, it is dealt with
             out.append((f"{at}", r.text))
     return sorted(set(out))
 
