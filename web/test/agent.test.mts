@@ -58,7 +58,7 @@ test("a command to approve hides nothing", () => {
   assert.equal(plainly("git commit -m 'ğüş 👍'\n\nls -la\n    x"), "git commit -m 'ğüş 👍'\n\nls -la\n    x");
 });
 
-const { found, grouped, isNew } = await import("../src/features/agent/sessions.ts");
+const { found, grouped, isNew, opensWith } = await import("../src/features/agent/sessions.ts");
 test("the list of sessions: what works or asks first, then by day", () => {
   const row = (id: string, state: string, at: number) => ({ id, state, at, made: 0, title: id, agent: "claude", cwd: "" });
   const all = [row("a", "idle", 5), row("b", "running", 9), row("c", "idle", 12), row("d", "asks", 1), row("e", "failed", 11)];
@@ -99,4 +99,10 @@ test("a link in the agent's words to a file of that computer goes nowhere, a giv
   assert.deepEqual([link("C:/x/report.docx", true), link("/api/agent/file?sha=1", true), link("https://example.com", true)].map(nowhere), [true, true, false]);
   assert.deepEqual([link("/api/agent/file?sha=1&save=report.docx", false), link("/api/agent/file?sha=1", false)].map(nowhere), [false, false]);
   assert.equal(nowhere({ closest: () => null } as unknown as Element), false);
+});
+
+test("phone: the tab opens what was open last, a new session when there is none", () => {
+  const there = (id: string) => id === "a";
+  assert.deepEqual([opensWith(null, true, there), opensWith("new", true, there), opensWith("a", true, there), opensWith("gone", true, there)], ["new", "new", "a", "new"]);
+  assert.equal(opensWith("gone", false, there), "gone");  // the server has not answered yet
 });

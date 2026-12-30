@@ -12,6 +12,8 @@
   import Composer from "./Composer.svelte";
   import Items from "./Items.svelte";
   import List from "./List.svelte";
+  import { opensWith } from "./sessions";
+  import { get, ours, set } from "../../lib/browser";
   import { ownDrawer } from "../../lib/swipe";
   import Past from "./Past.svelte";
   import Pictures from "./Pictures.svelte";
@@ -19,18 +21,28 @@
   import { follow, forgetOut, known, leave, live, onVisible, open, order, takeBack, wholeOf, type Machine, type Session } from "./live.svelte";
 
   let list = $state(false), box: HTMLElement | undefined = $state(), put = $state<{ text: string; files: any[] } | null>(null), missing = $state(false), root: HTMLElement | undefined = $state(), top = $state(0);
-  // "new": a new session on a phone, where the screen without an address is the list.
+  // On a phone the screen without an address opens what was open last; "new" is a new session there.
   const narrow = matchMedia("(max-width: 860px)");
-  let phone = $state(narrow.matches), id = $derived(nav.arg === "new" ? "" : nav.arg), listed = $derived(phone && !nav.arg);
+  let phone = $state(narrow.matches), id = $derived(nav.arg === "new" ? "" : nav.arg), byItself = $state("");
   let beside = $state(recall("agentList") !== "0"), drawer: HTMLElement | undefined = $state(), pulled = $state<number | null>(null);
   const fresh = () => go("agent", phone ? "new" : "");
   function lists() { if (phone) list = true; else { beside = !beside; remember("agentList", beside ? "1" : "0"); } }
-  const pull = { open: () => list, usable: () => phone && !listed, pull: (part: number | null) => { pulled = part; }, done: (now: boolean) => { list = now; }, width: () => drawer?.offsetWidth ?? 300 };
+  const pull = { open: () => list, usable: () => phone, pull: (part: number | null) => { pulled = part; }, done: (now: boolean) => { list = now; }, width: () => drawer?.offsetWidth ?? 300 };
   let one = $derived(id ? known(id) : undefined);
   let orders = $derived(live.machines.flatMap((m) => m.orders.map((o) => ({ ...o, machine: m.id }))));
   // A new one that its computer has not taken yet: known only by its first message.
   let begun = $derived([...orders, ...live.out].filter((o, n, all) => o.kind === "send" && o.new && !known(o.session) && all.findIndex((x) => x.session === o.session) === n));
   let first = $derived(begun.find((o) => o.session === id));
+  const LAST = ours("agentOpen"), there = (x: string) => !!known(x) || live.expects === x || begun.some((o) => o.session === x);
+  $effect.pre(() => {
+    if (nav.arg || !phone) { if (nav.arg !== byItself) byItself = ""; set(LAST, nav.arg || "new"); return; }
+    untrack(() => { const to = opensWith(get(LAST), live.known, there); byItself = to; go("agent", to); });
+  });
+  $effect(() => {  // it was deleted meanwhile: a new one
+    if (!byItself || byItself !== id || !live.known) return;
+    const gone = opensWith(id, true, there) === "new";
+    untrack(() => { byItself = ""; if (gone) fresh(); });
+  });
   let machine = $derived(one?.machine ?? live.machines.find((m) => m.id === first?.machine));
   let waits = $derived(id ? waitingOf(id, live.out, orders, one?.session.queue ?? [], open.items) : []);
   let works = $derived(["running", "asks"].includes(one?.session.state ?? ""));
@@ -40,10 +52,9 @@
   const danger = (m: Machine | undefined, s: Session) => !!agentOf(m, s.agent)?.modes?.find((x) => x.id === s.mode)?.danger;
 
   onMount(() => ownDrawer(pull));
-  $effect(() => { if (listed) list = false; });  // the menu, opened over it, led to the list
   onMount(() => {
     document.addEventListener("visibilitychange", onVisible);
-    const width = () => { phone = narrow.matches; list = false; };
+    const width = () => { if (narrow.matches && !nav.arg) go("agent", "new"); phone = narrow.matches; list = false; };
     narrow.addEventListener("change", width);
     return () => { narrow.removeEventListener("change", width); document.removeEventListener("visibilitychange", onVisible); leave(); };
   });
@@ -99,14 +110,13 @@
   async function forget() {
     if (!one || !confirm(t("agent.forgetSure"))) return;
     await order(one.machine.id, "forget", { session: one.session.id });
-    go("agent");
+    fresh();
   }
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === "Escape") { if (list) list = false; else filesOpen = false; } }} />
 
-<div class="agent" class:noList={!beside} class:listed bind:this={root} style={top ? `--top: ${top}px` : ""}>
-  {#if listed}<div class="alone"><List current="" {begun} {pick} {nameOf} /></div>{:else}
+<div class="agent" class:noList={!beside} bind:this={root} style={top ? `--top: ${top}px` : ""}>
   <aside bind:this={drawer} class:open={list} class:pulled={pulled !== null} style={pulled === null ? "" : `transform: translateX(${(pulled - 1) * 100}%)`}><List current={id} {begun} {pick} {nameOf} /></aside>
   {#if list || pulled !== null}<button class="shade" aria-label={t("close")} onclick={() => (list = false)}></button>{/if}
 
@@ -157,7 +167,7 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
     {:else if one && !one.machine.approved}
       <p class="hint small">{t("agent.notApproved", { name: one.machine.name })} <button class="btn small ghost" onclick={toDevices}>{t("agent.toDevices")}</button></p>
     {/if}
-  </section>{/if}
+  </section>
 </div>
 
 <style>
@@ -192,7 +202,6 @@ brain device add</pre><p>{t("agent.noMachinesMore")}</p></div>
   @media (max-width: 860px) {
     .agent { grid-template-columns: minmax(0, 1fr); height: calc(var(--viewH, 100dvh) - var(--top, 67px) - var(--bottomH, 0px) - 0.4rem); }
     .noList aside { display: block; }
-    .listed { height: auto; } .alone { padding: 0.55rem 0.1rem 0.2rem; }
     aside.pulled { transition: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
     aside { position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: min(300px, 86vw); z-index: 31; background: var(--c-bg); padding: 0.8rem 0.7rem 5rem; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; transform: translateX(-105%); transition: transform 0.2s; visibility: hidden; }
     aside.open { transform: none; visibility: visible; box-shadow: 4px 0 24px var(--c-shadow); }
