@@ -29,6 +29,26 @@ test("closing with the button takes its history step back", async () => {
   assert.equal(changes, 1);  // the next Back is a real one
 });
 
+test("closed and opened again at once: the step stays, the next close does not leave the page", async () => {
+  reset();
+  // As in Chrome: Back goes to the step it was asked from, also when another one was added meanwhile.
+  const plain = history.back;
+  (history as any).back = () => { const to = steps.length - 1; setTimeout(() => { steps.length = Math.min(steps.length, to); if (!backPressed()) changes++; }, 2); };
+  const wait = () => new Promise((r) => setTimeout(r, 15));
+  let close = openLayer(() => {});
+  close(); close = openLayer(() => {});  // the keyboard corrects the first word
+  await wait();
+  assert.deepEqual([steps.length, changes], [2, 0]);
+  close(); await wait();
+  assert.deepEqual([steps.length, changes], [1, 0]);
+  openLayer(() => {})(); openLayer(() => {})(); await wait();  // opened and closed before the first Back came
+  assert.deepEqual([steps.length, changes], [1, 0]);
+  const low = openLayer(() => {}), top = openLayer(() => {});
+  top(); low(); await wait();
+  assert.deepEqual([steps.length, changes], [1, 0]);
+  (history as any).back = plain;
+});
+
 test("a refused close (unsaved text) keeps the popup and its step", async () => {
   reset();
   let answer: unknown = Promise.resolve(false);

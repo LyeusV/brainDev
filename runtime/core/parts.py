@@ -63,8 +63,8 @@ def isOn(brain: Path, name: str) -> bool:
     if name == "hotkey":
         from capture import hotkey  # noqa: PLC0415
         return hotkey.isOn(brain)
-    from sync import drive, sync  # noqa: PLC0415
-    return sync.enabled(brain) if name == "sync" else sync.enabled(brain) and bool(drive.configured(brain))
+    from sync import sync  # noqa: PLC0415
+    return sync.enabled(brain) and (name == "sync" or bool(sync.config(brain).get("drive")))
 
 
 def list_(brain: Path, here: bool) -> list[dict]:

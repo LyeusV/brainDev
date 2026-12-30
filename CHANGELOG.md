@@ -2,6 +2,12 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.49.5
+
+Fixed:
+- **Deleting the whole text in a chat threw you out to the list of sessions** (phone): it happened after the keyboard had corrected the first word by itself.
+- `brain feature` ended with an error on a computer that has sync but no Drive backup.
+
 ## 0.49.4 (2026-12-30)
 
 Update with `brain update`, then once `brain doctor --fix` on each computer with linked projects.

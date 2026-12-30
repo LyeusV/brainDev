@@ -53,12 +53,12 @@ class TestParts(unittest.TestCase):
         from capture import hotkey  # noqa: PLC0415
         from context import recall  # noqa: PLC0415
         from install import pathSetup, update  # noqa: PLC0415
-        from sync import drive, sync  # noqa: PLC0415
+        from sync import sync  # noqa: PLC0415
         for on in (True, False):
             with mock.patch.object(pathSetup, "isOn", return_value=on), mock.patch.object(recall, "enabled", return_value=not on), mock.patch.object(update, "loadState", return_value={"noticeOff": on}), \
-                    mock.patch.object(hotkey, "isOn", return_value=on), mock.patch.object(sync, "enabled", return_value=on), mock.patch.object(drive, "configured", return_value=""):
+                    mock.patch.object(hotkey, "isOn", return_value=on), mock.patch.object(sync, "enabled", return_value=on), mock.patch.object(sync, "config", return_value={"drive": ""}):
                 self.assertEqual([parts.isOn(self.brain, x) for x in ("path", "recall", "notice", "hotkey", "sync", "drive")], [on, not on, not on, on, on, False])
-        with mock.patch.object(sync, "enabled", return_value=True), mock.patch.object(drive, "configured", return_value="gdrive:x"):
+        with mock.patch.object(sync, "enabled", return_value=True), mock.patch.object(sync, "config", return_value={"drive": "gdrive:x"}):
             self.assertTrue(parts.isOn(self.brain, "drive"))
             here, there = ({x["name"]: x for x in parts.list_(self.brain, at)} for at in (True, False))
         self.assertEqual((here["sync"]["on"], there["sync"]["on"], here["panel"]["on"], there["panel"]["on"]), (True, None, True, True))  # a server cannot say it for the user's computers
