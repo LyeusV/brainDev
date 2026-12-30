@@ -360,7 +360,7 @@ The core (memory, saving, cards, doctor, trash) is always on. The rest goes on a
 | Recall | with each message the agent gets up to 3 notes that fit it | `brain recall on` | `brain recall off` | on | `%LOCALAPPDATA%\brain\recall\` |
 | New version notice | every few hours a look for a new version; the agent and the page tell you when there is one | `brain update --notice on` | `brain update --notice off` | on | `%LOCALAPPDATA%\brain\update.json` |
 | Your own panel | a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar | `brain feature on panel` | `brain feature off panel` | on | - (`panels/` in the brain) |
-| Notifications | your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
+| Notifications (whole brain) | your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server | `brain feature on notify` | `brain feature off notify` | off | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; on the server `web\`; then `brain connect <address>` |
 | Agents from the phone | gives Claude Code, Codex and Antigravity on your own computers work from the page; needs the web page on a server | `brain feature on agent` | `brain feature off agent` | off | `%LOCALAPPDATA%\brain\agent\`, a background program of its own (Windows task, Linux systemd user service); on the server `web\`; then `brain connect <address>` and `brain device add` |
 | Sync | keeps your computers and the server the same over your own private GitHub repo | `brain sync init <repo>` | `brain sync off` | off | `.git/` in the brain; a service in Task Scheduler / systemd |
 | Drive backup | a copy of the brain in Google Drive (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | off | a folder in Drive |
@@ -511,7 +511,7 @@ printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/b
 brain feature on notify
 # 5. on each computer where agents run (asks for Client ID and Secret)
 brain connect https://brain.example.com
-# 6. on the phone: Settings > Notifications > On. iPhone: first Share > Add to Home Screen, and open it there
+# 6. on the phone: Settings > Notifications on this device > On. iPhone: first Share > Add to Home Screen, and open it there
 ```
 
 - **When:** a turn longer than 2 minutes (`brain notify after <minutes>`) and every question of an agent, unless you use that computer: it waits up to a minute and says nothing when you touch the keyboard or mouse. On Linux the terminal the agent runs in counts. Antigravity has no event for its questions: only the end is told.

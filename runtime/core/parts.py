@@ -21,8 +21,8 @@ PARTS = {
         "en": ("Your own panel", "a screen you arrange yourself: day flow, reminders, weekly programme, tables, calendar"),
         "tr": ("Kendi panelin", "kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim")}),
     "notify": (False, "brain feature on notify", "brain feature off notify", {
-        "en": ("Notifications", "your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server"),
-        "tr": ("Bildirimler", "ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir")}),
+        "en": ("Notifications (whole brain)", "your phone tells you when an agent is done or asks, and of the reminders in your panel and plans; needs the web page on a server"),
+        "tr": ("Bildirimler (bütün beyin)", "ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir")}),
     "agent": (False, "brain feature on agent", "brain feature off agent", {
         "en": ("Agents from the phone", "gives Claude Code, Codex and Antigravity on your own computers work from the page; needs the web page on a server"),
         "tr": ("Telefondan ajanlar", "kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye sayfadan iş verir; sayfanın sunucuda olması gerekir")}),

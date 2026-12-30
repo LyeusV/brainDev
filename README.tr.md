@@ -366,7 +366,7 @@ Yalnız iç kullanım (servis, güvenlik görevi ve hook'lar çalıştırır): `
 | Hatırlama (recall) | her mesajda ajana ona uyan en çok 3 not verilir | `brain recall on` | `brain recall off` | açık | `%LOCALAPPDATA%\brain\recall\` |
 | Yeni sürüm bildirimi | birkaç saatte bir yeni sürüme bakılır; varsa ajan ve sayfa söyler | `brain update --notice on` | `brain update --notice off` | açık | `%LOCALAPPDATA%\brain\update.json` |
 | Kendi panelin | kendin düzenlediğin ekran: gün akışı, hatırlatmalar, haftalık program, tablolar, takvim | `brain feature on panel` | `brain feature off panel` | açık | - (beyinde `panels/`) |
-| Bildirimler | ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
+| Bildirimler (bütün beyin) | ajan işini bitirince ya da sorunca, paneldeki ve plandaki hatırlatmaların zamanı gelince telefonuna haber gelir; sayfanın sunucuda olması gerekir | `brain feature on notify` | `brain feature off notify` | kapalı | `%LOCALAPPDATA%\brain\`: `connect\`, `notify\`, `features\`; sunucuda `web\`; sonra `brain connect <adres>` |
 | Telefondan ajanlar | kendi bilgisayarlarındaki Claude Code, Codex ve Antigravity'ye sayfadan iş verir; sayfanın sunucuda olması gerekir | `brain feature on agent` | `brain feature off agent` | kapalı | `%LOCALAPPDATA%\brain\agent\`, kendi arka plan programı (Windows görevi, Linux systemd kullanıcı servisi); sunucuda `web\`; sonra `brain connect <adres>` ve `brain device add` |
 | Eşitleme | bilgisayarlarını ve sunucunu kendi özel GitHub depon üzerinden aynı tutar | `brain sync init <repo>` | `brain sync off` | kapalı | beyinde `.git/`; Görev Zamanlayıcı / systemd'de bir servis |
 | Drive yedeği | beynin bir kopyası Google Drive'da (rclone) | `brain sync drive set <remote:folder>` | `brain sync drive off` | kapalı | Drive'da klasör |
@@ -525,7 +525,7 @@ printf '\nBRAIN_WEB_SERVICES=<Client ID>\n' >> ~/brainWeb/env.brainWeb && cd ~/b
 brain feature on notify
 # 5. ajan çalışan her bilgisayarda (Client ID ve Secret sorar)
 brain connect https://brain.example.com
-# 6. telefonda: Ayarlar > Bildirimler > Açık. iPhone: önce Paylaş > Ana Ekrana Ekle, sonra oradan aç
+# 6. telefonda: Ayarlar > Bu cihazdaki bildirimler > Açık. iPhone: önce Paylaş > Ana Ekrana Ekle, sonra oradan aç
 ```
 
 - **Ne zaman:** 2 dakikadan uzun süren iş (`brain notify after <dakika>`) ve ajanın her sorusu; o bilgisayarı kullanıyorsan gelmez: bir dakikaya kadar bekler, klavyeye ya da fareye dokunursan susar. Linux'ta ajanın çalıştığı terminal sayılır. Antigravity sorusunu haber vermez: yalnız bitişi gelir.
