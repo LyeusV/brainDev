@@ -517,7 +517,7 @@ def checkNames(d: Doctor) -> None:
         if BAD_NAME.search(n.path.name) and n.parts[0] != "attachments":  # tools name pasted files
             d.add("warn", f"name with space or special character: {n.rel}")
         if n.parts[0] in DAY_FOLDERS and len(n.parts) == 2 and n.path.suffix.lower() == ".md" \
-                and not names.dayOf(n.path.name, n.parts[0]) and n.rel != repeats.REL:
+                and not names.dayOf(n.path.name, n.parts[0]) and n.rel != repeats.REL and not cards.isMoved(n.rel):
             d.add("warn", f"{n.parts[0]} note not named {names.dayName(n.parts[0], 'YYYY-MM-DD')}: {n.rel}")
 
 

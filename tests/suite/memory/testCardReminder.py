@@ -369,9 +369,11 @@ class TestCardReminder(unittest.TestCase):
         brain = self.useBrain("archived")
         data = self.data(self.editSession(), session_id="abab1212-1111")
         self.assertTrue(cardReminder.shouldRemind(data))
-        self.touch(brain / "diary" / "diary-2026-12-13.md", "# x\n\n## Sessions\n### 10:00 \u00b7 work \u00b7 abab1212\n- x\n")
+        self.touch(brain / "diary" / "diary-2026-12-13-1000-codex-abab1212.md", "## 2026-12-13 10:00 \u00b7 work \u00b7 abab1212\n- x\n")
+        self.assertTrue(cardReminder.shouldRemind(data))  # another agent's
+        self.touch(brain / "diary" / "diary-2026-12-13-1000-claude-abab1212.md", "## 2026-12-13 10:00 \u00b7 work \u00b7 abab1212\n- x\n")
         self.assertFalse(cardReminder.shouldRemind(data))
-        self.touch(brain / "diary" / "diary-2026-12-13.md", "# x\n\n## Sessions\n### 10:00 \u00b7 work \u00b7 99999999\n- abab1212\n")
+        (brain / "diary" / "diary-2026-12-13-1000-claude-abab1212.md").unlink()
         self.assertTrue(cardReminder.shouldRemind(data))
 
     def testCardUnderAnotherNameIsAWrittenCard(self):
@@ -438,7 +440,7 @@ class TestArchiveBeforeStart(unittest.TestCase):
         sid = "4444aaaa-0000-0000-0000-000000000000"
         r = self.hook("sessionStart.py", sid)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # the archive ran
+        self.assertTrue((self.brain / "diary" / "diary-2020-01-01-1000-codex-11111111.md").is_file())  # the archive ran
         self.assertEqual(self.hook("stop.py", sid).stdout.strip(), "")  # no work yet: no reminder
         later = time.time() + 5
         for rel in ("inbox/idea.md", "plans/plan-2026-12-13.md"):  # a loose idea or a plan alone: no card (6.3 problem 2)
@@ -502,9 +504,9 @@ class TestArchiveBeforeStart(unittest.TestCase):
             "## 2020-01-03 10:00 · last day · 33333333\n- z\n", encoding="utf-8")
         r = hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "compact"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertFalse((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # compact: no archive
+        self.assertFalse((self.brain / "diary" / "diary-2020-01-01-1000-codex-11111111.md").is_file())  # compact: no archive
         self.assertEqual(hook("sessionStart.py", {"session_id": "6666bbbb-0000", "source": "startup"}).returncode, 0)
-        self.assertTrue((self.brain / "diary" / "diary-2020-01-01.md").is_file())  # session B's start archived
+        self.assertTrue((self.brain / "diary" / "diary-2020-01-01-1000-codex-11111111.md").is_file())  # session B's start archived
         self.assertEqual(hook("stop.py", {"session_id": a}).stdout.strip(), "")  # A did nothing itself
 
 

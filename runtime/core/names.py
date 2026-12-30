@@ -1,7 +1,7 @@
 """File names of the brain's many-copy notes (Lye, 2026-12-21 and 2026-12-22): the kind first, then the date.
 
   plans/plan-YYYY-MM-DD.md, diary/diary-YYYY-MM-DD.md,
-  lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<session8>.md,
+  lastSessions/session-YYYY-MM-DD-HHmm-<agent>-<session8>.md, later diary/diary-YYYY-MM-DD-HHmm-<agent>-<session8>.md (memory/cards.py),
   notes/note-<made>.md, private/private-<made>.md, tasks/task-<made>.md (also projects/<p>/task-<made>.md),
   inbox/capture-<made>.md (its raw text: inbox/.raw/ with the same name).
 made: the day it was made, YYYY-MM-DD; when that name is used already, with the time: YYYY-MM-DD-HHmm (then -2, -3).

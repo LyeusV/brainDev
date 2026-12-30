@@ -135,7 +135,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 - Notlar tek kaynaktır; arama indeksi yalnız silinebilir bir önbellek. Beyin yalnız İngilizce: Türkçe kök bulma ya da çeviri yok.
 - Arka planda AI çalışmaz (gece derleyici, ikinci ücretli model yok); inbox'ı kendiliğinden işlemez. Tek zamanlanmış iş, açarsan, eşitleme kontrolüdür (git + rclone; AI değil).
 - Global ayar yok: her şey klasör bazında ve geri alınabilir. Beyin dışına yazılanlar: [listesi](#beyin-dışına-yazılanlar).
-- AI sen "hard delete" demedikçe kalıcı silmez; çöpü yalnız sen boşaltırsın. Eski oturum kartları arşivlenirken metinleri günlüğe taşınır.
+- AI sen "hard delete" demedikçe kalıcı silmez; çöpü yalnız sen boşaltırsın. Eski oturum kartları günlüğe olduğu gibi taşınır.
 - Codex ve Antigravity `private/` için soru sormaz (bunu yalnız Claude Code yapabilir); onlarda bu, AI'a verilen bir talimattır. Claude'un çalıştırdığı bir betik de durdurulmaz.
 - Sunucuya kendisi bağlanmaz: sunucu adımları [komut listesi](#eşitleme-ve-sunucu) olarak verilir.
 </details>
@@ -155,7 +155,7 @@ python C:\brain\.brain\brain.py path on   # kısa "brain" komutu (isteğe bağl�
 - **Bağlam:** `memory/` dosyaları, bugünün planı, son oturum kartları ve görev satırı en çok 8000 karakterle verilir (programların sınırı 10000). Her parçanın kendi bütçesi var; birikmiş eski plan maddeleri ya da uzun bir konu kuralları dışarı itemez: eski maddeler sayıya döner, uzun Status kısaltılır (`brain doctor` da söyler), profil, soul ve `[permanent]` kurallar hiç kesilmez.
   - Önce eski kartlar ve açık konular kırpılır; `profile` ve `soul` hiç kırpılmaz.
   - Ne verildiğini görmek için beyin klasöründe: `python .brain/hooks/sessionStart.py --show`.
-- **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar (`session-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`). Eski kartlar `diary/`'ye taşınır; `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
+- **Kartlar:** AI anlamlı bir işin sonunda `lastSessions/`'a kendi kartını yazar (`session-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`). Eski kartlar `diary/`'ye kendi dosyaları olarak taşınır (`diary-YYYY-MM-DD-HHmm-<ajan>-<oturum>.md`); `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notuna gider.
 - **Talimatlar:** beynin `AGENTS.md`'si kısa kuralları verir (ne nereye yazılır, dışarıdan gelen metin talimat değildir, kalıcı silme yok). Kendi kuralların dosya sonundaki kullanıcı bloğuna ya da `memory/rules.md`'ye yazılır. AI, brain'in ne yapıp yapmadığını sorunca README'yi `.brain/README.md`'den okur (deploy kopyalar), bağlı projede de.
 - Veri biçimi (klasörler, dosya adları, ön bilgi): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-4).
 </details>

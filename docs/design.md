@@ -66,6 +66,7 @@
 | K50 | Telefonda ajan, ikinci tur (0.49.0, 2026-12-29, kullanıcı): çalışırken yazılan mesaj kendiliğinden süren tura girer (K38'deki "sırada bekler" yalnız Antigravity ve `/` komutları için kaldı); sayfa ajan aldığını söyleyene kadar bunu yazar (`handed`). Kaydırma tek yerden (`web/src/lib/swipe.ts`): önce açık ekranın kendi paneli, sonra ana menü. Yeni oturum ajan başına son seçimle başlar, izin modu dahil, hiç sormayan mod da (kullanıcı, 2026-12-29); seçerken bir kez sorulur, kırmızı görünür. Oturum araması konuşulanlara da sunucuda bakar (`agent/panel.py find`), dizin tutulmaz. |
 | K51 | Sayfanın dışında sürdürülen oturum (0.49.1, 2026-12-29, kullanıcı): sayfa ajanın kaydını canlı okumaz, kendi günlüğünü tutar (K33); dışarıda söylenen o günlüğe eklenir (`agent/follow.py`). İşaret, ajanın kendi dosyasının değişmesidir. Claude'un her satırı hangi programın yazdığını söyler (`entrypoint`), kalınan bayttan okunur; Codex ve Antigravity söylemez, bütün konuşma istenir ve sayfanın bildiği kısım kullanıcının mesajlarıyla bulunur, bulunamazsa iki kez göstermektense hiç eklenmez. Yalnız mesaj ve cevaplar gelir, adımlar gelmez. Sonradan bulunan eski mesaj (0.49.2) günlüğün sonuna yazılır, ama hangi numaradan sonra geldiğini taşır (`place`), sayfa onu oraya koyar: numaralar sunucuda ve telefonda da durduğu için araya yazılmaz. |
 | K52 | Yakalama tek karttır, dosyalar parça parça gelir (0.50.0, 2026-12-31, kullanıcı): sayfa her dosyayı 2 MB'lık parçalarla yollar (`web/parts.py`, beynin dışında, veri klasöründe bekler), hepsi gelince dosyalar yerine konur ve kart en son, tek yazışla çıkar. Yarıda kalan aynı kimlikle yeniden gönderilir, verilen adlar bir plan dosyasında durur: ikinci kopya olmaz. Sınır eşitlemenin sınırıdır (`sync.MAX_FILE`, 95 MB: GitHub 100 MB üstünü almaz); büyük dosya telefonun çevrimdışı kopyasına inmez, git onu belleğe bütün okumaz (`core.bigFileThreshold`). |
+| K53 | Oturum kartı günlüğe kendi dosyası olarak taşınır (0.50.0, 2026-12-31, kullanıcı): günün notuna eklenmez, `session-` yerine `diary-` ile başlayan aynı adla, metni değişmeden durur. İki bilgisayar aynı kartı taşırsa aynı dosya çıkar; yarıda kalan taşımayı sonraki oturum bitirir. Eski `## Sessions` girdileri yerinde kalır, Oturumlar ekranı ikisini de gösterir. Bağlantı geçişi (`links/auto.py`) bu dosyalara blok yazmaz. |
 
 K13 (gerçek beyin 1.0'da) K19 ile birleşti.
 
@@ -82,7 +83,7 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
 **Klasörler:**
 - `inbox/`: yakalama kartları (`type: capture`). Uzun ham metin (2000+ karakter) `inbox/.raw/`'a gider (`.ignore`'da, `trust: untrusted`).
 - `notes/`: kullanıcının serbest notları. Ajan okur ve arar, kullanıcı istemedikçe değiştirmez.
-- `plans/plan-YYYY-MM-DD.md`: yapılacaklar (madde altındaki girintili satırlar maddenin notudur). `diary/diary-YYYY-MM-DD.md`: yaşanan gün ve arşivlenen kartlar.
+- `plans/plan-YYYY-MM-DD.md`: yapılacaklar (madde altındaki girintili satırlar maddenin notudur). `diary/diary-YYYY-MM-DD.md`: yaşanan gün; `diary/diary-YYYY-MM-DD-HHmm-<ajan>-<oturum8>.md`: arşivlenen kart.
 - `projects/<p>/<p>.md`: proje notu, isteğe bağlı `rules.md`. `tasks/`: projesiz görev notları.
 - `areas/` (kişiler `areas/people/<ad>.md`), `knowledge/` (+ `index.md`), `resources/`, `attachments/`, `archive/`.
 - `memory/`: `profile.md`, `soul.md`, `rules.md`, `threads.md`, `journal.md`. `lastSessions/`: oturum kartları.
@@ -100,14 +101,14 @@ Kod ve talimatlar (`template/AGENTS.md`, beceriler) buna uyar. Desteklenen tek b
 **Oturum kartları (`lastSessions/`):**
 - Her oturumun kendi dosyası olur: `session-YYYY-MM-DD-HHmm-<agent>-<session8>.md`. Paralel oturumlar çakışmaz.
 - Kart: `## YYYY-MM-DD HH:mm · topic · <session8>`, 1-3 madde, gerekirse `**Decision:**`, `**Open:**`, `**Project:**`. ` [keep]` kartı tarih kuralından korur.
-- Arşiv (oturum başı, `brain cards`, `doctor --fix`): bugünün ve son çalışılan günün kartları kalır, gerisi `diary/diary-<gün>.md` `## Sessions`'a taşınır.
+- Arşiv (oturum başı, `brain cards`, `doctor --fix`): bugünün ve son çalışılan günün kartları kalır, gerisi kendi dosyası olarak `diary/`'ye taşınır (ad aynı, `session` yerine `diary`).
   - `**Open:**` satırı `threads.md`'ye, `**Decision:**` satırı proje notunun `## Decisions` bölümüne eklenir.
   - Kartlar toplam 3000 karakteri aşınca en eskiler taşınır, en yeni kart hep kalır.
   - Yazma sırası: önce hedefler, kart dosyası en son. Ayrıştırma: `runtime/memory/cards.py`.
 
 **Diğer biçimler:**
 - `plans/`: `# YYYY-MM-DD`, `## Plan` (`- [ ]`), `## Notes`. Son 14 günün yapılmamış maddeleri oturum başında listelenir, daha eskilerin (en çok 1 yıl) yalnızca sayısı yazılır; Planlar ekranında "Daha eski" altında durur. `plans/repeats.md`: `- monthly, 2027-01-31: Kira ^r1a2b3c` (weekly, monthly, yearly), altında `remind:`, `not on:`, `checked:`.
-- `diary/`: `## Done`, `## Notes`, `## Sessions`.
+- `diary/`: `## Done`, `## Notes`; 0.49'a kadar taşınan kartlar `## Sessions` altındadır.
 - Proje notu: ön bilgi `status`, `started`, `reviewAt`; `- goal:`, `## Next`, `## Notes`, `## Decisions` (`- YYYY-MM-DD: decision. Why: reason.`).
 - `knowledge/index.md`: her kavram notu bir satır `- [[noteName]]: one line`. Kavram notunda `type: knowledge`, `source:`, `tags:` bulunur.
 - `AGENTS.md` kullanıcı bloğu (`<!-- user rules start/end -->`): deploy bayt bayt korur, çelişkide bu blok üstündür.

@@ -6,7 +6,7 @@ The user's second brain (PARA). Reply in the user's language.
 - `inbox/`: quick capture, sort later (`inbox/.raw/`: raw text, open only from its card)
 - `notes/`: the user's own free notes: read and search them; change, move or sort them only when the user asks
 - `plans/plan-YYYY-MM-DD.md`: todos and plans of a day
-- `diary/diary-YYYY-MM-DD.md`: what happened that day, old session cards
+- `diary/diary-YYYY-MM-DD.md`: what happened that day; `diary/diary-YYYY-MM-DD-HHmm-<agent>-<session>.md`: old session cards
 - `projects/<name>/<name>.md`: active work with an end (optional `rules.md`; other notes there: unique names, no `README.md`)
 - `areas/`: ongoing (school, career, health ...)
 - `tasks/`: task notes that belong to no project (`brain task`)

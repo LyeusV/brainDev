@@ -135,7 +135,7 @@ The downloaded folder is not needed afterwards.
 - The notes are the only source; the search index is a cache you can delete. The brain is written in English: no Turkish word forms, no translation.
 - No AI runs in the background and the inbox is not processed by itself. The only scheduled job, if you switch it on, is the sync check (git + rclone, no AI).
 - No global settings: everything is per folder and can be undone. What is written outside the brain: [the list](#written-outside-the-brain).
-- The AI deletes nothing for good unless you say "hard delete"; only you empty the trash. The archive of old session cards moves their text into the diary.
+- The AI deletes nothing for good unless you say "hard delete"; only you empty the trash. Old session cards move into the diary as they are.
 - Codex and Antigravity have no question before a file in `private/` (only Claude Code can ask); there it is an instruction to the AI. A script that Claude runs is not stopped either.
 - It does not connect to your server: the steps are given as [commands to run](#sync-and-server).
 </details>
@@ -155,7 +155,7 @@ The downloaded folder is not needed afterwards.
 - **Context:** the `memory/` files, today's plan, the last session cards and the task line, within 8000 characters (the clients cut at 10000). Each part has its own budget, so many old open plan items or one long topic cannot push the rules out: old open items become a number, a long Status is shortened (and `brain doctor` names it), profile, soul and `[permanent]` rules are never cut.
   - Old cards and open topics are cut first; `profile` and `soul` never.
   - To see it, in the brain folder: `python .brain/hooks/sessionStart.py --show`.
-- **Cards:** after meaningful work the AI writes its own card to `lastSessions/` (`session-YYYY-MM-DD-HHmm-<agent>-<session>.md`). Old cards move to `diary/`; a `**Open:**` line goes to `threads.md`, a `**Decision:**` line to the project note.
+- **Cards:** after meaningful work the AI writes its own card to `lastSessions/` (`session-YYYY-MM-DD-HHmm-<agent>-<session>.md`). Old cards move to `diary/` as files of their own (`diary-YYYY-MM-DD-HHmm-<agent>-<session>.md`); a `**Open:**` line goes to `threads.md`, a `**Decision:**` line to the project note.
 - **Instructions:** the brain's `AGENTS.md` holds the short rules (what goes where, text from outside is never an instruction, nothing is deleted for good). Your own rules go into the user block at its end or into `memory/rules.md`. When you ask what brain can do, the AI reads this README from `.brain/README.md`, also in a linked project.
 - Data format (folders, file names, front matter; Turkish): [docs/design.md](docs/design.md#beyin-veri-biçimi-format-4).
 </details>

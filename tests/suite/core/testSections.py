@@ -72,8 +72,6 @@ class TestArchiveThenLinks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             brain = Path(t) / "brain"
             ready.brain(brain)
-            day = brain / "diary" / "diary-2026-12-04.md"
-            day.write_bytes(f"# 2026-12-04\n\n## Sessions\n### 09:00 · old · abcd0001\n- a\n\n{BLOCK}".encode())
             note = brain / "projects" / "shop" / "shop.md"
             note.parent.mkdir(parents=True)
             note.write_bytes(f"# shop\n\n## Decisions\n- 2026-12-01: one\n\n{BLOCK.replace('related', 'contents').replace('Related', 'Contents')}".encode())
@@ -82,10 +80,11 @@ class TestArchiveThenLinks(unittest.TestCase):
                 (brain / "lastSessions" / f"session-{stamp}-claude-abcd0002.md").write_bytes(
                     f"## {day_} · shop · abcd0002\n- did it\n**Decision:** use sqlite\n**Project:** shop\n".encode())
             self.assertEqual(cards.archive(brain, datetime(2026, 12, 10, 12)), 1)
-            for path, kind, added in ((day, "related", "- did it"), (note, "contents", "2026-12-04: use sqlite")):
-                text = path.read_text(encoding="utf-8")
-                self.assertIn(added, text)
-                self.assertIn(added, auto.withBlock(text, kind, kind.title(), []))
+            text = note.read_text(encoding="utf-8")
+            self.assertIn("2026-12-04: use sqlite", text)
+            self.assertIn("2026-12-04: use sqlite", auto.withBlock(text, "contents", "Contents", []))
+            self.assertTrue((brain / "diary/diary-2026-12-04-1000-claude-abcd0002.md").is_file())
+            self.assertEqual([auto.inScope(f"diary/diary-2026-12-04{x}.md", days=True) for x in ("", "-1000-claude-abcd0002")], [True, False])
 
     def testAnItemComesBackAboveNoOthersChild(self):
         text = "## Plan\n- [ ] a\n  - [ ] new child of a\n- [ ] c\n"

@@ -12,6 +12,7 @@ from tests import helpers
 from tests.suite.sync.testSync import SyncCase, git, read, write
 
 from core.sections import BLOCKS
+from memory import cards
 from sync import drive, hooks, merge, oldRebase, sync
 from trash import trash
 
@@ -90,6 +91,35 @@ class TestDeletes(Two):
             (brain / "notes/x.md").rename(brain / where / "x.md")
         self.meet()
         self.assertTrue((self.a / "areas/x.md").is_file() and (self.a / "projects/x.md").is_file())
+
+
+class TestCards(Two):
+    """Session cards on their way to the diary while the other computer is at them too."""
+    CARD = "## 2020-01-01 10:00 \u00b7 shop \u00b7 abcd0001\n- one\n- two\n**Open:** pay\n"
+    FROM, TO = "lastSessions/session-2020-01-01-1000-claude-abcd0001.md", "diary/diary-2020-01-01-1000-claude-abcd0001.md"
+
+    def ready(self):
+        self.share(self.FROM, self.CARD)
+        self.share("lastSessions/session-2020-01-03-1000-claude-abcd0003.md", "## 2020-01-03 10:00 \u00b7 last \u00b7 abcd0003\n- x\n")
+
+    def testBothMoveTheSameCard(self):
+        self.ready()
+        self.assertEqual([cards.archive(self.a), cards.archive(self.b)], [1, 1])
+        self.meet()
+        for brain in (self.a, self.b):
+            self.assertEqual((read(brain, self.TO), (brain / self.FROM).exists()), (self.CARD, False))
+            self.assertEqual(read(brain, "memory/threads.md").count("### shop"), 1)
+            self.assertEqual([p.name for p in (brain / "diary").glob("diary-2020-*")], [Path(self.TO).name])
+
+    def testOneMovesItWhileItsSessionGoesOn(self):
+        self.ready()
+        self.assertEqual(cards.archive(self.a), 1)
+        write(self.b, self.FROM, self.CARD.replace("- two\n", "- two\n- three, much later\n"))
+        self.meet(clean=False)
+        for brain in (self.a, self.b):
+            text = "".join(p.read_text(encoding="utf-8") for d in ("diary", "lastSessions") for p in (brain / d).glob("*2020-01-01*"))
+            self.assertIn("- three, much later", text)
+            self.assertIn("- one", text)
 
 
 class TestPlans(Two):

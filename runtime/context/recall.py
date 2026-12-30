@@ -176,7 +176,7 @@ def answer(agent: str, data: dict, brain: Path | None = None) -> str:
     sid = cardReminder.sessionId(agent, data)
     state = statePath(agent, sid)
     seen = shownBefore(state) if sid else []
-    own = [f"{cards.DIR}/{f.name}" for f in cards.ofSession(brain, agent, cardReminder.session8(agent, data))]
+    own = [f"{d}/{f.name}" for d in (cards.DIR, cards.MOVED) for f in cards.ofSession(brain, agent, cardReminder.session8(agent, data), d)]
     try:
         hits = find(brain, text, seen + own)
     except sqlite3.DatabaseError as e:

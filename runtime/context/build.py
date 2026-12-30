@@ -402,7 +402,7 @@ def journalLine(brain: Path, today: date, cardText: str) -> str:
     No entry yet: counted from the oldest card or diary day. No journal text is loaded."""
     file = brain / "memory" / "journal.md"
     ends = JOURNAL_ENTRY.findall(read(file)) if file.is_file() else []
-    work = set(datedFiles(brain, ("diary",)))
+    work = set(datedFiles(brain, ("diary",))) | {i["date"] for f in (brain / cards.MOVED).glob("diary-*.md") if (i := cards.nameInfo(f.name))}
     work |= {c["date"] for line in cardText.splitlines() if (c := cards.parse(line))}
     work = {d for d in work if d <= f"{today:%Y-%m-%d}"}
     last = max(end for _, end in ends) if ends else (min(work) if work else "")

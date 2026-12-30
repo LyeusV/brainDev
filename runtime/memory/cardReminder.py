@@ -233,8 +233,8 @@ def readSession(transcript: Path) -> dict:
 
 
 def cardWritten(sid8: str, start: float, agent: str = "claude", resumed: float | None = None) -> bool:
-    """This session's card is in lastSessions/, by file name or heading, or in a diary note changed since start (the
-    archive moved it there; resumed: only since then, new work after a long pause wants a card again); without a usable session8, a card file changed since start."""
+    """This session's card is in lastSessions/, by file name or heading, or in diary/, put there since start (the
+    archive moved it; resumed: only since then, new work after a long pause wants a card again); without a usable session8, a card file changed since start."""
     try:
         if cards.nameSession(sid8) == cards.UNKNOWN_NAME or agent not in cards.AGENTS:
             return any(f.stat().st_mtime >= start for f in (BRAIN / cards.DIR).glob("*.md"))
@@ -243,9 +243,8 @@ def cardWritten(sid8: str, start: float, agent: str = "claude", resumed: float |
         for c in cards.load(BRAIN):  # a name of the agent's own making
             if c["info"]["session"] == sid8 and (cards.nameInfo(c["path"].name) or {}).get("agent", agent) in (agent, cards.UNKNOWN_NAME):
                 return True
-        heading = re.compile(rf"(?m)^### .*\u00b7 {re.escape(sid8)}\s*$")
         since = resumed or start
-        return any(f.stat().st_mtime >= since and heading.search(fsUtil.readNote(f)) for f in (BRAIN / "diary").glob("*.md"))
+        return any(f.stat().st_mtime >= since for f in cards.ofSession(BRAIN, agent, sid8, cards.MOVED))
     except OSError:
         return False
 

@@ -1,7 +1,8 @@
-"""Sessions: live session cards (lastSessions/) and the cards already moved to diary/ `## Sessions` (last DAYS days)."""
+"""Sessions: live session cards (lastSessions/) and those of the last DAYS days that were moved to diary/: a file each; until 0.49
+an entry under `## Sessions` of the day's note."""
 
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from core import names
 from core.sections import inCode, section
@@ -13,11 +14,12 @@ DAYS = 14
 LIMIT = 40
 CARD_CHARS = 4000
 ENTRY = re.compile(r"(?m)^### (.+)$")
+TIME = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}(?: ·|\s*$)")
 
 
-def live(store) -> list[dict]:
+def shown(store, found: list[dict]) -> list[dict]:
     out = []
-    for c in cards.load(store.brain)[:LIMIT]:
+    for c in found[:LIMIT]:
         info = c["info"]
         named = cards.nameInfo(c["path"].name) or {}
         text, short = cut(cards.body(c), CARD_CHARS)
@@ -27,10 +29,16 @@ def live(store) -> list[dict]:
     return out
 
 
+def live(store) -> list[dict]:
+    return shown(store, cards.load(store.brain))
+
+
 def diary(store) -> list[dict]:
     since = f"{store.today() - timedelta(days=DAYS):%Y-%m-%d}"
-    out = []
+    out, files = [], []
     for rel, path in store.notes("diary"):
+        if cards.isMoved(rel) and f"{datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d}" >= since:  # the name says when it began, it may have gone on for days
+            files.append(path)
         when = names.dayOf(path.name, "diary")
         if rel.count("/") != 1 or not when or when < since:
             continue
@@ -44,9 +52,10 @@ def diary(store) -> list[dict]:
         for i, m in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(part)
             body, short = cut(part[m.end():end].strip(), CARD_CHARS)
-            out.append({"date": when, "heading": m.group(1).strip(), "path": rel, "text": body,
-                        "truncated": short})
-    out.sort(key=lambda e: (e["date"], e["heading"]), reverse=True)
+            time, _, topic = m.group(1).strip().partition(" · ") if TIME.match(m.group(1)) else ("", "", m.group(1).strip())
+            out.append({"date": when, "time": time, "topic": topic, "agent": "", "path": rel, "text": body, "truncated": short})
+    out += [c for c in shown(store, cards.load(store.brain, files)) if c["date"] >= since]
+    out.sort(key=lambda e: (e["date"], e["time"], e["topic"]), reverse=True)
     return out[:LIMIT]
 
 

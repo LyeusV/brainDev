@@ -86,9 +86,9 @@ class TestTrash(unittest.TestCase):
                 self.assertEqual((r.returncode, "Traceback" in r.stderr), (1, False))
         r = self.cli("trash", "empty", "--yes")
         self.assertEqual((r.returncode, (self.brain / "trash").exists()), (0, False))
-        (self.brain / "diary" / "diary-2026-01-01.md").write_bytes(b"\xfe\xfd")
+        (self.brain / "memory" / "threads.md").write_bytes(b"\xfe\xfd")
         for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
-            (self.brain / "lastSessions" / f"session-{day}-1000-claude-abcdef12.md").write_text(f"## {day} 10:00 · x · abcdef12\n", encoding="utf-8")
+            (self.brain / "lastSessions" / f"session-{day}-1000-claude-abcdef12.md").write_text(f"## {day} 10:00 · x · abcdef12\n**Open:** a\n", encoding="utf-8")
         r = self.cli("cards")
         self.assertEqual((r.returncode, "not UTF-8" in r.stderr, "Traceback" in r.stderr), (1, True, False))
 
@@ -166,19 +166,9 @@ class TestCards(unittest.TestCase):
         self.assertTrue(text.startswith("## 2026-12-09"))
         self.assertEqual(text.count("## "), 1)
         self.assertNotIn("task 4", text)
-        day3 = (self.brain / "diary" / "diary-2026-12-03.md").read_text(encoding="utf-8")
-        self.assertIn("## Plan\n- [ ] a", day3)
-        self.assertIn("## Sessions\n### 10:00 · task 3\n- done: x3", day3)
-        day4 = (self.brain / "diary" / "diary-2026-12-04.md").read_text(encoding="utf-8")
-        self.assertTrue(day4.startswith("# 2026-12-04\n\n## Sessions\n### 10:00 · task 4"))
+        self.assertEqual((self.brain / "diary" / "diary-2026-12-03.md").read_text(encoding="utf-8"), "# 2026-12-03\n\n## Plan\n- [ ] a\n\n## Notes\nn\n")
+        self.assertEqual((self.brain / "diary" / "diary-2026-12-04-1000-claude-unknown.md").read_text(encoding="utf-8"), "## 2026-12-04 10:00 · task 4\n- done: x4\n")
         self.assertEqual(cards.archive(self.brain), 0)
-
-    def testSessionsSectionKeepsLaterSections(self):
-        (self.brain / "diary" / "diary-2026-12-03.md").write_text(encoding="utf-8", data="# d\n\n## Sessions\n### old\n\n## Review\nr\n")
-        (self.brain / "diary" / "diary-2026-12-04.md").write_text(encoding="utf-8", data="# d\n")
-        cards.archive(self.brain)
-        day3 = (self.brain / "diary" / "diary-2026-12-03.md").read_text(encoding="utf-8")
-        self.assertIn("### old\n### 10:00 · task 3\n- done: x3\n\n## Review\nr", day3)
 
 
 if __name__ == "__main__":

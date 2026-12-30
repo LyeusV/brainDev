@@ -51,7 +51,7 @@ class TestFiveSessions(unittest.TestCase):
         self.assertIn("topic4", live)  # today's card stays live
         for i in range(0, 3):  # old cards are archived to diary/, not lost
             self.assertNotIn(f"topic{i}", live)
-            diary = (self.brain / "diary" / f"diary-{DAYS[i]}.md").read_text(encoding="utf-8")
+            diary = "".join(f.read_text(encoding="utf-8") for f in (self.brain / "diary").glob(f"diary-{DAYS[i]}-*.md"))
             self.assertIn(f"did thing{i}", diary)
         decisions = (self.brain / "projects" / "notesApp" / "notesApp.md").read_text(encoding="utf-8")
         self.assertEqual(decisions.count("decision0"), 1)  # archived once, never twice

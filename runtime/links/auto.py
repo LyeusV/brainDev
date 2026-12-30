@@ -13,7 +13,7 @@ note changed while its block was worked out is left alone (next pass). Block:
   - [[noteName]]
   <!-- brain:related end -->
 Which notes get a block: SCOPE (projects/, knowledge/, resources/, areas/, tasks/) and day notes (plans/, diary/: a day points
-at what it was about); never private/, archive/, inbox/, lastSessions/, memory/, templates/. Picks come only from
+at what it was about; a session card in diary/ gets none); never private/, archive/, inbox/, lastSessions/, memory/, templates/. Picks come only from
 SCOPE (a day note is no topic): at most MAX_RELATED, each sharing at
 least MIN_SHARED of the note's KEYWORDS most telling words (search/index.py) and scoring at least RELATIVE of the best;
 a note already linked in the text is not listed again. No pick: the block is removed.
@@ -31,6 +31,7 @@ from pathlib import Path
 
 from core import fsUtil, lock, names, paths
 from core.sections import BLOCKS, blockSpan, foreign, marks
+from memory import cards
 from links.parse import links as parseLinks, namer, resolver
 from search import index
 
@@ -68,7 +69,7 @@ def noteRels(rels) -> list[str]:
 
 def inScope(rel: str, days: bool = False) -> bool:
     parts = rel.split("/")
-    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS) and not fsUtil.isPrivate(rel)
+    return len(parts) > 1 and (parts[0] in SCOPE or days and parts[0] in DAYS and not cards.isMoved(rel)) and not fsUtil.isPrivate(rel)
 
 
 def linkable(rel: str) -> bool:
