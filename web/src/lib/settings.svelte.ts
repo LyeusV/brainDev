@@ -11,6 +11,8 @@ function write(key: string, value: string): void {
   try { localStorage.setItem("brainWeb." + key, value); } catch { /* private mode */ }
 }
 
+try { localStorage.removeItem("brainWeb.menuFloats"); } catch { /* private mode */ }  // the switch of 0.50.0's trial: a phone always has the floating menu now
+
 const savedLang = read("lang");
 const savedTheme = read("theme"), savedColors = read("colors");
 
@@ -18,7 +20,6 @@ export const settings = $state({
   lang: (savedLang === "tr" || savedLang === "en" ? savedLang : navigator.language.toLowerCase().startsWith("tr") ? "tr" : "en") as Lang,
   theme: (savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system") as ThemeChoice,
   colors: (isTheme(savedColors) ? savedColors : "purple") as Theme,
-  floats: read("menuFloats") === "1",  // a phone's menu as one floating bar with everything in it: a trial, off at first
 });
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -43,11 +44,6 @@ export function setColors(name: Theme): void {
   settings.colors = name;
   write("colors", name);
   apply();
-}
-
-export function setFloats(on: boolean): void {
-  settings.floats = on;
-  write("menuFloats", on ? "1" : "0");
 }
 
 export function setLang(value: Lang): void {

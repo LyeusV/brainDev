@@ -1,5 +1,4 @@
-// A finger that goes to the right pulls a drawer in from the left, one to the left pushes it out. One listener for the whole page, so two
-// drawers never answer the same finger: a screen's own one (the sessions of Agents) comes first, the main menu over it with the next swipe.
+// A finger that goes to the right pulls the open screen's drawer (the sessions of Agents) in from the left, one to the left pushes it out.
 // Not from the very edge (that is the phone's own Back), not where something scrolls sideways that way, not over a chosen text or a popup.
 export type Drawer = { open: () => boolean; pull: (part: number | null) => void; done: (open: boolean) => void; width: () => number; usable: () => boolean };
 const EDGE = 24, NOT = "textarea, input, select, [contenteditable=true], [role=dialog], .backdrop, .composer .scrim, .large";
@@ -7,16 +6,12 @@ const EDGE = 24, NOT = "textarea, input, select, [contenteditable=true], [role=d
 let own: Drawer | null = null;  // the open screen's
 export function ownDrawer(d: Drawer): () => void { own = d; return () => { if (own === d) own = null; }; }
 
-/** The drawer a swipe moves: to the right the next closed one, to the left the one on top. */
-export function drawerFor(right: boolean, menu: Drawer, screen: Drawer | null = own): Drawer | null {
-  const first = screen?.usable() ? screen : null;
-  if (!menu.usable()) return first && first.open() !== right ? first : null;  // the menu does not come from the side (a wide screen, the floating one)
-  if (menu.open()) return right ? null : menu;
-  if (right) return first && !first.open() ? first : menu;
-  return first?.open() ? first : null;
+/** The drawer a swipe moves: a closed one to the right, an open one to the left. */
+export function drawerFor(right: boolean, screen: Drawer | null = own): Drawer | null {
+  return screen?.usable() && screen.open() !== right ? screen : null;
 }
 
-export function swipe(node: HTMLElement, menu: Drawer): () => void {
+export function swipe(node: HTMLElement): () => void {
   let x = 0, y = 0, at = 0, how: "" | "asks" | "pulls" = "", was = false, moved: Drawer | null = null;
   const taken = (from: EventTarget | null, right: boolean): boolean => {
     for (let e = from as HTMLElement | null; e && e !== node; e = e.parentElement) {
@@ -40,7 +35,7 @@ export function swipe(node: HTMLElement, menu: Drawer): () => void {
       if (Math.abs(dy) > 10 && Math.abs(dy) * 1.5 > Math.abs(dx)) { how = ""; return; }
       if (Math.abs(dx) < 14) return;
       const right = dx > 0;
-      moved = e.touches.length > 1 || (right && x < EDGE) || taken(e.target, right) || !getSelection()?.isCollapsed ? null : drawerFor(right, menu);
+      moved = e.touches.length > 1 || (right && x < EDGE) || taken(e.target, right) || !getSelection()?.isCollapsed ? null : drawerFor(right);
       if (!moved) { how = ""; return; }
       was = !right; how = "pulls";
     }

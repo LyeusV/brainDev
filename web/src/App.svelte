@@ -3,7 +3,7 @@
   import { api, onNoAnswer, onOther, setCsrf, uploading } from "./lib/api";
   import { isOther, onlyHere, setBrain } from "./lib/browser";
   import { t, errorText, when } from "./lib/i18n";
-  import { remember, recall, settings } from "./lib/settings.svelte";
+  import { remember, recall } from "./lib/settings.svelte";
   import { nav, go, fromHash, firstStep, backCloses } from "./lib/nav.svelte";
   import { backPressed } from "./lib/layers";
   import { landed } from "./lib/steps";
@@ -65,18 +65,15 @@
   // every sticky bar uses --headH, what fills the screen leaves room for both, so a page scrolls only when its content is longer.
   let headH = $state(0), bottomH = $state(0);
   $effect(() => { if (headH) document.documentElement.style.setProperty("--headH", `${head.hidden ? 0 : headH}px`); });
-  // The menu on the left: on a wide screen it can be closed, this device remembers it.
+  // The menu: on a wide screen at the left, it can be closed and this device remembers it; on a phone it opens above the floating bar.
   let side = $state(recall("side") !== "0");
   const wide = window.matchMedia("(min-width: 861px)");
-  let wideNow = $state(wide.matches), floats = $derived(settings.floats && !wideNow);
+  let wideNow = $state(wide.matches);
   function menu() {
     if (!wide.matches) { moreOpen = !moreOpen; return; }
     side = !side;
     remember("side", side ? "1" : "0");
   }
-  // On a phone a swipe to the right brings it too, following the finger.
-  let sideEl: HTMLElement | undefined = $state(), pulled = $state<number | null>(null);
-  const pull = { open: () => moreOpen, usable: () => !wide.matches && !settings.floats, pull: (part: number | null) => { pulled = part; }, done: (now: boolean) => { moreOpen = now; }, width: () => sideEl?.offsetWidth ?? 260 };
   $effect(() => { document.documentElement.style.setProperty("--bottomH", `${bottomH}px`); });
   const OWN = FEATURES.filter((f) => f.view).map((f) => f.panel);  // the switched-on parts come right after Overview
   let off = $derived((nav.status?.off ?? []).filter((p) => VIEWS[p]));  // they stay in the menu, pale; their screen says how they go on
@@ -151,7 +148,7 @@
     looking = false;
   }
 
-  onMount(() => swipe(document.body, pull));  // not the shell: below a short page there is only the body
+  onMount(() => swipe(document.body));  // not the shell: below a short page there is only the body
   onMount(() => {
     tabLives();
     follow();
@@ -232,9 +229,9 @@
 
 <svelte:window onclick={clicked} />
 <Picture />
-<div class="shell" class:noSide={!side} class:floats>
+<div class="shell" class:noSide={!side}>
   <header class="top" class:hidden={head.hidden} bind:offsetHeight={headH}>
-    {#if !floats}<button class="iconBtn menuBtn" aria-label={t("menu")} title={t("menu")} aria-expanded={wideNow ? side : moreOpen} onclick={menu}>
+    {#if wideNow}<button class="iconBtn menuBtn" aria-label={t("menu")} title={t("menu")} aria-expanded={side} onclick={menu}>
       <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>{/if}
     <a class="brand" href="#overview" onclick={(e) => { e.preventDefault(); go("overview"); }}>
       <span class="logo" aria-hidden="true"></span><b class="name">{brainTitle}</b>
@@ -252,7 +249,7 @@
       <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 5h16v14H4zM14.5 5v14" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>{/if}
   </header>
 
-  <nav class="side" class:open={moreOpen} class:pulled={pulled !== null} bind:this={sideEl} style={pulled === null ? "" : `transform: translateX(${(pulled - 1) * 100}%)`}>
+  <nav class="side" class:open={moreOpen}>
     {#each panels as p}
       <a href={"#" + p} class:active={nav.panel === p} class:off={off.includes(p)} onclick={(e) => { e.preventDefault(); go(p); moreOpen = false; }}>
         <svg viewBox="0 0 24 24" width="19" height="19"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -264,7 +261,7 @@
       <p class="muted small idle">{t("idle", { n: nav.status.idleMinutes })}</p>
     {/if}
   </nav>
-  {#if moreOpen || pulled !== null}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
+  {#if moreOpen}<button class="scrim" aria-label={t("close")} onclick={() => (moreOpen = false)}></button>{/if}
 
   <div class="content">
   <main class:fills={nav.panel === "agent"}>
@@ -286,7 +283,7 @@
   {#if head.high && !keyboard.open && nav.panel !== "agent"}<button class="up" class:over={nav.panel === "notes"} aria-label={t("up")} title={t("up")} onclick={toTop}>
     <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{/if}
   <nav class="bottom" class:away={keyboard.open} bind:offsetHeight={bottomH}><div class="barOf">
-    {#if floats}<button aria-label={t("menu")} aria-expanded={moreOpen} onclick={menu}><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span>{t("menu")}</span></button>{/if}
+    <button aria-label={t("menu")} aria-expanded={moreOpen} onclick={menu}><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span>{t("menu")}</span></button>
     {#each MOBILE.filter((p) => panels.includes(p)) as p}
       <a href={"#" + p} class:active={nav.panel === p} class:off={off.includes(p)} onclick={(e) => { e.preventDefault(); go(p); }} aria-label={t("panel." + p)}>
         <svg viewBox="0 0 24 24" width="22" height="22"><path d={ICONS[p]} stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -353,22 +350,28 @@
     .shell { grid-template-columns: minmax(0, 1fr); touch-action: pan-y pinch-zoom; }  /* sideways: the drawers (lib/swipe.ts) */
     .up.over { bottom: calc(var(--bottomH, 0px) + 1.6rem + 56px); right: 1.3rem; }
     .meta { display: none; }
+    /* the menu floats: a frosted bar off the edges, everything else opens right above it */
+    .barOf, .side { border: 1px solid var(--c-divider); border-radius: var(--cornerXL); box-shadow: 0 6px 24px var(--c-shadow);
+      background: color-mix(in srgb, var(--c-bgAlt) 78%, transparent); backdrop-filter: blur(16px); }
     .side {
-      position: fixed; top: var(--headH, 57px); left: 0; bottom: 0; width: 260px; z-index: 33; background: var(--c-bg);
-      transform: translateX(-105%); transition: transform 0.2s; height: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;  /* else a swipe in it is the browser's Back */
+      position: fixed; top: auto; left: 0.7rem; right: 0.7rem; bottom: calc(var(--bottomH, 0px) + 0.5rem); z-index: 33; height: auto; max-height: 62dvh; padding: 0.6rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: 0.2rem; background: color-mix(in srgb, var(--c-bgAlt) 92%, transparent);
+      transform: translateY(0.8rem); opacity: 0; visibility: hidden; transition: transform 0.16s, opacity 0.16s, visibility 0.16s;
+      overscroll-behavior: contain; touch-action: pan-y pinch-zoom;  /* else a swipe in it is the browser's Back */
     }
-    .side.open { transform: none; box-shadow: 4px 0 24px var(--c-shadow); }
-    .side.pulled { transition: none; box-shadow: 4px 0 24px var(--c-shadow); }
+    .side.open { transform: none; opacity: 1; visibility: visible; }
+    .side a { flex-direction: column; justify-content: center; gap: 0.25rem; min-width: 0; min-height: 3.6rem; margin: 0; padding: 0.4rem 0.2rem; font-size: 0.78rem; text-align: center; }
+    .side a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .side .state { margin: 0; font-size: 0.68rem; }
+    .idle { grid-column: 1 / -1; margin: 0; padding: 0.3rem 0.5rem; }
     .scrim { display: block; position: fixed; inset: var(--headH, 57px) 0 0; z-index: 32; background: rgba(0, 0, 0, 0.3); border: none; }
     main { padding: 1rem 0.9rem calc(var(--bottomH, 0px) + 1rem); }  /* the menu at the bottom lies over nothing */
     main.fills > .offline { margin: 0 0 1rem; }
     main.fills { padding: 0.15rem 0.7rem calc(var(--bottomH, 0px) + 0.4rem); }
     .bottom {
-      display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; justify-content: space-around;
-      background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(10px);
-      border-top: 1px solid var(--c-divider);
-      padding: 0.3rem 0 calc(0.25rem + min(env(safe-area-inset-bottom, 0px), 0.75rem));  /* where the page reaches under the phone's own line: just off it, no empty strip */
+      display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; pointer-events: none;  /* beside the bar the page takes the finger */
+      padding: 0 0.7rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
     }
+    .barOf { display: flex; flex: 1; min-width: 0; pointer-events: auto; padding: 0.3rem 0.2rem 0.25rem; }
     .bottom.away { display: none; }
     /* equal shares of the width; at a very large font the labels stop growing instead of pushing each other out */
     .bottom a, .bottom button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: min(0.68rem, 3.1vw);
@@ -377,18 +380,6 @@
     .bottom span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bottom a.active { color: var(--c-primaryText); }
     .toast { bottom: calc(var(--bottomH, 58px) + 1rem); }
-    /* the floating menu (Settings, a trial): a frosted bar off the edges, the whole menu opens right above it */
-    .floats .bottom { background: none; backdrop-filter: none; border: none; pointer-events: none; padding: 0 0.7rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
-    .floats .bottom.away { display: none; }
-    .floats .barOf { display: flex; flex: 1; min-width: 0; pointer-events: auto; padding: 0.3rem 0.2rem 0.25rem; }
-    .floats .barOf, .floats .side { border: 1px solid var(--c-divider); border-radius: var(--cornerXL); box-shadow: 0 6px 24px var(--c-shadow);
-      background: color-mix(in srgb, var(--c-bgAlt) 78%, transparent); backdrop-filter: blur(16px); }
-    .floats .side { top: auto; left: 0.7rem; right: 0.7rem; bottom: calc(var(--bottomH, 0px) + 0.5rem); width: auto; max-height: 62dvh; padding: 0.6rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: 0.2rem;
-      background: color-mix(in srgb, var(--c-bgAlt) 92%, transparent); transform: translateY(0.8rem); opacity: 0; visibility: hidden; transition: transform 0.16s, opacity 0.16s, visibility 0.16s; }
-    .floats .side.open { transform: none; opacity: 1; visibility: visible; }
-    .floats .side a { flex-direction: column; justify-content: center; gap: 0.25rem; min-width: 0; min-height: 3.6rem; margin: 0; padding: 0.4rem 0.2rem; font-size: 0.78rem; text-align: center; }
-    .floats .side a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .floats .side .state { margin: 0; font-size: 0.68rem; }
-    .floats .idle { grid-column: 1 / -1; margin: 0; padding: 0.3rem 0.5rem; }
     /* large fonts: the title shrinks (ellipsis), the buttons keep their size and stay on screen */
     .top { gap: 0.3rem; padding: 0 0.6rem 0 0.4rem; }
     .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
