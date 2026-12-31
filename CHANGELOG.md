@@ -2,6 +2,13 @@
 
 What changed for users, newest first. `tools/release.py` publishes a version's part as the text of its release.
 
+## 0.51.0 (2026-12-31)
+
+Update with `brain update`.
+
+Changed:
+- **Phone: the floating menu is the menu now.** One bar floats at the bottom; its menu button opens all screens right above it. The menu button at the top, the menu from the left and the switch in Settings are gone. In an agent's session a swipe to the right still brings the sessions. On a wide screen nothing changed.
+
 ## 0.50.0 (2026-12-31)
 
 Update with `brain update`.
